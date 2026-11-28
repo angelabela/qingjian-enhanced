@@ -136,7 +136,7 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
     }
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
         AppLog.info("[VIDEO_BG_DIAG] texture resized=${width}x${height} view=${this.width}x${this.height}")
-        applyVideoTransform()
+        if (imageSource) drawImageToSurface() else applyVideoTransform()
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
