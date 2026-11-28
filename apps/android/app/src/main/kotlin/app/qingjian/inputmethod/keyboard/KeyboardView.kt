@@ -657,12 +657,26 @@ class KeyboardView(
         painter.setKeyStyleEffects(
             edgeGlow = keyEffectPrefs.getBoolean("keyboard_key_edge_glow", false),
             threeDimensional = keyEffectPrefs.getBoolean("keyboard_key_3d", false),
+            floating = keyEffectPrefs.getBoolean("keyboard_key_floating", false),
         )
         invalidate()
     }
 
     fun setRows(rows: List<List<Key>>, side: Boolean = false) {
-        this.rows = rows
+        this.rows = if (settings.arrangement == Settings.Arrangement.LEFT_THUMB && rows.size >= 3) {
+            rows.mapIndexed { index, row ->
+                when {
+                    index == rows.lastIndex -> row.reversed()
+                    row.any { it == Key.Shift } && row.any { it == Key.Backspace } -> row.toMutableList().also { keys ->
+                        val shiftIndex = keys.indexOf(Key.Shift)
+                        val deleteIndex = keys.indexOf(Key.Backspace)
+                        keys[shiftIndex] = Key.Backspace
+                        keys[deleteIndex] = Key.Shift
+                    }
+                    else -> row
+                }
+            }
+        } else rows
         this.side.enabled = side
         pressed.clear()
         pressGlowStates.clear()
