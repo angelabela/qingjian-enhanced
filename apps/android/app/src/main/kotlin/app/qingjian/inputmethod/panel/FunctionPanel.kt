@@ -47,7 +47,8 @@ class FunctionPanel(
     private class Toggle(val key: String, val label: String, val note: String, val on: Boolean)
 
     private var voiceEffectPage = false
-    private var textEffectPage = restoreTextEffectPage
+    // 消费一次性恢复标记；刷新时旧面板可能收到 onBack，新面板仍需继承该子页。
+    private var textEffectPage = restoreTextEffectPage.also { restoreTextEffectPage = false }
     private var aiLoadingEffectPage = false
     private var selectedAiLoadingStyle = Settings.preferences(context).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 15)
     /** 0 候选区，1 键盘区；两个范围分别保存预设。 */
@@ -1556,6 +1557,8 @@ class FunctionPanel(
     }
 
     override fun onBack() {
+        // 键盘设置刷新会重建面板并先通知旧面板返回；若有待恢复标记，此次返回仅让位给新实例。
+        if (textEffectPage && restoreTextEffectPage) return
         if (voiceEffectPage || textEffectPage || aiLoadingEffectPage) {
             val leavingTextEffects = textEffectPage
             voiceEffectPage = false
