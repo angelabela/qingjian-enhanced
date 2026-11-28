@@ -839,6 +839,10 @@ class ClipboardPanel(
         }
         canvas.save()
         canvas.clipRect(list)
+        // 渐隐只淡出卡片，不让列表上下边缘露出透明底层。
+        ink.fill.shader = null
+        ink.fill.color = palette.surface
+        canvas.drawRect(list, ink.fill)
         if (count == 0) {
             ink.text(
                 canvas, if (showingPhrases) "这组还没有常用语，点右上角 + 加一条" else "复制的文字和图片会出现在这里",
