@@ -23,6 +23,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val marquee get() = prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false)
     private val edgeGlow get() = prefs.getBoolean(KEY_EDGE_GLOW, false)
     private val threeDimensional get() = prefs.getBoolean(KEY_3D, false)
+    private val floatingKeys get() = prefs.getBoolean(KEY_FLOATING_KEYS, false)
     private val pressGlow get() = prefs.getBoolean(KEY_PRESS_GLOW, false)
     private val pressGlowColor get() = prefs.getInt(KEY_PRESS_GLOW_COLOR, 0).takeIf { it != 0 } ?: palette.brand
     private val borderColor get() = prefs.getInt(KEY_BORDER_COLOR, 0).takeIf { it != 0 }
@@ -36,7 +37,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun marqueeTop() = frostedTop() + ink.dp(48f)
     private fun edgeGlowTop() = marqueeTop() + ink.dp(48f)
     private fun threeDimensionalTop() = edgeGlowTop() + ink.dp(48f)
-    private fun pressGlowTop() = threeDimensionalTop() + ink.dp(48f)
+    private fun floatingKeysTop() = threeDimensionalTop() + ink.dp(48f)
+    private fun pressGlowTop() = floatingKeysTop() + ink.dp(48f)
     private fun pressGlowColorTop() = pressGlowTop() + ink.dp(48f)
     private fun borderTop() = pressGlowColorTop() + ink.dp(82f)
     private fun borderTrackY() = borderTop() + ink.dp(36f)
@@ -75,6 +77,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(marqueeTop(), "字母按键跑马灯", marquee),
             Triple(edgeGlowTop(), "边缘发光效果", edgeGlow),
             Triple(threeDimensionalTop(), "立体按键效果", threeDimensional),
+            Triple(floatingKeysTop(), "所有按键浮动效果", floatingKeys),
             Triple(pressGlowTop(), "按下发光效果", pressGlow),
         ).forEach { (rowTop, label, enabled) ->
             elements += AccessibilityElement(
@@ -157,6 +160,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, marqueeTop(), "字母按键跑马灯", marquee, "A-Z 依次流动，带彩虹渐变光尾")
         drawToggle(canvas, edgeGlowTop(), "边缘发光效果", edgeGlow, "按键轮廓增加柔和外扩光晕")
         drawToggle(canvas, threeDimensionalTop(), "立体按键效果", threeDimensional, "增加底部厚度阴影与顶部高光")
+        drawToggle(canvas, floatingKeysTop(), "所有按键浮动效果", floatingKeys, "所有键帽悬浮于面板上方，增加柔和投影")
         drawToggle(canvas, pressGlowTop(), "按下发光效果", pressGlow, "按住按键发光，松手后渐淡；关闭不影响按键触摸")
         drawColorChoice(canvas, pressGlowColorTop(), "按下发光颜色", pressGlowColor, isBackground = false)
         val themeColorBounds = RectF(
@@ -238,8 +242,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= edgeGlowTop() && contentY < threeDimensionalTop()) {
             prefs.edit().putBoolean(KEY_EDGE_GLOW, !edgeGlow).apply()
             notifyChanged()
-        } else if (contentY >= threeDimensionalTop() && contentY < pressGlowTop()) {
+        } else if (contentY >= threeDimensionalTop() && contentY < floatingKeysTop()) {
             prefs.edit().putBoolean(KEY_3D, !threeDimensional).apply()
+            notifyChanged()
+        } else if (contentY >= floatingKeysTop() && contentY < pressGlowTop()) {
+            prefs.edit().putBoolean(KEY_FLOATING_KEYS, !floatingKeys).apply()
             notifyChanged()
         } else if (contentY >= pressGlowTop() && contentY < pressGlowColorTop()) {
             prefs.edit().putBoolean(KEY_PRESS_GLOW, !pressGlow).apply()
@@ -365,6 +372,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_FROSTED = "keyboard_key_frosted"
         const val KEY_EDGE_GLOW = "keyboard_key_edge_glow"
         const val KEY_3D = "keyboard_key_3d"
+        const val KEY_FLOATING_KEYS = "keyboard_key_floating"
         const val KEY_PRESS_GLOW = "keyboard_key_press_glow"
         const val KEY_PRESS_GLOW_COLOR = "keyboard_key_press_glow_color"
         const val KEY_BORDER_INDEX = "keyboard_key_border_index"
