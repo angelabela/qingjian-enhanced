@@ -28,7 +28,7 @@ class DynamicBackgroundPanel(
     private val rowHeight get() = ink.dp(58f)
     private val effectCellHeight get() = ink.dp(48f)
     private val effectGridGap get() = ink.dp(6f)
-    private val labels = listOf("导入或更换视频", "背景显示模式", "背景磨砂效果", "背景透明度", "背景亮度", "模糊程度")
+    private val labels = listOf("导入或更换视频/图片", "背景显示模式", "背景磨砂效果", "背景透明度", "背景亮度", "模糊程度")
     private val effectRows get() = (effectStyles.size + 3) / 4
     private fun settingsRowsTop(top: Float) = top + ink.dp(30f)
     private fun effectTitleY(top: Float) = settingsRowsTop(top) + rowHeight * 3 + ink.dp(20f)
@@ -70,7 +70,7 @@ class DynamicBackgroundPanel(
         val elements = mutableListOf<AccessibilityElement>()
         val rowsTop = settingsRowsTop(top)
         elements += AccessibilityElement(
-            if (prefs.getString(DynamicBackgroundActivity.KEY_URI, null) == null) "导入背景视频" else "更换背景视频",
+            if (prefs.getString(DynamicBackgroundActivity.KEY_URI, null) == null) "导入背景视频或图片" else "更换背景视频或图片",
             RectF(left, rowsTop - offset, right, rowsTop + rowHeight - offset),
         )
         val modeWidth = modeChipWidth()
