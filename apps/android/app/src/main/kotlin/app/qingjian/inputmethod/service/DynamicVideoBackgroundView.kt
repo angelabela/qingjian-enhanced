@@ -2,6 +2,10 @@ package app.qingjian.inputmethod.service
 import android.content.Context
 import android.graphics.SurfaceTexture
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Paint
 import android.os.SystemClock
 import android.media.MediaPlayer
 import android.net.Uri
@@ -21,6 +25,8 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
     private var pausedForVisibility = false
     private var videoWidth = 0
     private var videoHeight = 0
+    private var imageBitmap: Bitmap? = null
+    private var imageSource = false
     var onAverageLuminance: ((Float) -> Unit)? = null
     private var lastLuminanceSampleAt = 0L
     private var currentBlurRadiusDp = blurRadiusDp
@@ -57,6 +63,19 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
         releasePlayer()
         val target = Surface(surface)
         output = target
+        val mime = runCatching { context.contentResolver.getType(videoUri) }.getOrNull().orEmpty()
+        if (mime.startsWith("image/")) {
+            imageSource = true
+            imageBitmap = runCatching { context.contentResolver.openInputStream(videoUri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            imageBitmap?.let { bitmap ->
+                videoWidth = bitmap.width
+                videoHeight = bitmap.height
+                drawImageToSurface()
+                AppLog.info("[VIDEO_BG_DIAG] image background loaded")
+            } ?: AppLog.warn("[VIDEO_BG_DIAG] image background decode failed")
+            return
+        }
+        imageSource = false
         val media = MediaPlayer()
         player = media
         try {
@@ -122,7 +141,26 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         AppLog.info("[VIDEO_BG_DIAG] view size=${w}x${h} previous=${oldw}x${oldh} attached=$isAttachedToWindow")
-        applyVideoTransform()
+        if (imageSource) drawImageToSurface() else applyVideoTransform()
+    }
+
+    /** 图片按面板宽高比居中裁剪填满。 */
+    private fun drawImageToSurface() {
+        val bitmap = imageBitmap ?: return
+        val target = output ?: return
+        if (!target.isValid || width <= 0 || height <= 0) return
+        val canvas = runCatching { target.lockCanvas(null) }.getOrNull() ?: return
+        try {
+            canvas.drawColor(android.graphics.Color.BLACK)
+            val scale = maxOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+            val cropWidth = width / scale
+            val cropHeight = height / scale
+            val left = (bitmap.width - cropWidth) / 2f
+            val top = (bitmap.height - cropHeight) / 2f
+            val src = Rect(left.toInt().coerceAtLeast(0), top.toInt().coerceAtLeast(0),
+                (left + cropWidth).toInt().coerceAtMost(bitmap.width), (top + cropHeight).toInt().coerceAtMost(bitmap.height))
+            canvas.drawBitmap(bitmap, src, RectF(0f, 0f, width.toFloat(), height.toFloat()), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        } finally { runCatching { target.unlockCanvasAndPost(canvas) } }
     }
 
     /** 重置 TextureView 的额外变换，由 MediaPlayer 的裁切填充模式覆盖整个 Surface。 */
@@ -205,6 +243,9 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
         player = null
         videoWidth = 0
         videoHeight = 0
+        imageBitmap?.takeUnless { it.isRecycled }?.recycle()
+        imageBitmap = null
+        imageSource = false
         output?.release()
         output = null
     }
