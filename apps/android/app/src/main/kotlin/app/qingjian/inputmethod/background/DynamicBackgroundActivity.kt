@@ -14,7 +14,8 @@ class DynamicBackgroundActivity : Activity() {
         super.onCreate(savedInstanceState)
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "video/*"
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("video/*", "image/*"))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }, REQUEST_VIDEO)
     }
@@ -35,7 +36,7 @@ class DynamicBackgroundActivity : Activity() {
                         .putBoolean(KEY_ENABLED, true)
                         .putInt(KEY_DISPLAY_MODE, MODE_VIDEO)
                         .apply()
-                    Toast.makeText(this, "视频已导入并启用", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, if (contentResolver.getType(uri)?.startsWith("image/") == true) "背景图片已导入并启用" else "背景视频已导入并启用", Toast.LENGTH_SHORT).show()
                 }.onFailure {
                     Toast.makeText(this, "无法读取该视频，请重新选择", Toast.LENGTH_LONG).show()
                 }
