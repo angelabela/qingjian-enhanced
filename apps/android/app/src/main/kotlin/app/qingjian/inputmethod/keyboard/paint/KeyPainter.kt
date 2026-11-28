@@ -46,6 +46,7 @@ class KeyPainter(
     private var marqueeEnabled = false
     private var edgeGlowEnabled = false
     private var threeDimensionalEnabled = false
+    private var floatingKeysEnabled = false
     private val gestureHint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * density
@@ -65,9 +66,10 @@ class KeyPainter(
         customBackgroundColor = backgroundColor
     }
 
-    fun setKeyStyleEffects(edgeGlow: Boolean, threeDimensional: Boolean) {
+    fun setKeyStyleEffects(edgeGlow: Boolean, threeDimensional: Boolean, floating: Boolean = false) {
         edgeGlowEnabled = edgeGlow
         threeDimensionalEnabled = threeDimensional
+        floatingKeysEnabled = floating
     }
 
     var shift = ShiftState.OFF
@@ -80,11 +82,22 @@ class KeyPainter(
     /** 回车键上的字（发送、搜索…）；null 画回车图标。 */
     var enterLabel: String? = null
 
+    private fun drawFloatingKeyShadow(canvas: Canvas, bounds: RectF) {
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        fill.color = 0x66000000
+        fill.setShadowLayer(4.5f * density, 0f, 2.5f * density, 0x66000000)
+        canvas.drawRoundRect(RectF(bounds.left, bounds.top + 2.5f * density, bounds.right, bounds.bottom + 2.5f * density),
+            metrics.radius + density, metrics.radius + density, fill)
+        fill.clearShadowLayer()
+    }
+
     fun drawKey(canvas: Canvas, slot: KeySlot, down: Boolean, pressGlowAlpha: Int = 0, pressGlowColor: Int = palette.brand) {
         val key = slot.key
         val bounds = slot.bounds
         val brand = key is Key.Enter
         val baseFill = keyFillColor(key, down, brand)
+        if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         if (threeDimensionalEnabled) drawKeyDepth(canvas, bounds)
         drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill)
         if (pressGlowAlpha > 0) drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
