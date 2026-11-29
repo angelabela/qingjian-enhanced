@@ -824,7 +824,7 @@ class ClipboardPanel(
             pasteToggleRect.setEmpty()
             pasteNextCellRect.setEmpty()
         }
-        val listTop = if (showingPhrases) headerHeight + ink.dp(6f) else searchTop + ink.dp(SEARCH_BAR_DP)
+        val listTop = if (showingPhrases) headerHeight else searchTop + ink.dp(SEARCH_BAR_DP)
         val listBottom = if (showingPhrases) groupTop() else height - ink.dp(6f)
         list.set(0f, listTop, width.toFloat(), listBottom)
         arrange()
@@ -867,12 +867,31 @@ class ClipboardPanel(
         }
         val fadeHeight = minOf(ink.dp(58f), list.height() * 0.22f).coerceAtLeast(1f)
         itemFadeMaskPaint.maskFilter = null
-        itemFadeMaskPaint.shader = LinearGradient(0f, list.top, 0f, list.top + fadeHeight,
-            intArrayOf(Color.TRANSPARENT, Color.WHITE), null, Shader.TileMode.CLAMP)
-        canvas.drawRect(list.left, list.top, list.right, list.top + fadeHeight, itemFadeMaskPaint)
-        itemFadeMaskPaint.shader = LinearGradient(0f, list.bottom - fadeHeight, 0f, list.bottom,
-            intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        canvas.drawRect(list.left, list.bottom - fadeHeight, list.right, list.bottom, itemFadeMaskPaint)
+        if (showingPhrases) {
+            // 仅常用语使用缓动渐隐；剪贴板继续保持原有线性渐隐，避免影响其视觉与滚动表现。
+            itemFadeMaskPaint.shader = LinearGradient(
+                0f, list.top, 0f, list.top + fadeHeight,
+                intArrayOf(Color.TRANSPARENT, 0x66FFFFFF, Color.WHITE),
+                floatArrayOf(0f, 0.35f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(list.left, list.top, list.right, list.top + fadeHeight, itemFadeMaskPaint)
+            itemFadeMaskPaint.shader = LinearGradient(
+                0f, list.bottom - fadeHeight, 0f, list.bottom,
+                intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.65f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(list.left, list.bottom - fadeHeight, list.right, list.bottom, itemFadeMaskPaint)
+        } else {
+            // 剪贴板保留修改前的线性遮罩。
+            itemFadeMaskPaint.shader = LinearGradient(0f, list.top, 0f, list.top + fadeHeight,
+                intArrayOf(Color.TRANSPARENT, Color.WHITE), null, Shader.TileMode.CLAMP)
+            canvas.drawRect(list.left, list.top, list.right, list.top + fadeHeight, itemFadeMaskPaint)
+            itemFadeMaskPaint.shader = LinearGradient(0f, list.bottom - fadeHeight, 0f, list.bottom,
+                intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            canvas.drawRect(list.left, list.bottom - fadeHeight, list.right, list.bottom, itemFadeMaskPaint)
+        }
         itemFadeMaskPaint.shader = null
         canvas.restoreToCount(listLayer)
         canvas.restore()
