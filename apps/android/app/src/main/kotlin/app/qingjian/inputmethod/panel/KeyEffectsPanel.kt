@@ -88,12 +88,12 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             )
         }
         fun addColors(rowTop: Float, label: String, colors: IntArray, selected: Int) {
-            val size = ink.dp(19f)
-            val gap = ink.dp(5f)
+            val step = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / colors.size)
+            val size = minOf(ink.dp(19f), step - ink.dp(2f))
             val startX = card.left + ink.dp(14f)
             val y = rowTop + ink.dp(52f) - offset
             colors.forEachIndexed { index, _ ->
-                val x = startX + index * (size + gap)
+                val x = startX + index * step
                 elements += AccessibilityElement(
                     "$label，第${index + 1}种${if (index == selected) "，已选中" else ""}",
                     RectF(x, y - ink.dp(3f), x + size, y + size + ink.dp(3f)),
@@ -281,9 +281,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
 
     /** 点击 11 个固定预设色，背景色保留半透明以透出主题/视频背景。 */
     private fun selectColorAt(x: Float, contentY: Float, rowTop: Float, key: String, isBackground: Boolean) {
-        val swatchWidth = ink.dp(19f)
+        val swatchStep = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / PRESET_COLORS.size)
+        val swatchWidth = minOf(ink.dp(19f), swatchStep - ink.dp(2f))
         val swatchHeight = ink.dp(12f)
-        val gap = ink.dp(5f)
         val startX = card.left + ink.dp(14f)
         val topY = rowTop + ink.dp(52f)
         val centerY = topY + swatchHeight / 2f
@@ -291,7 +291,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         val index = PRESET_COLORS.indices.minByOrNull { i ->
             kotlin.math.abs(x - (startX + i * (swatchWidth + gap) + swatchWidth / 2f))
         } ?: return
-        val centerX = startX + index * (swatchWidth + gap) + swatchWidth / 2f
+        val centerX = startX + index * swatchStep + swatchWidth / 2f
         if (kotlin.math.abs(x - centerX) > swatchWidth * 0.65f) return
         val color = PRESET_COLORS[index]
         val stored = if (isBackground) (color and 0x00FFFFFF) or 0x55000000 else color
