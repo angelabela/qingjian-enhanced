@@ -24,6 +24,31 @@ pub fn layout_candidate_extras(widths: &[f32], gap: f32) -> Vec<f32> {
     starts
 }
 
+/// Build padded rectangles for supplemental candidate slots.
+/// Each result is [left, top, right, bottom] in the same coordinate space as the strip.
+pub fn layout_candidate_extra_rects(
+    widths: &[f32], gap: f32, start_x: f32, side_padding: f32, top: f32, bottom: f32,
+) -> Vec<[f32; 4]> {
+    if !gap.is_finite() || gap < 0.0 || !start_x.is_finite() || start_x < 0.0
+        || !side_padding.is_finite() || side_padding < 0.0
+        || !top.is_finite() || !bottom.is_finite() || top < 0.0 || bottom <= top
+        || widths.iter().any(|w| !w.is_finite() || *w <= side_padding * 2.0) {
+        return Vec::new();
+    }
+    let mut x = start_x;
+    let mut rects = Vec::with_capacity(widths.len());
+    for (index, width) in widths.iter().enumerate() {
+        let left = x + side_padding;
+        let right = x + *width - side_padding;
+        if !left.is_finite() || !right.is_finite() || right <= left { return Vec::new(); }
+        rects.push([left, top, right, bottom]);
+        x += *width;
+        if index + 1 < widths.len() { x += gap; }
+        if !x.is_finite() { return Vec::new(); }
+    }
+    rects
+}
+
 /// Return the candidate whose primary hit rectangle contains x, or -1 when none does.
 /// Each row is [candidate_index, left, right]. Invalid rows are ignored.
 pub fn hit_test_candidates(rectangles: &[[f32; 3]], x: f32) -> i32 {
@@ -139,7 +164,7 @@ pub fn layout_keyboard(
 
 #[cfg(test)]
 mod tests {
-    use super::{candidate_extras_total_width, hit_test_candidates, hit_test_preedit_caret, layout_candidate_extras, layout_keyboard};
+    use super::{candidate_extras_total_width, hit_test_candidates, hit_test_preedit_caret, layout_candidate_extra_rects, layout_candidate_extras, layout_keyboard};
 
     #[test]
     fn preedit_caret_uses_nearest_edge_inside_the_preedit_row() {
@@ -164,6 +189,13 @@ mod tests {
     fn invalid_extra_candidate_geometry_is_rejected() {
         assert!(layout_candidate_extras(&[42.0, f32::NAN], 4.0).is_empty());
         assert!(layout_candidate_extras(&[42.0], -1.0).is_empty());
+    }
+
+    #[test]
+    fn supplemental_candidate_rectangles_include_padding_and_vertical_bounds() {
+        assert_eq!(layout_candidate_extra_rects(&[40.0, 50.0], 5.0, 100.0, 4.0, 8.0, 42.0), vec![[104.0, 8.0, 136.0, 42.0], [149.0, 8.0, 191.0, 42.0]]);
+        assert!(layout_candidate_extra_rects(&[8.0], 2.0, 0.0, 4.0, 8.0, 42.0).is_empty());
+        assert!(layout_candidate_extra_rects(&[40.0], -1.0, 0.0, 4.0, 8.0, 42.0).is_empty());
     }
 
     #[test]

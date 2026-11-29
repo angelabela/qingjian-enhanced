@@ -89,6 +89,23 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraO
 }
 
 
+/// Calculate padded rectangles for supplemental candidate slots.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraRects<'local>(
+    mut env: JNIEnv<'local>, _this: JObject<'local>, widths_json: JString<'local>,
+    gap: jfloat, start_x: jfloat, side_padding: jfloat, top: jfloat, bottom: jfloat,
+) -> jstring {
+    let Ok(raw) = env.get_string(&widths_json).map(String::from) else { return std::ptr::null_mut(); };
+    let Ok(widths) = serde_json::from_str::<Vec<f32>>(&raw) else { return std::ptr::null_mut(); };
+    let rects = catch_unwind(AssertUnwindSafe(|| crate::ui::layout_candidate_extra_rects(
+        &widths, gap, start_x, side_padding, top, bottom,
+    )));
+    let Ok(rects) = rects else { return std::ptr::null_mut(); };
+    if !widths.is_empty() && rects.is_empty() { return std::ptr::null_mut(); }
+    let Ok(json) = serde_json::to_string(&rects) else { return std::ptr::null_mut(); };
+    env.new_string(json).map(JString::into_raw).unwrap_or(std::ptr::null_mut())
+}
+
 /// Calculate the total width of supplemental candidate slots.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraTotalWidth<'local>(

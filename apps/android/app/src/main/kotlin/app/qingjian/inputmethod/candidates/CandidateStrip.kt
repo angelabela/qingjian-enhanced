@@ -122,6 +122,8 @@ class CandidateStrip(
             cachedExtraCandidatePositions = null
             cachedExtraWidths = null
             cachedExtraOffsets = null
+        cachedExtraRects = null
+            cachedExtraRects = null
         }
         this.preedit = preedit
         this.candidates = candidates
@@ -278,6 +280,7 @@ class CandidateStrip(
     private var cachedExtraCandidatePositions: Map<Int, Int>? = null
     private var cachedExtraWidths: List<Float>? = null
     private var cachedExtraOffsets: List<Float>? = null
+    private var cachedExtraRects: List<RectF>? = null
 
     private fun extraCandidateWidth(index: Int): Float {
         val candidate = candidates.getOrNull(index) ?: return EXTRA_MIN_WIDTH_DP * density
@@ -326,6 +329,34 @@ class CandidateStrip(
     }
 
     /** 补充候选总宽由 Rust 统一累计；JNI 异常时回退等价公式。 */
+
+    /** 补充候选矩形由 Rust 统一生成；Android 仅消费矩形绘制与命中。 */
+    private fun extraRects(): List<RectF> = cachedExtraRects ?: run {
+        val widths = extraWidths()
+        val native = runCatching {
+            val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
+            Native.candidateExtraRects(
+                json.toString(), EXTRA_GAP_DP * density,
+                (image?.width ?: 0f) + EXTRA_START_GAP_DP * density,
+                EXTRA_SIDE_PADDING_DP * density, 8f * density, barHeight - 8f * density,
+            )?.let { encoded ->
+                val rows = org.json.JSONArray(encoded)
+                List(rows.length()) { i ->
+                    val row = rows.getJSONArray(i)
+                    RectF(row.getDouble(0).toFloat(), row.getDouble(1).toFloat(), row.getDouble(2).toFloat(), row.getDouble(3).toFloat())
+                }
+            }
+        }.getOrNull()?.takeIf { it.size == widths.size && it.all { rect -> rect.width() > 0f && rect.height() > 0f } }
+        (native ?: run {
+            var left = (image?.width ?: 0f) + EXTRA_START_GAP_DP * density
+            widths.map { width ->
+                RectF(left + EXTRA_SIDE_PADDING_DP * density, 8f * density,
+                    left + width - EXTRA_SIDE_PADDING_DP * density, barHeight - 8f * density)
+                    .also { left += width + EXTRA_GAP_DP * density }
+            }
+        }).also { cachedExtraRects = it }
+    }
+
     private fun extraTotalWidth(): Float {
         val widths = extraWidths()
         val native = runCatching {
@@ -389,14 +420,7 @@ class CandidateStrip(
         val extras = extraCandidates()
         val extraIndex = cachedExtraCandidatePositions?.get(index) ?: extras.indexOf(index)
         if (extraIndex < 0) return null
-        val width = extraWidths().getOrNull(extraIndex) ?: return null
-        val left = frame.width + EXTRA_START_GAP_DP * density + extraOffsets()[extraIndex]
-        return RectF(
-            left + EXTRA_SIDE_PADDING_DP * density,
-            8f * density,
-            left + width - EXTRA_SIDE_PADDING_DP * density,
-            barHeight - 8f * density,
-        )
+        return extraRects().getOrNull(extraIndex)?.let { RectF(it) }
     }
 
     /** 首选词的整体视觉区域：同时包含词条和其下方的词性/英文释义 hit 区。 */
@@ -670,18 +694,10 @@ class CandidateStrip(
         // Kotlin 侧补充的语义标点没有 Rust 主布局格子，直接追加绘制在主候选栏。
         val extras = extraCandidates()
         val extraStart = image.width + EXTRA_START_GAP_DP * density
-        val cellWidths = extraWidths()
-        val cellOffsets = extraOffsets()
+        val rects = extraRects()
         extras.forEachIndexed { slot, index ->
-            val cellWidth = cellWidths[slot]
-            val left = extraStart + cellOffsets[slot]
-            if (left + cellWidth < scrollX || left > scrollX + contentViewWidth) return@forEachIndexed
-            val rect = RectF(
-                left + EXTRA_SIDE_PADDING_DP * density,
-                8f * density,
-                left + cellWidth - EXTRA_SIDE_PADDING_DP * density,
-                barHeight - 8f * density,
-            )
+            val rect = rects.getOrNull(slot) ?: return@forEachIndexed
+            if (rect.right < scrollX || rect.left > scrollX + contentViewWidth) return@forEachIndexed
             val candidate = candidates.getOrNull(index) ?: return@forEachIndexed
             // 没有 Rust hit 矩形的云端/补充候选也必须走同一套 Android 样式引擎，
             // 不能再用 extraText 的 markColor + 粗体直接 drawText，否则会露出黑色粗体且丢失释义。
