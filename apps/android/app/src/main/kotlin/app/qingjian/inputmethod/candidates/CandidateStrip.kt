@@ -392,12 +392,9 @@ class CandidateStrip(
                 }
                 hits.forEachIndexed { segmentIndex, hit ->
                     val segment = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
+                    // 释义绘制直接使用 Rust hit.rect，没有应用候选正文的垂直居中 shift。
                     fittedTextBounds(
-                        segment, RectF(hit.rect).apply {
-                            if (frame.candidatesTop == 0) {
-                                offset(0f, ((barHeight - frame.height) / 2).coerceAtLeast(0f))
-                            }
-                        }, glossRole,
+                        segment, RectF(hit.rect), glossRole,
                     )?.let(result::union)
                 }
             }
