@@ -238,8 +238,10 @@ mod tests {
         assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 141.999), 0);
         assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 142.0), -1);
         assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 146.0), 1);
-        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 206.0), 2);
-        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 254.0), -1);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 206.0), -1);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 210.0), 2);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 257.999), 2);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 258.0), -1);
     }
 
     #[test]
