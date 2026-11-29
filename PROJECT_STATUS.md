@@ -28,3 +28,17 @@
 - APP patch 版本递增至 `0.3.75-dev` / versionCode `30075`；版本提交：`e53f3e0af16b652f9b074646c97b6bd248172dc2`。
 - 此提交触发新一轮签名 Release 构建；之前 #871 可能因同分支后续提交被并发策略取消，以最新 run 为准。
 - 待 CI 编译/签名/产物检查与 TalkBack 真机验收。
+
+## 2026-11-29：Impeccable A 阶段继续整改与签名构建核验
+
+- 当前分支：`design/impeccable-native-audit-781`。
+- 本次审计开始时最后一份有完整 Actions 证据的源码 SHA：`df615d904920c0de065f7fc55f9b84ca07d35b0a`。
+- 已核实该 SHA 的固定签名 Release 工作流 #1132（run ID `46101907226`）与 Android 测试/Debug 工作流 #736（run ID `46101907244`）均成功；Rust/Android 测试各组 0 失败，Release 编译、apksigner v2 验证、固定证书与 Artifact 上传通过。
+- #1132 Artifact ID：`15245588989`；APK SHA-256：`4660a63a9659d6a7234da7564bec7fc9f67a67df60625799b34e03778cb6a761`；Artifact ZIP SHA-256：`35ba5e5d130da4d91ecbccabea6e2eceaa7f8980b77a9af9986a8d4cf677678a`。
+- #1132 版本：`0.3.103-dev` / versionCode `403`。签名证书 SHA-256 为 `10be9cc45f931581203433b7c1095ca9689bb643463821ef9b108314aa958b72`，与 #1049 的固定签名证书一致。
+- A 阶段新增修复：`KeyboardView.relayout()` 在替换虚拟键槽前比较旧/新 slot；若同一虚拟 ID 对应的 Key 已变化，先清除旧 TalkBack 焦点；若悬停键的 Key 或命中矩形变化，先发送 HOVER_EXIT，避免键盘模式切换/窗口重排后焦点或悬停静默落到另一按键。提交：`ccfcd034ae04b06f052cd545543501e753580e15`。
+- 候选版本号已递增为 `0.3.104-dev` / versionCode `404`，版本提交：`92e9000196ee13348e8552056a6ff40a057e82ce`。该候选尚未取得本轮 Actions 编译/测试/签名/Artifact 结果，不得视为可用版本。
+- 本次连接器可读取 workflow job、日志与 Artifact，但没有列出 push-triggered workflow runs 的接口；`fetch_commit_workflow_runs` 只返回 PR 触发的 runs。因此新提交对应的 workflow 编号/状态待从 Actions 运行列表核实，不能猜测编号。
+- 真机仍未验收：TalkBack 实际焦点与操作、1.5/2 倍字体及横屏/分屏/大屏、500 条列表帧率与内存、视频 Surface/云层纹理暂停恢复、拼音/五笔/手势/主题/面板完整回归。
+- B/C/D 尚未完成，继续按 A→B→C→D 推进；保留所有输入逻辑、视觉、主题、动效与自定义选项。
+
