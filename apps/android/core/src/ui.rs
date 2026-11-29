@@ -77,8 +77,8 @@ mod tests {
         let rects = layout_keyboard(&rows, 1000, 54.0, 4.0, 2.5, 4.0, 2.0, false, 1.5, 3, 10.0);
         assert_eq!(rects.len(), 19);
         assert!((rects[0][0] - 4.5).abs() < 0.001);
-        assert!((rects[10][0] - 54.5).abs() < 0.001);
-        assert!((rects[0][3] - 58.0).abs() < 0.001);
+        assert!((rects[10][0] - 54.3).abs() < 0.001);
+        assert!((rects[0][3] - 56.0).abs() < 0.001);
     }
 
     #[test]

@@ -1,7 +1,6 @@
 package app.qingjian.inputmethod.keyboard.layout
 
 import android.graphics.RectF
-import android.util.JsonReader
 import org.json.JSONArray
 import app.qingjian.inputmethod.core.Native
 
