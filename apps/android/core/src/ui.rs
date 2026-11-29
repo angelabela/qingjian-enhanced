@@ -1,0 +1,147 @@
+//! Android UI layout primitives implemented in Rust.
+//!
+//! The first migration slice owns keyboard key geometry only. Android continues
+//! to own View lifecycle, accessibility nodes, touch dispatch, and drawing.
+
+/// Calculate start offsets for horizontally appended candidate slots.
+/// Width measurement remains Android-owned because it depends on native font metrics.
+pub fn layout_candidate_extras(widths: &[f32], gap: f32) -> Vec<f32> {
+    if !gap.is_finite() || gap < 0.0 || widths.iter().any(|w| !w.is_finite() || *w <= 0.0) {
+        return Vec::new();
+    }
+    let mut offset = 0.0f32;
+    let mut starts = Vec::with_capacity(widths.len());
+    for (index, width) in widths.iter().enumerate() {
+        starts.push(offset);
+        offset += *width;
+        if index + 1 < widths.len() {
+            offset += gap;
+        }
+        if !offset.is_finite() {
+            return Vec::new();
+        }
+    }
+    starts
+}
+
+/// Return the candidate whose primary hit rectangle contains x, or -1 when none does.
+/// Each row is [candidate_index, left, right]. Invalid rows are ignored.
+pub fn hit_test_candidates(rectangles: &[[f32; 3]], x: f32) -> i32 {
+    if !x.is_finite() { return -1; }
+    for row in rectangles {
+        let [candidate, left, right] = *row;
+        if !candidate.is_finite() || candidate < 0.0 || candidate.fract() != 0.0
+            || candidate > i32::MAX as f32 || !left.is_finite() || !right.is_finite()
+            || left < 0.0 || right <= left {
+            continue;
+        }
+        if x >= left && x < right { return candidate as i32; }
+    }
+    -1
+}
+
+/// Calculate key rectangles in row-major order.
+///
+/// This intentionally mirrors the existing Kotlin KeyboardMetrics algorithm.
+/// The caller supplies density-scaled dimensions and row weights, so this
+/// module has no Android dependencies and can be tested on every host.
+pub fn layout_keyboard(
+    rows: &[Vec<f32>],
+    width: i32,
+    row_height: f32,
+    top_padding: f32,
+    gap_x: f32,
+    gap_y: f32,
+    edge: f32,
+    side: bool,
+    side_width: f32,
+    side_rows: usize,
+    units_per_row: f32,
+) -> Vec<[f32; 4]> {
+    if width <= 0
+        || !row_height.is_finite()
+        || row_height <= 0.0
+        || !units_per_row.is_finite()
+        || units_per_row <= 0.0
+    {
+        return Vec::new();
+    }
+    let unit = (width as f32 - edge * 2.0) / units_per_row;
+    if !unit.is_finite() || unit <= 0.0 {
+        return Vec::new();
+    }
+
+    let visible_rows = 4usize.max(rows.len());
+    let effective_row_height = row_height * 4.0 / visible_rows as f32;
+    let mut rectangles = Vec::with_capacity(rows.iter().map(Vec::len).sum());
+
+    for (row_index, keys) in rows.iter().enumerate() {
+        let total: f32 = keys.iter().copied().sum();
+        if keys.iter().any(|weight| !weight.is_finite() || *weight <= 0.0)
+            || !total.is_finite()
+        {
+            return Vec::new();
+        }
+        let row_offset = if side && row_index < side_rows {
+            side_width
+        } else {
+            (units_per_row - total) / 2.0
+        };
+        let mut x = edge + unit * row_offset;
+        let top = top_padding + row_index as f32 * effective_row_height + gap_y / 2.0;
+
+        for weight in keys {
+            let key_width = *weight * unit;
+            rectangles.push([
+                x + gap_x,
+                top,
+                x + key_width - gap_x,
+                top + effective_row_height - gap_y,
+            ]);
+            x += key_width;
+        }
+    }
+    rectangles
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hit_test_candidates, layout_candidate_extras, layout_keyboard};
+
+    #[test]
+    fn extra_candidate_offsets_share_one_gap_and_preserve_order() {
+        let offsets = layout_candidate_extras(&[42.0, 60.0, 48.0], 4.0);
+        assert_eq!(offsets, vec![0.0, 46.0, 110.0]);
+    }
+
+    #[test]
+    fn invalid_extra_candidate_geometry_is_rejected() {
+        assert!(layout_candidate_extras(&[42.0, f32::NAN], 4.0).is_empty());
+        assert!(layout_candidate_extras(&[42.0], -1.0).is_empty());
+    }
+
+    #[test]
+    fn qwerty_rows_are_centered_and_keep_existing_gaps() {
+        let rows = vec![vec![1.0; 10], vec![1.0; 9]];
+        let rects = layout_keyboard(&rows, 1000, 54.0, 4.0, 2.5, 4.0, 2.0, false, 1.5, 3, 10.0);
+        assert_eq!(rects.len(), 19);
+        assert!((rects[0][0] - 4.5).abs() < 0.001);
+        assert!((rects[10][0] - 54.3).abs() < 0.001);
+        assert!((rects[0][3] - 56.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn side_column_offsets_only_the_configured_rows() {
+        let rows = vec![vec![1.0; 3]; 4];
+        let rects = layout_keyboard(&rows, 1000, 54.0, 4.0, 2.5, 4.0, 2.0, true, 1.5, 3, 10.0);
+        let unit = (1000.0 - 4.0) / 10.0;
+        assert!((rects[0][0] - (2.0 + unit * 1.5 + 2.5)).abs() < 0.001);
+        assert!((rects[9][0] - (2.0 + unit * 3.5 + 2.5)).abs() < 0.001);
+    }
+
+    #[test]
+    fn invalid_dimensions_return_no_rectangles() {
+        assert!(layout_keyboard(&[vec![1.0]], 0, 54.0, 4.0, 2.5, 4.0, 2.0, false, 1.5, 3, 10.0).is_empty());
+        assert!(layout_keyboard(&[vec![0.0]], 1000, 54.0, 4.0, 2.5, 4.0, 2.0, false, 1.5, 3, 10.0).is_empty());
+    }
+}

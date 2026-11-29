@@ -1,0 +1,292 @@
+package app.qingjian.inputmethod.candidates
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.TextUtils
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.text.TextPaint
+import app.qingjian.inputmethod.settings.Settings
+
+/**
+ * 候选栏文字样式引擎。
+ *
+ * 五种语义角色各自持有独立配置：首选词、普通候选、拼音、释义、选中候选。
+ * Rust 只提供字符串、布局矩形和命中区域；所有文字样式由 Android Canvas 在此处绘制。
+ * 后续设置页只需生成 Config，不需要修改 Rust/JNI 或候选布局。
+ */
+class CandidateTextStyleEngine(
+    private val density: Float,
+    private val baseTextSize: Float,
+    private val defaultColor: Int,
+    private val defaultWeight: Settings.FontWeight,
+    val config: Config = Config.defaults(defaultColor, defaultWeight),
+    /** 拼音字号独立于候选字号；候选字号滑块和输入长度变化都不能改变它。 */
+    private val preeditBaseTextSize: Float = baseTextSize,
+) {
+    enum class Role { FIRST_CANDIDATE, CANDIDATE, PREEDIT, GLOSS, SELECTED, EMOJI }
+
+    data class Style(
+        val color: Int,
+        val sizeScale: Float = 1f,
+        val weight: Int = 400,
+        val typefaceFamily: String = "sans-serif",
+        val strokeColor: Int? = null,
+        val strokeWidthDp: Float = 0f,
+        val shadowColor: Int? = null,
+        val shadowRadiusDp: Float = 0f,
+        val shadowDxDp: Float = 0f,
+        val shadowDyDp: Float = 0f,
+        val alpha: Int = 255,
+    )
+
+    data class Config(
+        val firstCandidate: Style,
+        val candidate: Style,
+        val preedit: Style,
+        val gloss: Style,
+        val selected: Style,
+        val preset: Settings.TextEffectPreset = Settings.TextEffectPreset.STANDARD,
+    ) {
+        fun style(role: Role): Style = when (role) {
+            Role.FIRST_CANDIDATE -> firstCandidate
+            Role.CANDIDATE -> candidate
+            Role.PREEDIT -> preedit
+            Role.GLOSS -> gloss
+            Role.SELECTED -> selected
+            Role.EMOJI -> candidate
+        }
+
+        companion object {
+            fun defaults(color: Int, weight: Settings.FontWeight) = Config(
+                firstCandidate = Style(color, 1.08f, weight.weight),
+                candidate = Style(color, 1f, weight.weight),
+                preedit = Style(color, 0.92f, 400, typefaceFamily = "sans-serif"),
+                gloss = Style(color, 0.62f, 400),
+                selected = Style(color, 1.08f, maxOf(600, weight.weight)),
+            )
+
+            fun forPreset(color: Int, weight: Settings.FontWeight, preset: Settings.TextEffectPreset): Config {
+                val base = defaults(color, weight)
+                fun styled(style: Style): Style = when (preset) {
+                    Settings.TextEffectPreset.STANDARD -> style
+                    Settings.TextEffectPreset.BOLD_DEPTH -> style.copy(
+                        sizeScale = style.sizeScale * 1.04f, weight = maxOf(700, style.weight),
+                        shadowColor = 0x66000000, shadowRadiusDp = 1.2f, shadowDyDp = 1f,
+                    )
+                    Settings.TextEffectPreset.SOFT_GLOW -> style.copy(
+                        shadowColor = (color and 0x00FFFFFF) or (0x99 shl 24),
+                        shadowRadiusDp = 3.5f, shadowDxDp = 0f, shadowDyDp = 0f,
+                    )
+                    Settings.TextEffectPreset.NEON_OUTLINE -> style.copy(
+                        strokeColor = color, strokeWidthDp = 1.65f,
+                        shadowColor = (color and 0x00FFFFFF) or (0xCC shl 24), shadowRadiusDp = 3.2f,
+                    )
+                    Settings.TextEffectPreset.CONTRAST_OUTLINE -> style.copy(
+                        strokeColor = android.graphics.Color.WHITE,
+                        strokeWidthDp = 2.0f,
+                    )
+                    Settings.TextEffectPreset.COLOR_GRADIENT -> style
+                }
+                return Config(styled(base.firstCandidate), styled(base.candidate),
+                    // 拼音保持常规字重，不跟随候选字的粗体预设一起加粗。
+                    styled(base.preedit).copy(weight = 400, typefaceFamily = "sans-serif"),
+                    styled(base.gloss), styled(base.selected), preset)
+            }
+        }
+    }
+
+    private var adaptiveTextColor: Int? = null
+    private var transitionAlpha: Int = 255
+
+    /** 候选文字淡入透明度；不影响候选格背景与分隔线。 */
+    fun setTransitionAlpha(alpha: Int) {
+        transitionAlpha = alpha.coerceIn(0, 255)
+    }
+    private val paints = Role.entries.associateWith { role ->
+        TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { applyStyle(role, this, config.style(role)) }
+    }
+    private val clearPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.TRANSPARENT
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+    }
+
+    private fun applyStyle(role: Role, paint: TextPaint, style: Style) {
+        paint.color = style.color
+        // 绘制坐标统一使用候选格中心；测量与绘制必须共享同一对齐方式。
+        paint.textAlign = Paint.Align.CENTER
+        paint.alpha = style.alpha.coerceIn(0, 255)
+        val roleBaseSize = if (role == Role.PREEDIT) preeditBaseTextSize else baseTextSize
+        paint.textSize = roleBaseSize * style.sizeScale.coerceIn(0.5f, 2.5f)
+        paint.typeface = android.graphics.Typeface.create(style.typefaceFamily, if (style.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        paint.isFakeBoldText = style.weight >= 600
+        paint.style = Paint.Style.FILL
+        paint.clearShadowLayer()
+        style.shadowColor?.takeIf { style.shadowRadiusDp > 0f }?.let {
+            paint.setShadowLayer(style.shadowRadiusDp * density, style.shadowDxDp * density, style.shadowDyDp * density, it)
+        }
+    }
+
+    fun setAdaptiveTextColor(color: Int?) {
+        adaptiveTextColor = color
+        paints.forEach { (role, paint) -> paint.color = color ?: config.style(role).color }
+    }
+
+    fun paint(role: Role): TextPaint = paints.getValue(role)
+
+    private fun relativeLuminance(color: Int): Float {
+        fun channel(value: Int): Float {
+            val c = value / 255f
+            return if (c <= 0.04045f) c / 12.92f else Math.pow(((c + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+        }
+        return 0.2126f * channel(android.graphics.Color.red(color)) +
+            0.7152f * channel(android.graphics.Color.green(color)) +
+            0.0722f * channel(android.graphics.Color.blue(color))
+    }
+
+    /** 清除旧位图字形并按指定角色重绘；调用方需在已绘制 Rust 位图的 saveLayer 内使用。 */
+    fun drawReplacing(
+        canvas: Canvas,
+        text: String,
+        rect: RectF,
+        role: Role,
+        eraseUnderlay: Boolean = true,
+        alphaMultiplier: Int = 255,
+        maxTextWidth: Float? = null,
+    ) {
+        if (text.isEmpty() || rect.isEmpty) return
+        val paint = paint(role)
+        val x = rect.centerX()
+        val originalSize = paint.textSize
+        val originalAlpha = paint.alpha
+        paint.alpha = (originalAlpha * transitionAlpha * alphaMultiplier.coerceIn(0, 255) / 65_025).coerceIn(0, 255)
+        // 词组可能比单字宽很多：在当前候选格内等比缩小文字，避免裁掉半个字。
+        // 文字必须完整落在候选格内：同时按宽度和高度缩放，不再设置 62% 的硬下限，
+        // 否则较长词组即使缩小后仍会被 clipRect 从左右两侧裁掉。
+        val availableWidth = minOf(
+            (rect.width() - 2f * density).coerceAtLeast(1f),
+            maxTextWidth?.takeIf { it > 0f } ?: Float.MAX_VALUE,
+        )
+        val availableHeight = (rect.height() - 2f * density + if (role == Role.PREEDIT) 6f * density else 0f).coerceAtLeast(1f)
+        val measuredWidth = paint.measureText(text)
+        val isCandidateRole = role == Role.FIRST_CANDIDATE || role == Role.CANDIDATE || role == Role.SELECTED || role == Role.EMOJI
+        // 常用语/整句补全过长时保留正常字号并在候选格内省略，避免整段文字被压缩成极小字号。
+        val displayText = if (isCandidateRole && measuredWidth > availableWidth) {
+            TextUtils.ellipsize(text, paint, availableWidth, TextUtils.TruncateAt.END).toString()
+        } else text
+        val displayWidth = paint.measureText(displayText)
+        val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
+        val fitScale = if (role == Role.PREEDIT) {
+            // 拼音行使用固定字号；输入字符增加只扩展整行可用宽度，不再逐帧放大字母。
+            1f
+        } else minOf(
+            1f,
+            availableWidth / displayWidth.coerceAtLeast(1f),
+            availableHeight / measuredHeight,
+        )
+        // 不设置缩放下限：极长词组也必须完整落入候选格，不能再被硬裁切。
+        paint.textSize = originalSize * fitScale
+        val style = config.style(role)
+        // ShadowLayer 的颜色 alpha 在部分 Android GPU/硬件加速路径上不会随 Paint.alpha 同步淡出，
+        // 会先于正文露出一排模糊字形。将阴影 alpha 绑定到当前候选实际显现 alpha，
+        // 并在文字尚未进入可见阶段时关闭阴影，避免候选入场前出现黑色重影。
+        val shadowColor = style.shadowColor
+        if (shadowColor != null && style.shadowRadiusDp > 0f && paint.alpha >= 96) {
+            val shadowAlpha = (android.graphics.Color.alpha(shadowColor) * paint.alpha / 255)
+                .coerceIn(0, 255)
+            val synchronizedShadow = (shadowColor and 0x00FFFFFF) or (shadowAlpha shl 24)
+            paint.setShadowLayer(
+                style.shadowRadiusDp * density,
+                style.shadowDxDp * density,
+                style.shadowDyDp * density,
+                synchronizedShadow,
+            )
+        } else {
+            paint.clearShadowLayer()
+        }
+        val baseline = rect.centerY() - (paint.ascent() + paint.descent()) / 2f
+        canvas.save()
+        val clipRect = if (role == Role.PREEDIT) {
+            // 保持每个字母的真实边界，不向左右扩展侵入相邻字母。
+            RectF(rect.left, rect.top - 2f * density, rect.right, rect.bottom + 2f * density)
+        } else rect
+        canvas.clipRect(clipRect)
+        // 仅拼音行仍保留 Rust 字形，需要擦除后覆盖；候选词和注释已在 Rust 主题层关闭文字绘制，
+        // 不再用 CLEAR 擦背景，避免把高亮底色擦出透明洞。
+        if (eraseUnderlay) {
+            clearPaint.textSize = when (role) {
+                Role.FIRST_CANDIDATE, Role.CANDIDATE, Role.SELECTED, Role.EMOJI -> baseTextSize * 0.95f
+                // Rust strip_top 使用 annotation 字号（12dp × 1.25），约为基础候选字号的 0.75。
+                Role.PREEDIT -> baseTextSize * 1.12f
+                Role.GLOSS -> baseTextSize * 0.575f
+            }
+            clearPaint.textAlign = Paint.Align.CENTER
+            clearPaint.typeface = android.graphics.Typeface.create(
+                "sans-serif",
+                if (defaultWeight.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL,
+            )
+            clearPaint.isFakeBoldText = defaultWeight.weight >= 600
+            clearPaint.style = Paint.Style.STROKE
+            clearPaint.strokeWidth = 4f * density
+            val eraseBaseline = rect.centerY() - (clearPaint.ascent() + clearPaint.descent()) / 2f
+            canvas.drawText(text, x, eraseBaseline, clearPaint)
+            clearPaint.style = Paint.Style.FILL
+            canvas.drawText(text, x, eraseBaseline, clearPaint)
+        }
+        paint.shader = null
+        val gradientEnabled = config.preset == Settings.TextEffectPreset.COLOR_GRADIENT
+        if (gradientEnabled) {
+            paint.shader = android.graphics.LinearGradient(
+                rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(0xFF45D7FF.toInt(), 0xFF8B65FF.toInt(), 0xFFFF6FB5.toInt()),
+                null, android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        if (paint.textSize > 0f) {
+            val effectiveTextColor = adaptiveTextColor ?: style.color
+            val strokeColor = when (config.preset) {
+                Settings.TextEffectPreset.CONTRAST_OUTLINE ->
+                    if (relativeLuminance(effectiveTextColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                Settings.TextEffectPreset.NEON_OUTLINE -> {
+                    // 霓虹描边使用与正文分离的互补色，避免同色描边与字形融为一体。
+                    val hsv = FloatArray(3)
+                    android.graphics.Color.colorToHSV(effectiveTextColor, hsv)
+                    hsv[0] = (hsv[0] + 155f) % 360f
+                    hsv[1] = 0.96f
+                    hsv[2] = 1f
+                    android.graphics.Color.HSVToColor(0xFF, hsv)
+                }
+                else -> style.strokeColor
+            }
+            if (strokeColor != null) {
+                // 描边必须先画、正文后画：边缘保留独立颜色，内部仍由文字颜色完整填充。
+                val stroke = TextPaint(paint).apply {
+                    shader = null
+                    color = strokeColor
+                    this.style = Paint.Style.STROKE
+                    strokeWidth = when (config.preset) {
+                        Settings.TextEffectPreset.NEON_OUTLINE -> 2.1f * density
+                        Settings.TextEffectPreset.CONTRAST_OUTLINE -> 2.35f * density
+                        else -> style.strokeWidthDp.coerceAtLeast(0f) * density
+                    }
+                    strokeJoin = Paint.Join.ROUND
+                    strokeMiter = 2f
+                    clearShadowLayer()
+                    if (config.preset == Settings.TextEffectPreset.NEON_OUTLINE) {
+                        setShadowLayer(4.2f * density, 0f, 0f,
+                            (strokeColor and 0x00FFFFFF) or (0xDD shl 24))
+                    }
+                }
+                canvas.drawText(displayText, x, baseline, stroke)
+            }
+            canvas.drawText(displayText, x, baseline, paint)
+        } else {
+            canvas.drawText(displayText, x, baseline, paint)
+        }
+        paint.shader = null
+        paint.textSize = originalSize
+        paint.alpha = originalAlpha
+        canvas.restore()
+    }
+}
