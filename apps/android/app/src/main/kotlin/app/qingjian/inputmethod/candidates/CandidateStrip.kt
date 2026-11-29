@@ -285,32 +285,104 @@ class CandidateStrip(
         )
     }
 
-    /** 首选词的整体视觉区域：同时包含词条和其下方的词性/英文释义 hit 区。 */
+    /** 按 drawReplacing 的同一套缩放/省略规则，返回文字真实可见边界。 */
+    private fun fittedTextBounds(
+        text: String,
+        rect: RectF,
+        role: CandidateTextStyleEngine.Role,
+        maxTextWidth: Float? = null,
+    ): RectF? {
+        if (text.isEmpty() || rect.isEmpty) return null
+        val paint = textStyles.paint(role)
+        val originalSize = paint.textSize
+        val availableWidth = minOf(
+            (rect.width() - 2f * density).coerceAtLeast(1f),
+            maxTextWidth?.takeIf { it > 0f } ?: Float.MAX_VALUE,
+        )
+        val availableHeight = (rect.height() - 2f * density).coerceAtLeast(1f)
+        val isCandidateRole = role == CandidateTextStyleEngine.Role.FIRST_CANDIDATE ||
+            role == CandidateTextStyleEngine.Role.CANDIDATE ||
+            role == CandidateTextStyleEngine.Role.SELECTED ||
+            role == CandidateTextStyleEngine.Role.EMOJI
+        val measuredWidth = paint.measureText(text)
+        val display = if (isCandidateRole && measuredWidth > availableWidth) {
+            TextUtils.ellipsize(text, paint, availableWidth, TextUtils.TruncateAt.END).toString()
+        } else text
+        val displayWidth = paint.measureText(display)
+        val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
+        val fitScale = minOf(
+            1f,
+            availableWidth / displayWidth.coerceAtLeast(1f),
+            availableHeight / measuredHeight,
+        )
+        paint.textSize = originalSize * fitScale
+        val actualWidth = paint.measureText(display)
+        val actualHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
+        paint.textSize = originalSize
+        if (actualWidth <= 0f || actualHeight <= 0f) return null
+        return RectF(
+            rect.centerX() - actualWidth / 2f,
+            rect.centerY() - actualHeight / 2f,
+            rect.centerX() + actualWidth / 2f,
+            rect.centerY() + actualHeight / 2f,
+        )
+    }
+
+    /** 候选选中框覆盖实际绘制的候选字与释义；Rust hit 和 Kotlin 补充候选共用测量逻辑。 */
     fun candidateEffectRect(index: Int, maxTextWidth: Float? = null): RectF? {
         val frame = image ?: return wordRect(index)
-        val result = wordRect(index) ?: return null
-        val wordBounds = RectF(result)
-        val shift = if (frame.candidatesTop == 0) {
-            ((barHeight - frame.height) / 2).coerceAtLeast(0f)
-        } else 0f
-        val candidate = candidates.getOrNull(index)
-        // 常用语文字超过候选区 1/3 时，按实际显示（省略后）的宽度计算中文部分。
-        if (candidate != null && maxTextWidth != null && maxTextWidth > 0f) {
-            val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE
-            val paint = textStyles.paint(role)
-            val display = TextUtils.ellipsize(candidate.text, paint, maxTextWidth, TextUtils.TruncateAt.END).toString()
-            val displayWidth = (paint.measureText(display) + 12f * density)
-                .coerceAtMost(maxTextWidth + 12f * density)
-                .coerceAtMost(wordBounds.width())
-            result.set(wordBounds.centerX() - displayWidth / 2f, wordBounds.top,
-                wordBounds.centerX() + displayWidth / 2f, wordBounds.bottom)
+        val candidate = candidates.getOrNull(index) ?: return null
+        val cell = wordRect(index) ?: return null
+        val role = when {
+            frame.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
+            index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+            else -> CandidateTextStyleEngine.Role.CANDIDATE
         }
-        // Rust 的释义 hit 框通常覆盖整格；用实际英文/词性宽度收紧后再并入高亮框。
-        val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
+        val effectiveMaxWidth = maxTextWidth?.takeIf { it > 0f }?.let {
+            minOf(it, 180f * density)
+        }
+        val result = fittedTextBounds(candidate.text, cell, role, effectiveMaxWidth)
+            ?: RectF(cell)
+        val isExtra = frame.wordRect(index) == null
+
+        if (isExtra) {
+            // 补充/云候选没有 Rust hit：释义必须从 extraRects 对应的同一格计算，
+            // 并与 draw() 中 62% 正文、38% 释义的分区保持一致。
+            val extraIndex = cachedExtraCandidatePositions?.get(index)
+                ?: extraCandidates().indexOf(index)
+            val extraWidth = extraWidths().getOrNull(extraIndex)
+            if (extraIndex >= 0 && extraWidth != null) {
+                val extraLeft = frame.width + EXTRA_START_GAP_DP * density +
+                    extraOffsets()[extraIndex]
+                val fullRect = RectF(
+                    extraLeft + EXTRA_SIDE_PADDING_DP * density,
+                    8f * density,
+                    extraLeft + extraWidth - EXTRA_SIDE_PADDING_DP * density,
+                    barHeight - 8f * density,
+                )
+                candidate.senses.firstOrNull()?.let { sense ->
+                    val wordBottom = fullRect.top + fullRect.height() * 0.62f
+                    val glossRect = RectF(fullRect.left, wordBottom, fullRect.right, fullRect.bottom)
+                    val gloss = buildString {
+                        sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
+                        append(sense.text)
+                    }
+                    fittedTextBounds(
+                        gloss, glossRect, CandidateTextStyleEngine.Role.GLOSS,
+                        effectiveMaxWidth,
+                    )?.let(result::union)
+                }
+            }
+            return result
+        }
+
+        // Rust 布局的释义可能拆成词性与译文两个 hit，也可能合并成一个；
+        // 使用绘制时相同的分段规则和 hit 矩形测量，而不是把整格误当成文字宽度。
+        val glossRole = CandidateTextStyleEngine.Role.GLOSS
         frame.hits.filter { it.candidate == index && it.sense != null }
             .groupBy { it.sense!! }
             .forEach senseLoop@{ (senseIndex, hits) ->
-                val sense = candidate?.senses?.getOrNull(senseIndex) ?: return@senseLoop
+                val sense = candidate.senses.getOrNull(senseIndex) ?: return@senseLoop
                 val pos = sense.pos?.trim().orEmpty()
                 val gloss = sense.text.trim()
                 val segments = if (hits.size == 1) {
@@ -319,11 +391,14 @@ class CandidateStrip(
                     listOfNotNull(pos.takeIf { it.isNotEmpty() }?.plus(" "), gloss.takeIf { it.isNotEmpty() })
                 }
                 hits.forEachIndexed { segmentIndex, hit ->
-                    val text = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
-                    val measured = glossPaint.measureText(text).coerceAtMost(hit.rect.width())
-                    if (measured <= 0f) return@forEachIndexed
-                    result.union(RectF(hit.rect.centerX() - measured / 2f, hit.rect.top + shift,
-                        hit.rect.centerX() + measured / 2f, hit.rect.bottom + shift))
+                    val segment = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
+                    fittedTextBounds(
+                        segment, RectF(hit.rect).apply {
+                            if (frame.candidatesTop == 0) {
+                                offset(0f, ((barHeight - frame.height) / 2).coerceAtLeast(0f))
+                            }
+                        }, glossRole,
+                    )?.let(result::union)
                 }
             }
         return result
