@@ -122,7 +122,6 @@ class CandidateStrip(
             cachedExtraCandidatePositions = null
             cachedExtraWidths = null
             cachedExtraOffsets = null
-        cachedExtraRects = null
             cachedExtraRects = null
         }
         this.preedit = preedit
@@ -146,6 +145,7 @@ class CandidateStrip(
         cachedExtraCandidatePositions = null
         cachedExtraWidths = null
         cachedExtraOffsets = null
+        cachedExtraRects = null
         if (animateReveal && changed && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
             textFadeStartedAt = android.os.SystemClock.uptimeMillis()
             textFadeActive = true
@@ -253,6 +253,7 @@ class CandidateStrip(
         cachedExtraCandidatePositions = null
         cachedExtraWidths = null
         cachedExtraOffsets = null
+        cachedExtraRects = null
     }
 
     /** Transparent backgrounds are handled by the parent surface. */
