@@ -375,8 +375,10 @@ class FunctionPanel(
                 rangeMin = 0f, rangeMax = 360f, rangeCurrent = hsv[0],
                 onSetProgress = { value -> updateTextSlider(left + (right - left) * (value / 360f), 0) }, virtualId = 50011)
             val colorSwatchY = controlsTop + ink.dp(68f)
+            val swatchStep = minOf(ink.dp(22f), (right - left) / TEXT_PRESET_COLORS.size)
+            val swatchWidth = minOf(ink.dp(18f), swatchStep - ink.dp(2f))
             TEXT_PRESET_COLORS.forEachIndexed { index, color ->
-                val swatchLeft = left + index * (ink.dp(18f) + ink.dp(4f))
+                val swatchLeft = left + index * swatchStep
                 result += AccessibilityElement(
                     "字体颜色预设 #" + Integer.toHexString(color and 0x00FFFFFF) +
                         if (currentTextColor() == color) "，已选中" else "",
@@ -875,11 +877,11 @@ class FunctionPanel(
 
         // 11 种固定预设紧贴在字体颜色 RGB 色带下方。
         val swatchY = controlsTop + ink.dp(68f)
-        val swatchWidth = ink.dp(18f)
+        val swatchWidth = minOf(ink.dp(18f), (right - left) / TEXT_PRESET_COLORS.size - ink.dp(2f))
         val swatchHeight = ink.dp(12f)
-        val swatchGap = ink.dp(4f)
+        val swatchStep = minOf(ink.dp(22f), (right - left) / TEXT_PRESET_COLORS.size)
         TEXT_PRESET_COLORS.forEachIndexed { index, color ->
-            val swatchLeft = left + index * (swatchWidth + swatchGap)
+            val swatchLeft = left + index * swatchStep
             val bounds = RectF(swatchLeft, swatchY, swatchLeft + swatchWidth, swatchY + swatchHeight)
             ink.fill.color = color
             canvas.drawRoundRect(bounds, ink.dp(3f), ink.dp(3f), ink.fill)
@@ -1388,9 +1390,8 @@ class FunctionPanel(
                 }
                 val swatchY = controlsTop + ink.dp(68f)
                 if (contentY in (swatchY - ink.dp(3f))..(swatchY + ink.dp(17f))) {
-                    val swatchWidth = ink.dp(18f)
-                    val swatchGap = ink.dp(4f)
-                    val index = ((x - (card.left + ink.dp(14f))) / (swatchWidth + swatchGap)).toInt()
+                    val swatchStep = minOf(ink.dp(22f), (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size)
+                    val index = ((x - (card.left + ink.dp(14f))) / swatchStep.coerceAtLeast(1f)).toInt()
                     if (index in TEXT_PRESET_COLORS.indices) {
                         setTextInt(textColorKey(), TEXT_PRESET_COLORS[index])
                         invalidate()
