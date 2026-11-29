@@ -105,6 +105,22 @@ class StripImage(
                 }
             }
             require(wordRects.keys == candidateIndices.toSet()) { "Word rectangles do not match candidate indices" }
+            wordRects.forEach { (candidate, rect) ->
+                val primary = parsedHits.firstOrNull { it.candidate == candidate && it.sense == null }
+                    ?: error("Word rectangle has no primary hit rectangle")
+                val firstSenseTop = parsedHits.asSequence()
+                    .filter { it.candidate == candidate && it.sense != null }
+                    .minOfOrNull { it.rect.top } ?: primary.rect.bottom
+                val expectedBottom = minOf(primary.rect.bottom, firstSenseTop)
+                require(kotlin.math.abs(rect.left - primary.rect.left) <= 0.01f &&
+                    kotlin.math.abs(rect.top - primary.rect.top) <= 0.01f &&
+                    kotlin.math.abs(rect.right - primary.rect.right) <= 0.01f &&
+                    kotlin.math.abs(rect.bottom - expectedBottom) <= 0.01f) {
+                    "Word rectangle does not match hit geometry for candidate $candidate"
+                }
+            }
+            val emojiIndices = List(emoji.length()) { emoji.getInt(it) }
+            require(emojiIndices.all { it in candidateTexts.indices }) { "Emoji index exceeds candidate text snapshot" }
             val preeditEdges = List(edges.length()) { edges.getDouble(it).toFloat() }
             require(preeditEdges.all { it.isFinite() && it >= 0f && it <= width + 1f } &&
                 preeditEdges.zipWithNext().all { (left, right) -> right >= left }) {
@@ -124,7 +140,7 @@ class StripImage(
                 preedit = meta.getString("preedit"),
                 hits = parsedHits,
                 wordRects = wordRects,
-                emoji = List(emoji.length(), emoji::getInt).toSet(),
+                emoji = emojiIndices.toSet(),
                 preeditEdges = preeditEdges,
                 preeditTop = preeditTop,
                 preeditBottom = preeditBottom,
