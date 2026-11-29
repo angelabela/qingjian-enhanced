@@ -548,6 +548,45 @@ class CandidateStrip(
             paint.textSize = originalSize
             result.set(wordGlyphBounds)
 
+            if (frame.wordRect(index) == null) {
+                // 云端/补充候选没有 Rust sense hit；必须从 extraRects 的同一格
+                // 复现 draw() 的 62% 正文 + 38% 释义布局，不能只高亮正文。
+                val extraSlot = cachedExtraCandidatePositions?.get(index)
+                    ?: extraCandidates().indexOf(index)
+                val fullRect = extraRects().getOrNull(extraSlot)
+                val sense = candidate.senses.firstOrNull()
+                if (extraSlot >= 0 && fullRect != null && sense != null) {
+                    val wordBottom = fullRect.top + fullRect.height() * 0.62f
+                    val glossRect = RectF(fullRect.left, wordBottom, fullRect.right, fullRect.bottom)
+                    val gloss = buildString {
+                        sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
+                        append(sense.text)
+                    }
+                    val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
+                    val originalGlossSize = glossPaint.textSize
+                    val widthLimit = minOf(
+                        (glossRect.width() - 2f * density).coerceAtLeast(1f),
+                        maxTextWidth?.takeIf { it > 0f } ?: Float.MAX_VALUE,
+                    )
+                    val heightLimit = (glossRect.height() - 2f * density).coerceAtLeast(1f)
+                    val textWidth = glossPaint.measureText(gloss).coerceAtLeast(1f)
+                    val textHeight = (glossPaint.descent() - glossPaint.ascent()).coerceAtLeast(1f)
+                    val glossScale = minOf(1f, widthLimit / textWidth, heightLimit / textHeight)
+                    glossPaint.textSize = originalGlossSize * glossScale
+                    val actualWidth = glossPaint.measureText(gloss)
+                    val actualHeight = (glossPaint.descent() - glossPaint.ascent()).coerceAtMost(heightLimit)
+                    val pad = 2f * density
+                    result.union(RectF(
+                        glossRect.centerX() - actualWidth / 2f - pad,
+                        glossRect.centerY() - actualHeight / 2f - pad,
+                        glossRect.centerX() + actualWidth / 2f + pad,
+                        glossRect.centerY() + actualHeight / 2f + pad,
+                    ))
+                    glossPaint.textSize = originalGlossSize
+                }
+                return result
+            }
+
             // 释义的 hit 矩形就是 Canvas 实际绘制的布局来源。复用同一套分段规则、
             // 垂直避让和字号缩放，计算释义字形边界，再与候选字形做 union。
             val senseHits = frame.hits.filter { it.candidate == index && it.sense != null }
