@@ -39,20 +39,10 @@ fn displayable_candidate(candidate: &FrameCandidate) -> bool {
     while digits < bytes.len() && bytes[digits].is_ascii_digit() {
         digits += 1;
     }
-    if digits > 0
+    !(digits > 0
         && digits < bytes.len()
         && bytes[digits] == b':'
-        && bytes.get(digits + 1).is_some_and(|byte| byte.is_ascii_alphabetic())
-    {
-        return false;
-    }
-
-    // 残缺编码串（如 "nihzi:"、"jbus..."、"aaa1:"）不是可上屏词条。
-    let has_ascii_letter = bytes.iter().any(u8::is_ascii_alphabetic);
-    let has_ascii_digit = bytes.iter().any(u8::is_ascii_digit);
-    let has_separator = bytes.iter().any(|byte| matches!(*byte, b':' | b'.' | b'_' | b'-'));
-    let trailing_fragment = text.ends_with(':') || text.ends_with("...") || text.ends_with('…');
-    !(has_ascii_letter && ((has_ascii_digit && has_separator) || trailing_fragment))
+        && bytes.get(digits + 1).is_some_and(|byte| byte.is_ascii_alphabetic()))
 }
 
 fn visible_indices(candidates: &[FrameCandidate]) -> Vec<usize> {

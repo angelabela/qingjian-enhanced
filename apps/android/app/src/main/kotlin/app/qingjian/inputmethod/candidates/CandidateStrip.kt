@@ -70,6 +70,13 @@ class CandidateStrip(
 
     val isEmpty: Boolean get() = preedit.isEmpty() && candidates.isEmpty()
 
+    /** 首个可显示候选的原始下标；布局过滤后不能默认选原始下标 0。 */
+    val firstDisplayableCandidateIndex: Int
+        get() = candidates.indices.firstOrNull { isDisplayableCandidate(candidates[it]) } ?: -1
+
+    val hasDisplayableLocalCandidate: Boolean
+        get() = candidates.indices.any { !candidates[it].cloud && isDisplayableCandidate(candidates[it]) }
+
     /** 主题底色；还没画过为透明。 */
     val background: Int get() = image?.background ?: 0
 

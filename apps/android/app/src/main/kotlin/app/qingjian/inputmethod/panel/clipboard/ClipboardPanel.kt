@@ -865,18 +865,16 @@ class ClipboardPanel(
             drawCard(canvas, i, top, bottom)
             canvas.restoreToCount(save)
         }
-        // 常用语列表首尾卡片必须完整显示；剪贴板页仍保留滚动边缘淡出效果。
-        if (!showingPhrases) {
-            val fadeHeight = minOf(ink.dp(58f), list.height() * 0.22f).coerceAtLeast(1f)
-            itemFadeMaskPaint.maskFilter = null
-            itemFadeMaskPaint.shader = LinearGradient(0f, list.top, 0f, list.top + fadeHeight,
-                intArrayOf(Color.TRANSPARENT, Color.WHITE), null, Shader.TileMode.CLAMP)
-            canvas.drawRect(list.left, list.top, list.right, list.top + fadeHeight, itemFadeMaskPaint)
-            itemFadeMaskPaint.shader = LinearGradient(0f, list.bottom - fadeHeight, 0f, list.bottom,
-                intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            canvas.drawRect(list.left, list.bottom - fadeHeight, list.right, list.bottom, itemFadeMaskPaint)
-            itemFadeMaskPaint.shader = null
-        }
+        // 常用语与剪贴板共用连续图层的首尾渐隐，保留柔和过渡且不逐卡片产生遮罩接缝。
+        val fadeHeight = minOf(ink.dp(58f), list.height() * 0.22f).coerceAtLeast(1f)
+        itemFadeMaskPaint.maskFilter = null
+        itemFadeMaskPaint.shader = LinearGradient(0f, list.top, 0f, list.top + fadeHeight,
+            intArrayOf(Color.TRANSPARENT, Color.WHITE), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(list.left, list.top, list.right, list.top + fadeHeight, itemFadeMaskPaint)
+        itemFadeMaskPaint.shader = LinearGradient(0f, list.bottom - fadeHeight, 0f, list.bottom,
+            intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(list.left, list.bottom - fadeHeight, list.right, list.bottom, itemFadeMaskPaint)
+        itemFadeMaskPaint.shader = null
         canvas.restoreToCount(listLayer)
         canvas.restore()
         if (showingPhrases) {

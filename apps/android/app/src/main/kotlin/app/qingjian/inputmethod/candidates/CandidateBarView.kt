@@ -106,7 +106,7 @@ class CandidateBarView(
             info.isFocusable = true
             info.isClickable = true
             info.isSelected = virtualViewId == gestureSelectionIndex ||
-                virtualViewId == popupIndex || (gestureSelectionIndex < 0 && popupIndex < 0 && virtualViewId == 0)
+                virtualViewId == popupIndex || (gestureSelectionIndex < 0 && popupIndex < 0 && virtualViewId == strip.firstDisplayableCandidateIndex)
             info.isAccessibilityFocused = accessibilityFocusedCandidate == virtualViewId
             info.setBoundsInParent(bounds)
             val screenBounds = Rect(bounds)
@@ -375,7 +375,7 @@ class CandidateBarView(
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
 
-    private val expandable: Boolean get() = strip.candidates.any { !it.cloud }
+    private val expandable: Boolean get() = strip.hasDisplayableLocalCandidate
 
     /** 动态背景切换时统一设置候选文字颜色；传 null 会恢复主题/候选样式自身的颜色。 */
     fun setAdaptiveTextColor(color: Int?) {
@@ -443,7 +443,7 @@ class CandidateBarView(
         get() = when {
             gestureSelectionIndex in strip.candidates.indices -> gestureSelectionIndex
             popupIndex in strip.candidates.indices -> popupIndex
-            else -> 0
+            else -> strip.firstDisplayableCandidateIndex
         }
 
     /** 气泡里「删除」那一项的下标；这个候选删不了时为 -1。 */
@@ -679,7 +679,7 @@ class CandidateBarView(
             val activeHighlightIndex = when {
                 gestureSelectionIndex in strip.candidates.indices -> gestureSelectionIndex
                 popupIndex in strip.candidates.indices -> popupIndex
-                else -> 0
+                else -> strip.firstDisplayableCandidateIndex
             }
             val idleElapsed = if (idleFadeStartedAt == 0L) 0L else
                 android.os.SystemClock.uptimeMillis() - idleFadeStartedAt
