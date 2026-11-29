@@ -325,9 +325,14 @@ class CandidateStrip(
         }).also { cachedExtraOffsets = it }
     }
 
+    /** 补充候选总宽由 Rust 统一累计；JNI 异常时回退等价公式。 */
     private fun extraTotalWidth(): Float {
         val widths = extraWidths()
-        return widths.sum() + (widths.size - 1).coerceAtLeast(0) * EXTRA_GAP_DP * density
+        val native = runCatching {
+            val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
+            Native.candidateExtraTotalWidth(json.toString(), EXTRA_GAP_DP * density)
+        }.getOrNull()?.takeIf { it.isFinite() && it >= 0f }
+        return native ?: (widths.sum() + (widths.size - 1).coerceAtLeast(0) * EXTRA_GAP_DP * density)
     }
 
     private fun extraCandidates(): List<Int> {

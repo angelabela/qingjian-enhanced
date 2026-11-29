@@ -63,6 +63,16 @@ pub fn hit_test_preedit_caret(
         .unwrap_or(-1)
 }
 
+/// Calculate the total horizontal extent of supplemental candidate slots.
+pub fn candidate_extras_total_width(widths: &[f32], gap: f32) -> Option<f32> {
+    if !gap.is_finite() || gap < 0.0 || widths.iter().any(|w| !w.is_finite() || *w <= 0.0) {
+        return None;
+    }
+    if widths.is_empty() { return Some(0.0); }
+    let total = widths.iter().sum::<f32>() + (widths.len() - 1) as f32 * gap;
+    total.is_finite().then_some(total)
+}
+
 /// Calculate key rectangles in row-major order.
 ///
 /// This intentionally mirrors the existing Kotlin KeyboardMetrics algorithm.
@@ -129,7 +139,7 @@ pub fn layout_keyboard(
 
 #[cfg(test)]
 mod tests {
-    use super::{hit_test_candidates, hit_test_preedit_caret, layout_candidate_extras, layout_keyboard};
+    use super::{candidate_extras_total_width, hit_test_candidates, hit_test_preedit_caret, layout_candidate_extras, layout_keyboard};
 
     #[test]
     fn preedit_caret_uses_nearest_edge_inside_the_preedit_row() {
@@ -154,6 +164,14 @@ mod tests {
     fn invalid_extra_candidate_geometry_is_rejected() {
         assert!(layout_candidate_extras(&[42.0, f32::NAN], 4.0).is_empty());
         assert!(layout_candidate_extras(&[42.0], -1.0).is_empty());
+    }
+
+    #[test]
+    fn supplemental_candidate_total_width_matches_slot_geometry() {
+        assert_eq!(candidate_extras_total_width(&[42.0, 60.0, 48.0], 4.0), Some(158.0));
+        assert_eq!(candidate_extras_total_width(&[], 4.0), Some(0.0));
+        assert_eq!(candidate_extras_total_width(&[42.0, f32::NAN], 4.0), None);
+        assert_eq!(candidate_extras_total_width(&[42.0], -1.0), None);
     }
 
     #[test]

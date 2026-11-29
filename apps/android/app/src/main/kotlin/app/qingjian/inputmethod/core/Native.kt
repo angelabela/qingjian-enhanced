@@ -12,6 +12,9 @@ internal object Native {
     /** Rust 计算补充候选横向起点；文字宽度仍由 Android 字体度量提供。 */
     external fun candidateExtraOffsets(widthsJson: String, gap: Float): String?
 
+    /** Rust 计算补充候选总宽；负数表示布局参数无效。 */
+    external fun candidateExtraTotalWidth(widthsJson: String, gap: Float): Float
+
     /** Rust 对候选主命中矩形做点选测试；-1 表示未命中，-2 表示 JNI 输入异常。 */
     external fun candidateHitTest(rectanglesJson: String, x: Float): Int
 
