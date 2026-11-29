@@ -370,7 +370,7 @@ class CandidateStrip(
                     fittedTextBounds(
                         gloss, glossRect, CandidateTextStyleEngine.Role.GLOSS,
                         effectiveMaxWidth,
-                    )?.let(result::union)
+                    )?.let { result.union(it) }
                 }
             }
             return result
@@ -395,7 +395,7 @@ class CandidateStrip(
                     // 释义绘制直接使用 Rust hit.rect，没有应用候选正文的垂直居中 shift。
                     fittedTextBounds(
                         segment, RectF(hit.rect), glossRole,
-                    )?.let(result::union)
+                    )?.let { result.union(it) }
                 }
             }
         return result
