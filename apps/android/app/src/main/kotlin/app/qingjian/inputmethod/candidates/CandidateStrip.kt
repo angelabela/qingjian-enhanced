@@ -634,7 +634,9 @@ class CandidateStrip(
                 textStyles.drawReplacing(
                     canvas, preedit, RectF(displayLeft, topY, displayRight, bottomY),
                     CandidateTextStyleEngine.Role.PREEDIT,
-                    eraseUnderlay = false,
+                    // Rust 预编辑行仍可能带有上一帧字形；先擦除旧字形，再绘制当前拼音，
+                    // 避免输入长度变化时首字符/尾字符与旧字形叠加或被残影干扰。
+                    eraseUnderlay = true,
                 )
             }
         }
