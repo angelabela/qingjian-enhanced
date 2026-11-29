@@ -279,7 +279,7 @@ mod tests {
     fn supplemental_candidate_snapshot_keeps_offsets_rectangles_and_total_in_sync() {
         let layout = layout_candidate_extra_snapshot(&[42.0, 60.0], 4.0, 100.0, 4.0, 8.0, 40.0).unwrap();
         assert_eq!(layout.offsets, vec![0.0, 46.0]);
-        assert_eq!(layout.rects, vec![[104.0, 8.0, 138.0, 40.0], [150.0, 8.0, 206.0, 40.0]]);
+        assert_eq!(layout.rects, vec![[104.0, 8.0, 138.0, 40.0], [150.0, 8.0, 202.0, 40.0]]);
         assert_eq!(layout.total_width, 106.0);
     }
 
