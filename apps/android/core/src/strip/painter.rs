@@ -3,6 +3,7 @@
 use qingjian_render::{FontLibrary, Frame as RenderFrame, Layout, Mode, Renderer, TextSizes, Theme};
 
 use super::{StripHit, StripMeta, has_emoji, preedit, rows, visible_indices};
+use super::meta::word_rects;
 use crate::appearance;
 use crate::error::AndroidError;
 use crate::frame::Frame;
@@ -185,6 +186,7 @@ impl StripPainter {
                 candidate_texts: self.candidate_texts.clone(),
                 preedit: self.preedit_text.clone(),
                 hits: Vec::new(),
+                word_rects: Vec::new(),
                 preedit_edges: Vec::new(),
                 preedit_top: 0.0,
                 preedit_bottom: 0.0,
@@ -232,6 +234,7 @@ impl StripPainter {
                 candidate_texts: self.candidate_texts.clone(),
                 preedit: self.preedit_text.clone(),
                 hits: Vec::new(),
+                word_rects: Vec::new(),
                 preedit_edges: Vec::new(),
                 preedit_top: 0.0,
                 preedit_bottom: 0.0,
@@ -239,6 +242,16 @@ impl StripPainter {
             });
         }
         let background = theme.variable("surface").map_or(0, appearance::argb);
+        let hits: Vec<StripHit> = snapshot.hits.iter()
+            .filter_map(|region| StripHit::new(region, (0, 0)))
+            .filter_map(|mut hit| {
+                let original = *self.candidate_indices.get(hit.candidate)?;
+                if !hit.x.is_finite() || !hit.y.is_finite() || !hit.width.is_finite() || !hit.height.is_finite()
+                    || hit.width <= 0.0 || hit.height <= 0.0 { return None; }
+                hit.candidate = original;
+                Some(hit)
+            }).collect();
+        let word_rects = word_rects(&self.candidate_indices, &hits);
         let meta = StripMeta {
             frame_id: self.frame_id,
             width,
@@ -248,27 +261,8 @@ impl StripPainter {
             candidate_indices: self.candidate_indices.clone(),
                 candidate_texts: self.candidate_texts.clone(),
             preedit: self.preedit_text.clone(),
-            hits: snapshot
-                .hits
-                .iter()
-                .filter_map(|region| StripHit::new(region, (0, 0)))
-                .filter_map(|mut hit| {
-                    // Renderer 使用过滤后连续的显示下标；越界下标或无效矩形违反布局协议，
-                    // 必须丢弃，绝不能把显示下标误当成原始候选下标传给 Android。
-                    let original = *self.candidate_indices.get(hit.candidate)?;
-                    if !hit.x.is_finite()
-                        || !hit.y.is_finite()
-                        || !hit.width.is_finite()
-                        || !hit.height.is_finite()
-                        || hit.width <= 0.0
-                        || hit.height <= 0.0
-                    {
-                        return None;
-                    }
-                    hit.candidate = original;
-                    Some(hit)
-                })
-                .collect(),
+            hits,
+            word_rects,
             preedit_edges: snapshot.preedit.as_ref().map_or_else(Vec::new, |hit| hit.edges.clone()),
             preedit_top: snapshot.preedit.as_ref().map_or(0.0, |hit| hit.y),
             preedit_bottom: snapshot.preedit.as_ref().map_or(0.0, |hit| hit.y + hit.height),

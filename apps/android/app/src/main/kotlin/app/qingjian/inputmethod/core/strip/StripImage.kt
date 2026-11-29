@@ -9,7 +9,7 @@ import org.json.JSONObject
 /** Rust layout snapshot: geometry and hit regions only; glyphs are drawn by Android Canvas. */
 class StripImage(
     val frameId: Long, val width: Int, val height: Int, val candidatesTop: Int,
-    val background: Int, val candidateIndices: List<Int>, val candidateTexts: List<String>, val preedit: String, val hits: List<StripHit>, val emoji: Set<Int>,
+    val background: Int, val candidateIndices: List<Int>, val candidateTexts: List<String>, val preedit: String, val hits: List<StripHit>, val wordRects: Map<Int, RectF>, val emoji: Set<Int>,
     val preeditEdges: List<Float>, val preeditTop: Float, val preeditBottom: Float,
 ) {
     fun caretAt(x: Float, y: Float): Int {
@@ -35,15 +35,14 @@ class StripImage(
     }
     fun wordRect(index: Int): RectF? {
         if (index !in candidateIndices) return null
-        val cell = hits.firstOrNull { it.candidate == index && it.sense == null }?.rect ?: return null
-        val noteTop = hits.filter { it.candidate == index && it.sense != null }.minOfOrNull { it.rect.top }
-        return RectF(cell.left, cell.top, cell.right, noteTop ?: cell.bottom)
+        return wordRects[index]
     }
     companion object {
         fun parse(meta: JSONObject): StripImage {
             val hits = meta.getJSONArray("hits")
             val candidateIndicesJson = meta.getJSONArray("candidate_indices")
             val emoji = meta.getJSONArray("emoji")
+            val wordRectsJson = meta.getJSONArray("word_rects")
             val candidateTextsJson = meta.getJSONArray("candidate_texts")
             val edges = meta.optJSONArray("preedit_edges") ?: JSONArray()
             val width = meta.getInt("width")
@@ -69,6 +68,24 @@ class StripImage(
             require(candidateIndices.all { index -> parsedHits.any { it.candidate == index && it.sense == null } }) {
                 "Missing primary hit rectangle for candidate"
             }
+            val wordRects = buildMap {
+                repeat(wordRectsJson.length()) { i ->
+                    val rect = wordRectsJson.getJSONObject(i)
+                    val candidate = rect.getInt("candidate")
+                    val x = rect.getDouble("x").toFloat()
+                    val y = rect.getDouble("y").toFloat()
+                    val w = rect.getDouble("width").toFloat()
+                    val h = rect.getDouble("height").toFloat()
+                    require(candidate in candidateIndices && !containsKey(candidate) &&
+                        x.isFinite() && y.isFinite() && w.isFinite() && h.isFinite() &&
+                        x >= 0f && y >= 0f && w > 0f && h > 0f &&
+                        x + w <= width + 1f && y + h <= height + 1f) {
+                        "Invalid strip word rectangle at index $i"
+                    }
+                    put(candidate, RectF(x, y, x + w, y + h))
+                }
+            }
+            require(wordRects.keys == candidateIndices.toSet()) { "Word rectangles do not match candidate indices" }
             return StripImage(
                 frameId = meta.getLong("frame_id"), width = width, height = height,
                 candidatesTop = meta.getInt("candidates_top"), background = meta.getLong("background").toInt(),
@@ -76,6 +93,7 @@ class StripImage(
                 candidateTexts = List(candidateTextsJson.length()) { candidateTextsJson.getString(it) },
                 preedit = meta.getString("preedit"),
                 hits = parsedHits,
+                wordRects = wordRects,
                 emoji = List(emoji.length(), emoji::getInt).toSet(),
                 preeditEdges = List(edges.length()) { edges.getDouble(it).toFloat() },
                 preeditTop = meta.optDouble("preedit_top").toFloat(),
