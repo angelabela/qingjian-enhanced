@@ -418,6 +418,17 @@ class CandidateStrip(
             if (frame.candidatesTop == 0) {
                 rect.offset(0f, ((barHeight - frame.height) / 2).coerceAtLeast(0f))
             }
+            // 释义 hit 区偶尔紧贴候选 hit 区，按两者 y 坐标相减会得到不足一行字的 wordRect。
+            // drawReplacing 会按这个过矮矩形缩小候选正文，而释义仍正常显示。
+            // 正文至少保留主题候选字号的一整行；释义仍独立命中和绘制，不再反向压缩正文。
+            val candidate = candidates.getOrNull(index)
+            if (candidate != null) {
+                val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                    else CandidateTextStyleEngine.Role.CANDIDATE
+                val metrics = textStyles.paint(role).fontMetrics
+                val minWordHeight = (metrics.descent - metrics.ascent + 2f * density).coerceAtLeast(1f)
+                if (rect.height() < minWordHeight) rect.bottom = rect.top + minWordHeight
+            }
             return rect
         }
         // 超出 Rust 布局宽度的补充候选由 Android 绘制；同样提供稳定的命中/无障碍区域。
@@ -649,8 +660,12 @@ class CandidateStrip(
                     val segment = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
                     val glossRect = RectF(hit.rect).apply {
                         if (image.candidatesTop == 0) offset(0f, shift)
-                        // 与候选字行轻微靠拢；同一矩形也供选中特效计算，保持绘制与高亮一致。
-                        offset(0f, -2.5f * density)
+                        // 释义保持独立一行；若 hit 区与候选正文重叠，则向下移到正文行之后。
+                        val wordBottom = this@CandidateStrip.wordRect(candidateIndex)?.bottom ?: top
+                        top = maxOf(top - 2.5f * density, wordBottom + density)
+                        if (bottom <= top) {
+                            bottom = top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
+                        }
                     }
                     val revealSave = canvas.save()
                     applyCandidateReveal(canvas, candidateIndex, glossRect)
