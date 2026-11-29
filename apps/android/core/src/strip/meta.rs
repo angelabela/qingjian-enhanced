@@ -72,6 +72,7 @@ impl StripMeta {
     /// Validate the complete Rust-owned layout snapshot before it crosses JNI.
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.width == 0 || self.height == 0 { return Err("non-empty strip must have positive dimensions"); }
+        if self.candidates_top > self.height { return Err("candidate row starts outside strip height"); }
         if self.candidate_indices.iter().any(|&i| i >= self.candidate_texts.len()) { return Err("candidate index exceeds text snapshot"); }
         let mut indices = self.candidate_indices.clone();
         indices.sort_unstable(); indices.dedup();
@@ -115,6 +116,9 @@ impl StripMeta {
             }
         }
         if self.preedit_edges.iter().any(|x| !x.is_finite() || *x < 0.0 || *x > self.width as f32 + 1.0) { return Err("preedit edge is outside layout"); }
+        if self.preedit_edges.windows(2).any(|pair| pair[1] < pair[0]) {
+            return Err("preedit edges are not ordered from left to right");
+        }
         if !self.preedit_top.is_finite() || !self.preedit_bottom.is_finite() || self.preedit_top < 0.0
             || self.preedit_bottom < self.preedit_top || self.preedit_bottom > self.height as f32 + 1.0 {
             return Err("preedit bounds are invalid");
@@ -187,5 +191,13 @@ mod validation_tests {
     #[test] fn duplicate_candidate_indices_are_rejected() {
         let mut meta = snapshot(); meta.candidate_indices = vec![0, 0];
         assert_eq!(meta.validate(), Err("duplicate candidate index"));
+    }
+    #[test] fn candidate_row_must_start_inside_the_strip() {
+        let mut meta = snapshot(); meta.candidates_top = meta.height + 1;
+        assert_eq!(meta.validate(), Err("candidate row starts outside strip height"));
+    }
+    #[test] fn preedit_edges_must_be_ordered_left_to_right() {
+        let mut meta = snapshot(); meta.preedit_edges = vec![0.0, 16.0, 8.0];
+        assert_eq!(meta.validate(), Err("preedit edges are not ordered from left to right"));
     }
 }
