@@ -74,39 +74,10 @@ impl StripMeta {
         if self.width == 0 || self.height == 0 { return Err("non-empty strip must have positive dimensions"); }
         if self.candidate_indices.iter().any(|&i| i >= self.candidate_texts.len()) { return Err("candidate index exceeds text snapshot"); }
         let mut indices = self.candidate_indices.clone();
-        indices.sort_unstable();
-        indices.dedup();
+        indices.sort_unstable(); indices.dedup();
         if indices.len() != self.candidate_indices.len() { return Err("duplicate candidate index"); }
-        if self.word_rects.len() != self.candidate_indices.len() {
-            return Err("word rectangle count does not match visible candidates");
-        }
-        let mut word_indices = self.word_rects.iter().map(|rect| rect.candidate).collect::<Vec<_>>();
-        word_indices.sort_unstable();
-        let mut expected_indices = self.candidate_indices.clone();
-        expected_indices.sort_unstable();
-        if word_indices != expected_indices {
-            return Err("word rectangles do not match visible candidates");
-        }
-        for rect in &self.word_rects {
-            if !rect.x.is_finite() || !rect.y.is_finite() || !rect.width.is_finite() || !rect.height.is_finite()
-                || rect.x < 0.0 || rect.y < 0.0 || rect.width <= 0.0 || rect.height <= 0.0
-                || rect.x + rect.width > self.width as f32 + 1.0
-                || rect.y + rect.height > self.height as f32 + 1.0 {
-                return Err("word rectangle is invalid or outside layout");
-            }
-            let Some(primary) = self.hits.iter().find(|hit| hit.candidate == rect.candidate && hit.sense.is_none()) else {
-                return Err("word rectangle has no matching primary hit rectangle");
-            };
-            let expected_bottom = self.hits.iter()
-                .filter(|hit| hit.candidate == rect.candidate && hit.sense.is_some())
-                .map(|hit| hit.y)
-                .fold(primary.y + primary.height, f32::min);
-            let same = |a: f32, b: f32| (a - b).abs() <= 0.01;
-            if !same(rect.x, primary.x) || !same(rect.y, primary.y)
-                || !same(rect.width, primary.width) || !same(rect.height, expected_bottom - primary.y) {
-                return Err("word rectangle does not match its hit geometry");
-            }
-        }
+
+        // Check source hit geometry first to preserve precise diagnostics for malformed snapshots.
         for hit in &self.hits {
             if !self.candidate_indices.contains(&hit.candidate) { return Err("hit references candidate outside layout"); }
             if !hit.x.is_finite() || !hit.y.is_finite() || !hit.width.is_finite() || !hit.height.is_finite()
@@ -120,9 +91,30 @@ impl StripMeta {
                 return Err("visible candidate has no primary hit rectangle");
             }
         }
-        if self.preedit_edges.iter().any(|x| !x.is_finite() || *x < 0.0 || *x > self.width as f32 + 1.0) {
-            return Err("preedit edge is outside layout");
+
+        if self.word_rects.len() != self.candidate_indices.len() { return Err("word rectangle count does not match visible candidates"); }
+        let mut word_indices = self.word_rects.iter().map(|rect| rect.candidate).collect::<Vec<_>>();
+        word_indices.sort_unstable();
+        let mut expected_indices = self.candidate_indices.clone(); expected_indices.sort_unstable();
+        if word_indices != expected_indices { return Err("word rectangles do not match visible candidates"); }
+        for rect in &self.word_rects {
+            if !rect.x.is_finite() || !rect.y.is_finite() || !rect.width.is_finite() || !rect.height.is_finite()
+                || rect.x < 0.0 || rect.y < 0.0 || rect.width <= 0.0 || rect.height <= 0.0
+                || rect.x + rect.width > self.width as f32 + 1.0 || rect.y + rect.height > self.height as f32 + 1.0 {
+                return Err("word rectangle is invalid or outside layout");
+            }
+            let Some(primary) = self.hits.iter().find(|hit| hit.candidate == rect.candidate && hit.sense.is_none()) else {
+                return Err("word rectangle has no matching primary hit rectangle");
+            };
+            let expected_bottom = self.hits.iter().filter(|hit| hit.candidate == rect.candidate && hit.sense.is_some())
+                .map(|hit| hit.y).fold(primary.y + primary.height, f32::min);
+            let same = |a: f32, b: f32| (a - b).abs() <= 0.01;
+            if !same(rect.x, primary.x) || !same(rect.y, primary.y) || !same(rect.width, primary.width)
+                || !same(rect.height, expected_bottom - primary.y) {
+                return Err("word rectangle does not match its hit geometry");
+            }
         }
+        if self.preedit_edges.iter().any(|x| !x.is_finite() || *x < 0.0 || *x > self.width as f32 + 1.0) { return Err("preedit edge is outside layout"); }
         if !self.preedit_top.is_finite() || !self.preedit_bottom.is_finite() || self.preedit_top < 0.0
             || self.preedit_bottom < self.preedit_top || self.preedit_bottom > self.height as f32 + 1.0 {
             return Err("preedit bounds are invalid");
