@@ -472,8 +472,25 @@ class CandidateStrip(
             paint.textSize = originalSize
             return result
         }
-        val wordBounds = RectF(result)
         val candidate = candidates.getOrNull(index)
+        // 正文实际绘制使用 image.wordRect + draw() 的 shift，不使用 wordRect()
+        // 为防止过矮行而扩高后的 hit/accessibility 矩形。两者必须分开测量，
+        // 否则选中框会按更高的虚拟矩形计算字号和 baseline，与 Canvas 字形错位。
+        val rawFrameWord = frame.wordRect(index)
+        val wordBounds = if (rawFrameWord != null) {
+            RectF(rawFrameWord).apply {
+                if (frame.candidatesTop == 0) {
+                    offset(0f, ((barHeight - frame.height) / 2).coerceAtLeast(0f))
+                }
+            }
+        } else {
+            // Kotlin 追加候选在 draw() 中把正文限制在整格高度的 62%。
+            RectF(result).apply {
+                if (candidate?.senses?.isNotEmpty() == true) {
+                    bottom = top + height() * 0.62f
+                }
+            }
+        }
         // 高亮框按 Android 实际绘制的汉字字形收紧，避免直接沿用 Rust 单元格高度。
         if (candidate != null) {
             val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE
