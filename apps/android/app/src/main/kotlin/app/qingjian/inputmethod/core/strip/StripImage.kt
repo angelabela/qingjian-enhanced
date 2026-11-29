@@ -61,7 +61,11 @@ class StripImage(
             val height = meta.getInt("height")
             require(width > 0 && height > 0) { "Invalid strip layout size: ${width}x${height}" }
             val candidateIndices = List(candidateIndicesJson.length()) { candidateIndicesJson.getInt(it) }
-            require(candidateIndices.distinct().size == candidateIndices.size && candidateIndices.all { it >= 0 }) {
+            val candidateTexts = List(candidateTextsJson.length()) { candidateTextsJson.getString(it) }
+            val candidatesTop = meta.getInt("candidates_top")
+            require(candidatesTop in 0..height) { "Candidate row starts outside strip height" }
+            require(candidateIndices.distinct().size == candidateIndices.size &&
+                candidateIndices.all { it in candidateTexts.indices }) {
                 "Invalid candidate index list"
             }
             val parsedHits = List(hits.length()) { i ->
@@ -76,6 +80,9 @@ class StripImage(
                     "Invalid strip hit rectangle at index $i"
                 }
                 StripHit(h.getInt("candidate"), if (h.isNull("sense")) null else h.getInt("sense"), RectF(x, y, x + w, y + ht))
+            }
+            require(parsedHits.all { it.candidate in candidateIndices }) {
+                "Hit rectangle references candidate outside layout"
             }
             require(candidateIndices.all { index -> parsedHits.any { it.candidate == index && it.sense == null } }) {
                 "Missing primary hit rectangle for candidate"
@@ -98,18 +105,29 @@ class StripImage(
                 }
             }
             require(wordRects.keys == candidateIndices.toSet()) { "Word rectangles do not match candidate indices" }
+            val preeditEdges = List(edges.length()) { edges.getDouble(it).toFloat() }
+            require(preeditEdges.all { it.isFinite() && it >= 0f && it <= width + 1f } &&
+                preeditEdges.zipWithNext().all { (left, right) -> right >= left }) {
+                "Invalid or unordered preedit edges"
+            }
+            val preeditTop = meta.optDouble("preedit_top").toFloat()
+            val preeditBottom = meta.optDouble("preedit_bottom").toFloat()
+            require(preeditTop.isFinite() && preeditBottom.isFinite() &&
+                preeditTop >= 0f && preeditBottom >= preeditTop && preeditBottom <= height + 1f) {
+                "Invalid preedit bounds"
+            }
             return StripImage(
                 frameId = meta.getLong("frame_id"), width = width, height = height,
-                candidatesTop = meta.getInt("candidates_top"), background = meta.getLong("background").toInt(),
+                candidatesTop = candidatesTop, background = meta.getLong("background").toInt(),
                 candidateIndices = candidateIndices,
-                candidateTexts = List(candidateTextsJson.length()) { candidateTextsJson.getString(it) },
+                candidateTexts = candidateTexts,
                 preedit = meta.getString("preedit"),
                 hits = parsedHits,
                 wordRects = wordRects,
                 emoji = List(emoji.length(), emoji::getInt).toSet(),
-                preeditEdges = List(edges.length()) { edges.getDouble(it).toFloat() },
-                preeditTop = meta.optDouble("preedit_top").toFloat(),
-                preeditBottom = meta.optDouble("preedit_bottom").toFloat(),
+                preeditEdges = preeditEdges,
+                preeditTop = preeditTop,
+                preeditBottom = preeditBottom,
             )
         }
     }
