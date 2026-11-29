@@ -106,6 +106,29 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraR
     env.new_string(json).map(JString::into_raw).unwrap_or(std::ptr::null_mut())
 }
 
+
+/// Hit-test supplemental candidate cells using their full measured widths.
+/// Returns -1 for no hit and -2 for invalid JNI input.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraHitTest<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    widths_json: JString<'local>,
+    gap: jfloat,
+    start_x: jfloat,
+    x: jfloat,
+) -> jint {
+    let Ok(widths_json) = env.get_string(&widths_json).map(String::from) else {
+        return -2;
+    };
+    let Ok(widths) = serde_json::from_str::<Vec<f32>>(&widths_json) else {
+        return -2;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        crate::ui::hit_test_candidate_extra(&widths, gap, start_x, x)
+    })).unwrap_or(-2)
+}
+
 /// Calculate the total width of supplemental candidate slots.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraTotalWidth<'local>(

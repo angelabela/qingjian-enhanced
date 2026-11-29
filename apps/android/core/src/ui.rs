@@ -88,6 +88,30 @@ pub fn hit_test_preedit_caret(
         .unwrap_or(-1)
 }
 
+
+/// Return the supplemental candidate slot containing x, or -1 when no slot is hit.
+/// The hit area uses the full measured cell width (not the inset drawing rectangle).
+pub fn hit_test_candidate_extra(widths: &[f32], gap: f32, start_x: f32, x: f32) -> i32 {
+    if !gap.is_finite() || gap < 0.0 || !start_x.is_finite() || start_x < 0.0
+        || !x.is_finite() || widths.iter().any(|w| !w.is_finite() || *w <= 0.0) {
+        return -1;
+    }
+    let mut left = start_x;
+    for (index, width) in widths.iter().enumerate() {
+        let right = left + *width;
+        if !right.is_finite() { return -1; }
+        if x >= left && x < right {
+            return i32::try_from(index).unwrap_or(-1);
+        }
+        left = right;
+        if index + 1 < widths.len() {
+            left += gap;
+            if !left.is_finite() { return -1; }
+        }
+    }
+    -1
+}
+
 /// Calculate the total horizontal extent of supplemental candidate slots.
 pub fn candidate_extras_total_width(widths: &[f32], gap: f32) -> Option<f32> {
     if !gap.is_finite() || gap < 0.0 || widths.iter().any(|w| !w.is_finite() || *w <= 0.0) {
@@ -164,7 +188,7 @@ pub fn layout_keyboard(
 
 #[cfg(test)]
 mod tests {
-    use super::{candidate_extras_total_width, hit_test_candidates, hit_test_preedit_caret, layout_candidate_extra_rects, layout_candidate_extras, layout_keyboard};
+    use super::{candidate_extras_total_width, hit_test_candidate_extra, hit_test_candidates, hit_test_preedit_caret, layout_candidate_extra_rects, layout_candidate_extras, layout_keyboard};
 
     #[test]
     fn preedit_caret_uses_nearest_edge_inside_the_preedit_row() {
@@ -204,6 +228,26 @@ mod tests {
         assert_eq!(candidate_extras_total_width(&[], 4.0), Some(0.0));
         assert_eq!(candidate_extras_total_width(&[42.0, f32::NAN], 4.0), None);
         assert_eq!(candidate_extras_total_width(&[42.0], -1.0), None);
+    }
+
+    
+    #[test]
+    fn supplemental_candidate_hit_test_uses_full_cells_and_excludes_gaps() {
+        let widths = [42.0, 60.0, 48.0];
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 100.0), 0);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 141.999), 0);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 142.0), -1);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 146.0), 1);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 206.0), 2);
+        assert_eq!(hit_test_candidate_extra(&widths, 4.0, 100.0, 254.0), -1);
+    }
+
+    #[test]
+    fn supplemental_candidate_hit_test_rejects_invalid_geometry() {
+        assert_eq!(hit_test_candidate_extra(&[42.0, f32::NAN], 4.0, 100.0, 110.0), -1);
+        assert_eq!(hit_test_candidate_extra(&[42.0], -1.0, 100.0, 110.0), -1);
+        assert_eq!(hit_test_candidate_extra(&[42.0], 4.0, f32::INFINITY, 110.0), -1);
+        assert_eq!(hit_test_candidate_extra(&[42.0], 4.0, 100.0, f32::NAN), -1);
     }
 
     #[test]

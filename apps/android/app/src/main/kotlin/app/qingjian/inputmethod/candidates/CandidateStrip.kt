@@ -268,12 +268,19 @@ class CandidateStrip(
         }
         frame.candidateAt(contentX).takeIf { it >= 0 }?.let { return it }
         val extras = extraCandidates()
-        val relativeX = contentX - frame.width - EXTRA_START_GAP_DP * density
-        if (relativeX < 0f) return -1
         val widths = extraWidths()
-        val offsets = extraOffsets()
-        val slot = extras.indices.firstOrNull { relativeX >= offsets[it] && relativeX < offsets[it] + widths[it] }
-            ?: return -1
+        val startX = frame.width.toFloat() + EXTRA_START_GAP_DP * density
+        val nativeSlot = runCatching {
+            val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
+            Native.candidateExtraHitTest(json.toString(), EXTRA_GAP_DP * density, startX, contentX)
+        }.getOrNull()
+        val slot = nativeSlot?.takeIf { it in extras.indices } ?: run {
+            val relativeX = contentX - startX
+            if (relativeX < 0f) return -1
+            val offsets = extraOffsets()
+            extras.indices.firstOrNull { relativeX >= offsets[it] && relativeX < offsets[it] + widths[it] }
+                ?: return -1
+        }
         return extras[slot]
     }
 

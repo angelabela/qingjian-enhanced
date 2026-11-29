@@ -12,6 +12,9 @@ internal object Native {
     /** Rust 计算补充候选横向起点；文字宽度仍由 Android 字体度量提供。 */
     external fun candidateExtraOffsets(widthsJson: String, gap: Float): String?
 
+    /** Rust 对补充候选的完整单元格做点选测试；-1 表示未命中，-2 表示 JNI 输入异常。 */
+    external fun candidateExtraHitTest(widthsJson: String, gap: Float, startX: Float, x: Float): Int
+
     /** Rust 计算补充候选矩形，返回 [left, top, right, bottom] 列表。 */
     external fun candidateExtraRects(widthsJson: String, gap: Float, startX: Float, sidePadding: Float, top: Float, bottom: Float): String?
 
