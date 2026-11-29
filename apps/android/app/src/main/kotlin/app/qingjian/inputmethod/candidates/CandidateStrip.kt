@@ -121,8 +121,8 @@ class CandidateStrip(
             cachedExtraCandidates = null
             cachedExtraCandidatePositions = null
             cachedExtraWidths = null
-            cachedExtraOffsets = null
-            cachedExtraRects = null
+            cachedExtraLayout = null
+            cachedExtraLayout = null
         }
         this.preedit = preedit
         this.candidates = candidates
@@ -144,8 +144,8 @@ class CandidateStrip(
         cachedExtraCandidates = null
         cachedExtraCandidatePositions = null
         cachedExtraWidths = null
-        cachedExtraOffsets = null
-        cachedExtraRects = null
+        cachedExtraLayout = null
+        cachedExtraLayout = null
         if (animateReveal && changed && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
             textFadeStartedAt = android.os.SystemClock.uptimeMillis()
             textFadeActive = true
@@ -252,8 +252,8 @@ class CandidateStrip(
         cachedExtraCandidates = null
         cachedExtraCandidatePositions = null
         cachedExtraWidths = null
-        cachedExtraOffsets = null
-        cachedExtraRects = null
+        cachedExtraLayout = null
+        cachedExtraLayout = null
     }
 
     /** Transparent backgrounds are handled by the parent surface. */
@@ -287,8 +287,13 @@ class CandidateStrip(
     private var cachedExtraCandidates: List<Int>? = null
     private var cachedExtraCandidatePositions: Map<Int, Int>? = null
     private var cachedExtraWidths: List<Float>? = null
-    private var cachedExtraOffsets: List<Float>? = null
-    private var cachedExtraRects: List<RectF>? = null
+    private var cachedExtraLayout: ExtraLayout? = null
+
+    private data class ExtraLayout(
+        val offsets: List<Float>,
+        val rects: List<RectF>,
+        val totalWidth: Float,
+    )
 
     private fun extraCandidateWidth(index: Int): Float {
         val candidate = candidates.getOrNull(index) ?: return EXTRA_MIN_WIDTH_DP * density
@@ -315,64 +320,55 @@ class CandidateStrip(
         .map(::extraCandidateWidth)
         .also { cachedExtraWidths = it }
 
-    /** 每个补充候选的累计起点由 Rust 统一计算；JNI 异常时回退原公式。 */
-    private fun extraOffsets(): List<Float> = cachedExtraOffsets ?: run {
+    /** 补充候选布局一次性由 Rust 生成；Android 只负责测量文字和消费几何快照。 */
+    private fun extraLayout(): ExtraLayout = cachedExtraLayout ?: run {
         val widths = extraWidths()
+        val gap = EXTRA_GAP_DP * density
+        val startX = (image?.width?.toFloat() ?: 0f) + EXTRA_START_GAP_DP * density
+        val sidePadding = EXTRA_SIDE_PADDING_DP * density
+        val top = 8f * density
+        val bottom = barHeight - 8f * density
         val native = runCatching {
             val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
-            Native.candidateExtraOffsets(json.toString(), EXTRA_GAP_DP * density)
+            Native.candidateExtraLayout(json.toString(), gap, startX, sidePadding, top, bottom)
                 ?.let { encoded ->
-                    val values = org.json.JSONArray(encoded)
-                    List(values.length()) { values.getDouble(it).toFloat() }
+                    val root = org.json.JSONObject(encoded)
+                    val offsetsJson = root.getJSONArray("offsets")
+                    val rectsJson = root.getJSONArray("rects")
+                    val offsets = List(offsetsJson.length()) { offsetsJson.getDouble(it).toFloat() }
+                    val rects = List(rectsJson.length()) { i ->
+                        val row = rectsJson.getJSONArray(i)
+                        RectF(row.getDouble(0).toFloat(), row.getDouble(1).toFloat(),
+                            row.getDouble(2).toFloat(), row.getDouble(3).toFloat())
+                    }
+                    val total = root.getDouble("total_width").toFloat()
+                    ExtraLayout(offsets, rects, total)
+                        .takeIf { it.offsets.size == widths.size && it.rects.size == widths.size &&
+                            it.totalWidth.isFinite() && it.totalWidth >= 0f &&
+                            it.rects.all { rect -> rect.width() > 0f && rect.height() > 0f } }
                 }
-        }.getOrNull()?.takeIf { it.size == widths.size }
+        }.getOrNull()
         (native ?: run {
             var offset = 0f
-            widths.map { width ->
-                val start = offset
-                offset += width + EXTRA_GAP_DP * density
-                start
+            var left = startX
+            val offsets = ArrayList<Float>(widths.size)
+            val rects = ArrayList<RectF>(widths.size)
+            widths.forEach { width ->
+                offsets += offset
+                rects += RectF(left + sidePadding, top, left + width - sidePadding, bottom)
+                offset += width + gap
+                left += width + gap
             }
-        }).also { cachedExtraOffsets = it }
+            ExtraLayout(offsets, rects, (widths.sum() + (widths.size - 1).coerceAtLeast(0) * gap))
+        }).also { cachedExtraLayout = it }
     }
 
-    /** 补充候选总宽由 Rust 统一累计；JNI 异常时回退等价公式。 */
+    private fun extraOffsets(): List<Float> = extraLayout().offsets
 
-    /** 补充候选矩形由 Rust 统一生成；Android 仅消费矩形绘制与命中。 */
-    private fun extraRects(): List<RectF> = cachedExtraRects ?: run {
-        val widths = extraWidths()
-        val native = runCatching {
-            val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
-            Native.candidateExtraRects(
-                json.toString(), EXTRA_GAP_DP * density,
-                (image?.width?.toFloat() ?: 0f) + EXTRA_START_GAP_DP * density,
-                EXTRA_SIDE_PADDING_DP * density, 8f * density, barHeight - 8f * density,
-            )?.let { encoded ->
-                val rows = org.json.JSONArray(encoded)
-                List(rows.length()) { i ->
-                    val row = rows.getJSONArray(i)
-                    RectF(row.getDouble(0).toFloat(), row.getDouble(1).toFloat(), row.getDouble(2).toFloat(), row.getDouble(3).toFloat())
-                }
-            }
-        }.getOrNull()?.takeIf { it.size == widths.size && it.all { rect -> rect.width() > 0f && rect.height() > 0f } }
-        (native ?: run {
-            var left = (image?.width?.toFloat() ?: 0f) + EXTRA_START_GAP_DP * density
-            widths.map { width ->
-                RectF(left + EXTRA_SIDE_PADDING_DP * density, 8f * density,
-                    left + width - EXTRA_SIDE_PADDING_DP * density, barHeight - 8f * density)
-                    .also { left += width + EXTRA_GAP_DP * density }
-            }
-        }).also { cachedExtraRects = it }
-    }
+    /** 补充候选矩形直接消费同一份 Rust 布局快照。 */
+    private fun extraRects(): List<RectF> = extraLayout().rects
 
-    private fun extraTotalWidth(): Float {
-        val widths = extraWidths()
-        val native = runCatching {
-            val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
-            Native.candidateExtraTotalWidth(json.toString(), EXTRA_GAP_DP * density)
-        }.getOrNull()?.takeIf { it.isFinite() && it >= 0f }
-        return native ?: (widths.sum() + (widths.size - 1).coerceAtLeast(0) * EXTRA_GAP_DP * density)
-    }
+    private fun extraTotalWidth(): Float = extraLayout().totalWidth
 
     private fun extraCandidates(): List<Int> {
         val frame = image ?: return emptyList()

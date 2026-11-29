@@ -89,6 +89,28 @@ pub fn hit_test_preedit_caret(
 }
 
 
+
+/// A consistent supplemental-candidate geometry snapshot for Android rendering and hit testing.
+#[derive(serde::Serialize)]
+pub struct CandidateExtraLayout {
+    pub offsets: Vec<f32>,
+    pub rects: Vec<[f32; 4]>,
+    pub total_width: f32,
+}
+
+/// Build offsets, padded drawing rectangles, and total extent from the same measured widths.
+pub fn layout_candidate_extra_snapshot(
+    widths: &[f32], gap: f32, start_x: f32, side_padding: f32, top: f32, bottom: f32,
+) -> Option<CandidateExtraLayout> {
+    let offsets = layout_candidate_extras(widths, gap);
+    let rects = layout_candidate_extra_rects(widths, gap, start_x, side_padding, top, bottom);
+    let total_width = candidate_extras_total_width(widths, gap)?;
+    if offsets.len() != widths.len() || rects.len() != widths.len() {
+        return None;
+    }
+    Some(CandidateExtraLayout { offsets, rects, total_width })
+}
+
 /// Return the supplemental candidate slot containing x, or -1 when no slot is hit.
 /// The hit area uses the full measured cell width (not the inset drawing rectangle).
 pub fn hit_test_candidate_extra(widths: &[f32], gap: f32, start_x: f32, x: f32) -> i32 {
@@ -188,7 +210,7 @@ pub fn layout_keyboard(
 
 #[cfg(test)]
 mod tests {
-    use super::{candidate_extras_total_width, hit_test_candidate_extra, hit_test_candidates, hit_test_preedit_caret, layout_candidate_extra_rects, layout_candidate_extras, layout_keyboard};
+    use super::{candidate_extras_total_width, hit_test_candidate_extra, hit_test_candidates, hit_test_preedit_caret, layout_candidate_extra_rects, layout_candidate_extra_snapshot, layout_candidate_extras, layout_keyboard};
 
     #[test]
     fn preedit_caret_uses_nearest_edge_inside_the_preedit_row() {
@@ -250,6 +272,21 @@ mod tests {
         assert_eq!(hit_test_candidate_extra(&[42.0], -1.0, 100.0, 110.0), -1);
         assert_eq!(hit_test_candidate_extra(&[42.0], 4.0, f32::INFINITY, 110.0), -1);
         assert_eq!(hit_test_candidate_extra(&[42.0], 4.0, 100.0, f32::NAN), -1);
+    }
+
+    
+    #[test]
+    fn supplemental_candidate_snapshot_keeps_offsets_rectangles_and_total_in_sync() {
+        let layout = layout_candidate_extra_snapshot(&[42.0, 60.0], 4.0, 100.0, 4.0, 8.0, 40.0).unwrap();
+        assert_eq!(layout.offsets, vec![0.0, 46.0]);
+        assert_eq!(layout.rects, vec![[104.0, 8.0, 138.0, 40.0], [150.0, 8.0, 206.0, 40.0]]);
+        assert_eq!(layout.total_width, 106.0);
+    }
+
+    #[test]
+    fn supplemental_candidate_snapshot_rejects_inconsistent_or_invalid_geometry() {
+        assert!(layout_candidate_extra_snapshot(&[42.0], -1.0, 100.0, 4.0, 8.0, 40.0).is_none());
+        assert!(layout_candidate_extra_snapshot(&[42.0], 4.0, 100.0, 30.0, 8.0, 40.0).is_none());
     }
 
     #[test]

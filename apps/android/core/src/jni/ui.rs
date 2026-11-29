@@ -107,6 +107,37 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraR
 }
 
 
+
+/// Build one consistent supplemental-candidate geometry snapshot.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraLayout<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    widths_json: JString<'local>,
+    gap: jfloat,
+    start_x: jfloat,
+    side_padding: jfloat,
+    top: jfloat,
+    bottom: jfloat,
+) -> jstring {
+    let Ok(widths_json) = env.get_string(&widths_json).map(String::from) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(widths) = serde_json::from_str::<Vec<f32>>(&widths_json) else {
+        return std::ptr::null_mut();
+    };
+    let layout = catch_unwind(AssertUnwindSafe(|| {
+        crate::ui::layout_candidate_extra_snapshot(&widths, gap, start_x, side_padding, top, bottom)
+    }));
+    let Ok(Some(layout)) = layout else {
+        return std::ptr::null_mut();
+    };
+    let Ok(json) = serde_json::to_string(&layout) else {
+        return std::ptr::null_mut();
+    };
+    env.new_string(json).map(JString::into_raw).unwrap_or(std::ptr::null_mut())
+}
+
 /// Hit-test supplemental candidate cells using their full measured widths.
 /// Returns -1 for no hit and -2 for invalid JNI input.
 #[unsafe(no_mangle)]
