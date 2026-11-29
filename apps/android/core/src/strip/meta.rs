@@ -94,6 +94,18 @@ impl StripMeta {
                 || rect.y + rect.height > self.height as f32 + 1.0 {
                 return Err("word rectangle is invalid or outside layout");
             }
+            let Some(primary) = self.hits.iter().find(|hit| hit.candidate == rect.candidate && hit.sense.is_none()) else {
+                return Err("word rectangle has no matching primary hit rectangle");
+            };
+            let expected_bottom = self.hits.iter()
+                .filter(|hit| hit.candidate == rect.candidate && hit.sense.is_some())
+                .map(|hit| hit.y)
+                .fold(primary.y + primary.height, f32::min);
+            let same = |a: f32, b: f32| (a - b).abs() <= 0.01;
+            if !same(rect.x, primary.x) || !same(rect.y, primary.y)
+                || !same(rect.width, primary.width) || !same(rect.height, expected_bottom - primary.y) {
+                return Err("word rectangle does not match its hit geometry");
+            }
         }
         for hit in &self.hits {
             if !self.candidate_indices.contains(&hit.candidate) { return Err("hit references candidate outside layout"); }
@@ -160,6 +172,12 @@ mod validation_tests {
     #[test] fn word_rectangles_must_have_valid_geometry() {
         let mut meta = snapshot(); meta.word_rects[0].height = 0.0;
         assert_eq!(meta.validate(), Err("word rectangle is invalid or outside layout"));
+    }
+    #[test] fn word_rectangles_must_match_their_hit_geometry() {
+        let mut meta = snapshot(); meta.word_rects[0].x = 1.0;
+        assert_eq!(meta.validate(), Err("word rectangle does not match its hit geometry"));
+        let mut meta = snapshot(); meta.word_rects[1].height = 20.0;
+        assert_eq!(meta.validate(), Err("word rectangle does not match its hit geometry"));
     }
     #[test] fn word_rects_are_derived_from_primary_and_first_sense() {
         let hits = vec![
