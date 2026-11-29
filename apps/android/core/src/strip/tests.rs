@@ -127,6 +127,22 @@ fn malformed_input_fragments_are_removed_before_layout_and_do_not_take_slots() {
 }
 
 #[test]
+fn malformed_suffix_fragments_are_removed_before_layout() {
+    let candidates = vec![
+        candidate("nihzi:", &[]),
+        candidate("jbus...", &[]),
+        candidate("aaa1:", &[]),
+        candidate("a:b", &[]),
+        candidate("user@example.com", &[]),
+        candidate("https://example.com", &[]),
+    ];
+    assert_eq!(visible_indices(&candidates), vec![3, 4, 5]);
+    let rendered = rows(&candidates, 1.0, chars);
+    assert_eq!(rendered.len(), 3);
+    assert_eq!(rendered[0].text, "a:b");
+}
+
+#[test]
 fn ordinary_colons_inside_valid_text_are_not_filtered() {
     let candidates = vec![candidate("a:b", &[]), candidate("1st", &[])];
     assert_eq!(visible_indices(&candidates), vec![0, 1]);

@@ -134,13 +134,9 @@ class CandidateStrip(
             // 不记录普通中文句子，避免日志收集大量用户输入内容。
             candidates.forEachIndexed { index, candidate ->
                 val value = candidate.text
-                val suspiciousToken = value.length in 2..40 &&
-                    value.any { it.isLetter() } &&
-                    value.any { it.isDigit() || it in ":._-" } &&
-                    value.all { it.isLetterOrDigit() || it in ":._-" }
-                if (suspiciousToken) {
+                if (!isDisplayableCandidate(candidate)) {
                     val cps = value.codePoints().toArray().joinToString("-") { it.toString(16) }
-                    Log.w("QJ_CANDIDATE_DIAG", "preedit=$preedit index=$index text=$value codepoints=$cps cloud=${candidate.cloud}")
+                    Log.w("QJ_CANDIDATE_DIAG", "filtered malformed candidate preedit=$preedit index=$index text=$value codepoints=$cps cloud=${candidate.cloud}")
                 }
             }
         }
@@ -229,8 +225,16 @@ class CandidateStrip(
         if (value.startsWith(':')) return false
         var digits = 0
         while (digits < value.length && value[digits] in '0'..'9') digits++
-        return !(digits > 0 && digits < value.length && value[digits] == ':' &&
-            value.getOrNull(digits + 1)?.let { it in 'A'..'Z' || it in 'a'..'z' } == true)
+        if (digits > 0 && digits < value.length && value[digits] == ':' &&
+            value.getOrNull(digits + 1)?.let { it in 'A'..'Z' || it in 'a'..'z' } == true
+        ) return false
+
+        // 与 Rust strip::displayable_candidate 保持一致，避免异常云候选进入 Android 补充布局。
+        val hasAsciiLetter = value.any { it in 'A'..'Z' || it in 'a'..'z' }
+        val hasAsciiDigit = value.any { it in '0'..'9' }
+        val hasSeparator = value.any { it == ':' || it == '.' || it == '_' || it == '-' }
+        val trailingFragment = value.endsWith(':') || value.endsWith("...") || value.endsWith('…')
+        return !(hasAsciiLetter && ((hasAsciiDigit && hasSeparator) || trailingFragment))
     }
 
     fun paint(image: StripImage?) {
@@ -379,6 +383,7 @@ class CandidateStrip(
             .filter { index ->
                 if (frame.wordRect(index) != null) return@filter false
                 val candidate = candidates[index]
+                if (!isDisplayableCandidate(candidate)) return@filter false
                 // 没有 Rust 主布局格的补充项只允许云候选或纯标点/符号。
                 // 本地字词若缺少有效矩形属于异常帧，不能悄悄追加成一个可点击的隐形占位。
                 candidate.cloud || isPunctuationOrSymbolOnly(candidate.text)
