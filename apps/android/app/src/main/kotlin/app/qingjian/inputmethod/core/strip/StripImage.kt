@@ -1,6 +1,7 @@
 package app.qingjian.inputmethod.core.strip
 
 import android.graphics.RectF
+import app.qingjian.inputmethod.core.Native
 import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,11 +17,22 @@ class StripImage(
         return preeditEdges.indices.minBy { abs(preeditEdges[it] - x) }
     }
     fun caretNear(x: Float): Int = if (preeditEdges.isEmpty()) -1 else preeditEdges.indices.minBy { abs(preeditEdges[it] - x) }
+    // 命中矩形在帧解析时序列化并缓存，避免每次触摸重新组装 JSON。
+    private val primaryHitRectsJson: String = JSONArray().apply {
+        hits.asSequence().filter { it.sense == null && it.candidate in candidateIndices }.forEach {
+            put(JSONArray().put(it.candidate).put(it.rect.left.toDouble()).put(it.rect.right.toDouble()))
+        }
+    }.toString()
+
     // candidate_indices 是本帧真正参与 Rust 主布局的候选白名单。
     // 忽略额外/过期 hit，防止隐藏候选的残留矩形拦截相邻候选点击。
-    fun candidateAt(x: Float): Int = hits.firstOrNull {
-        it.sense == null && it.candidate in candidateIndices && x >= it.rect.left && x < it.rect.right
-    }?.candidate ?: -1
+    fun candidateAt(x: Float): Int {
+        val native = runCatching { Native.candidateHitTest(primaryHitRectsJson, x) }.getOrNull()
+        if (native != null && native != -2) return native
+        return hits.firstOrNull {
+            it.sense == null && it.candidate in candidateIndices && x >= it.rect.left && x < it.rect.right
+        }?.candidate ?: -1
+    }
     fun wordRect(index: Int): RectF? {
         if (index !in candidateIndices) return null
         val cell = hits.firstOrNull { it.candidate == index && it.sense == null }?.rect ?: return null

@@ -87,3 +87,22 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraO
         .map(JString::into_raw)
         .unwrap_or(std::ptr::null_mut())
 }
+
+
+/// Hit-test cached primary candidate rectangles. Returns -1 for no hit and -2 on invalid input.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateHitTest<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    rectangles_json: JString<'local>,
+    x: jfloat,
+) -> jint {
+    let Ok(rectangles_json) = env.get_string(&rectangles_json).map(String::from) else {
+        return -2;
+    };
+    let Ok(rectangles) = serde_json::from_str::<Vec<[f32; 3]>>(&rectangles_json) else {
+        return -2;
+    };
+    catch_unwind(AssertUnwindSafe(|| crate::ui::hit_test_candidates(&rectangles, x)))
+        .unwrap_or(-2)
+}

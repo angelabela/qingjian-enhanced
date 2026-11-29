@@ -24,6 +24,22 @@ pub fn layout_candidate_extras(widths: &[f32], gap: f32) -> Vec<f32> {
     starts
 }
 
+/// Return the candidate whose primary hit rectangle contains x, or -1 when none does.
+/// Each row is [candidate_index, left, right]. Invalid rows are ignored.
+pub fn hit_test_candidates(rectangles: &[[f32; 3]], x: f32) -> i32 {
+    if !x.is_finite() { return -1; }
+    for row in rectangles {
+        let [candidate, left, right] = *row;
+        if !candidate.is_finite() || candidate < 0.0 || candidate.fract() != 0.0
+            || candidate > i32::MAX as f32 || !left.is_finite() || !right.is_finite()
+            || left < 0.0 || right <= left {
+            continue;
+        }
+        if x >= left && x < right { return candidate as i32; }
+    }
+    -1
+}
+
 /// Calculate key rectangles in row-major order.
 ///
 /// This intentionally mirrors the existing Kotlin KeyboardMetrics algorithm.
@@ -90,7 +106,7 @@ pub fn layout_keyboard(
 
 #[cfg(test)]
 mod tests {
-    use super::{layout_candidate_extras, layout_keyboard};
+    use super::{hit_test_candidates, layout_candidate_extras, layout_keyboard};
 
     #[test]
     fn extra_candidate_offsets_share_one_gap_and_preserve_order() {
