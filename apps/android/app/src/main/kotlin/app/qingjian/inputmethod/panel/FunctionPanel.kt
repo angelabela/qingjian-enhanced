@@ -382,7 +382,7 @@ class FunctionPanel(
                 result += AccessibilityElement(
                     "字体颜色预设 #" + Integer.toHexString(color and 0x00FFFFFF) +
                         if (currentTextColor() == color) "，已选中" else "",
-                    RectF(swatchLeft, colorSwatchY - ink.dp(3f), swatchLeft + ink.dp(18f), colorSwatchY + ink.dp(15f)),
+                    RectF(swatchLeft, colorSwatchY - ink.dp(3f), swatchLeft + swatchWidth, colorSwatchY + ink.dp(15f)),
                     selected = currentTextColor() == color, virtualId = 50100 + index,
                 )
             }
