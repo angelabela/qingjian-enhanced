@@ -7,7 +7,10 @@ internal object Native {
     }
 
     /** Rust UI 试验：按键矩形由 Rust 计算，Android 继续负责绘制与触摸分发。 */
-    external fun keyboardLayout(rowsJson: String, width: Int, rowHeight: Float, topPadding: Float, gapX: Float, gapY: Float, edge: Float, side: Boolean, sideWidth: Float, sideRows: Int, unitsPerRow: Float): String?\n\n    /** Rust 计算补充候选横向起点；文字宽度仍由 Android 字体度量提供。 */\n    external fun candidateExtraOffsets(widthsJson: String, gap: Float): String?
+    external fun keyboardLayout(rowsJson: String, width: Int, rowHeight: Float, topPadding: Float, gapX: Float, gapY: Float, edge: Float, side: Boolean, sideWidth: Float, sideRows: Int, unitsPerRow: Float): String?
+
+    /** Rust 计算补充候选横向起点；文字宽度仍由 Android 字体度量提供。 */
+    external fun candidateExtraOffsets(widthsJson: String, gap: Float): String?
 
     /** 日志接到 logcat 并写进 [logDir]，见 [AppLog]。 */
     external fun initLogging(logDir: String)
