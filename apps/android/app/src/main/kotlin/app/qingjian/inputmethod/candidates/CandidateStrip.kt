@@ -661,10 +661,10 @@ class CandidateStrip(
                     val glossRect = RectF(hit.rect).apply {
                         if (image.candidatesTop == 0) offset(0f, shift)
                         // 释义保持独立一行；若 hit 区与候选正文重叠，则向下移到正文行之后。
-                        val wordBottom = this@CandidateStrip.wordRect(candidateIndex)?.bottom ?: top
-                        top = maxOf(top - 2.5f * density, wordBottom + density)
-                        if (bottom <= top) {
-                            bottom = top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
+                        val wordBottom = this@CandidateStrip.wordRect(candidateIndex)?.bottom ?: this.top
+                        this.top = maxOf(this.top - 2.5f * density, wordBottom + density)
+                        if (this.bottom <= this.top) {
+                            this.bottom = this.top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
                         }
                     }
                     val revealSave = canvas.save()
