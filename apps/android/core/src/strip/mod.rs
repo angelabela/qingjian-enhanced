@@ -39,10 +39,36 @@ fn displayable_candidate(candidate: &FrameCandidate) -> bool {
     while digits < bytes.len() && bytes[digits].is_ascii_digit() {
         digits += 1;
     }
-    !(digits > 0
+    if digits > 0
         && digits < bytes.len()
         && bytes[digits] == b':'
-        && bytes.get(digits + 1).is_some_and(|byte| byte.is_ascii_alphabetic()))
+        && bytes.get(digits + 1).is_some_and(|byte| byte.is_ascii_alphabetic())
+    {
+        return false;
+    }
+    let has_ascii_letter = bytes.iter().any(u8::is_ascii_alphabetic);
+    let has_ascii_digit = bytes.iter().any(u8::is_ascii_digit);
+    let has_separator = bytes.iter().any(|byte| matches!(*byte, b':' | b'.' | b'_' | b'-'));
+    let trailing_fragment = text.ends_with(':') || text.ends_with("...") || text.ends_with('…');
+    let mut embedded_digit_run = 0usize;
+    let mut run_start = 0usize;
+    while run_start < bytes.len() {
+        if bytes[run_start].is_ascii_digit() {
+            let mut run_end = run_start;
+            while run_end < bytes.len() && bytes[run_end].is_ascii_digit() { run_end += 1; }
+            if run_end - run_start >= 3
+                && bytes[..run_start].iter().any(u8::is_ascii_alphabetic)
+                && bytes[run_end..].iter().any(u8::is_ascii_alphabetic)
+            {
+                embedded_digit_run = run_end - run_start;
+                break;
+            }
+            run_start = run_end;
+        } else {
+            run_start += 1;
+        }
+    }
+    !(has_ascii_letter && ((has_ascii_digit && has_separator) || trailing_fragment || embedded_digit_run >= 3))
 }
 
 fn visible_indices(candidates: &[FrameCandidate]) -> Vec<usize> {

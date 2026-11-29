@@ -127,6 +127,21 @@ fn malformed_input_fragments_are_removed_before_layout_and_do_not_take_slots() {
 }
 
 #[test]
+fn embedded_numeric_internal_tokens_are_removed_but_short_ids_remain() {
+    let candidates = vec![
+        candidate("jbus2342aawt", &[]),
+        candidate("hhw1", &[]),
+        candidate("xoxfpfdnBadm", &[]),
+        candidate("mtkg:0", &[]),
+        candidate("nihzi:", &[]),
+        candidate("你好", &[]),
+    ];
+    assert_eq!(visible_indices(&candidates), vec![1, 2, 5]);
+    let rendered = rows(&candidates, 1.0, chars);
+    assert_eq!(rendered.len(), 3);
+    assert_eq!(rendered[0].text, "hhw1");
+}
+#[test]
 fn ordinary_colons_inside_valid_text_are_not_filtered() {
     let candidates = vec![candidate("a:b", &[]), candidate("1st", &[])];
     assert_eq!(visible_indices(&candidates), vec![0, 1]);

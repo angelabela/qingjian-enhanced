@@ -248,7 +248,20 @@ class CandidateStrip(
         val hasAsciiDigit = value.any { it in '0'..'9' }
         val hasSeparator = value.any { it == ':' || it == '.' || it == '_' || it == '-' }
         val trailingFragment = value.endsWith(':') || value.endsWith("...") || value.endsWith('…')
-        return !(hasAsciiLetter && ((hasAsciiDigit && hasSeparator) || trailingFragment))
+        var embeddedDigitRun = false
+        var cursor = 0
+        while (cursor < value.length) {
+            if (value[cursor] in '0'..'9') {
+                val start = cursor
+                while (cursor < value.length && value[cursor] in '0'..'9') cursor++
+                if (cursor - start >= 3 && value.substring(0, start).any { it in 'A'..'Z' || it in 'a'..'z' } &&
+                    value.substring(cursor).any { it in 'A'..'Z' || it in 'a'..'z' }) {
+                    embeddedDigitRun = true
+                    break
+                }
+            } else cursor++
+        }
+        return !(hasAsciiLetter && ((hasAsciiDigit && hasSeparator) || trailingFragment || embeddedDigitRun))
     }
 
     fun paint(image: StripImage?) {
