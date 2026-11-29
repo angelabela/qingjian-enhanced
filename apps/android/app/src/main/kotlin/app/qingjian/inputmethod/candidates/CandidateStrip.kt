@@ -338,7 +338,7 @@ class CandidateStrip(
             val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
             Native.candidateExtraRects(
                 json.toString(), EXTRA_GAP_DP * density,
-                (image?.width ?: 0f) + EXTRA_START_GAP_DP * density,
+                (image?.width?.toFloat() ?: 0f) + EXTRA_START_GAP_DP * density,
                 EXTRA_SIDE_PADDING_DP * density, 8f * density, barHeight - 8f * density,
             )?.let { encoded ->
                 val rows = org.json.JSONArray(encoded)
@@ -349,7 +349,7 @@ class CandidateStrip(
             }
         }.getOrNull()?.takeIf { it.size == widths.size && it.all { rect -> rect.width() > 0f && rect.height() > 0f } }
         (native ?: run {
-            var left = (image?.width ?: 0f) + EXTRA_START_GAP_DP * density
+            var left = (image?.width?.toFloat() ?: 0f) + EXTRA_START_GAP_DP * density
             widths.map { width ->
                 RectF(left + EXTRA_SIDE_PADDING_DP * density, 8f * density,
                     left + width - EXTRA_SIDE_PADDING_DP * density, barHeight - 8f * density)
