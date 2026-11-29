@@ -694,7 +694,7 @@ class CandidateBarView(
             // 选中框使用独立图层：不继承候选文字的入场透明度、位移和缩放。
             // 仅保留候选栏自身的闲置淡出节奏，避免闲置候选与高亮框脱节。
             val pulseLayer = canvas.saveLayerAlpha(
-                scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
+                scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height, idleAlpha,
             )
             drawCandidatePulse(canvas, activeHighlightIndex)
             canvas.restoreToCount(pulseLayer)

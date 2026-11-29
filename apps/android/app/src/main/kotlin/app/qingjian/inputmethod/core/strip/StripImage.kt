@@ -44,7 +44,10 @@ class StripImage(
     }
     fun wordRect(index: Int): RectF? {
         if (index !in candidateIndices) return null
-        return wordRects[index]
+        // RectF is mutable: never expose the frame's shared geometry to callers.
+        // CandidateStrip adjusts vertical alignment and text-fit bounds on its copy;
+        // mutating the shared map made repeated draws progressively move the selection target.
+        return wordRects[index]?.let(::RectF)
     }
     companion object {
         fun parse(meta: JSONObject): StripImage {
