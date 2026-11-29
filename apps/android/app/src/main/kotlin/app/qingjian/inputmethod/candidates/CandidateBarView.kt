@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -368,6 +369,8 @@ class CandidateBarView(
     }
     private var activePulseIndex = -1
     private var activePulseStartedAt = 0L
+    /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
+    private var lastPulseDiagnosticKey: String? = null
     private val pulseMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
@@ -686,10 +689,15 @@ class CandidateBarView(
                 scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
             )
             strip.draw(canvas, scrollX, stripWidth)
-            // 选中候选与首选共用同一套呼吸光效；有选中项时首选光效自动让位。
-            drawCandidatePulse(canvas, activeHighlightIndex)
             if (strip.advanceTextFade()) postInvalidateOnAnimation()
             canvas.restoreToCount(idleLayer)
+            // 选中框使用独立图层：不继承候选文字的入场透明度、位移和缩放。
+            // 仅保留候选栏自身的闲置淡出节奏，避免闲置候选与高亮框脱节。
+            val pulseLayer = canvas.saveLayerAlpha(
+                scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height, idleAlpha,
+            )
+            drawCandidatePulse(canvas, activeHighlightIndex)
+            canvas.restoreToCount(pulseLayer)
             if (idleFadeStartedAt != 0L) {
                 if (idleElapsed >= 460L) {
                     idleFadeStartedAt = 0L
@@ -762,12 +770,43 @@ class CandidateBarView(
             (stripWidth - strip.leftInsetPx(stripWidth)).coerceAtLeast(1f) / 3f,
             180f * density,
         )
-        val rect = strip.candidateEffectRect(index, candidateTextMaxWidth) ?: return
-        // View Canvas 已由 scrollX 平移；候选与高亮框统一使用内容坐标，再补左内边距。
-        rect.offset(strip.leftInsetPx(stripWidth) + strip.candidateRevealOffsetPx(index), 0f)
+        val frameId = strip.layoutFrameId
+        val rect = strip.candidateEffectRect(index, candidateTextMaxWidth)
+        if (rect == null) {
+            val key = "$frameId:$index:null"
+            if (lastPulseDiagnosticKey != key) {
+                lastPulseDiagnosticKey = key
+                Log.w("QJ_SELECTION_FRAME", "missing_rect frame=$frameId selected=$index candidates=${strip.candidates.size}")
+            }
+            return
+        }
+        // 选中框只使用最终布局坐标，不读取 candidateRevealOffsetPx；文字入场变换与高亮完全解耦。
+        rect.offset(strip.leftInsetPx(stripWidth), 0f)
         rect.top = rect.top.coerceAtLeast(3f * density)
         rect.bottom = rect.bottom.coerceAtMost(height - 3f * density)
-        if (rect.right <= scrollX || rect.left >= scrollX + stripWidth) return
+        if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite() ||
+            rect.width() <= 0f || rect.height() <= 0f
+        ) {
+            val key = "$frameId:$index:invalid"
+            if (lastPulseDiagnosticKey != key) {
+                lastPulseDiagnosticKey = key
+                Log.e("QJ_SELECTION_FRAME", "invalid_rect frame=$frameId selected=$index rect=$rect")
+            }
+            return
+        }
+        if (rect.right <= scrollX || rect.left >= scrollX + stripWidth) {
+            val key = "$frameId:$index:offscreen"
+            if (lastPulseDiagnosticKey != key) {
+                lastPulseDiagnosticKey = key
+                Log.d("QJ_SELECTION_FRAME", "offscreen frame=$frameId selected=$index rect=$rect scroll=$scrollX viewport=$stripWidth")
+            }
+            return
+        }
+        val drawKey = "$frameId:$index:draw"
+        if (lastPulseDiagnosticKey != drawKey) {
+            lastPulseDiagnosticKey = drawKey
+            Log.d("QJ_SELECTION_FRAME", "draw frame=$frameId selected=$index rect=$rect effect=$candidateSelectionEffect")
+        }
         val phase = (elapsed % FIRST_CANDIDATE_PULSE_PERIOD_MS).toFloat() /
             FIRST_CANDIDATE_PULSE_PERIOD_MS
         val breath = (0.5f + 0.5f * sin(phase * (Math.PI * 2.0).toFloat()))

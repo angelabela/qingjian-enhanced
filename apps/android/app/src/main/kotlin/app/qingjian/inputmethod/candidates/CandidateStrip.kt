@@ -76,6 +76,9 @@ class CandidateStrip(
     /** 拼音行与候选行的分界（布局快照像素）。 */
     val candidatesTop: Int get() = image?.candidatesTop ?: 0
 
+    /** 当前 Rust 几何快照编号；-1 表示尚未收到可用布局帧。 */
+    val layoutFrameId: Long get() = image?.frameId ?: -1L
+
     /** 布局内容宽（像素），比视口宽时可以横向滚动。 */
     val contentWidth: Float
         get() {
@@ -470,9 +473,6 @@ class CandidateStrip(
             return result
         }
         val wordBounds = RectF(result)
-        val shift = if (frame.candidatesTop == 0) {
-            ((barHeight - frame.height) / 2).coerceAtLeast(0f)
-        } else 0f
         val candidate = candidates.getOrNull(index)
         // 高亮框按 Android 实际绘制的汉字字形收紧，避免直接沿用 Rust 单元格高度。
         if (candidate != null) {
