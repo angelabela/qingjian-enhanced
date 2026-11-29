@@ -10,4 +10,7 @@ pub enum AndroidError {
 
     #[error("render candidate strip: {0}")]
     Render(#[from] RenderError),
+
+    #[error("invalid candidate strip metadata: {0}")]
+    InvalidStripMetadata(&'static str),
 }

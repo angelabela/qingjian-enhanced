@@ -274,6 +274,7 @@ impl StripPainter {
             preedit_bottom: snapshot.preedit.as_ref().map_or(0.0, |hit| hit.y + hit.height),
             emoji: self.emoji.clone(),
         };
+        meta.validate().map_err(AndroidError::InvalidStripMetadata)?;
         self.cache = Some((key, meta.clone()));
         Ok(meta)
     }
