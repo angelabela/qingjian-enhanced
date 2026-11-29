@@ -384,6 +384,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             0xFFDB7A0E.toInt(), 0xFF5A92E5.toInt(), 0xFF5E8034.toInt(),
             0xFF6FBA2C.toInt(), 0xFF41B5C2.toInt(), 0xFFFACA2E.toInt(),
             0xFFEB6D98.toInt(), 0xFF722169.toInt(),
+            0xFF000000.toInt(), 0xFFFFFFFF.toInt(),
         )
         val BORDER_COLORS = intArrayOf(0, 0xFF5B8CFF.toInt(), 0xFF28D7C5.toInt(), 0xFFFFB45B.toInt(), 0xFFFF6B9A.toInt())
         val BACKGROUND_COLORS = intArrayOf(0, 0x403B82F6, 0x4030CDB8, 0x40FFB45B, 0x40A78BFA)
