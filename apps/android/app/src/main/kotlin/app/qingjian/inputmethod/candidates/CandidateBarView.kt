@@ -756,8 +756,9 @@ class CandidateBarView(
             activePulseStartedAt = now
         }
         val elapsed = now - activePulseStartedAt
-        val candidateTextMaxWidth = (stripWidth - strip.leftInsetPx(stripWidth)).coerceAtLeast(1f) / 3f
-        val rect = strip.candidateEffectRect(index, candidateTextMaxWidth) ?: return
+        // 由候选自身的 Rust wordRect 限定宽度，再按 Android 实际字形收紧；
+        // 不再用视口固定比例压缩高亮框，避免字词被英文释义的总宽度牵制。
+        val rect = strip.candidateEffectRect(index) ?: return
         // View Canvas 已由 scrollX 平移；候选与高亮框统一使用内容坐标，再补左内边距。
         rect.offset(strip.leftInsetPx(stripWidth) + strip.candidateRevealOffsetPx(index), 0f)
         rect.top = rect.top.coerceAtLeast(3f * density)

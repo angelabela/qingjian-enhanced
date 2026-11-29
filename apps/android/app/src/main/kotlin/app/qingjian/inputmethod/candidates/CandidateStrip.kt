@@ -489,42 +489,8 @@ class CandidateStrip(
             )
             paint.textSize = originalSize
         }
-        // Rust 的释义 hit 框通常覆盖整格；用实际英文/词性宽度收紧后再并入高亮框。
-        val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
-        frame.hits.filter { it.candidate == index && it.sense != null }
-            .groupBy { it.sense!! }
-            .forEach senseLoop@{ (senseIndex, hits) ->
-                val sense = candidate?.senses?.getOrNull(senseIndex) ?: return@senseLoop
-                val pos = sense.pos?.trim().orEmpty()
-                val gloss = sense.text.trim()
-                val segments = if (hits.size == 1) {
-                    listOf(listOf(pos, gloss).filter { it.isNotEmpty() }.joinToString("  "))
-                } else {
-                    listOfNotNull(pos.takeIf { it.isNotEmpty() }?.plus(" "), gloss.takeIf { it.isNotEmpty() })
-                }
-                hits.forEachIndexed { segmentIndex, hit ->
-                    val text = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
-                    val originalSize = glossPaint.textSize
-                    val availableWidth = (hit.rect.width() - 2f * density).coerceAtLeast(1f)
-                    val display = TextUtils.ellipsize(text, glossPaint, availableWidth, TextUtils.TruncateAt.END).toString()
-                    val measured = glossPaint.measureText(display).coerceAtLeast(1f)
-                    val measuredHeight = (glossPaint.descent() - glossPaint.ascent()).coerceAtLeast(1f)
-                    val availableHeight = (hit.rect.height() - 2f * density).coerceAtLeast(1f)
-                    val fitScale = minOf(1f, availableWidth / measured, availableHeight / measuredHeight)
-                    glossPaint.textSize = originalSize * fitScale
-                    val glyphWidth = glossPaint.measureText(display)
-                    val metrics = glossPaint.fontMetrics
-                    val centerY = hit.rect.centerY() + shift - 2.5f * density
-                    val pad = 2f * density
-                    result.union(RectF(
-                        hit.rect.centerX() - glyphWidth / 2f - pad,
-                        centerY + (metrics.ascent - metrics.descent) / 2f - pad,
-                        hit.rect.centerX() + glyphWidth / 2f + pad,
-                        centerY + (metrics.descent - metrics.ascent) / 2f + pad,
-                    ))
-                    glossPaint.textSize = originalSize
-                }
-            }
+        // 选中框只包围候选字词本身，英文释义是独立辅助信息，不并入横向宽度。
+        // 这样高亮尺寸跟随字形自适应，不会因长释义把字词与释义挤成一条长框。
         // Kotlin 追加候选（常见为「？。！」）没有 Rust 的文字格，wordRect 会覆盖整条候选栏。
         // 选中框必须按真正绘制后的字形尺寸收紧，否则会变成整栏高的长框，并在底边形成黑线。
         if (frame.wordRect(index) == null && candidate != null) {

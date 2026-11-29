@@ -1107,15 +1107,8 @@ class ClipboardPanel(
         val margin = ink.dp(CARD_MARGIN_DP)
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
-        // 常用语列表的底色与列表底板区分开，每条形成独立卡片；剪贴板卡片保持原样。
-        ink.round(canvas, card, 12f, if (showingPhrases) palette.functionalKey else palette.surface)
-        if (showingPhrases) {
-            ink.fill.style = Paint.Style.STROKE
-            ink.fill.strokeWidth = ink.dp(0.8f)
-            ink.fill.color = palette.faint
-            canvas.drawRoundRect(card, ink.dp(12f), ink.dp(12f), ink.fill)
-            ink.fill.style = Paint.Style.FILL
-        }
+        // 常用语与剪贴板使用完全相同的卡片底色、圆角和留白；每条仍独立成卡。
+        ink.round(canvas, card, 12f, palette.surface)
         val clip = if (showingPhrases) null else clipAt(i)
         val image = clip?.image
         val bodyHeight = if (image != null) ink.dp(IMAGE_DP) else {
