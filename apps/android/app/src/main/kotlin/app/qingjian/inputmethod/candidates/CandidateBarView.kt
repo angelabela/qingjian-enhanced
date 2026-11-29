@@ -769,7 +769,8 @@ class CandidateBarView(
         val layerBounds = android.graphics.RectF(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
         val layer = canvas.saveLayer(layerBounds, null)
         canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
-        val glow = android.graphics.RectF(rect).apply { inset(-4f * density, -3f * density) }
+        // 收窄柔光底层的扩散范围，避免高光铺到候选文字上。
+        val glow = android.graphics.RectF(rect).apply { inset(-2.5f * density, -2f * density) }
         val accent = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
             .takeIf { it != 0 } ?: palette.brand
         val outline = android.graphics.RectF(rect).apply { inset(-1.2f * density, -1f * density) }
@@ -781,14 +782,14 @@ class CandidateBarView(
                     floatArrayOf(0f, 0.52f, 1f), android.graphics.Shader.TileMode.CLAMP,
                 )
                 firstCandidateGlow.alpha = (175f + breath * 70f).toInt()
-                // 扩大柔光阴影半径，让选中高光边缘更明显地扩散。
-                firstCandidateGlow.setShadowLayer(12f * density, 0f, 0f, accent)
+                // 降低柔光阴影半径，保留呼吸光感，同时让候选文字更清晰。
+                firstCandidateGlow.setShadowLayer(6f * density, 0f, 0f, accent)
                 canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
                 firstCandidateGlow.clearShadowLayer()
                 firstCandidateGlow.shader = null
                 firstCandidateRing.color = accent
                 firstCandidateRing.alpha = (135f + breath * 105f).toInt()
-                firstCandidateRing.setShadowLayer(7f * density, 0f, 0f, accent)
+                firstCandidateRing.setShadowLayer(3.5f * density, 0f, 0f, accent)
                 canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateRing)
                 firstCandidateRing.clearShadowLayer()
                 firstCandidateSheen.shader = android.graphics.LinearGradient(
