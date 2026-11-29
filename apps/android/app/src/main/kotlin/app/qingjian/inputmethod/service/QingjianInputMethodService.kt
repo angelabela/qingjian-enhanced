@@ -1612,16 +1612,21 @@ class QingjianInputMethodService :
 
     override fun onCandidateSwipeStart(): Boolean {
         if (shownCandidates.isEmpty() || panel?.openPanel != null) return false
-        // 空格键与键盘面板共用同一个预选会话；避免上一笔未结束的索引残留。
+        // 只允许在候选栏真实可见的项之间滑动，不能把被过滤项当作一个空槽位。
         if (spaceCandidateSwipeIndex >= 0) onCandidateSwipeEnd(commit = false)
-        spaceCandidateSwipeIndex = 0
+        val selectable = panel?.bar?.selectableCandidateIndices.orEmpty()
+        spaceCandidateSwipeIndex = selectable.firstOrNull() ?: return false
         panel?.bar?.setGestureSelection(spaceCandidateSwipeIndex)
         return true
     }
 
     override fun onCandidateSwipe(steps: Int) {
         if (spaceCandidateSwipeIndex < 0 || shownCandidates.isEmpty()) return
-        val next = (spaceCandidateSwipeIndex + steps).coerceIn(0, shownCandidates.lastIndex)
+        val selectable = panel?.bar?.selectableCandidateIndices.orEmpty()
+        val currentPosition = selectable.indexOf(spaceCandidateSwipeIndex)
+        if (currentPosition < 0 || selectable.isEmpty()) return
+        val nextPosition = (currentPosition + steps).coerceIn(0, selectable.lastIndex)
+        val next = selectable[nextPosition]
         if (next == spaceCandidateSwipeIndex) return
         spaceCandidateSwipeIndex = next
         panel?.bar?.setGestureSelection(next)
@@ -1631,7 +1636,7 @@ class QingjianInputMethodService :
         val selected = spaceCandidateSwipeIndex
         spaceCandidateSwipeIndex = -1
         panel?.bar?.setGestureSelection(-1)
-        if (commit && selected in shownCandidates.indices) {
+        if (commit && selected in shownCandidates.indices && panel?.bar?.isCandidateDisplayable(selected) == true) {
             if (handwritingCandidates != null) {
                 onSelect(selected)
             } else {

@@ -865,7 +865,6 @@ class ClipboardPanel(
             drawCard(canvas, i, top, bottom)
             canvas.restoreToCount(save)
         }
-        // 常用语与剪贴板共用连续图层的首尾渐隐，保留柔和过渡且不逐卡片产生遮罩接缝。
         val fadeHeight = minOf(ink.dp(58f), list.height() * 0.22f).coerceAtLeast(1f)
         itemFadeMaskPaint.maskFilter = null
         itemFadeMaskPaint.shader = LinearGradient(0f, list.top, 0f, list.top + fadeHeight,

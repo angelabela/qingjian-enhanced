@@ -565,7 +565,7 @@ class CandidateBarView(
 
     /** 空格横滑预选候选；不重新计算 Rust 布局，只更新独立选中层。 */
     fun setGestureSelection(index: Int) {
-        val next = index.takeIf { it in strip.candidates.indices } ?: -1
+        val next = index.takeIf { strip.isCandidateDisplayable(it) } ?: -1
         if (gestureSelectionIndex == next) return
         gestureSelectionIndex = next
         if (next >= 0) scrollCandidateIntoView(next)

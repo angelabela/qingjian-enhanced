@@ -77,6 +77,13 @@ class CandidateStrip(
     val hasDisplayableLocalCandidate: Boolean
         get() = candidates.indices.any { !candidates[it].cloud && isDisplayableCandidate(candidates[it]) }
 
+    /** 候选栏当前帧中可见候选的原始下标，供空格滑动和上层选择共用。 */
+    val selectableCandidateIndices: List<Int>
+        get() = candidates.indices.filter { isDisplayableCandidate(candidates[it]) }
+
+    fun isCandidateDisplayable(index: Int): Boolean =
+        candidates.getOrNull(index)?.let(::isDisplayableCandidate) == true
+
     /** 主题底色；还没画过为透明。 */
     val background: Int get() = image?.background ?: 0
 
