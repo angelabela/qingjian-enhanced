@@ -538,8 +538,8 @@ class CandidateStrip(
             val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
             val glossMetrics = glossPaint.fontMetrics
             val glossLineHeight = (glossMetrics.descent - glossMetrics.ascent).coerceAtLeast(1f)
-            val verticalShift = if (frame.candidatesTop == 0)
-                ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
+            // wordRect(index) 已经应用了 candidatesTop==0 时的垂直居中偏移；
+            // 释义 hit 需要偏移一次以匹配 draw()，但不能在这里再偏移第二次。
             senseHits.forEach { (senseIndex, hits) ->
                 val sense = candidate.senses.getOrNull(senseIndex) ?: return@forEach
                 val pos = sense.pos?.trim().orEmpty()
@@ -554,7 +554,9 @@ class CandidateStrip(
                 hits.forEachIndexed { segmentIndex, hit ->
                     val segment = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
                     val glossRect = RectF(hit.rect).apply {
-                        offset(0f, verticalShift)
+                        if (frame.candidatesTop == 0) {
+                            offset(0f, ((barHeight - frame.height) / 2).coerceAtLeast(0f))
+                        }
                         top = maxOf(top - 2.5f * density, wordRect(index)?.bottom?.plus(density) ?: top)
                         if (bottom <= top) bottom = top + glossLineHeight
                     }
