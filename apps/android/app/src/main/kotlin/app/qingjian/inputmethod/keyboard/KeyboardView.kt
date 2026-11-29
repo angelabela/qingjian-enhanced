@@ -669,12 +669,48 @@ class KeyboardView(
     }
 
     private fun relayout() {
-        slots = metrics.layout(rows, side.enabled, width)
+        val nextSlots = metrics.layout(rows, side.enabled, width)
+        clearChangedKeyAccessibilityTargets(nextSlots)
+        slots = nextSlots
         side.bounds = metrics.sideBounds(width)
         clearUnavailableSideAccessibilityTargets()
         invalidate()
         if (isAttachedToWindow && accessibilityManager.isEnabled) {
             sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        }
+    }
+
+    /**
+     * Keyboard virtual IDs are slot indices. When a keyboard mode/layout replaces the rows,
+     * the same index can refer to a different key; clear that stale focus before publishing
+     * the new slot list so TalkBack never silently follows the ID to another action.
+     * Hover is also cleared when its key or hit rectangle changes, then touch exploration
+     * can resolve the next pointer update against the new geometry.
+     */
+    private fun clearChangedKeyAccessibilityTargets(nextSlots: List<KeySlot>) {
+        val focused = accessibilityFocusedKey
+        if (focused >= 0) {
+            val previous = slots.getOrNull(focused)
+            val next = nextSlots.getOrNull(focused)
+            if (previous == null || next?.key != previous.key) {
+                accessibilityFocusedKey = -1
+                if (previous != null) {
+                    sendVirtualAccessibilityEvent(
+                        focused,
+                        AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED,
+                    )
+                }
+            }
+        }
+
+        val hovered = hoveredAccessibilityKey
+        if (hovered in slots.indices) {
+            val previous = slots[hovered]
+            val next = nextSlots.getOrNull(hovered)
+            if (next == null || next.key != previous.key || next.bounds != previous.bounds) {
+                hoveredAccessibilityKey = -1
+                sendVirtualAccessibilityEvent(hovered, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
+            }
         }
     }
 
