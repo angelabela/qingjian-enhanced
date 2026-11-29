@@ -14,6 +14,7 @@ mod options;
 mod session;
 mod store;
 mod strip;
+pub mod ui;
 mod voice;
 
 pub use assembly::{assemble, assemble_translation};

@@ -1,6 +1,9 @@
 package app.qingjian.inputmethod.keyboard.layout
 
 import android.graphics.RectF
+import android.util.JsonReader
+import org.json.JSONArray
+import app.qingjian.inputmethod.core.Native
 
 /** 键盘的尺寸与排版：行高跟着用户设的高度百分比走，其余按屏幕密度定死。 */
 class KeyboardMetrics(
@@ -50,9 +53,31 @@ class KeyboardMetrics(
      */
     fun layout(rows: List<List<Key>>, side: Boolean, width: Int): List<KeySlot> {
         if (width == 0) return emptyList()
-        val unit = unit(width)
         visibleRowCount = maxOf(ROWS, rows.size)
-        val rowHeight = rowHeight * ROWS / visibleRowCount
+        val effectiveRowHeight = rowHeight * ROWS / visibleRowCount
+
+        // First migration slice: Rust owns geometry; Kotlin keeps Android Key objects,
+        // accessibility, drawing and touch dispatch. Fall back to the legacy formula
+        // if the native bridge ever fails, so a UI experiment cannot disable the keyboard.
+        val weights = JSONArray().apply {
+            rows.forEach { row ->
+                put(JSONArray().apply { row.forEach { key -> put(key.weight.toDouble()) } })
+            }
+        }
+        val nativeRectangles = runCatching {
+            Native.keyboardLayout(
+                weights.toString(), width, rowHeight, topPadding, gapX, gapY, edge,
+                side, KeyboardLayout.SIDE_WIDTH, KeyboardLayout.SIDE_ROWS,
+                KeyboardLayout.UNITS_PER_ROW,
+            )
+        }.getOrNull()?.let(::parseNativeRectangles)
+
+        if (nativeRectangles != null && nativeRectangles.size == rows.sumOf { it.size }) {
+            val keys = rows.flatten()
+            return keys.indices.map { index -> KeySlot(keys[index], nativeRectangles[index]) }
+        }
+
+        val unit = unit(width)
         return rows.flatMapIndexed { row, keys ->
             val total = keys.sumOf { it.weight.toDouble() }.toFloat()
             var x = edge + unit * if (side && row < KeyboardLayout.SIDE_ROWS) {
@@ -60,14 +85,22 @@ class KeyboardMetrics(
             } else {
                 (KeyboardLayout.UNITS_PER_ROW - total) / 2
             }
-            val top = topPadding + row * rowHeight + gapY / 2
+            val top = topPadding + row * effectiveRowHeight + gapY / 2
             keys.map { key ->
                 val keyWidth = key.weight * unit
-                KeySlot(key, RectF(x + gapX, top, x + keyWidth - gapX, top + rowHeight - gapY))
+                KeySlot(key, RectF(x + gapX, top, x + keyWidth - gapX, top + effectiveRowHeight - gapY))
                     .also { x += keyWidth }
             }
         }
     }
+
+    private fun parseNativeRectangles(json: String): List<RectF>? = runCatching {
+        val values = JSONArray(json)
+        List(values.length()) { index ->
+            val rect = values.getJSONArray(index)
+            RectF(rect.getDouble(0).toFloat(), rect.getDouble(1).toFloat(), rect.getDouble(2).toFloat(), rect.getDouble(3).toFloat())
+        }
+    }.getOrNull()
 
     fun sideBounds(width: Int) = RectF(
         edge + gapX, topPadding + gapY / 2,

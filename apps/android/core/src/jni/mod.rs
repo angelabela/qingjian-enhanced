@@ -18,6 +18,7 @@ mod strip;
 mod swipe;
 mod theme;
 mod voice;
+mod ui;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};

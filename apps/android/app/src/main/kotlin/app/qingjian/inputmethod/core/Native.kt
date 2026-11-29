@@ -6,6 +6,9 @@ internal object Native {
         System.loadLibrary("qingjian_android")
     }
 
+    /** Rust UI 试验：按键矩形由 Rust 计算，Android 继续负责绘制与触摸分发。 */
+    external fun keyboardLayout(rowsJson: String, width: Int, rowHeight: Float, topPadding: Float, gapX: Float, gapY: Float, edge: Float, side: Boolean, sideWidth: Float, sideRows: Int, unitsPerRow: Float): String?
+
     /** 日志接到 logcat 并写进 [logDir]，见 [AppLog]。 */
     external fun initLogging(logDir: String)
 
