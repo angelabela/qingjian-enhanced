@@ -197,9 +197,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.fill.color = selectedColor
         canvas.drawCircle(markerX, trackY, ink.dp(4f), ink.fill)
 
-        val swatchWidth = ink.dp(19f)
+        val swatchStep = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / PRESET_COLORS.size)
+        val swatchWidth = minOf(ink.dp(19f), swatchStep - ink.dp(2f))
         val swatchHeight = ink.dp(12f)
-        val gap = ink.dp(5f)
         var x = card.left + ink.dp(14f)
         val y = rowTop + ink.dp(52f)
         PRESET_COLORS.forEach { color ->
@@ -214,7 +214,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 canvas.drawRoundRect(RectF(bounds).apply { inset(-ink.dp(1.5f), -ink.dp(1.5f)) }, ink.dp(4f), ink.dp(4f), ink.fill)
                 ink.fill.style = Paint.Style.FILL
             }
-            x += swatchWidth + gap
+            x += swatchStep
         }
     }
 
@@ -279,7 +279,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         notifyChanged()
     }
 
-    /** 点击 11 个固定预设色，背景色保留半透明以透出主题/视频背景。 */
+    /** 点击固定预设色，背景色保留半透明以透出主题/视频背景。 */
     private fun selectColorAt(x: Float, contentY: Float, rowTop: Float, key: String, isBackground: Boolean) {
         val swatchStep = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / PRESET_COLORS.size)
         val swatchWidth = minOf(ink.dp(19f), swatchStep - ink.dp(2f))
@@ -289,7 +289,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         val centerY = topY + swatchHeight / 2f
         if (kotlin.math.abs(contentY - centerY) > ink.dp(12f)) return
         val index = PRESET_COLORS.indices.minByOrNull { i ->
-            kotlin.math.abs(x - (startX + i * (swatchWidth + gap) + swatchWidth / 2f))
+            kotlin.math.abs(x - (startX + i * swatchStep + swatchWidth / 2f))
         } ?: return
         val centerX = startX + index * swatchStep + swatchWidth / 2f
         if (kotlin.math.abs(x - centerX) > swatchWidth * 0.65f) return
