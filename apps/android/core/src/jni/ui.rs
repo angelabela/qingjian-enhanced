@@ -56,3 +56,34 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_keyboardLayout<
         .map(JString::into_raw)
         .unwrap_or(std::ptr::null_mut())
 }
+
+/// Calculate horizontal offsets for supplemental candidate slots.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateExtraOffsets<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    widths_json: JString<'local>,
+    gap: jfloat,
+) -> jstring {
+    let Ok(widths_json) = env.get_string(&widths_json).map(String::from) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(widths) = serde_json::from_str::<Vec<f32>>(&widths_json) else {
+        return std::ptr::null_mut();
+    };
+    let offsets = catch_unwind(AssertUnwindSafe(|| {
+        crate::ui::layout_candidate_extras(&widths, gap)
+    }));
+    let Ok(offsets) = offsets else {
+        return std::ptr::null_mut();
+    };
+    if !widths.is_empty() && offsets.is_empty() {
+        return std::ptr::null_mut();
+    }
+    let Ok(json) = serde_json::to_string(&offsets) else {
+        return std::ptr::null_mut();
+    };
+    env.new_string(json)
+        .map(JString::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}

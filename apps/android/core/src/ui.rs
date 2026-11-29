@@ -3,6 +3,27 @@
 //! The first migration slice owns keyboard key geometry only. Android continues
 //! to own View lifecycle, accessibility nodes, touch dispatch, and drawing.
 
+/// Calculate start offsets for horizontally appended candidate slots.
+/// Width measurement remains Android-owned because it depends on native font metrics.
+pub fn layout_candidate_extras(widths: &[f32], gap: f32) -> Vec<f32> {
+    if !gap.is_finite() || gap < 0.0 || widths.iter().any(|w| !w.is_finite() || *w <= 0.0) {
+        return Vec::new();
+    }
+    let mut offset = 0.0f32;
+    let mut starts = Vec::with_capacity(widths.len());
+    for (index, width) in widths.iter().enumerate() {
+        starts.push(offset);
+        offset += *width;
+        if index + 1 < widths.len() {
+            offset += gap;
+        }
+        if !offset.is_finite() {
+            return Vec::new();
+        }
+    }
+    starts
+}
+
 /// Calculate key rectangles in row-major order.
 ///
 /// This intentionally mirrors the existing Kotlin KeyboardMetrics algorithm.
@@ -69,7 +90,19 @@ pub fn layout_keyboard(
 
 #[cfg(test)]
 mod tests {
-    use super::layout_keyboard;
+    use super::{layout_candidate_extras, layout_keyboard};
+
+    #[test]
+    fn extra_candidate_offsets_share_one_gap_and_preserve_order() {
+        let offsets = layout_candidate_extras(&[42.0, 60.0, 48.0], 4.0);
+        assert_eq!(offsets, vec![0.0, 46.0, 110.0]);
+    }
+
+    #[test]
+    fn invalid_extra_candidate_geometry_is_rejected() {
+        assert!(layout_candidate_extras(&[42.0, f32::NAN], 4.0).is_empty());
+        assert!(layout_candidate_extras(&[42.0], -1.0).is_empty());
+    }
 
     #[test]
     fn qwerty_rows_are_centered_and_keep_existing_gaps() {

@@ -303,14 +303,25 @@ class CandidateStrip(
         .map(::extraCandidateWidth)
         .also { cachedExtraWidths = it }
 
-    /** 每个补充候选的累计起点；绘制、命中和滚动宽度共用同一份布局。 */
+    /** 每个补充候选的累计起点由 Rust 统一计算；JNI 异常时回退原公式。 */
     private fun extraOffsets(): List<Float> = cachedExtraOffsets ?: run {
-        var offset = 0f
-        extraWidths().map { width ->
-            val start = offset
-            offset += width + EXTRA_GAP_DP * density
-            start
-        }.also { cachedExtraOffsets = it }
+        val widths = extraWidths()
+        val native = runCatching {
+            val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
+            Native.candidateExtraOffsets(json.toString(), EXTRA_GAP_DP * density)
+                ?.let { encoded ->
+                    val values = org.json.JSONArray(encoded)
+                    List(values.length()) { values.getDouble(it).toFloat() }
+                }
+        }.getOrNull()?.takeIf { it.size == widths.size }
+        (native ?: run {
+            var offset = 0f
+            widths.map { width ->
+                val start = offset
+                offset += width + EXTRA_GAP_DP * density
+                start
+            }
+        }).also { cachedExtraOffsets = it }
     }
 
     private fun extraTotalWidth(): Float {
