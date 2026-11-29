@@ -839,6 +839,12 @@ class ClipboardPanel(
         }
         canvas.save()
         canvas.clipRect(list)
+        // 仅常用语列表补齐上下边缘底色，消除横向透明条；剪贴板维持原有透明/渐隐效果。
+        if (showingPhrases) {
+            ink.fill.shader = null
+            ink.fill.color = palette.surface
+            canvas.drawRect(list, ink.fill)
+        }
         if (count == 0) {
             ink.text(
                 canvas, if (showingPhrases) "这组还没有常用语，点右上角 + 加一条" else "复制的文字和图片会出现在这里",
