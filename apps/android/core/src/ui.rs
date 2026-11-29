@@ -40,6 +40,29 @@ pub fn hit_test_candidates(rectangles: &[[f32; 3]], x: f32) -> i32 {
     -1
 }
 
+/// Resolve the nearest preedit caret edge for a touch inside the preedit row.
+/// Returns -1 when the touch is below the preedit row or geometry is invalid.
+pub fn hit_test_preedit_caret(
+    edges: &[f32],
+    x: f32,
+    y: f32,
+    top: f32,
+    bottom: f32,
+    candidates_top: f32,
+) -> i32 {
+    if edges.is_empty() || !x.is_finite() || !y.is_finite()
+        || !top.is_finite() || !bottom.is_finite() || !candidates_top.is_finite()
+        || bottom < top || y >= bottom.max(candidates_top)
+        || edges.iter().any(|edge| !edge.is_finite())
+        || edges.windows(2).any(|pair| pair[1] < pair[0]) {
+        return -1;
+    }
+    edges.iter().enumerate()
+        .min_by(|(_, a), (_, b)| (**a - x).abs().total_cmp(&(**b - x).abs()))
+        .and_then(|(index, _)| i32::try_from(index).ok())
+        .unwrap_or(-1)
+}
+
 /// Calculate key rectangles in row-major order.
 ///
 /// This intentionally mirrors the existing Kotlin KeyboardMetrics algorithm.
@@ -106,7 +129,20 @@ pub fn layout_keyboard(
 
 #[cfg(test)]
 mod tests {
-    use super::{hit_test_candidates, layout_candidate_extras, layout_keyboard};
+    use super::{hit_test_candidates, hit_test_preedit_caret, layout_candidate_extras, layout_keyboard};
+
+    #[test]
+    fn preedit_caret_uses_nearest_edge_inside_the_preedit_row() {
+        assert_eq!(hit_test_preedit_caret(&[0.0, 10.0, 20.0], 16.0, 8.0, 0.0, 12.0, 12.0), 2);
+        assert_eq!(hit_test_preedit_caret(&[0.0, 10.0, 20.0], 4.0, 8.0, 0.0, 12.0, 12.0), 0);
+    }
+
+    #[test]
+    fn preedit_caret_rejects_outside_or_invalid_geometry() {
+        assert_eq!(hit_test_preedit_caret(&[0.0, 10.0], 5.0, 12.0, 0.0, 12.0, 12.0), -1);
+        assert_eq!(hit_test_preedit_caret(&[0.0, f32::NAN], 5.0, 8.0, 0.0, 12.0, 12.0), -1);
+        assert_eq!(hit_test_preedit_caret(&[10.0, 0.0], 5.0, 8.0, 0.0, 12.0, 12.0), -1);
+    }
 
     #[test]
     fn extra_candidate_offsets_share_one_gap_and_preserve_order() {

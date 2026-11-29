@@ -12,7 +12,16 @@ class StripImage(
     val background: Int, val candidateIndices: List<Int>, val candidateTexts: List<String>, val preedit: String, val hits: List<StripHit>, val wordRects: Map<Int, RectF>, val emoji: Set<Int>,
     val preeditEdges: List<Float>, val preeditTop: Float, val preeditBottom: Float,
 ) {
+    // Serialize once per immutable frame; touch moves only cross JNI with scalar coordinates.
+    private val preeditEdgesJson: String = JSONArray().apply {
+        preeditEdges.forEach { put(it.toDouble()) }
+    }.toString()
+
     fun caretAt(x: Float, y: Float): Int {
+        val native = runCatching {
+            Native.preeditCaretAt(preeditEdgesJson, x, y, preeditTop, preeditBottom, candidatesTop.toFloat())
+        }.getOrNull()
+        if (native != null) return native
         if (preeditEdges.isEmpty() || y >= maxOf(preeditBottom, candidatesTop.toFloat())) return -1
         return preeditEdges.indices.minBy { abs(preeditEdges[it] - x) }
     }

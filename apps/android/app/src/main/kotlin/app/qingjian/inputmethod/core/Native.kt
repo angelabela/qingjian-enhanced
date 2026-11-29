@@ -15,6 +15,9 @@ internal object Native {
     /** Rust 对候选主命中矩形做点选测试；-1 表示未命中，-2 表示 JNI 输入异常。 */
     external fun candidateHitTest(rectanglesJson: String, x: Float): Int
 
+    /** Rust resolves the nearest preedit caret edge for a touch point; -1 means no caret hit. */
+    external fun preeditCaretAt(edgesJson: String, x: Float, y: Float, top: Float, bottom: Float, candidatesTop: Float): Int
+
     /** 日志接到 logcat 并写进 [logDir]，见 [AppLog]。 */
     external fun initLogging(logDir: String)
 

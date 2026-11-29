@@ -106,3 +106,26 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_candidateHitTes
     catch_unwind(AssertUnwindSafe(|| crate::ui::hit_test_candidates(&rectangles, x)))
         .unwrap_or(-2)
 }
+
+/// Resolve a preedit touch to the nearest Rust-owned caret edge.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_preeditCaretAt<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    edges_json: JString<'local>,
+    x: jfloat,
+    y: jfloat,
+    top: jfloat,
+    bottom: jfloat,
+    candidates_top: jfloat,
+) -> jint {
+    let Ok(edges_json) = env.get_string(&edges_json).map(String::from) else {
+        return -1;
+    };
+    let Ok(edges) = serde_json::from_str::<Vec<f32>>(&edges_json) else {
+        return -1;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        crate::ui::hit_test_preedit_caret(&edges, x, y, top, bottom, candidates_top)
+    })).unwrap_or(-1)
+}
