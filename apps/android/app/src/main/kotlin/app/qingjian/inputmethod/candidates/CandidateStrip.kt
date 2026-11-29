@@ -500,11 +500,10 @@ class CandidateStrip(
             )
             paint.textSize = originalSize
         }
-        // 选中框只包围候选字词本身，英文释义是独立辅助信息，不并入横向宽度。
-        // 这样高亮尺寸跟随字形自适应，不会因长释义把字词与释义挤成一条长框。
-        // Kotlin 追加候选（常见为「？。！」）没有 Rust 的文字格，wordRect 会覆盖整条候选栏。
-        // 选中框必须按真正绘制后的字形尺寸收紧，否则会变成整栏高的长框，并在底边形成黑线。
-        if (frame.wordRect(index) == null && candidate != null) {
+        // 选中框由候选字形与释义字形共同决定：宽度取两者实际绘制宽度的并集，
+        // 高度覆盖两行文字；不再只围住汉字，也不沿用整格宽度。
+        // 先保留候选字形的实际边界，避免把 Rust hit cell 的空白也算进选中框。
+        if (candidate != null) {
             val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else CandidateTextStyleEngine.Role.CANDIDATE
             val paint = textStyles.paint(role)
@@ -522,15 +521,66 @@ class CandidateStrip(
             val glyphWidth = paint.measureText(display)
             val metrics = paint.fontMetrics
             val glyphHeight = metrics.descent - metrics.ascent
-            val padding = 3f * density
-            result.set(
-                wordBounds.centerX() - glyphWidth / 2f - padding,
-                wordBounds.centerY() - glyphHeight / 2f - padding,
-                wordBounds.centerX() + glyphWidth / 2f + padding,
-                wordBounds.centerY() + glyphHeight / 2f + padding,
+            val wordPadding = 2.5f * density
+            val wordGlyphBounds = RectF(
+                wordBounds.centerX() - glyphWidth / 2f - wordPadding,
+                wordBounds.centerY() + (metrics.ascent - metrics.descent) / 2f - wordPadding,
+                wordBounds.centerX() + glyphWidth / 2f + wordPadding,
+                wordBounds.centerY() + (metrics.descent - metrics.ascent) / 2f + wordPadding,
             )
             paint.textSize = originalSize
+            result.set(wordGlyphBounds)
+
+            // 释义的 hit 矩形就是 Canvas 实际绘制的布局来源。复用同一套分段规则、
+            // 垂直避让和字号缩放，计算释义字形边界，再与候选字形做 union。
+            val senseHits = frame.hits.filter { it.candidate == index && it.sense != null }
+                .groupBy { it.sense!! }
+            val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
+            val glossMetrics = glossPaint.fontMetrics
+            val glossLineHeight = (glossMetrics.descent - glossMetrics.ascent).coerceAtLeast(1f)
+            val verticalShift = if (frame.candidatesTop == 0)
+                ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
+            senseHits.forEach { (senseIndex, hits) ->
+                val sense = candidate.senses.getOrNull(senseIndex) ?: return@forEach
+                val pos = sense.pos?.trim().orEmpty()
+                val gloss = sense.text.trim()
+                if (pos.isEmpty() && gloss.isEmpty()) return@forEach
+                val segments = if (hits.size == 1) {
+                    listOf(listOf(pos, gloss).filter { it.isNotEmpty() }.joinToString("  "))
+                } else {
+                    listOfNotNull(pos.takeIf { it.isNotEmpty() }?.plus(" "),
+                        gloss.takeIf { it.isNotEmpty() })
+                }
+                hits.forEachIndexed { segmentIndex, hit ->
+                    val segment = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
+                    val glossRect = RectF(hit.rect).apply {
+                        offset(0f, verticalShift)
+                        top = maxOf(top - 2.5f * density, wordRect(index)?.bottom?.plus(density) ?: top)
+                        if (bottom <= top) bottom = top + glossLineHeight
+                    }
+                    val originalGlossSize = glossPaint.textSize
+                    val widthLimit = (glossRect.width() - 2f * density).coerceAtLeast(1f)
+                    val heightLimit = (glossRect.height() - 2f * density).coerceAtLeast(1f)
+                    val textWidth = glossPaint.measureText(segment).coerceAtLeast(1f)
+                    val textHeight = (glossPaint.descent() - glossPaint.ascent()).coerceAtLeast(1f)
+                    val glossScale = minOf(1f, widthLimit / textWidth, heightLimit / textHeight)
+                    glossPaint.textSize = originalGlossSize * glossScale
+                    val actualWidth = minOf(glossPaint.measureText(segment), widthLimit)
+                    val actualHeight = (glossPaint.descent() - glossPaint.ascent()).coerceAtMost(heightLimit)
+                    val pad = 2f * density
+                    val glossBounds = RectF(
+                        glossRect.centerX() - actualWidth / 2f - pad,
+                        glossRect.centerY() - actualHeight / 2f - pad,
+                        glossRect.centerX() + actualWidth / 2f + pad,
+                        glossRect.centerY() + actualHeight / 2f + pad,
+                    )
+                    result.union(glossBounds)
+                    glossPaint.textSize = originalGlossSize
+                }
+            }
         }
+        // Kotlin 追加候选没有 Rust 主布局格，仍只以实际字形为边界；上面的统一计算
+        // 已覆盖这类候选，不再额外扩大成整条候选栏。
         return result
     }
 
