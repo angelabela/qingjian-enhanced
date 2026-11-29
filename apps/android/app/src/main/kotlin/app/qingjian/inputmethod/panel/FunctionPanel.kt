@@ -1558,7 +1558,7 @@ class FunctionPanel(
 
     override fun onBack() {
         // 键盘设置刷新会重建面板并先通知旧面板返回；若有待恢复标记，此次返回仅让位给新实例。
-        if (textEffectPage && restoreTextEffectPage) return
+        if (restoreTextEffectPage) restoreTextEffectPage = false
         if (voiceEffectPage || textEffectPage || aiLoadingEffectPage) {
             val leavingTextEffects = textEffectPage
             voiceEffectPage = false
@@ -1584,6 +1584,7 @@ class FunctionPanel(
             0xFFDB7A0E.toInt(), 0xFF5A92E5.toInt(), 0xFF5E8034.toInt(),
             0xFF6FBA2C.toInt(), 0xFF41B5C2.toInt(), 0xFFFACA2E.toInt(),
             0xFFEB6D98.toInt(), 0xFF722169.toInt(),
+            0xFF000000.toInt(), 0xFFFFFFFF.toInt(),
         )
         /** 上次停在哪一页；改开关会重建键盘，回来时还在这页。 */
         var lastTab = 0
