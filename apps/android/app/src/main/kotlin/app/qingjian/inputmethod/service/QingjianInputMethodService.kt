@@ -214,6 +214,8 @@ class QingjianInputMethodService :
         // 系统剪贴板监听与输入法面板生命周期解耦：面板关闭时也先收录最新内容。
         // 展示提示仍要求键盘可见，避免后台弹出 UI。
         clipboardWatcher.capture()
+        // Excel 等表格应用会连续替换系统剪贴板内容；保持剪贴板页打开时同步更新记录。
+        panel?.refreshClipboard()
         if (isInputViewShown && shownPreedit.isEmpty()) {
             showLatestClipboardNotice()
             val handler = Handler(mainLooper)
