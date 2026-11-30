@@ -20,6 +20,9 @@ import android.view.accessibility.AccessibilityNodeProvider
 import kotlin.math.roundToInt
 import android.view.View
 import android.widget.OverScroller
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import kotlin.math.sin
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.core.frame.Candidate
@@ -454,6 +457,17 @@ class CandidateBarView(
     private var forgetOnly = false
 
     private val scroller = OverScroller(context)
+    private val toolbarSpringHolder = FloatValueHolder()
+    private val toolbarSpring = SpringAnimation(toolbarSpringHolder).apply {
+        spring = SpringForce(0f).apply {
+            stiffness = SpringForce.STIFFNESS_LOW
+            dampingRatio = 0.86f
+        }
+        addUpdateListener { _, value, _ ->
+            toolbar.scrollToElastic(value, width, (height * 0.42f).coerceAtLeast(1f))
+            invalidate()
+        }
+    }
     private var toolbarVelocityTracker: VelocityTracker? = null
     private var toolbarRawDragOffset = 0f
     private var toolbarGestureMoved = false
@@ -469,7 +483,8 @@ class CandidateBarView(
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             scroller.forceFinished(true)
-            toolbarRawDragOffset = toolbar.offset
+            if (toolbarSpring.isRunning) toolbarSpring.cancel()
+            toolbarRawDragOffset = rawToolbarOffset(toolbar.offset, toolbar.maxOffset(width), (height * 0.42f).coerceAtLeast(1f))
             toolbarGestureMoved = false
             return true
         }
@@ -677,6 +692,30 @@ class CandidateBarView(
     private fun rubberBand(over: Float, limit: Float): Float =
         limit * (1f - 1f / (over * 0.55f / limit + 1f))
 
+    /** Convert the displayed rubber-band displacement back to its uncompressed drag coordinate. */
+    private fun rawToolbarOffset(displayed: Float, max: Float, limit: Float): Float {
+        val edgeDistance = when {
+            displayed < 0f -> -displayed
+            displayed > max -> displayed - max
+            else -> return displayed
+        }.coerceAtMost(limit * 0.94f)
+        val rawOver = edgeDistance / (0.55f * (1f - edgeDistance / limit)).coerceAtLeast(0.001f)
+        return if (displayed < 0f) -rawOver else max + rawOver
+    }
+
+    private fun settleToolbar(velocity: Float = 0f) {
+        val target = toolbar.offset.coerceIn(0f, toolbar.maxOffset(width))
+        if (kotlin.math.abs(toolbar.offset - target) < 0.5f) {
+            toolbar.scrollTo(target, width)
+            invalidate()
+            return
+        }
+        scroller.forceFinished(true)
+        if (toolbarSpring.isRunning) toolbarSpring.cancel()
+        toolbarSpring.spring.finalPosition = target
+        toolbarSpring.setStartValue(toolbar.offset).setStartVelocity(velocity).start()
+    }
+
     override fun computeScroll() {
         val more = scroller.computeScrollOffset()
         if (more) {
@@ -687,13 +726,9 @@ class CandidateBarView(
                 scrollTo(scroller.currX, 0)
             }
             postInvalidateOnAnimation()
-        } else if (toolbarShown) {
-            val max = toolbar.maxOffset(width).toInt()
-            if ((toolbar.offset < 0f || toolbar.offset > max) &&
-                scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
-            ) {
-                postInvalidateOnAnimation()
-            }
+        } else if (toolbarShown && !toolbarSpring.isRunning) {
+            val max = toolbar.maxOffset(width)
+            if (toolbar.offset < 0f || toolbar.offset > max) settleToolbar()
         }
     }
 
@@ -760,7 +795,8 @@ class CandidateBarView(
             scroller.forceFinished(true)
             toolbarVelocityTracker?.recycle()
             toolbarVelocityTracker = VelocityTracker.obtain()
-            toolbarRawDragOffset = toolbar.offset
+            if (toolbarSpring.isRunning) toolbarSpring.cancel()
+            toolbarRawDragOffset = rawToolbarOffset(toolbar.offset, toolbar.maxOffset(width), (height * 0.42f).coerceAtLeast(1f))
             toolbarGestureMoved = false
         }
         if (toolbarShown && event.actionMasked in setOf(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
@@ -781,23 +817,20 @@ class CandidateBarView(
                 val max = toolbar.maxOffset(width).toInt()
                 val limit = (height * 0.42f).toInt().coerceAtLeast(1)
                 if (toolbar.offset < 0f || toolbar.offset > max) {
-                    scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
-                    postInvalidateOnAnimation()
+                    toolbarVelocityTracker?.computeCurrentVelocity(1000)
+                    settleToolbar(-(toolbarVelocityTracker?.xVelocity ?: 0f) * 0.18f)
                 } else if (toolbarGestureMoved) {
                     toolbarVelocityTracker?.computeCurrentVelocity(1000)
                     val fingerVelocityX = toolbarVelocityTracker?.xVelocity ?: 0f
                     if (kotlin.math.abs(fingerVelocityX) > 80f) {
                         // 手指向左为负，内容 offset 向右增大，所以取 -xVelocity。
-                        scroller.fling(toolbar.offset.toInt(), 0, -fingerVelocityX.toInt(), 0, -limit, max + limit, 0, 0)
+                        scroller.fling(toolbar.offset.toInt(), 0, -fingerVelocityX.toInt(), 0, 0, max, 0, 0)
                         postInvalidateOnAnimation()
                     }
                 }
             } else if (toolbarShown && event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 val max = toolbar.maxOffset(width).toInt()
-                if (toolbar.offset < 0f || toolbar.offset > max) {
-                    scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
-                    postInvalidateOnAnimation()
-                }
+                if (toolbar.offset < 0f || toolbar.offset > max) settleToolbar()
             }
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 toolbarVelocityTracker?.recycle()
