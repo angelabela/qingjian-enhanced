@@ -384,12 +384,12 @@ class Toolbar(
                 glowPaint.style = Paint.Style.STROKE
                 glowPaint.strokeCap = Paint.Cap.ROUND
                 glowPaint.strokeJoin = Paint.Join.ROUND
-                glowPaint.strokeWidth = 3.8f * density
-                glowPaint.color = withAlpha(palette.brand, 235)
-                glowPaint.setShadowLayer(10f * density, 0f, 0f, withAlpha(palette.brand, 230))
-                PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, glowPaint)
+                glowPaint.strokeWidth = 4.8f * density
+                glowPaint.color = withAlpha(palette.brand, 245)
+                glowPaint.setShadowLayer(15f * density, 0f, 0f, withAlpha(palette.brand, 245))
+                PanelIcons.draw(canvas, tool.icon, cx, cy, 28 * density, glowPaint)
                 glowPaint.clearShadowLayer()
-                glowPaint.strokeWidth = 1.9f * density
+                glowPaint.strokeWidth = 2.2f * density
                 glowPaint.color = withAlpha(Color.WHITE, 225)
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, glowPaint)
             } else if (liquidGlassEnabled) {
