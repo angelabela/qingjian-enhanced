@@ -290,6 +290,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
     implementation("androidx.core:core-ktx:1.15.0")
+    // 剪贴板与常用语列表的惯性滑动和弹簧回弹。
+    implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     // 拍照识图：中文与英文文字在本机识别，不上传照片。
