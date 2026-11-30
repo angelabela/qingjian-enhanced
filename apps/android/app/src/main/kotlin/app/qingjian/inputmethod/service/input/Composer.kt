@@ -308,7 +308,8 @@ class Composer(private val engine: Engine, private val host: Host) {
         val baseTexts = base.mapTo(HashSet()) { it.text }
         structuredCompletions = if (
             // 数字+冒号（如 2: / 4: / 5:）仍允许作为前缀；字母数字串与 IPv4 数字点号前缀均可召回。
-            composing && !privateInput && !directInput && canSuggestStructuredToken(prefix)
+            composing && !privateInput && !directInput &&
+                (!chinese || isStructuredTokenMode()) && canSuggestStructuredToken(prefix)
         ) {
             host.structuredTokenSuggestions(prefix)
                 .filter { it != prefix && it !in baseTexts }
