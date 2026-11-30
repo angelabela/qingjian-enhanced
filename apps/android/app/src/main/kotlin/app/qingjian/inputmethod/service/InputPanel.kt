@@ -1365,8 +1365,8 @@ class InputPanel(
             val density = resources.displayMetrics.density
             keyRects.forEachIndexed { index, bounds ->
                 val stagger = if (keyRects.size <= 1) 0f else index.toFloat() / (keyRects.size - 1) * 0.48f
+                // 尚未轮到坠落的键仍停留在原位；不能跳过绘制，否则整块键盘会先闪空一帧。
                 val fall = ((progress - stagger) / (1f - stagger).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-                if (fall <= 0f) return@forEachIndexed
                 val left = bounds.left.toInt().coerceIn(0, bitmap.width - 1)
                 val top = bounds.top.toInt().coerceIn(0, bitmap.height - 1)
                 val right = bounds.right.toInt().coerceIn(left + 1, bitmap.width)
