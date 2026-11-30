@@ -169,8 +169,8 @@ class QingjianInputMethodService :
         isClipboardPanel() && (
             // 搜索框属于剪贴板面板自身，焦点切入时不能让 onStartInput 卸载面板。
             (info.packageName == packageName && ClipboardPanel.isSearchEditorActive(this)) ||
-                (clipboardPanelEditorPackage == info.packageName &&
-                    (restarting || clipboardPanelOwnerFieldId == info.fieldId))
+                // Excel 等同一应用会在单元格/输入框之间切换 fieldId；只要宿主应用不变，就保留剪贴板面板。
+                clipboardPanelEditorPackage == info.packageName
         )
 
     private val clipboardWatcher by lazy { ClipboardWatcher(this) }
@@ -1766,14 +1766,9 @@ class QingjianInputMethodService :
         panel?.open(kind, source, selected.isNotBlank())
         showKeyboard()
         if (kind == PanelKind.CLIPBOARD) {
-            // 面板打开时重新识别系统剪贴板最新内容；即使此前键盘提示过，也允许在这次打开时再展示一次。
+            // 打开历史面板时只补录系统剪贴板，不重复弹出主面板的最新内容提示。
+            // 新复制事件仍由系统剪贴板监听器单独触发一次提示。
             clipboardWatcher.capture()
-            clipboardNoticeEventPending = true
-            if (shownPreedit.isEmpty()) {
-                Handler(mainLooper).post { showLatestClipboardNotice() }
-            } else {
-                clipboardNoticePending = true
-            }
         }
     }
 
