@@ -43,6 +43,7 @@ class KeyPainter(
         isFakeBoldText = fontWeight.weight >= 600
     }
     private val bubble = RectF()
+    private val glyphBounds = android.graphics.Rect()
     private var marqueeEnabled = false
     private var edgeGlowEnabled = false
     private var threeDimensionalEnabled = false
@@ -592,25 +593,32 @@ class KeyPainter(
         ink.clearShadowLayer()
         ink.isFakeBoldText = fontWeight.weight >= 600
         val baseline = cy - (ink.descent() + ink.ascent()) / 2
+        // 标点字体常带不对称 side-bearing：按真实墨迹边界做光学居中，
+        // 不只依赖 advance width 的数学中心。仅修正单个逗号/句号，避免影响普通文字。
+        val punctuation = value.length == 1 && value[0] in charArrayOf(',', '.', '，', '。', '、')
+        val drawX = if (punctuation) {
+            ink.getTextBounds(value, 0, value.length, glyphBounds)
+            cx + ink.measureText(value) / 2f - (glyphBounds.left + glyphBounds.right) / 2f
+        } else cx
         when (textEffectPreset) {
-            Settings.TextEffectPreset.STANDARD -> canvas.drawText(value, cx, baseline, ink)
+            Settings.TextEffectPreset.STANDARD -> canvas.drawText(value, drawX, baseline, ink)
             Settings.TextEffectPreset.BOLD_DEPTH -> {
                 ink.isFakeBoldText = true
                 ink.setShadowLayer(1.2f * density, 0f, 1f * density, 0x66000000)
-                canvas.drawText(value, cx, baseline, ink)
+                canvas.drawText(value, drawX, baseline, ink)
             }
             Settings.TextEffectPreset.SOFT_GLOW -> {
                 ink.setShadowLayer(5f * density, 0f, 0f, color)
-                canvas.drawText(value, cx, baseline, ink)
+                canvas.drawText(value, drawX, baseline, ink)
             }
             Settings.TextEffectPreset.NEON_OUTLINE -> {
                 // 降低外发光半径、透明度与描边宽度，保留霓虹轮廓但避免压住字形。
                 ink.setShadowLayer(1.6f * density, 0f, 0f, withAlpha(color, 0x72))
                 ink.style = Paint.Style.STROKE
                 ink.strokeWidth = 0.75f * density
-                canvas.drawText(value, cx, baseline, ink)
+                canvas.drawText(value, drawX, baseline, ink)
                 ink.style = Paint.Style.FILL
-                canvas.drawText(value, cx, baseline, ink)
+                canvas.drawText(value, drawX, baseline, ink)
             }
             Settings.TextEffectPreset.CONTRAST_OUTLINE -> {
                 val luminance = (0.2126f * android.graphics.Color.red(color) +
@@ -619,17 +627,17 @@ class KeyPainter(
                 ink.color = if (luminance > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
                 ink.style = Paint.Style.STROKE
                 ink.strokeWidth = 1.35f * density
-                canvas.drawText(value, cx, baseline, ink)
+                canvas.drawText(value, drawX, baseline, ink)
                 ink.color = color
                 ink.style = Paint.Style.FILL
-                canvas.drawText(value, cx, baseline, ink)
+                canvas.drawText(value, drawX, baseline, ink)
             }
             Settings.TextEffectPreset.COLOR_GRADIENT -> {
                 val measured = ink.measureText(value).coerceAtLeast(1f)
                 ink.shader = LinearGradient(cx - measured / 2f, baseline - ink.textSize,
                     cx + measured / 2f, baseline, intArrayOf(0xFF45D7FF.toInt(), 0xFF8B65FF.toInt(), 0xFFFF6FB5.toInt()),
                     null, Shader.TileMode.CLAMP)
-                canvas.drawText(value, cx, baseline, ink)
+                canvas.drawText(value, drawX, baseline, ink)
                 ink.shader = null
             }
         }

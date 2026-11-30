@@ -339,6 +339,12 @@ class CandidateBarView(
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleFadeStartedAt = 0L
+    private val idleFadeDurationMs = 1_100L
+    private var repaintPosted = false
+    private val deferredRepaint = Runnable {
+        repaintPosted = false
+        if (isAttachedToWindow) repaint()
+    }
     private val hideIdleCandidates = Runnable {
         if (strip.isEmpty || !isAttachedToWindow) return@Runnable
         idleFadeStartedAt = android.os.SystemClock.uptimeMillis()
@@ -596,7 +602,8 @@ class CandidateBarView(
         }
         scroller.forceFinished(true)
         if (!preserveScroll) scrollTo(0, 0)
-        repaint()
+        // 输入连续到来时合并同一帧内的候选布局刷新，避免每个中间状态都同步调用 Rust render。
+        scheduleRepaint()
         if (preserveScroll) scrollTo(previousScroll.coerceIn(0, maxScroll()), 0)
         // 结构化记忆候选是当前输入的完整补全；自动滚入视口，用户无需先横向寻找它。
         if (strip.candidates.any { it.structured }) {
@@ -711,9 +718,22 @@ class CandidateBarView(
     }
 
     /** 按当前高亮刷新候选条：新的一帧到了、或长按气泡换了对着的候选。 */
+    private fun scheduleRepaint() {
+        if (repaintPosted) return
+        repaintPosted = true
+        postOnAnimation(deferredRepaint)
+    }
+
     private fun repaint() {
         // 选中态统一由上层液态玻璃绘制，布局快照不再包含候选高亮像素。
-        strip.paint(if (strip.isEmpty) null else source.render(-1, palette.dark, stripWidth))
+        // Rust renderStrip 目前经 JNI 同步执行；记录慢调用，区分引擎计算与布局渲染耗时。
+        val startedAt = android.os.SystemClock.elapsedRealtimeNanos()
+        val image = if (strip.isEmpty) null else source.render(-1, palette.dark, stripWidth)
+        val elapsedMs = (android.os.SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000f
+        if (elapsedMs >= 8f) {
+            Log.w("QJ_INPUT_PERF", "renderStrip_ms=" + String.format(java.util.Locale.US, "%.2f", elapsedMs))
+        }
+        strip.paint(image)
         invalidate()
     }
 
@@ -764,6 +784,13 @@ class CandidateBarView(
         }
     }
 
+    override fun onDetachedFromWindow() {
+        removeCallbacks(deferredRepaint)
+        repaintPosted = false
+        idleHandler.removeCallbacks(hideIdleCandidates)
+        super.onDetachedFromWindow()
+    }
+
     override fun onDraw(canvas: Canvas) = when {
         resizing -> resizeHandle.draw(canvas, width)
         notice != null && (noticeOverridesCandidates || strip.isEmpty) ->
@@ -782,8 +809,11 @@ class CandidateBarView(
             }
             val idleElapsed = if (idleFadeStartedAt == 0L) 0L else
                 android.os.SystemClock.uptimeMillis() - idleFadeStartedAt
+            // 使用约 1.1 秒 smoothstep 缓动，让候选文字与选中框逐渐融入下方真实面板背景。
+            val idleProgress = (idleElapsed / idleFadeDurationMs.toFloat()).coerceIn(0f, 1f)
+            val idleEased = idleProgress * idleProgress * (3f - 2f * idleProgress)
             val idleAlpha = if (idleFadeStartedAt == 0L) 255 else
-                (255f * (1f - (idleElapsed / 460f).coerceIn(0f, 1f))).toInt().coerceIn(0, 255)
+                (255f * (1f - idleEased)).toInt().coerceIn(0, 255)
             val idleLayer = canvas.saveLayerAlpha(
                 scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
             )
@@ -798,7 +828,7 @@ class CandidateBarView(
             drawCandidatePulse(canvas, activeHighlightIndex)
             canvas.restoreToCount(pulseLayer)
             if (idleFadeStartedAt != 0L) {
-                if (idleElapsed >= 460L) {
+                if (idleElapsed >= idleFadeDurationMs) {
                     idleFadeStartedAt = 0L
                     lastShownPreedit = ""
                     lastShownCandidates = emptyList()

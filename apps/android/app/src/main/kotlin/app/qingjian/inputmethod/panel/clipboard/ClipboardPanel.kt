@@ -848,10 +848,10 @@ class ClipboardPanel(
         } else {
             restoreClipScrollPending = false
         }
-        // 剪贴板与常用语共用延伸后的遮罩裁切区：顶部从表头下缘开始渐显，
-        // 底部越过列表边界 8dp 再完全透明，避免渐隐层上方露出透明细缝。
+        // 顶部裁切从列表真实起点开始：不能把透明遮罩区域扩展到列表上方，
+        // 否则搜索栏与列表之间会露出一条没有卡片内容的透明带。底部仍延伸 8dp。
         val listClipBounds = RectF(
-            list.left, list.top - ink.dp(20f), list.right, list.bottom + ink.dp(8f),
+            list.left, list.top, list.right, list.bottom + ink.dp(8f),
         )
         canvas.save()
         canvas.clipRect(listClipBounds)
@@ -890,7 +890,7 @@ class ClipboardPanel(
         itemFadeMaskPaint.maskFilter = null
         // 两个面板共用连续 DST_IN 遮罩。底部渐隐延伸到列表外 8dp，
         // 使卡片、阴影和文字一起淡出，而不是在渐隐层上沿留下透明缝。
-        val topFadeStart = list.top - ink.dp(20f)
+        val topFadeStart = list.top
         val topFadeEnd = list.top + fadeHeight
         itemFadeMaskPaint.shader = LinearGradient(
             0f, topFadeStart, 0f, topFadeEnd,

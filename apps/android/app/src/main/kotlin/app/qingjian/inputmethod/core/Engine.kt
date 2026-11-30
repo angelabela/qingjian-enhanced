@@ -78,7 +78,16 @@ class Engine(context: Context, private val onReady: () -> Unit) {
         handle = 0
     }
 
-    fun push(codePoint: Int): Frame = Frame.parse(Native.push(handle, codePoint))
+    fun push(codePoint: Int): Frame {
+        val startedAt = android.os.SystemClock.elapsedRealtimeNanos()
+        val encoded = Native.push(handle, codePoint)
+        val frame = Frame.parse(encoded)
+        val elapsedMs = (android.os.SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000f
+        if (elapsedMs >= 8f) {
+            android.util.Log.w("QJ_INPUT_PERF", "enginePush_ms=" + String.format(java.util.Locale.US, "%.2f", elapsedMs))
+        }
+        return frame
+    }
 
     fun backspace(): Frame = Frame.parse(Native.backspace(handle))
 
