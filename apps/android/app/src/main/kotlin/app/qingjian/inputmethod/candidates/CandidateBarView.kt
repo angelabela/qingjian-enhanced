@@ -420,6 +420,11 @@ class CandidateBarView(
         invalidate()
     }
 
+    fun setAdaptiveToolbarKeyBackground(color: Int) {
+        toolbar.setAdaptiveKeyBackground(color)
+        invalidate()
+    }
+
     /** 视频层目前提供整帧亮度，以主题色相生成彩色前景并使用相同的缓动效果。 */
     fun setAdaptiveToolbarLuminance(luminance: Float) {
         toolbar.setAdaptiveLuminance(luminance, toolbar.sampleXs(width).size)
