@@ -1744,9 +1744,20 @@ class ClipboardPanel(
             return
         }
         clearAccessibilityElementFocusForContentReplacement()
+        // 记录变化不等于用户离开当前列表：保留滚动偏移、展开卡片和展开动画。
+        // 若最新剪贴板在列表头部插入新记录，按旧记录对象重新定位展开项。
+        val expandedItem = clips.getOrNull(expanded)
         clips = latest
+        expanded = expandedItem?.let(latest::indexOf) ?: -1
+        if (expanded < 0) {
+            expansionAnimator?.cancel()
+            expansionAnimator = null
+            expansionProgress = 0f
+        }
         rebuildClipSearchIndex()
-        collapse(resetScroll = false)
+        layouts.clear()
+        arrange()
+        invalidate()
         notifyAccessibilityContentChanged()
     }
 

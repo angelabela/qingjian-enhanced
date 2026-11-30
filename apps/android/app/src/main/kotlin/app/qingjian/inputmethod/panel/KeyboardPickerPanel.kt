@@ -76,7 +76,7 @@ class KeyboardPickerPanel(
 
     override fun onDraw(canvas: Canvas) {
         card.set(ink.dp(10f), ink.dp(8f), width - ink.dp(10f), height - ink.dp(8f))
-        ink.round(canvas, card, 16f, palette.surface)
+        // 键盘切换页的卡片区域保持透明，直接透出输入法动态/视频背景。
         choices.forEachIndexed { i, choice ->
             val cx = card.left + cellWidth() * (i % columns + 0.5f)
             val cy = card.top + ink.dp(8f) + cellHeight() * (i / columns + 0.5f)

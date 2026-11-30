@@ -1758,6 +1758,8 @@ class QingjianInputMethodService :
     }
 
     override fun openPanel(kind: PanelKind) {
+        // 翻译条是独立浮层，不属于普通面板栈；切换到任意功能页时先收起它。
+        if (editor is TranslateBar) closeEditor()
         activePanelState = kind
         activePanelEditorPackage = currentInputEditorInfo?.packageName
         if (isClipboardPanel(kind)) {
@@ -2233,6 +2235,7 @@ class QingjianInputMethodService :
     private fun toggleTranslate() {
         if (editor is TranslateBar) {
             closeEditor()
+            panel?.bar?.setActivePanel(null)
             return
         }
         if (!cloud.sync(translate = true)) {
@@ -2259,19 +2262,22 @@ class QingjianInputMethodService :
         engine.setMetered(false)
         editor = bar
         panel?.showEditor(bar)
+        panel?.bar?.setActivePanel(PanelKind.CONTEXT_TOOLS)
         showKeyboard()
     }
 
     private fun closeEditor() {
         if (editor == null) return
+        val closingTranslate = editor is TranslateBar
         // 快捷翻译收起（确定、再点图标、换输入框）都把已有的译文落定；取消在这之前已经撤掉了
-        if (editor is TranslateBar) quickTranslate.finish()
+        if (closingTranslate) quickTranslate.finish()
         composer.abandon()
         // 编辑条里打的字不进应用，不算「打了多少字」；收起后照常记
         engine.setMetered(true)
         editor = null
         composer.directInput = currentInputEditorInfo?.wantsDirectInput() == true
         panel?.showEditor(null)
+        if (closingTranslate) panel?.bar?.setActivePanel(null)
         showKeyboard()
     }
 

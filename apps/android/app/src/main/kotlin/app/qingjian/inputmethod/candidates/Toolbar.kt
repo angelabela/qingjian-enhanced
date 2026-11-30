@@ -381,21 +381,25 @@ class Toolbar(
         tools.forEachIndexed { i, tool ->
             val cx = logoSlot + slot * (i + 0.5f) - offset
             val toolActive = isToolActive(tool)
-            val iconColor = if (toolActive) palette.brand
-                else iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
+            // 活动图标也使用当前键帽位置的采样色；活动态只叠加光晕，不再覆盖自适应颜色。
+            val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
             if (toolActive) {
-                // 当前打开的工具页始终使用品牌彩色图标与双层边框泛光，不让液态玻璃覆盖高亮。
                 glowPaint.shader = null
+                glowPaint.style = Paint.Style.FILL
+                glowPaint.color = withAlpha(iconColor, 0x38)
+                glowPaint.setShadowLayer(18f * density, 0f, 0f, withAlpha(iconColor, 0xD8))
+                canvas.drawCircle(cx, cy, 13.5f * density, glowPaint)
+                glowPaint.clearShadowLayer()
                 glowPaint.style = Paint.Style.STROKE
                 glowPaint.strokeCap = Paint.Cap.ROUND
                 glowPaint.strokeJoin = Paint.Join.ROUND
-                glowPaint.strokeWidth = 4.8f * density
-                glowPaint.color = withAlpha(palette.brand, 245)
-                glowPaint.setShadowLayer(15f * density, 0f, 0f, withAlpha(palette.brand, 245))
+                glowPaint.strokeWidth = 5.2f * density
+                glowPaint.color = withAlpha(iconColor, 250)
+                glowPaint.setShadowLayer(17f * density, 0f, 0f, withAlpha(iconColor, 245))
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 28 * density, glowPaint)
                 glowPaint.clearShadowLayer()
-                glowPaint.strokeWidth = 2.2f * density
-                glowPaint.color = withAlpha(Color.WHITE, 225)
+                glowPaint.strokeWidth = 2.3f * density
+                glowPaint.color = withAlpha(Color.WHITE, 235)
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, glowPaint)
             } else if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
