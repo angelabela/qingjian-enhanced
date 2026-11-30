@@ -431,6 +431,36 @@ class KeyPainter(
     }
 
     /** 键帽颜色跟随皮肤变化；轮廓、边界与圆角半径始终沿用原来的 bounds。 */
+    /**
+     * 返回键帽中心实际绘制出来的底色，用于工具栏图标逐位置取样。
+     * 复用 keyFillColor / drawPlate 的皮肤、功能键、品牌键、透明度与雾面规则，
+     * 避免另写一套近似颜色公式导致图标颜色和键帽不一致。
+     */
+    fun sampleSurfaceColor(slot: KeySlot): Int {
+        val key = slot.key
+        val raw = if (customBackgroundColor != 0) customBackgroundColor
+            else keyFillColor(key, down = false, brand = key is Key.Enter)
+        val center = if (keySkin == Settings.KeySkin.ORIGINAL) raw
+            else blendOpaque(lighten(raw, 1.28f), darken(raw, 0.86f), 0.5f)
+        var result = blendOver(center, palette.board, keyBackgroundAlpha)
+        if (keySkin == Settings.KeySkin.ORIGINAL && keyBackgroundFrosted) {
+            result = blendOver(0xFFFFFFFF.toInt(), result, 0x50 / 255f * keyBackgroundAlpha)
+        }
+        return result
+    }
+
+    private fun blendOver(foreground: Int, background: Int, amount: Float): Int {
+        val t = amount.coerceIn(0f, 1f)
+        return Color.rgb(
+            (Color.red(foreground) * t + Color.red(background) * (1f - t)).toInt(),
+            (Color.green(foreground) * t + Color.green(background) * (1f - t)).toInt(),
+            (Color.blue(foreground) * t + Color.blue(background) * (1f - t)).toInt(),
+        )
+    }
+
+    private fun blendOpaque(first: Int, second: Int, amount: Float): Int =
+        blendOver(first, second, amount)
+
     private fun keyFillColor(key: Key, down: Boolean, brand: Boolean): Int {
         if (keySkin == Settings.KeySkin.ORIGINAL) return when {
             brand -> palette.brand
