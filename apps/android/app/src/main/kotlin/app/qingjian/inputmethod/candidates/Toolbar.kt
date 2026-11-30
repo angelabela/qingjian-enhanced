@@ -58,6 +58,11 @@ class Toolbar(
     private val iconMaskCache = HashMap<Pair<Icon, Int>, Bitmap>()
     private val iconMaskShaderCache = HashMap<Pair<Icon, Int>, BitmapShader>()
 
+    init {
+        // 工具栏图标以键帽底色（Palette.surface）为对比度基准，而不是候选文字色或动态背景色。
+        setAdaptiveColors(null)
+    }
+
     fun setBackdropProvider(provider: (() -> Bitmap?)?) {
         backdropProvider = provider
     }
@@ -155,13 +160,9 @@ class Toolbar(
 
     /** 新采样色从当前显示色继续缓动，避免背景每次采样都重置动画造成跳色。 */
     fun setAdaptiveColors(backgroundColors: IntArray?) {
-        if (backgroundColors == null) {
-            adaptiveTargetColors = null
-            adaptiveStartColors = null
-            return
-        }
         val next = IntArray(tools.size + 1) { index ->
-            adaptiveIconColor(backgroundColors.getOrElse(index) { palette.board })
+            val background = backgroundColors?.getOrElse(index) { palette.surface } ?: palette.surface
+            adaptiveIconColor(background)
         }
         if (adaptiveTargetColors?.contentEquals(next) == true) return
         val now = SystemClock.uptimeMillis()
@@ -219,8 +220,9 @@ class Toolbar(
         size: Float,
         backdrop: Bitmap?,
         viewWidth: Int,
+        tintColor: Int,
     ) {
-        val brand = palette.brand
+        val brand = tintColor
         fun drawStableGlassStroke() {
             // 软件 Canvas、纹理暂不可用或 Shader 初始化失败时，使用稳定的双层玻璃描边。
             glassPaint.style = Paint.Style.STROKE
@@ -342,24 +344,28 @@ class Toolbar(
 
         val liquidGlassEnabled = Settings.preferences(context).getBoolean(Settings.KEY_LIQUID_GLASS_ICONS, true)
         val backdrop = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= 33) backdropProvider?.invoke() else null
+        val iconColors = animatedColors(SystemClock.uptimeMillis())
+            ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
         val slot = middleSlot(viewWidth)
         val divider = viewWidth - hideSlot
         canvas.save()
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
         tools.forEachIndexed { i, tool ->
             val cx = logoSlot + slot * (i + 0.5f) - offset
-            if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth)
+            val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
+            if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
             else {
                 stroke.shader = null
-                stroke.color = palette.gloss
+                stroke.color = iconColor
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
             }
         }
         canvas.restore()
-        if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, backdrop, viewWidth)
+        val hideColor = iconColors.getOrElse(tools.size) { adaptiveIconColor(palette.surface) }
+        if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, backdrop, viewWidth, hideColor)
         else {
             stroke.shader = null
-            stroke.color = palette.gloss
+            stroke.color = hideColor
             PanelIcons.draw(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, stroke)
         }
     }
