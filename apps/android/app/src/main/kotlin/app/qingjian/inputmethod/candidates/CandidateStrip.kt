@@ -72,7 +72,9 @@ class CandidateStrip(
 
     /** 首个可显示候选的原始下标；布局过滤后不能默认选原始下标 0。 */
     val firstDisplayableCandidateIndex: Int
-        get() = candidates.indices.firstOrNull { isDisplayableCandidate(candidates[it]) } ?: -1
+        get() = candidates.indices.firstOrNull { candidates[it].structured && isDisplayableCandidate(candidates[it]) }
+            ?: candidates.indices.firstOrNull { isDisplayableCandidate(candidates[it]) }
+            ?: -1
 
     val hasDisplayableLocalCandidate: Boolean
         get() = candidates.indices.any { !candidates[it].cloud && isDisplayableCandidate(candidates[it]) }
