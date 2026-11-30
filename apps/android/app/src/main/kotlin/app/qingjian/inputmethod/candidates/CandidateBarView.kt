@@ -28,6 +28,7 @@ import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.core.frame.Candidate
 import app.qingjian.inputmethod.keyboard.Haptics
 import app.qingjian.inputmethod.panel.base.PanelIcons
+import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.popup.ChoicePopup
 import app.qingjian.inputmethod.settings.ToolbarTool
 import app.qingjian.inputmethod.settings.Settings
@@ -311,6 +312,7 @@ class CandidateBarView(
     private val toolbar = Toolbar(context, palette, density, barHeight, tools)
 
     fun setAiMode(enabled: Boolean) { toolbar.aiMode = enabled; invalidate() }
+    fun setActivePanel(kind: PanelKind?) { toolbar.setActivePanel(kind); invalidate() }
     private val resizeHandle = ResizeHandle(
         palette, density, barHeight,
         onDrag = listener::onResizeDrag,
