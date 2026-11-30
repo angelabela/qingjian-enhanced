@@ -1345,6 +1345,7 @@ class InputPanel(
 
         fun cancelAndRemove() {
             if (!disposed) {
+                animator.removeAllListeners()
                 animator.cancel()
                 dispose()
             }
