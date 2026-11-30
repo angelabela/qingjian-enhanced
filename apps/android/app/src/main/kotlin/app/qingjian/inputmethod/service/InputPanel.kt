@@ -63,6 +63,9 @@ import app.qingjian.inputmethod.settings.BottomAction
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.theme.Palette
 import app.qingjian.inputmethod.translate.TranslateBar
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import androidx.core.content.ContextCompat
 
 /** 各动态背景的代表性亮度，用于候选文字和全局背景衬层的自适应对比度。 */
@@ -1278,19 +1281,24 @@ class InputPanel(
                 ),
             )
             if (it is TranslateBar) {
-                // 翻译条从工具栏上方轻微展开，越过终点后柔和回落；不改变输入焦点和触摸区域。
-                it.alpha = 0f
-                it.scaleY = 0.94f
-                it.translationY = -6f * context.resources.displayMetrics.density
-                it.pivotY = 0f
+                // 以弹簧位移展开翻译条：先从工具栏上方进入，再自然回到零位；淡入/缩放不参与回弹。
                 it.animate().cancel()
+                it.alpha = 0f
+                it.scaleY = 0.975f
+                it.pivotY = 0f
+                it.translationY = -it.resources.displayMetrics.density * 18f
                 it.animate()
                     .alpha(1f)
                     .scaleY(1f)
-                    .translationY(0f)
-                    .setDuration(360L)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(0.55f))
+                    .setDuration(190L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
                     .start()
+                SpringAnimation(it, DynamicAnimation.TRANSLATION_Y, 0f).apply {
+                    spring = SpringForce(0f).apply {
+                        stiffness = SpringForce.STIFFNESS_MEDIUM
+                        dampingRatio = 0.72f
+                    }
+                }.start()
             }
         }
     }
