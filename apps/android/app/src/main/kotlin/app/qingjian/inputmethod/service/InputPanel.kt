@@ -109,6 +109,7 @@ private class FlowingKeyboardBackgroundDrawable(
     private var sampleBitmap: Bitmap? = null
     private val frame: Runnable = object : Runnable {
         override fun run() {
+            if (!isVisible || bounds.isEmpty) return
             invalidateSelf()
             onFrame?.invoke()
             scheduleSelf(this, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
@@ -161,6 +162,10 @@ private class FlowingKeyboardBackgroundDrawable(
         val w = bounds.width()
         val h = bounds.height()
         if (w <= 0 || h <= 0) {
+            unscheduleSelf(frame)
+            cloudAtmosphere.setActive(false)
+            sampleBitmap?.recycle()
+            sampleBitmap = null
             shader = null
             return
         }
@@ -174,8 +179,33 @@ private class FlowingKeyboardBackgroundDrawable(
             },
             Shader.TileMode.MIRROR,
         )
+        cloudAtmosphere.setActive(isVisible)
         unscheduleSelf(frame)
-        scheduleSelf(frame, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
+        if (isVisible) scheduleSelf(frame, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
+    }
+
+    override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+        val changed = super.setVisible(visible, restart)
+        unscheduleSelf(frame)
+        cloudAtmosphere.setActive(visible)
+        if (visible) {
+            if (!bounds.isEmpty) scheduleSelf(frame, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
+        } else {
+            sampleBitmap?.takeUnless { it.isRecycled }?.recycle()
+            sampleBitmap = null
+        }
+        return changed
+    }
+
+    /** The owning View is being replaced permanently; stop callbacks and drop cached sampling state. */
+    fun dispose() {
+        setVisible(false, false)
+        unscheduleSelf(frame)
+        sampleBitmap?.takeUnless { it.isRecycled }?.recycle()
+        sampleBitmap = null
+        shader = null
+        paint.shader = null
+        onFrame = null
     }
 
     fun setAppearance(alpha: Float, brightness: Int) {
@@ -930,6 +960,7 @@ class InputPanel(
 
     init {
         bar.setLiquidGlassBackdropProvider(::captureToolbarBackdrop)
+        updateAdaptiveToolbarColors(force = true)
     }
 
     private fun createFlowingBackground(style: Int, alpha: Float, brightness: Int): FlowingKeyboardBackgroundDrawable =
@@ -943,7 +974,10 @@ class InputPanel(
     /** 每 160ms 低分辨率采样一次；每个图标独立提取背景色并生成高对比彩色渐变。 */
     // 697 的逐图标 RGB 自适应采样已由液态玻璃材质取代；保留兼容入口但不再做周期采样。
     private fun updateAdaptiveToolbarColors(force: Boolean = false) {
-        bar.setAdaptiveToolbarColors(null)
+        // 直接读取 KeyPainter 正在使用的键帽底色；不再采样键盘背景特效、主题面板底色或液态玻璃纹理。
+        val keyBackground = keyboard.toolbarBackgroundColor()
+        val count = bar.adaptiveToolbarSampleXs().size
+        bar.setAdaptiveToolbarColors(IntArray(count) { keyBackground })
     }
 
     /** 只替换视频/亮度层，保留键盘、候选栏和当前打开的子面板实例。 */
@@ -962,6 +996,7 @@ class InputPanel(
         keyboard.setMarqueeEnabled(prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false))
         // 边缘发光、立体键帽和自定义颜色在同一 Painter 中立即刷新，不依赖关闭/重开面板。
         keyboard.refreshKeyEffects()
+        updateAdaptiveToolbarColors(force = true)
         val settingsPrefs = Settings.preferences(context)
         val effectEnabled = mode == DynamicBackgroundActivity.MODE_EFFECT
         val style = Settings.normalizeKeyboardBackgroundStyle(settingsPrefs.getString(Settings.KEY_BACKGROUND_STYLE, settings.keyboardBackgroundStyle.toString())?.toIntOrNull() ?: settings.keyboardBackgroundStyle)
@@ -1077,7 +1112,7 @@ class InputPanel(
                 context, palette, actions, header, kind,
                 leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
             )
-            PanelKind.CANDIDATES -> CandidateGrid(context, palette, actions, header, settings.textSize.scale)
+            PanelKind.CANDIDATES -> CandidateGrid(context, palette, actions, header, settings.candidateFontSize / 20f)
             PanelKind.CONTEXT_TOOLS -> ContextToolsPanel(
                 context, palette, header, text, hasSelection, aiChatGenerator,
                 actions::insertAtCursor, actions::replaceSelectedText, actions::copyToClipboard, actions::closePanel,
@@ -1145,7 +1180,23 @@ class InputPanel(
 
     private fun cover(kind: PanelKind, panel: View) {
         applyFontWeight(panel)
-        (panel as? app.qingjian.inputmethod.panel.base.PanelView)?.useAnimatedBackground(transparentBackground)
+        // 键盘切换面板与 AI 面板统一使用透明容器，不绘制独立标题栏背景。
+        (panel as? app.qingjian.inputmethod.panel.base.PanelView)?.useAnimatedBackground(
+            transparentBackground || kind == PanelKind.KEYBOARDS,
+        )
+        bar.setActiveToolbarTool(
+            when (kind) {
+                PanelKind.KEYBOARDS -> app.qingjian.inputmethod.settings.ToolbarTool.KEYBOARDS
+                PanelKind.VOICE -> app.qingjian.inputmethod.settings.ToolbarTool.VOICE
+                PanelKind.EMOJI -> app.qingjian.inputmethod.settings.ToolbarTool.EMOJI
+                PanelKind.SYMBOLS -> app.qingjian.inputmethod.settings.ToolbarTool.SYMBOLS
+                PanelKind.CLIPBOARD -> app.qingjian.inputmethod.settings.ToolbarTool.CLIPBOARD
+                PanelKind.PHRASES -> app.qingjian.inputmethod.settings.ToolbarTool.PHRASES
+                PanelKind.AI_CHAT -> app.qingjian.inputmethod.settings.ToolbarTool.AI_CHAT
+                PanelKind.AI_EXPRESSION -> app.qingjian.inputmethod.settings.ToolbarTool.AI_EXPRESSION
+                else -> null
+            },
+        )
         // AI 对话与 AI 情境表达使用完全相同的面板容器和测量高度，
         // 不再额外搬动候选栏或创建覆盖整块输入法窗口的特殊层。
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
@@ -1249,6 +1300,11 @@ class InputPanel(
         (panelView as? FunctionPanel)?.refreshState()
     }
 
+    /** 设置面板修改按键颜色后，立即刷新当前 KeyboardView 的 Painter。 */
+    fun refreshKeyEffects() {
+        keyboard.refreshKeyEffects()
+    }
+
     /** 候选展开开着时换上这一帧的拼音与候选。 */
     fun showCandidates(preedit: String, candidates: List<Candidate>, singleChars: Boolean) {
         (panelView as? CandidateGrid)?.show(preedit, candidates, singleChars)
@@ -1284,6 +1340,7 @@ class InputPanel(
         chatPanel = null
         expressionPanel = null
         openPanel = null
+        bar.setActiveToolbarTool(null)
         main.visibility = View.VISIBLE
     }
 
@@ -1336,18 +1393,50 @@ class InputPanel(
             contrastVeil.invalidate()
         }
         private fun makeEffectBackgroundView(ctx: Context, drawable: FlowingKeyboardBackgroundDrawable, blurDp: Int): View =
-            View(ctx).apply {
-                background = drawable
-                if (android.os.Build.VERSION.SDK_INT >= 31) {
-                    val radius = blurDp.coerceIn(0, 30) * resources.displayMetrics.density
-                    setRenderEffect(if (radius > 0f) {
-                        android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP)
-                    } else null)
+            object : View(ctx) {
+                init {
+                    background = drawable
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        val radius = blurDp.coerceIn(0, 30) * resources.displayMetrics.density
+                        setRenderEffect(if (radius > 0f) {
+                            android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP)
+                        } else null)
+                    }
+                }
+
+                private fun syncDrawableVisibility() {
+                    drawable.setVisible(
+                        isAttachedToWindow && isShown && windowVisibility == View.VISIBLE,
+                        false,
+                    )
+                }
+
+                override fun onAttachedToWindow() {
+                    super.onAttachedToWindow()
+                    syncDrawableVisibility()
+                }
+
+                override fun onDetachedFromWindow() {
+                    drawable.setVisible(false, false)
+                    super.onDetachedFromWindow()
+                }
+
+                override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                    super.onVisibilityChanged(changedView, visibility)
+                    syncDrawableVisibility()
+                }
+
+                override fun onWindowVisibilityChanged(visibility: Int) {
+                    super.onWindowVisibilityChanged(visibility)
+                    syncDrawableVisibility()
                 }
             }
 
         fun updateEffectBackground(drawable: FlowingKeyboardBackgroundDrawable?, blurDp: Int) {
-            effectBackgroundView?.let(::removeView)
+            effectBackgroundView?.let { oldView ->
+                removeView(oldView)
+                (oldView.background as? FlowingKeyboardBackgroundDrawable)?.dispose()
+            }
             effectBackgroundView = drawable?.let { makeEffectBackgroundView(this.context, it, blurDp) }
             effectBackgroundView?.let {
                 addView(it, 0, FrameLayout.LayoutParams(

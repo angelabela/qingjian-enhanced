@@ -1,7 +1,10 @@
 package app.qingjian.inputmethod.clipboard
 
 import app.qingjian.inputmethod.clipboard.sync.ClipboardSync
+import app.qingjian.inputmethod.scan.ScanContent
 import android.content.ClipDescription
+import android.text.Html
+import android.text.Spanned
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
@@ -89,12 +92,26 @@ class ClipboardWatcher(
             return
         }
         // 某些应用复制的是 URI/Intent：text 为空时仍允许系统转换成可粘贴文本。
-        val text = runCatching { item.coerceToText(context)?.toString() }
+        val text = runCatching {
+            val converted = item.coerceToText(context)
+            // CharSequence.toString() 去掉 Spanned 的颜色、字号、粗体等 span；
+            // 仅当系统返回的内容本身就是 HTML 字符串时，再转成可读纯文本。
+            when {
+                converted is Spanned -> converted.toString()
+                !item.htmlText.isNullOrBlank() && converted?.toString() == item.htmlText ->
+                    Html.fromHtml(item.htmlText, Html.FROM_HTML_MODE_LEGACY).toString()
+                else -> converted?.toString()
+            }
+        }
             .onFailure { AppLog.warn("[CLIPBOARD_DIAG] clip text conversion failed: ${it.javaClass.simpleName}") }
-            .getOrNull()?.takeIf { it.isNotBlank() } ?: run {
+            .getOrNull()?.let(::normalizePhoneNumberSpacing)?.takeIf { it.isNotBlank() } ?: run {
                 AppLog.debug("[CLIPBOARD_DIAG] capture skipped: item has no convertible text")
                 return
             }
+        if (ScanContent.parseWifi(text) != null) {
+            AppLog.info("[CLIPBOARD_DIAG] Wi-Fi configuration omitted from clipboard history and sync")
+            return
+        }
         if (!firstSeen("text:$text")) {
             AppLog.debug("[CLIPBOARD_DIAG] duplicate text clip ignored length=${text.length}")
             return
@@ -112,6 +129,20 @@ class ClipboardWatcher(
             ClipboardSync.changed()
         } else {
             AppLog.info("[CLIPBOARD_DIAG] text clip previewed only length=${text.length}")
+        }
+    }
+
+    /** 只压缩电话号码内部的空白，不改变普通句子、地址或其他文本的空格。 */
+    private fun normalizePhoneNumberSpacing(value: String): String {
+        val phoneLike = Regex("(?<![\\p{L}\\p{N}])\\+?\\d(?:[\\d\\s\\u00A0().-]{4,}\\d)(?![\\p{L}\\p{N}])")
+        return phoneLike.replace(value) { match ->
+            val candidate = match.value
+            val digits = candidate.count(Char::isDigit)
+            if (digits in 7..15 && candidate.any(Char::isWhitespace)) {
+                candidate.replace(Regex("[\\s\\u00A0]+"), "")
+            } else {
+                candidate
+            }
         }
     }
 

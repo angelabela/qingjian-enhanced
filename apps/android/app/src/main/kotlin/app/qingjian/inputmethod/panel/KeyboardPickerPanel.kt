@@ -23,6 +23,8 @@ class KeyboardPickerPanel(
     headerHeight: Float,
     private val current: Settings.Layout,
 ) : PanelView(context, palette, actions, headerHeight) {
+    // 切换键盘页采用 AI 面板的无标题栏布局。
+    override val hasHeader = false
     private enum class Mode { CHINESE, ENGLISH, JAPANESE }
 
     /** 一种输入方式；英文、日语不改中文布局，[layout] 为 null。 */
@@ -54,9 +56,29 @@ class KeyboardPickerPanel(
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val columns = 5
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        card.set(ink.dp(10f), ink.dp(8f), w - ink.dp(10f), h - ink.dp(8f))
+    }
+
+    override fun accessibilityElements(): List<AccessibilityElement> {
+        if (card.isEmpty) return emptyList()
+        return choices.mapIndexed { index, choice ->
+            val row = index / columns
+            val column = index % columns
+            val left = card.left + cellWidth() * column
+            val top = card.top + ink.dp(8f) + cellHeight() * row
+            AccessibilityElement(
+                label = choice.label + if (chosen(choice)) "，当前输入方式" else "",
+                bounds = RectF(left, top, left + cellWidth(), top + cellHeight()),
+                selected = chosen(choice),
+                checked = chosen(choice),
+                role = "android.widget.RadioButton",
+            )
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
-        drawHeader(canvas, tabs, Icon.SETTINGS)
-        card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
+        card.set(ink.dp(10f), ink.dp(8f), width - ink.dp(10f), height - ink.dp(8f))
         ink.round(canvas, card, 16f, palette.surface)
         choices.forEachIndexed { i, choice ->
             val cx = card.left + cellWidth() * (i % columns + 0.5f)
@@ -89,10 +111,6 @@ class KeyboardPickerPanel(
     }
 
     override fun onTap(x: Float, y: Float) {
-        if (isRightIcon(x, y)) {
-            actions.openSettings()
-            return
-        }
         if (!card.contains(x, y)) return
         val row = ((y - card.top - ink.dp(8f)) / cellHeight()).toInt()
         val column = ((x - card.left) / cellWidth()).toInt()
