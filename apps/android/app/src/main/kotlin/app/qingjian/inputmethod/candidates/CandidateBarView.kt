@@ -777,18 +777,21 @@ class CandidateBarView(
                 gestures.setIsLongpressEnabled(!onPreedit)
             }
             val handled = gestures.onTouchEvent(event)
-            if (toolbarShown && event.actionMasked == MotionEvent.ACTION_UP && toolbarGestureMoved) {
+            if (toolbarShown && event.actionMasked == MotionEvent.ACTION_UP) {
                 val max = toolbar.maxOffset(width).toInt()
                 val limit = (height * 0.42f).toInt().coerceAtLeast(1)
-                toolbarVelocityTracker?.computeCurrentVelocity(1000)
-                val fingerVelocityX = toolbarVelocityTracker?.xVelocity ?: 0f
                 if (toolbar.offset < 0f || toolbar.offset > max) {
                     scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
-                } else if (kotlin.math.abs(fingerVelocityX) > 80f) {
-                    // 手指向左为负，内容 offset 向右增大，所以取 -xVelocity。
-                    scroller.fling(toolbar.offset.toInt(), 0, -fingerVelocityX.toInt(), 0, -limit, max + limit, 0, 0)
+                    postInvalidateOnAnimation()
+                } else if (toolbarGestureMoved) {
+                    toolbarVelocityTracker?.computeCurrentVelocity(1000)
+                    val fingerVelocityX = toolbarVelocityTracker?.xVelocity ?: 0f
+                    if (kotlin.math.abs(fingerVelocityX) > 80f) {
+                        // 手指向左为负，内容 offset 向右增大，所以取 -xVelocity。
+                        scroller.fling(toolbar.offset.toInt(), 0, -fingerVelocityX.toInt(), 0, -limit, max + limit, 0, 0)
+                        postInvalidateOnAnimation()
+                    }
                 }
-                postInvalidateOnAnimation()
             } else if (toolbarShown && event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 val max = toolbar.maxOffset(width).toInt()
                 if (toolbar.offset < 0f || toolbar.offset > max) {
