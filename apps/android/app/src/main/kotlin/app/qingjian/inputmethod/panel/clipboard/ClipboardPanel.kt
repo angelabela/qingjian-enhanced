@@ -892,17 +892,15 @@ class ClipboardPanel(
         // 使卡片、阴影和文字一起淡出，而不是在渐隐层上沿留下透明缝。
         val topFadeStart = list.top
         val topFadeEnd = list.top + fadeHeight
-        // 列表停在顶部时首条卡片必须保持完全不透明；只有滚动后首条内容
-        // 真正被顶边裁切，才启用顶部渐隐。底部遮罩始终独立绘制。
-        if (listScroll.offset > ink.dp(0.5f)) {
-            itemFadeMaskPaint.shader = LinearGradient(
-                0f, topFadeStart, 0f, topFadeEnd,
-                intArrayOf(Color.TRANSPARENT, 0x18FFFFFF, 0x66FFFFFF, Color.WHITE),
-                floatArrayOf(0f, 0.28f, 0.72f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, itemFadeMaskPaint)
-        }
+        // 顶部渐隐始终启用：滚动偏移只改变卡片内容位置，不控制遮罩是否存在。
+        // 透明起点紧贴列表边界，渐变范围完全位于列表裁剪区内，避免侵入表头/搜索栏。
+        itemFadeMaskPaint.shader = LinearGradient(
+            0f, topFadeStart, 0f, topFadeEnd,
+            intArrayOf(Color.TRANSPARENT, 0x18FFFFFF, 0x66FFFFFF, Color.WHITE),
+            floatArrayOf(0f, 0.28f, 0.72f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, itemFadeMaskPaint)
         itemFadeMaskPaint.shader = LinearGradient(
             0f, fadeBounds.bottom - fadeHeight, 0f, fadeBounds.bottom,
             intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
