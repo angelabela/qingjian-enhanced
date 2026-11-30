@@ -564,6 +564,7 @@ class QingjianInputMethodService :
                 "progress" -> glow?.speed(event.optLong("speed"))
                 "finished" -> {
                     glow?.finish(true)
+                    AppLog.info("[CLIPBOARD_SYNC_UI] receive finished hasText=${!event.isNull(\\"text\\")} panel=${panel?.openPanel} active=$activePanelState")
                     panel?.refreshClipboard()
                 }
                 "failed" -> glow?.finish(false)
@@ -730,7 +731,7 @@ class QingjianInputMethodService :
         // 布局没变时 layout 的 setter 不会重设方案，双拼方案、混输这些改了也得补上
         composer.applyScheme()
         val panelToRestore = reopenPanel ?: activePanelState?.takeIf { it != PanelKind.VOICE }
-            ?: this.panel?.openPanel?.takeIf { it != PanelKind.VOICE }
+        AppLog.info("[CLIPBOARD_LIFECYCLE] createInputView oldPanel=${this.panel?.openPanel} active=$activePanelState reopen=$reopenPanel restore=$panelToRestore oldPanelId=${this.panel?.let(System::identityHashCode)}")
         val panel = InputPanel(
             this, settings, this,
             stripSource = { highlighted, dark, visibleWidth -> engine.renderStrip(highlighted, dark, visibleWidth) },
@@ -858,6 +859,8 @@ class QingjianInputMethodService :
         )
         game.rememberLandscapeApp(info.packageName)
         val keepActivePanel = shouldKeepActivePanel(info)
+        val inputPanelStale = panel?.stale() == true
+        AppLog.info("[CLIPBOARD_LIFECYCLE] startInputView editor=${info.packageName}/${info.fieldId} restarting=$restarting active=$activePanelState open=${panel?.openPanel} keep=$keepActivePanel stale=$inputPanelStale panelId=${panel?.let(System::identityHashCode)}")
         if (keepActivePanel && panel?.openPanel != activePanelState) {
             // 部分应用（尤其表格）会在切换单元格后重启输入视图；恢复用户当前面板，而非重置到键盘。
             activePanelState?.let { panel?.open(it) }
@@ -869,7 +872,8 @@ class QingjianInputMethodService :
         // do not replace the live InputPanel: doing so discards clipboard scroll,
         // selection and panel animation state. Reconcile stale insets on the next
         // ordinary editor session instead.
-        if ((!keepActivePanel && panel?.stale() == true) || game.target() != game.packageName) {
+        if ((!keepActivePanel && inputPanelStale) || game.target() != game.packageName) {
+            AppLog.info("[CLIPBOARD_LIFECYCLE] rebuildingInputView keep=$keepActivePanel stale=$inputPanelStale active=$activePanelState open=${panel?.openPanel}")
             setInputView(onCreateInputView())
             updateFullscreenMode()
         }
@@ -890,9 +894,10 @@ class QingjianInputMethodService :
         }
         // 订阅编辑器光标坐标；云 Tips 根据插入光标实时浮在输入框上方。
         runCatching { currentInputConnection?.requestCursorUpdates(InputConnection.CURSOR_UPDATE_MONITOR or InputConnection.CURSOR_UPDATE_IMMEDIATE) }
-        // 进程可能刚被系统杀过又拉起，或开关刚改过；顺便补一轮
+        // 进程可能刚被系统杀过又拉起，或同步开关刚改过：只校准服务启停状态。
+        // 不能在每次输入框获得焦点时调用 changed()：那会把焦点切换伪装成剪贴板内容变更，
+        // 通知远端设备启动同步，随后 ReceiveFinished 又触发当前剪贴板面板刷新/重读。
         ClipboardSync.apply(this)
-        ClipboardSync.changed()
     }
 
     /** 系统问「该不该显示键盘」：接着实体键盘时缺省不显示，有时候弹不出来先看这一条。 */
@@ -1772,6 +1777,7 @@ class QingjianInputMethodService :
     }
 
     override fun openPanel(kind: PanelKind) {
+        AppLog.info("[CLIPBOARD_LIFECYCLE] openPanel requested=$kind previous=${panel?.openPanel} active=$activePanelState editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId}")
         // 翻译条是独立浮层，不属于普通面板栈；切换到任意功能页时先收起它。
         if (editor is TranslateBar) closeEditor()
         activePanelState = kind
