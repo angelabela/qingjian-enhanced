@@ -218,7 +218,16 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
     }
 
     /** 外面要停（返回键、换输入框、键盘重建）：同撤回。 */
-    fun cancel() = onCancel()
+    fun cancel() {
+        // InputMethodService.onStartInput/onFinishInputView 会在普通输入框切换时调用 cancel。
+        // 没有语音识别、待校正结果或语音面板时必须直接返回；否则 end() 会无条件调用
+        // host.closeVoicePanel()，进而把当前剪贴板/常用语等普通面板也一起关闭。
+        if (recognizer == null && !pendingCorrection && panel == null) {
+            AppLog.debug("cancel ignored: no active voice session or voice panel")
+            return
+        }
+        onCancel()
+    }
 
     override fun onPartial(text: String) {
         if (!active) return
