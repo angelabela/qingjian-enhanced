@@ -94,7 +94,9 @@ class ClipboardWatcher(
         // ClipData 可能同时携带 Spannable 样式或 HTML 富文本；只保存可见纯文本，不保留任何格式标记。
         val text = runCatching {
             val plain = item.text?.toString()
-                ?: item.htmlText?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString() }
+                ?: item.htmlText?.let { html ->
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY) else Html.fromHtml(html)).toString()
+                }
                 ?: item.coerceToText(context)?.toString()
             plain?.let(ScanContent::normalizePhoneSpacing)
         }
