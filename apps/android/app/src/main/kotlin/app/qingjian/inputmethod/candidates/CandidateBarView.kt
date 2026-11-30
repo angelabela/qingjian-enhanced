@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
@@ -20,7 +21,6 @@ import kotlin.math.roundToInt
 import android.view.View
 import android.widget.OverScroller
 import kotlin.math.sin
-import kotlin.math.pow
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.core.frame.Candidate
 import app.qingjian.inputmethod.keyboard.Haptics
@@ -454,6 +454,9 @@ class CandidateBarView(
     private var forgetOnly = false
 
     private val scroller = OverScroller(context)
+    private var toolbarVelocityTracker: VelocityTracker? = null
+    private var toolbarRawDragOffset = 0f
+    private var toolbarGestureMoved = false
 
     /** 这一下按在拼音行上：左右拖是挪光标，不滚候选、不弹译词。 */
     private var onPreedit = false
@@ -466,6 +469,8 @@ class CandidateBarView(
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             scroller.forceFinished(true)
+            toolbarRawDragOffset = toolbar.offset
+            toolbarGestureMoved = false
             return true
         }
 
@@ -473,20 +478,17 @@ class CandidateBarView(
             if (toolbarShown) {
                 val max = toolbar.maxOffset(width)
                 val limit = (height * 0.42f).coerceAtLeast(1f)
-                val over = when {
-                    toolbar.offset < 0f -> -toolbar.offset
-                    toolbar.offset > max -> toolbar.offset - max
-                    else -> 0f
+                toolbarGestureMoved = true
+                // 先累计未阻尼的总位移，再对“总越界量”做 iOS 式映射；避免逐帧阻尼造成边缘抖动。
+                toolbarRawDragOffset += dx
+                val displayed = when {
+                    toolbarRawDragOffset < 0f ->
+                        -rubberBand(toolbarRawDragOffset * -1f, limit)
+                    toolbarRawDragOffset > max ->
+                        max + rubberBand(toolbarRawDragOffset - max, limit)
+                    else -> toolbarRawDragOffset
                 }
-                val movingFurtherOut =
-                    (toolbar.offset < 0f && dx < 0f) ||
-                    (toolbar.offset > max && dx > 0f)
-                val resistance = if (over > 0f && movingFurtherOut) {
-                    1f / (1f + over / limit).pow(2)
-                } else {
-                    1f
-                }
-                toolbar.scrollToElastic(toolbar.offset + dx * resistance, width, limit)
+                toolbar.scrollToElastic(displayed, width, limit)
                 invalidate()
                 return true
             }
@@ -495,17 +497,8 @@ class CandidateBarView(
         }
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-            if (toolbarShown) {
-                val max = toolbar.maxOffset(width).toInt()
-                val limit = (height * 0.42f).toInt().coerceAtLeast(1)
-                if (toolbar.offset < 0f || toolbar.offset > max) {
-                    scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
-                } else {
-                    scroller.fling(toolbar.offset.toInt(), 0, -vx.toInt(), 0, -limit, max + limit, 0, 0)
-                }
-            } else {
-                scroller.fling(scrollX, 0, -vx.toInt(), 0, 0, maxScroll(), 0, 0)
-            }
+            if (toolbarShown) return true // 顶部工具栏由 VelocityTracker 在 ACTION_UP 时统一提交速度。
+            scroller.fling(scrollX, 0, -vx.toInt(), 0, 0, maxScroll(), 0, 0)
             postInvalidateOnAnimation()
             return true
         }
@@ -681,6 +674,9 @@ class CandidateBarView(
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), barHeight.toInt())
     }
 
+    private fun rubberBand(over: Float, limit: Float): Float =
+        limit * (1f - 1f / (over * 0.55f / limit + 1f))
+
     override fun computeScroll() {
         val more = scroller.computeScrollOffset()
         if (more) {
@@ -760,6 +756,16 @@ class CandidateBarView(
                 idleHandler.postDelayed(hideIdleCandidates, 5_000L)
             }
         }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && toolbarShown) {
+            scroller.forceFinished(true)
+            toolbarVelocityTracker?.recycle()
+            toolbarVelocityTracker = VelocityTracker.obtain()
+            toolbarRawDragOffset = toolbar.offset
+            toolbarGestureMoved = false
+        }
+        if (toolbarShown && event.actionMasked in setOf(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+            toolbarVelocityTracker?.addMovement(event)
+        }
         return when {
         resizing -> resizeHandle.onTouch(event, width)
         popup.showing -> onPopupTouch(event)
@@ -770,10 +776,20 @@ class CandidateBarView(
                 // 长按一触发 GestureDetector 就不再给拖动；按在拼音行上先停一停再拖也要跟
                 gestures.setIsLongpressEnabled(!onPreedit)
             }
-            // 拼音光标拖动不再只依赖 GestureDetector 的 onScroll 阈值回调；
-            // 直接消费每一帧 ACTION_MOVE，避免悬浮层/父容器分发导致拖动时光标不更新。
             val handled = gestures.onTouchEvent(event)
-            if (toolbarShown && event.actionMasked in setOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+            if (toolbarShown && event.actionMasked == MotionEvent.ACTION_UP && toolbarGestureMoved) {
+                val max = toolbar.maxOffset(width).toInt()
+                val limit = (height * 0.42f).toInt().coerceAtLeast(1)
+                toolbarVelocityTracker?.computeCurrentVelocity(1000)
+                val fingerVelocityX = toolbarVelocityTracker?.xVelocity ?: 0f
+                if (toolbar.offset < 0f || toolbar.offset > max) {
+                    scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
+                } else if (kotlin.math.abs(fingerVelocityX) > 80f) {
+                    // 手指向左为负，内容 offset 向右增大，所以取 -xVelocity。
+                    scroller.fling(toolbar.offset.toInt(), 0, -fingerVelocityX.toInt(), 0, -limit, max + limit, 0, 0)
+                }
+                postInvalidateOnAnimation()
+            } else if (toolbarShown && event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 val max = toolbar.maxOffset(width).toInt()
                 if (toolbar.offset < 0f || toolbar.offset > max) {
                     scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
@@ -781,6 +797,9 @@ class CandidateBarView(
                 }
             }
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                toolbarVelocityTracker?.recycle()
+                toolbarVelocityTracker = null
+                toolbarGestureMoved = false
                 strip.pauseEmojiAfterLongPress()
             }
             if (onPreedit && (event.actionMasked == MotionEvent.ACTION_UP ||
