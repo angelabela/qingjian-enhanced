@@ -2112,7 +2112,12 @@ class QingjianInputMethodService :
     }
 
     override fun copyToClipboard(text: String) {
-        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("青简", text))
+        // 复制出口也统一规范化：历史记录的号码清理不能代替系统剪贴板实际写入。
+        // 仅当整段内容可识别为单个电话号码时去掉空白，普通文本保持原样。
+        val clipboardText = ScanContent.normalizePhoneSpacing(text)
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+            ClipData.newPlainText("青简", clipboardText),
+        )
         toast("已复制")
     }
 
