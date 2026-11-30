@@ -134,7 +134,8 @@ class Toolbar(
         Color.colorToHSV(palette.brand, brandHsv)
         val baseHue = if (hsv[1] < 0.12f) brandHsv[0] else hsv[0]
         val saturation = (hsv[1] * 0.82f).coerceIn(0.62f, 0.88f)
-        val values = floatArrayOf(0.98f, 0.84f, 0.46f, 0.30f, 0.22f)
+        // 浅色键帽上也保留明显彩度，避免最低亮度候选把所有图标压成近黑色；仍由对比度评分选最清晰的一档。
+        val values = floatArrayOf(0.98f, 0.84f, 0.72f, 0.60f, 0.46f)
         val hueOffsets = floatArrayOf(0f, 18f, -18f, 150f, 190f)
         var best = Color.WHITE
         var bestScore = -1f
