@@ -564,7 +564,7 @@ class QingjianInputMethodService :
                 "progress" -> glow?.speed(event.optLong("speed"))
                 "finished" -> {
                     glow?.finish(true)
-                    AppLog.info("[CLIPBOARD_SYNC_UI] receive finished hasText=${!event.isNull(\\"text\\")} panel=${panel?.openPanel} active=$activePanelState")
+                    AppLog.info("[CLIPBOARD_SYNC_UI] receive finished hasText=${!event.isNull("text")} panel=${panel?.openPanel} active=$activePanelState")
                     panel?.refreshClipboard()
                 }
                 "failed" -> glow?.finish(false)
