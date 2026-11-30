@@ -1060,6 +1060,10 @@ class Composer(private val engine: Engine, private val host: Host) {
         expression = false
         candidates = emptyList()
         completing = false
+        // 输入框切换时不把上一字段的结构化前缀带到新字段，尤其不能跨入私密/密码输入。
+        structuredTokenBuffer.clear()
+        structuredCompletions = emptyList()
+        structuredCompletionStart = Int.MAX_VALUE
         engine.reset()
         host.shift = ShiftState.OFF
         host.showSideItems(pinyinChoices)
