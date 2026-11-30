@@ -664,7 +664,10 @@ class KeyboardView(
         }
         // 自定义键帽颜色本身可能带 ARGB（例如预设色块的 0x40 半透明色）。
         // 旧逻辑只乘设置里的整体透明度，却把颜色自身 alpha 当成不透明，采样结果与实际键帽不一致。
-        val alpha = (android.graphics.Color.alpha(base) / 255f * activeKeyBackgroundAlpha).coerceIn(0f, 1f)
+        // KeyPainter.drawPlate -> scaleSurfaceAlpha() deliberately replaces the source
+        // color alpha with the keyboard surface slider. Do not multiply the swatch ARGB
+        // alpha again here, or toolbar sampling diverges from the pixels actually drawn.
+        val alpha = activeKeyBackgroundAlpha.coerceIn(0f, 1f)
         val under = palette.board
         return android.graphics.Color.rgb(
             (android.graphics.Color.red(base) * alpha + android.graphics.Color.red(under) * (1f - alpha)).toInt(),
