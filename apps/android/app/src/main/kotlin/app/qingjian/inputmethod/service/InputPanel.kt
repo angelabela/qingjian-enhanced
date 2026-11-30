@@ -833,7 +833,9 @@ class InputPanel(
         private set
 
     private var panelView: View? = null
-    /** AI 页面切换时暂时保留的上一页；关闭/再次切换必须一并清理。 */
+    /** 正在逐键坠落的键盘快照；关闭或连续切换时立即回收位图。 */
+    private var fallingKeyboardOverlay: FallingKeyboardOverlay? = null
+    /** 页面切换时暂时保留的上一页；关闭/再次切换必须一并清理。 */
     private var outgoingPanelView: View? = null
     private var chatPanel: AiChatPanel? = null
     private var expressionPanel: AiExpressionPanel? = null
@@ -1111,12 +1113,12 @@ class InputPanel(
 
     /** 打开 [kind]；拆词要带上那段文字 [text]。 */
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
-        val targetIsAi = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION
         val previousPanel = panelView
-        val animatePreviousPanel = targetIsAi && previousPanel != null
-        if (animatePreviousPanel) {
-            // AI 工作区之间切换时保留当前页面作为动画源；不先 close() 重置成键盘。
-            previousPanel?.animate()?.cancel()
+        fallingKeyboardOverlay?.cancelAndRemove()
+        fallingKeyboardOverlay = null
+        if (previousPanel != null) {
+            // 所有页面切换都保留真实上一页作为动画源，不先 close() 把界面重置成键盘。
+            previousPanel.animate()?.cancel()
             (previousPanel as? AiChatPanel)?.cancelGeneration()
             (previousPanel as? AiExpressionPanel)?.cancelGeneration()
             voiceView?.let(stack::removeView)
@@ -1153,7 +1155,7 @@ class InputPanel(
             // 语音面板带着回调，由 [openVoice] 盖上
             PanelKind.VOICE -> return
         }
-        cover(kind, panel, previousPanel.takeIf { animatePreviousPanel })
+        cover(kind, panel, previousPanel)
     }
 
     /** 生成跨 Android 版本一致的磨砂底图：先缩小再高质量放大，避免依赖仅部分设备生效的 RenderEffect。 */
@@ -1206,92 +1208,185 @@ class InputPanel(
     private fun cover(kind: PanelKind, panel: View, previousPanel: View? = null) {
         applyFontWeight(panel)
         (panel as? app.qingjian.inputmethod.panel.base.PanelView)?.useAnimatedBackground(transparentBackground)
-        // AI 对话与 AI 情境表达使用完全相同的面板容器和测量高度，
-        // 不再额外搬动候选栏或创建覆盖整块输入法窗口的特殊层。
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION
-        if (isAiWorkspace) {
-            // 工具栏始终固定；切换来源是普通面板时，直接让上一页退场，不重播键盘动画。
-            bar.setAiMode(true)
-            val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
-            val params = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ).apply { topMargin = bar.barHeight.toInt() }
-            panel.alpha = 0f
-            panel.translationX = flyDistance * 0.08f
-            panelView = panel
-            openPanel = kind
+        bar.setAiMode(isAiWorkspace)
+        val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
+        val params = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        ).apply {
+            if (isAiWorkspace) topMargin = bar.barHeight.toInt()
+        }
+        panel.alpha = 0f
+        panel.translationX = if (previousPanel != null) flyDistance * 0.08f else 0f
+        panel.translationY = if (previousPanel == null) 18f * context.resources.displayMetrics.density else 0f
+        panelView = panel
+        openPanel = kind
 
-            if (previousPanel != null) {
-                // 普通功能页原本会隐藏 main；恢复 main 只为显示固定工具栏，键盘本体保持透明。
+        if (previousPanel != null) {
+            // 面板到面板：旧页向左退出，新页从右侧进入；不经过键盘，不触发按键退场动画。
+            if (isAiWorkspace) {
                 main.visibility = View.VISIBLE
-                keyboard.animate().cancel()
-                keyboard.translationX = 0f
-                keyboard.alpha = 0f
-                bottomActions?.animate()?.cancel()
-                bottomActions?.translationX = 0f
-                bottomActions?.alpha = 0f
-                // 上一页与新 AI 页交错滑动：旧页向左退出，新页从右侧进入。
-                // 这里不触碰键盘动画，避免每次切换都闪过键盘或触发按键碎裂感。
-                outgoingPanelView = previousPanel
-                stack.addView(panel, params)
-                previousPanel.animate().cancel()
-                previousPanel.animate()
-                    .translationX(-flyDistance * 0.08f)
-                    .alpha(0f)
-                    .setDuration(190L)
-                    .setInterpolator(android.view.animation.AccelerateInterpolator())
-                    .withEndAction {
-                        if (outgoingPanelView === previousPanel) outgoingPanelView = null
-                        if (previousPanel.parent === stack) stack.removeView(previousPanel)
-                    }
-                    .start()
-                panel.animate().alpha(1f).translationX(0f).setDuration(250L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
-                overlay?.bringToFront()
-            } else {
-                // 只有真正从键盘进入 AI 工作区时才让键盘区域退场。
-                main.visibility = View.VISIBLE
+                keyboard.visibility = View.INVISIBLE
                 keyboard.animate().cancel()
                 keyboard.translationX = 0f
                 keyboard.alpha = 1f
-                // 将整个键盘作为一个硬件合成层滑出，避免内部按键重绘时产生逐键碎裂/闪断观感。
-                keyboard.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                keyboard.animate().translationX(-flyDistance).alpha(0f).setDuration(190L)
-                    .setInterpolator(android.view.animation.AccelerateInterpolator())
-                    .withEndAction { keyboard.setLayerType(View.LAYER_TYPE_NONE, null) }
-                    .start()
                 bottomActions?.animate()?.cancel()
+                bottomActions?.alpha = 0f
                 bottomActions?.translationX = 0f
-                bottomActions?.alpha = 1f
-                bottomActions?.animate()?.apply {
-                    translationX(-flyDistance)
-                    alpha(0f)
-                    duration = 190L
-                    interpolator = android.view.animation.AccelerateInterpolator()
-                    start()
-                }
-                stack.postDelayed({
-                    if (panelView !== panel || openPanel != kind) return@postDelayed
-                    stack.addView(panel, params)
-                    panel.animate().alpha(1f).translationX(0f).setDuration(250L)
-                        .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
-                    overlay?.bringToFront()
-                }, 190L)
+            } else {
+                main.visibility = View.INVISIBLE
             }
+            outgoingPanelView = previousPanel
+            stack.addView(panel, params)
+            previousPanel.animate().cancel()
+            previousPanel.animate()
+                .translationX(-flyDistance * 0.08f)
+                .alpha(0f)
+                .setDuration(210L)
+                .setInterpolator(android.view.animation.AccelerateInterpolator())
+                .withEndAction {
+                    if (outgoingPanelView === previousPanel) outgoingPanelView = null
+                    if (previousPanel.parent === stack) stack.removeView(previousPanel)
+                }
+                .start()
+            panel.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(260L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+            overlay?.bringToFront()
             return
         }
-        bar.setAiMode(false)
-        stack.addView(
-            panel,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-        )
-        main.visibility = View.INVISIBLE
-        panelView = panel
-        openPanel = kind
+
+        // 从普通键盘进入任意功能页：先把键帽逐个拆出，按错开时序坠落；工具栏不参与这段动画。
+        main.visibility = View.VISIBLE
+        keyboard.animate().cancel()
+        keyboard.translationX = 0f
+        keyboard.alpha = 1f
+        val keyBitmap = runCatching {
+            if (keyboard.width <= 0 || keyboard.height <= 0) null else
+                Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                    keyboard.draw(Canvas(bitmap))
+                }
+        }.getOrNull()
+        val keyRects = keyboard.keyBoundsSnapshot()
+        keyboard.visibility = View.INVISIBLE
+        bottomActions?.animate()?.cancel()
+        bottomActions?.alpha = 1f
+        bottomActions?.translationX = 0f
+        if (isAiWorkspace) {
+            // AI 页面保留固定 APP 工具栏；底部操作键随键盘一起淡出。
+            bottomActions?.animate()?.alpha(0f)?.setDuration(220L)?.start()
+        }
+
+        stack.addView(panel, params)
+        panel.animate().alpha(1f).translationY(0f).setStartDelay(95L).setDuration(290L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+
+        if (keyBitmap != null && keyRects.isNotEmpty()) {
+            val falling = FallingKeyboardOverlay(
+                context,
+                keyBitmap,
+                keyRects,
+                keyboard.left + main.left,
+                keyboard.top + main.top,
+            ) {
+                if (fallingKeyboardOverlay === it) fallingKeyboardOverlay = null
+                if (it.parent === stack) stack.removeView(it)
+            }
+            fallingKeyboardOverlay = falling
+            stack.addView(falling, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ))
+            falling.start()
+        } else {
+            keyBitmap?.takeUnless { it.isRecycled }?.recycle()
+        }
+        if (!isAiWorkspace) main.visibility = View.INVISIBLE
         overlay?.bringToFront()
+        fallingKeyboardOverlay?.bringToFront()
+    }
+
+    /** 将每个键帽从同一帧快照中裁出，逐个错开下坠、轻微旋转并淡出。 */
+    private class FallingKeyboardOverlay(
+        context: Context,
+        private val bitmap: Bitmap,
+        private val keyRects: List<RectF>,
+        private val originX: Int,
+        private val originY: Int,
+        private val onFinished: (FallingKeyboardOverlay) -> Unit,
+    ) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private var progress = 0f
+        private var disposed = false
+        private val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 560L
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                progress = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    dispose()
+                    onFinished(this@FallingKeyboardOverlay)
+                }
+            })
+        }
+
+        init {
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+
+        fun start() = animator.start()
+
+        fun cancelAndRemove() {
+            if (!disposed) {
+                animator.cancel()
+                dispose()
+            }
+            onFinished(this)
+        }
+
+        private fun dispose() {
+            if (disposed) return
+            disposed = true
+            setLayerType(View.LAYER_TYPE_NONE, null)
+            bitmap.takeUnless { it.isRecycled }?.recycle()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (disposed || bitmap.isRecycled || keyRects.isEmpty()) return
+            val density = resources.displayMetrics.density
+            keyRects.forEachIndexed { index, bounds ->
+                val stagger = if (keyRects.size <= 1) 0f else index.toFloat() / (keyRects.size - 1) * 0.48f
+                val fall = ((progress - stagger) / (1f - stagger).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                if (fall <= 0f) return@forEachIndexed
+                val left = bounds.left.toInt().coerceIn(0, bitmap.width - 1)
+                val top = bounds.top.toInt().coerceIn(0, bitmap.height - 1)
+                val right = bounds.right.toInt().coerceIn(left + 1, bitmap.width)
+                val bottom = bounds.bottom.toInt().coerceIn(top + 1, bitmap.height)
+                val width = (right - left).toFloat()
+                val height = (bottom - top).toFloat()
+                val centerX = originX + bounds.centerX()
+                val centerY = originY + bounds.centerY()
+                val travel = height * 0.35f + density * 52f
+                paint.alpha = ((1f - fall) * 255f).toInt().coerceIn(0, 255)
+                canvas.save()
+                canvas.translate(centerX, centerY + travel * fall)
+                canvas.rotate((if (index % 2 == 0) 1f else -1f) * 13f * fall)
+                val scale = 1f - 0.08f * fall
+                canvas.scale(scale, scale)
+                val destination = RectF(-width / 2f, -height / 2f, width / 2f, height / 2f)
+                canvas.drawBitmap(bitmap, android.graphics.Rect(left, top, right, bottom), destination, paint)
+                canvas.restore()
+            }
+            if (progress < 1f) postInvalidateOnAnimation()
+        }
     }
 
     /** 一直盖在最上面的一层（同步的边缘光）。放进 [stack] 而不是在外面再包一层：输入法的视图外面多包一层，键盘就贴到屏幕顶上去了。 */
@@ -1439,6 +1534,8 @@ class InputPanel(
     fun close() {
         panelView?.animate()?.cancel()
         panelView?.let(stack::removeView)
+        fallingKeyboardOverlay?.cancelAndRemove()
+        fallingKeyboardOverlay = null
         outgoingPanelView?.animate()?.cancel()
         outgoingPanelView?.let(stack::removeView)
         outgoingPanelView = null
@@ -1448,6 +1545,7 @@ class InputPanel(
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
         keyboard.alpha = 1f
+        keyboard.visibility = View.VISIBLE
         bottomActions?.animate()?.cancel()
         bottomActions?.translationX = 0f
         bottomActions?.alpha = 1f
