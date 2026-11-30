@@ -833,6 +833,8 @@ class InputPanel(
         private set
 
     private var panelView: View? = null
+    /** AI 页面切换时暂时保留的上一页；关闭/再次切换必须一并清理。 */
+    private var outgoingPanelView: View? = null
     private var chatPanel: AiChatPanel? = null
     private var expressionPanel: AiExpressionPanel? = null
     private var voiceView: VoicePanel? = null
@@ -1108,7 +1110,21 @@ class InputPanel(
 
     /** 打开 [kind]；拆词要带上那段文字 [text]。 */
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
-        close()
+        val targetIsAi = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION
+        val previousPanel = panelView
+        val animatePreviousPanel = targetIsAi && previousPanel != null
+        if (animatePreviousPanel) {
+            // AI 工作区之间切换时保留当前页面作为动画源；不先 close() 重置成键盘。
+            previousPanel?.animate()?.cancel()
+            (previousPanel as? AiChatPanel)?.cancelGeneration()
+            (previousPanel as? AiExpressionPanel)?.cancelGeneration()
+            voiceView?.let(stack::removeView)
+            voiceView = null
+            chatPanel = null
+            expressionPanel = null
+        } else {
+            close()
+        }
         val header = bar.barHeight
         val panel = when (kind) {
             PanelKind.FUNCTIONS -> FunctionPanel(context, palette, actions, header, settings)
@@ -1136,7 +1152,7 @@ class InputPanel(
             // 语音面板带着回调，由 [openVoice] 盖上
             PanelKind.VOICE -> return
         }
-        cover(kind, panel)
+        cover(kind, panel, previousPanel.takeIf { animatePreviousPanel })
     }
 
     /** 生成跨 Android 版本一致的磨砂底图：先缩小再高质量放大，避免依赖仅部分设备生效的 RenderEffect。 */
@@ -1186,7 +1202,7 @@ class InputPanel(
         }
     }
 
-    private fun cover(kind: PanelKind, panel: View) {
+    private fun cover(kind: PanelKind, panel: View, previousPanel: View? = null) {
         applyFontWeight(panel)
         (panel as? app.qingjian.inputmethod.panel.base.PanelView)?.useAnimatedBackground(transparentBackground)
         // AI 对话与 AI 情境表达使用完全相同的面板容器和测量高度，
@@ -1195,23 +1211,9 @@ class InputPanel(
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION
         if (isAiWorkspace) {
-            // AI 工作区只替换候选工具栏以下的键盘区域；工具栏本身保持固定可用。
+            // 工具栏始终固定；切换来源是普通面板时，直接让上一页退场，不重播键盘动画。
             bar.setAiMode(true)
-            main.visibility = View.VISIBLE
             val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
-            keyboard.animate().cancel()
-            keyboard.translationX = 0f
-            keyboard.animate().translationX(-flyDistance).alpha(0f).setDuration(190L)
-                .setInterpolator(android.view.animation.AccelerateInterpolator()).start()
-            bottomActions?.animate()?.cancel()
-            bottomActions?.translationX = 0f
-            bottomActions?.animate()?.apply {
-                translationX(-flyDistance)
-                alpha(0f)
-                duration = 190L
-                interpolator = android.view.animation.AccelerateInterpolator()
-                start()
-            }
             val params = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1220,14 +1222,52 @@ class InputPanel(
             panel.translationX = flyDistance * 0.08f
             panelView = panel
             openPanel = kind
-            // 等原键盘按键区退场后再挂载 AI 内容，避免两层同时抢触摸。
-            stack.postDelayed({
-                if (panelView !== panel || openPanel != kind) return@postDelayed
+
+            if (previousPanel != null) {
+                // 上一页与新 AI 页交错滑动：旧页向左退出，新页从右侧进入。
+                // 这里不触碰 keyboard/bottomActions，避免每次切换都闪过键盘或触发按键碎裂感。
+                outgoingPanelView = previousPanel
                 stack.addView(panel, params)
+                previousPanel.animate().cancel()
+                previousPanel.animate()
+                    .translationX(-flyDistance * 0.08f)
+                    .alpha(0f)
+                    .setDuration(190L)
+                    .setInterpolator(android.view.animation.AccelerateInterpolator())
+                    .withEndAction {
+                        if (outgoingPanelView === previousPanel) outgoingPanelView = null
+                        if (previousPanel.parent === stack) stack.removeView(previousPanel)
+                    }
+                    .start()
                 panel.animate().alpha(1f).translationX(0f).setDuration(250L)
                     .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
                 overlay?.bringToFront()
-            }, 190L)
+            } else {
+                // 只有真正从键盘进入 AI 工作区时才让键盘区域退场。
+                main.visibility = View.VISIBLE
+                keyboard.animate().cancel()
+                keyboard.translationX = 0f
+                keyboard.alpha = 1f
+                keyboard.animate().translationX(-flyDistance).alpha(0f).setDuration(190L)
+                    .setInterpolator(android.view.animation.AccelerateInterpolator()).start()
+                bottomActions?.animate()?.cancel()
+                bottomActions?.translationX = 0f
+                bottomActions?.alpha = 1f
+                bottomActions?.animate()?.apply {
+                    translationX(-flyDistance)
+                    alpha(0f)
+                    duration = 190L
+                    interpolator = android.view.animation.AccelerateInterpolator()
+                    start()
+                }
+                stack.postDelayed({
+                    if (panelView !== panel || openPanel != kind) return@postDelayed
+                    stack.addView(panel, params)
+                    panel.animate().alpha(1f).translationX(0f).setDuration(250L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+                    overlay?.bringToFront()
+                }, 190L)
+            }
             return
         }
         bar.setAiMode(false)
@@ -1385,6 +1425,9 @@ class InputPanel(
     fun close() {
         panelView?.animate()?.cancel()
         panelView?.let(stack::removeView)
+        outgoingPanelView?.animate()?.cancel()
+        outgoingPanelView?.let(stack::removeView)
+        outgoingPanelView = null
         voiceView?.let(stack::removeView)
         bar.setAiMode(false)
         keyboard.animate().cancel()
