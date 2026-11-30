@@ -1,0 +1,64 @@
+name: rust-decoder-benchmark
+
+on:
+  push:
+    branches:
+      - test/1130-raw-token-candidate-regression
+    paths:
+      - '.github/workflows/rust-decoder-benchmark.yml'
+      - 'crates/qingjian-core/src/sentence/viterbi/tests.rs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-decoder-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  decoder-benchmark:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.96.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+
+      - name: Run release decoder limit matrix
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p qingjian-core decoder_limit_matrix_benchmark --release --locked -- --ignored --nocapture 2>&1 | tee decoder-benchmark.log
+
+      - name: Publish benchmark summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '## Rust decoder benchmark'
+            echo
+            echo 'Synthetic high-homophone workload; timing is runner-specific and is not a real-user accuracy measurement.'
+            echo
+            echo '```text'
+            if [[ -f decoder-benchmark.log ]]; then
+              grep -E 'decoder benchmark:|span=.*cold=' decoder-benchmark.log || tail -80 decoder-benchmark.log
+            else
+              echo 'Benchmark log was not created.'
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark log
+        if: always() && hashFiles('decoder-benchmark.log') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-decoder-benchmark-log
+          path: decoder-benchmark.log
+          retention-days: 14
