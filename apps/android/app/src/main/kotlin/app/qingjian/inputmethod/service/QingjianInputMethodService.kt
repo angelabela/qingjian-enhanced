@@ -731,7 +731,7 @@ class QingjianInputMethodService :
         // 布局没变时 layout 的 setter 不会重设方案，双拼方案、混输这些改了也得补上
         composer.applyScheme()
         val panelToRestore = reopenPanel ?: activePanelState?.takeIf { it != PanelKind.VOICE }
-        AppLog.info("[CLIPBOARD_LIFECYCLE] createInputView oldPanel=${this.panel?.openPanel} active=$activePanelState reopen=$reopenPanel restore=$panelToRestore oldPanelId=${this.panel?.let(System::identityHashCode)}")
+        AppLog.info("[CLIPBOARD_LIFECYCLE] createInputView oldPanel=${this.panel?.openPanel} active=$activePanelState reopen=$reopenPanel restore=$panelToRestore oldPanelId=${this.panel?.let { System.identityHashCode(it) }}")
         val panel = InputPanel(
             this, settings, this,
             stripSource = { highlighted, dark, visibleWidth -> engine.renderStrip(highlighted, dark, visibleWidth) },
@@ -860,7 +860,7 @@ class QingjianInputMethodService :
         game.rememberLandscapeApp(info.packageName)
         val keepActivePanel = shouldKeepActivePanel(info)
         val inputPanelStale = panel?.stale() == true
-        AppLog.info("[CLIPBOARD_LIFECYCLE] startInputView editor=${info.packageName}/${info.fieldId} restarting=$restarting active=$activePanelState open=${panel?.openPanel} keep=$keepActivePanel stale=$inputPanelStale panelId=${panel?.let(System::identityHashCode)}")
+        AppLog.info("[CLIPBOARD_LIFECYCLE] startInputView editor=${info.packageName}/${info.fieldId} restarting=$restarting active=$activePanelState open=${panel?.openPanel} keep=$keepActivePanel stale=$inputPanelStale panelId=${panel?.let { System.identityHashCode(it) }}")
         if (keepActivePanel && panel?.openPanel != activePanelState) {
             // 部分应用（尤其表格）会在切换单元格后重启输入视图；恢复用户当前面板，而非重置到键盘。
             activePanelState?.let { panel?.open(it) }
