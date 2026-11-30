@@ -461,6 +461,7 @@ abstract class PanelView(
     protected var animatedBackgroundEnabled: Boolean = false
         private set
     private var dragging: Scrollable? = null
+    private var scrollGestureMoved = false
 
     protected fun scrollable(
         horizontal: Boolean,
@@ -477,6 +478,7 @@ abstract class PanelView(
         override fun onDown(e: MotionEvent): Boolean {
             scrollables.forEach { it.state.stop() }
             dragging = scrollables.firstOrNull { it.contains(e.x, e.y) }
+            scrollGestureMoved = false
             dragging?.state?.beginDrag()
             return true
         }
@@ -484,6 +486,7 @@ abstract class PanelView(
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             val target = dragging ?: return false
             target.state.drag(if (target.horizontal) dx else dy)
+            scrollGestureMoved = true
             invalidate()
             return true
         }
@@ -576,22 +579,23 @@ abstract class PanelView(
         if (event.actionMasked == MotionEvent.ACTION_UP) {
             val target = dragging
             if (target != null) {
-                scrollVelocityTracker?.computeCurrentVelocity(1000)
-                val velocity = if (target.horizontal) {
-                    scrollVelocityTracker?.xVelocity ?: 0f
-                } else {
-                    scrollVelocityTracker?.yVelocity ?: 0f
-                }
+                val velocity = if (scrollGestureMoved) {
+                    scrollVelocityTracker?.computeCurrentVelocity(1000)
+                    if (target.horizontal) scrollVelocityTracker?.xVelocity ?: 0f
+                    else scrollVelocityTracker?.yVelocity ?: 0f
+                } else 0f
                 target.state.fling(velocity)
             }
             notifyAccessibilityContentChanged()
             dragging = null
+            scrollGestureMoved = false
             scrollVelocityTracker?.recycle()
             scrollVelocityTracker = null
         } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             dragging?.state?.fling(0f)
             notifyAccessibilityContentChanged()
             dragging = null
+            scrollGestureMoved = false
             scrollVelocityTracker?.recycle()
             scrollVelocityTracker = null
         }
