@@ -277,7 +277,16 @@ class Composer(private val engine: Engine, private val host: Host) {
     private fun canSuggestStructuredToken(prefix: String): Boolean {
         if (prefix.length < 2) return false
         if (prefix.any { it in 'A'..'Z' || it in 'a'..'z' }) return true
-        return prefix.matches(Regex("""\\d{1,3}(?:\\.\\d{0,3}){0,3}"""))
+        return prefix.matches(Regex("""\d{1,3}(?:\.\d{0,3}){0,3}"""))
+
+    /** 兼容中文键盘把半角结构分隔符转成全角后再替换完整编码。 */
+    private fun normalizeStructuredTokenText(value: String): String = value
+        .replace('：', ':')
+        .replace('。', '.')
+        .replace('．', '.')
+        .replace('％', '%')
+        .replace('＿', '_')
+        .replace('－', '-')
     }
 
     fun finishStructuredToken() = flushStructuredToken()
