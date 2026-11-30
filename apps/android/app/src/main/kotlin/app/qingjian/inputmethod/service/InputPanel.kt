@@ -887,6 +887,7 @@ class InputPanel(
 
 
     init {
+        bar.setAdaptiveToolbarKeyBackground(keyboard.toolbarIconBackgroundColor())
         if (backgroundEffectActive) {
             stack.updateBackgroundContrast(backgroundEffectLuminance(settings.keyboardBackgroundStyle))
         }
@@ -1401,6 +1402,7 @@ class InputPanel(
     /** 设置面板修改按键颜色后，立即刷新当前 KeyboardView 的 Painter。 */
     fun refreshKeyEffects() {
         keyboard.refreshKeyEffects()
+        bar.setAdaptiveToolbarKeyBackground(keyboard.toolbarIconBackgroundColor())
     }
 
     /** 候选展开开着时换上这一帧的拼音与候选。 */
