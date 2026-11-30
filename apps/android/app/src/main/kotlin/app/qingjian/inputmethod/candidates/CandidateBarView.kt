@@ -784,13 +784,6 @@ class CandidateBarView(
         }
     }
 
-    override fun onDetachedFromWindow() {
-        removeCallbacks(deferredRepaint)
-        repaintPosted = false
-        idleHandler.removeCallbacks(hideIdleCandidates)
-        super.onDetachedFromWindow()
-    }
-
     override fun onDraw(canvas: Canvas) = when {
         resizing -> resizeHandle.draw(canvas, width)
         notice != null && (noticeOverridesCandidates || strip.isEmpty) ->
@@ -1247,6 +1240,9 @@ class CandidateBarView(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(deferredRepaint)
+        repaintPosted = false
+        idleHandler.removeCallbacks(hideIdleCandidates)
         val focused = accessibilityFocusedCandidate
         accessibilityFocusedCandidate = -1
         if (focused >= 0) {
