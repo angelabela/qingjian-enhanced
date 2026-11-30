@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.view.GestureDetector
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.graphics.Rect
 import android.os.Bundle
@@ -476,6 +477,7 @@ abstract class PanelView(
         override fun onDown(e: MotionEvent): Boolean {
             scrollables.forEach { it.state.stop() }
             dragging = scrollables.firstOrNull { it.contains(e.x, e.y) }
+            dragging?.state?.beginDrag()
             return true
         }
 
@@ -487,10 +489,8 @@ abstract class PanelView(
         }
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-            val target = dragging ?: return false
-            target.state.fling(if (target.horizontal) vx else vy)
-            postInvalidateOnAnimation()
-            return true
+            // 由 onTouchEvent 的 VelocityTracker 统一提交速度，避免 GestureDetector 的速度与拖动累计方向不一致。
+            return dragging != null
         }
 
         override fun onLongPress(e: MotionEvent) {
@@ -559,12 +559,41 @@ abstract class PanelView(
         if (moving) postInvalidateOnAnimation()
     }
 
+    private var scrollVelocityTracker: VelocityTracker? = null
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                scrollVelocityTracker?.recycle()
+                scrollVelocityTracker = VelocityTracker.obtain()
+                scrollVelocityTracker?.addMovement(event)
+            }
+            MotionEvent.ACTION_MOVE -> scrollVelocityTracker?.addMovement(event)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scrollVelocityTracker?.addMovement(event)
+        }
         val handled = gestures.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            val target = dragging
+            if (target != null) {
+                scrollVelocityTracker?.computeCurrentVelocity(1000)
+                val velocity = if (target.horizontal) {
+                    scrollVelocityTracker?.xVelocity ?: 0f
+                } else {
+                    scrollVelocityTracker?.yVelocity ?: 0f
+                }
+                target.state.fling(velocity)
+            }
             notifyAccessibilityContentChanged()
             dragging = null
+            scrollVelocityTracker?.recycle()
+            scrollVelocityTracker = null
+        } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            dragging?.state?.fling(0f)
+            notifyAccessibilityContentChanged()
+            dragging = null
+            scrollVelocityTracker?.recycle()
+            scrollVelocityTracker = null
         }
         return handled
     }
