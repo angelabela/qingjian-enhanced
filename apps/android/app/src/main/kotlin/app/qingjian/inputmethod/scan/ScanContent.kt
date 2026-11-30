@@ -89,6 +89,15 @@ object ScanContent {
         data class Phones(val numbers: List<String>) : ClipboardAction
     }
 
+    /** Remove embedded spaces from a clipboard value only when the entire value is a phone number. */
+    fun normalizePhoneSpacing(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || !trimmed.any(Char::isWhitespace)) return raw
+        val compact = trimmed.filterNot(Char::isWhitespace)
+        val phone = extractPhones(trimmed).singleOrNull() ?: return raw
+        return if (compact == phone || compact == phone.removePrefix("+86")) compact else raw
+    }
+
     /** Detect one actionable item from clipboard text; Wi-Fi credentials take precedence and stay hidden. */
     fun detectClipboardAction(raw: String): ClipboardAction? {
         if (raw.isBlank()) return null
