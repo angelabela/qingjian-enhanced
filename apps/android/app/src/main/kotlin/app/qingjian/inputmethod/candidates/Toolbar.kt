@@ -328,6 +328,10 @@ class Toolbar(
 
     fun draw(canvas: Canvas, viewWidth: Int) {
         val cy = barHeight / 2
+        val iconColors = animatedColors(SystemClock.uptimeMillis())
+            ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
+        // 左侧 APP 图标也使用同一键帽底色对比色，不能保留启动器图标原本的固定彩色。
+        logo?.setTint(iconColors.firstOrNull() ?: adaptiveIconColor(palette.surface))
         // 改为轻柔的呼吸悬浮：缩放与上下浮动错相循环，不再旋转图标，也不加辉光。
         val logoSize = (30 * density).toInt()
         val logoCentre = (logoSlot / 2).toFloat()
@@ -348,8 +352,6 @@ class Toolbar(
 
         val liquidGlassEnabled = Settings.preferences(context).getBoolean(Settings.KEY_LIQUID_GLASS_ICONS, true)
         val backdrop = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= 33) backdropProvider?.invoke() else null
-        val iconColors = animatedColors(SystemClock.uptimeMillis())
-            ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
         val slot = middleSlot(viewWidth)
         val divider = viewWidth - hideSlot
         canvas.save()
