@@ -39,9 +39,16 @@ object StructuredTokenStore {
 
     private fun isRememberable(token: String): Boolean {
         if (token.length !in 4..64 || token.any { it.isWhitespace() || it.code >= 128 }) return false
+        // IPv4 地址允许纯数字与点号；校验四段范围，避免把任意数字/标点串当成地址记忆。
+        if (token.matches(IPV4_PATTERN)) {
+            return token.split('.').all { part -> part.isNotEmpty() && part.toIntOrNull() in 0..255 }
+        }
+        // 其余结构化词条必须同时含字母与数字/符号，例如 aDm8h%MdA。
         val hasLetter = token.any(Char::isLetter)
         val hasDigit = token.any(Char::isDigit)
         val hasSymbol = token.any { !it.isLetterOrDigit() }
         return hasLetter && (hasDigit || hasSymbol)
     }
+
+    private val IPV4_PATTERN = Regex("""\\d{1,3}(?:\\.\\d{1,3}){3}""")
 }
