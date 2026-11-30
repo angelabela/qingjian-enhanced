@@ -889,6 +889,10 @@ class InputPanel(
 
 
     init {
+        // 每帧按工具栏当前横向滚动位置采样键帽实际底色，不再将单一颜色应用到整排图标。
+        bar.setAdaptiveToolbarBackgroundSampler {
+            keyboard.toolbarIconBackgroundColors(bar.adaptiveToolbarSampleXs(), bar.width)
+        }
         bar.setAdaptiveToolbarKeyBackground(keyboard.toolbarIconBackgroundColor())
         if (backgroundEffectActive) {
             stack.updateBackgroundContrast(backgroundEffectLuminance(settings.keyboardBackgroundStyle))
