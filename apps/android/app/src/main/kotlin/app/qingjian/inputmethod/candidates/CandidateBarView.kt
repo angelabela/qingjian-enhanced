@@ -803,7 +803,7 @@ class CandidateBarView(
         if (event.actionMasked == MotionEvent.ACTION_DOWN && toolbarShown) {
             scroller.forceFinished(true)
             toolbarVelocityTracker?.recycle()
-            toolbarVelocityTracker = VelocityTracker.obtain()
+            toolbarVelocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
             if (toolbarSpring.isRunning) toolbarSpring.cancel()
             toolbarRawDragOffset = rawToolbarOffset(toolbar.offset, toolbar.maxOffset(width), (height * 0.42f).coerceAtLeast(1f))
             toolbarGestureMoved = false
