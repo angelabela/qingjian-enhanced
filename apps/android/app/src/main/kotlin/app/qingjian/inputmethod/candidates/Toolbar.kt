@@ -29,6 +29,71 @@ import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.cos
 import kotlin.math.sin
 
+/** 双弹簧滑动选中胶囊：移动方向上的边缘更快，另一侧形成柔和拖尾。 */
+private class SlidingPill(
+    private val invalidate: () -> Unit,
+    private val dp: (Float) -> Float,
+) {
+    private var left = 0f
+    private var right = 0f
+    private var inited = false
+    private val rect = RectF()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
+    private val fast = 520f
+    private val slow = 240f
+
+    private fun newSpring(onValue: (Float) -> Unit) =
+        SpringAnimation(FloatValueHolder()).apply {
+            spring = SpringForce().apply {
+                stiffness = fast
+                dampingRatio = SpringForce.DAMPING_RATIO_LOW_BOUNCY
+            }
+            setMinimumVisibleChange(DynamicAnimation.MIN_VISIBLE_CHANGE_PIXELS)
+            addUpdateListener { _, value, _ -> onValue(value); invalidate() }
+        }
+
+    private val leftAnim = newSpring { left = it }
+    private val rightAnim = newSpring { right = it }
+
+    fun moveTo(targetCx: Float, targetW: Float, animate: Boolean = true) {
+        val targetLeft = targetCx - targetW / 2f
+        val targetRight = targetCx + targetW / 2f
+        if (!inited || !animate) {
+            inited = true
+            leftAnim.cancel()
+            rightAnim.cancel()
+            left = targetLeft
+            right = targetRight
+            invalidate()
+            return
+        }
+        val movingRight = targetCx > (left + right) / 2f
+        leftAnim.spring.stiffness = if (movingRight) slow else fast
+        rightAnim.spring.stiffness = if (movingRight) fast else slow
+        leftAnim.setStartValue(left)
+        leftAnim.spring.finalPosition = targetLeft
+        rightAnim.setStartValue(right)
+        rightAnim.spring.finalPosition = targetRight
+        leftAnim.start()
+        rightAnim.start()
+    }
+
+    fun hide() {
+        leftAnim.cancel()
+        rightAnim.cancel()
+        inited = false
+        invalidate()
+    }
+
+    fun draw(canvas: Canvas, cy: Float) {
+        if (!inited) return
+        val height = dp(34f)
+        val safeLeft = minOf(left, right - height)
+        rect.set(safeLeft, cy - height / 2f, right, cy + height / 2f)
+        canvas.drawRoundRect(rect, height / 2f, height / 2f, paint)
+    }
+}
+
 /**
  * 不在组句时候选条的样子：左边 logo 进功能面板、右边收起键盘，两头固定、各隔一道竖线，宽度一样；
  * 中间是用户定制的 [tools]，一屏最多放 [VISIBLE_SLOTS] 个，多出来的横着滑出来，不满时平分中间那段。
