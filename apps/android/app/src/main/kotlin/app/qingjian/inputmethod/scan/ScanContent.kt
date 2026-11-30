@@ -93,9 +93,13 @@ object ScanContent {
     fun normalizePhoneSpacing(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || !trimmed.any(Char::isWhitespace)) return raw
-        val compact = trimmed.filterNot(Char::isWhitespace)
+        // 只处理整段内容就是一个电话号码的情况；含标签、说明或多个号码的文本不改动。
+        if (!trimmed.all { it.isDigit() || it in "+()-. \\t\\r\\n" }) return raw
         val phone = extractPhones(trimmed).singleOrNull() ?: return raw
-        return if (compact == phone || compact == phone.removePrefix("+86")) compact else raw
+        val rawDigits = trimmed.filter(Char::isDigit)
+        val phoneDigits = phone.filter(Char::isDigit)
+        if (rawDigits != phoneDigits) return raw
+        return trimmed.filterNot(Char::isWhitespace)
     }
 
     /** Detect one actionable item from clipboard text; Wi-Fi credentials take precedence and stay hidden. */
