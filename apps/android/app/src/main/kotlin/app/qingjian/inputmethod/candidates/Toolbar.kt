@@ -92,6 +92,12 @@ class Toolbar(
         offset = value.coerceIn(0f, maxOffset(viewWidth))
     }
 
+    /** 手指拖动/惯性阶段允许有限越界；回弹完成后仍由 scrollTo 收回正常范围。 */
+    fun scrollToElastic(value: Float, viewWidth: Int, overscrollLimit: Float) {
+        val limit = overscrollLimit.coerceAtLeast(1f)
+        offset = value.coerceIn(-limit, maxOffset(viewWidth) + limit)
+    }
+
     /** 为每个工具图标分别采样背景 RGB；中间图标随横向滚动更新采样位置。 */
     fun sampleXs(viewWidth: Int): FloatArray {
         val slot = middleSlot(viewWidth)
