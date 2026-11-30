@@ -1193,6 +1193,39 @@ class InputPanel(
         // 不再额外搬动候选栏或创建覆盖整块输入法窗口的特殊层。
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
+        val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION
+        if (isAiWorkspace) {
+            // AI 工作区只替换候选工具栏以下的键盘区域；工具栏本身保持固定可用。
+            bar.setAiMode(true)
+            main.visibility = View.VISIBLE
+            val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
+            keyboard.animate().cancel()
+            keyboard.translationX = 0f
+            keyboard.animate().translationX(-flyDistance).alpha(0f).setDuration(190L)
+                .setInterpolator(android.view.animation.AccelerateInterpolator()).start()
+            bottomActions?.animate()?.cancel()
+            bottomActions?.translationX = 0f
+            bottomActions?.animate()?.translationX(-flyDistance).alpha(0f).setDuration(190L)
+                ?.setInterpolator(android.view.animation.AccelerateInterpolator())?.start()
+            val params = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ).apply { topMargin = bar.barHeight.toInt() }
+            panel.alpha = 0f
+            panel.translationX = flyDistance * 0.08f
+            panelView = panel
+            openPanel = kind
+            // 等原键盘按键区退场后再挂载 AI 内容，避免两层同时抢触摸。
+            stack.postDelayed({
+                if (panelView !== panel || openPanel != kind) return@postDelayed
+                stack.addView(panel, params)
+                panel.animate().alpha(1f).translationX(0f).setDuration(250L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+                overlay?.bringToFront()
+            }, 190L)
+            return
+        }
+        bar.setAiMode(false)
         stack.addView(
             panel,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -1345,8 +1378,16 @@ class InputPanel(
 
     /** 回到键盘；没开面板时什么都不做。 */
     fun close() {
+        panelView?.animate()?.cancel()
         panelView?.let(stack::removeView)
         voiceView?.let(stack::removeView)
+        bar.setAiMode(false)
+        keyboard.animate().cancel()
+        keyboard.translationX = 0f
+        keyboard.alpha = 1f
+        bottomActions?.animate()?.cancel()
+        bottomActions?.translationX = 0f
+        bottomActions?.alpha = 1f
         panelView = null
         voiceView = null
         chatPanel = null
