@@ -6,6 +6,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.text.Html
 import android.os.Handler
 import android.os.Looper
 import app.qingjian.inputmethod.core.AppLog
@@ -90,7 +91,13 @@ class ClipboardWatcher(
             return
         }
         // 某些应用复制的是 URI/Intent：text 为空时仍允许系统转换成可粘贴文本。
-        val text = runCatching { item.coerceToText(context)?.toString()?.let(ScanContent::normalizePhoneSpacing) }
+        // ClipData 可能同时携带 Spannable 样式或 HTML 富文本；只保存可见纯文本，不保留任何格式标记。
+        val text = runCatching {
+            val plain = item.text?.toString()
+                ?: item.htmlText?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString() }
+                ?: item.coerceToText(context)?.toString()
+            plain?.let(ScanContent::normalizePhoneSpacing)
+        }
             .onFailure { AppLog.warn("[CLIPBOARD_DIAG] clip text conversion failed: ${it.javaClass.simpleName}") }
             .getOrNull()?.takeIf { it.isNotBlank() } ?: run {
                 AppLog.debug("[CLIPBOARD_DIAG] capture skipped: item has no convertible text")
