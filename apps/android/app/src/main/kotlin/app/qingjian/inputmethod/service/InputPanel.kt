@@ -1023,7 +1023,8 @@ class InputPanel(
         keyboard.setTransparentBackground(transparentBackground, palette.board)
         bottomActions?.setTransparentBackground(transparentBackground)
         when (val active = panelView) {
-            is app.qingjian.inputmethod.panel.base.PanelView -> active.useAnimatedBackground(transparentBackground)
+            is app.qingjian.inputmethod.panel.base.PanelView ->
+                active.useAnimatedBackground(transparentBackground || openPanel == PanelKind.KEYBOARDS)
             is AiChatPanel -> active.setTransparentBackground(transparentBackground)
             is AiExpressionPanel -> active.setTransparentBackground(transparentBackground)
         }
@@ -1217,7 +1218,9 @@ class InputPanel(
 
     private fun cover(kind: PanelKind, panel: View, previousPanel: View? = null) {
         applyFontWeight(panel)
-        (panel as? app.qingjian.inputmethod.panel.base.PanelView)?.useAnimatedBackground(transparentBackground)
+        // 键盘选择页始终采用 AI 工作区的透明画布；不依赖用户是否开启动态背景。
+        (panel as? app.qingjian.inputmethod.panel.base.PanelView)
+            ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS
