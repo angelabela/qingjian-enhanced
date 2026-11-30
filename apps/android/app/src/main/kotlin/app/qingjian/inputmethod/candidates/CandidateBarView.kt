@@ -451,10 +451,21 @@ class CandidateBarView(
     private var notice: Pair<String, () -> Unit>? = null
     /** 验证码/剪贴板等主动提示短暂覆盖候选栏，避免下一帧候选刷新将提示立即清掉。 */
     private var noticeOverridesCandidates = false
-    private val clearNotice = Runnable {
+    private var noticeFadeStartedAt = 0L
+    private val noticeFadeDurationMs = 1_100L
+    private val finishNoticeFade = Runnable {
         notice = null
         noticeOverridesCandidates = false
+        noticeFadeStartedAt = 0L
         invalidate()
+    }
+    private val startNoticeFade = Runnable {
+        if (notice == null || !isAttachedToWindow) return@Runnable
+        noticeFadeStartedAt = android.os.SystemClock.uptimeMillis()
+        removeCallbacks(finishNoticeFade)
+        postDelayed(finishNoticeFade, noticeFadeDurationMs)
+        invalidate()
+        postInvalidateOnAnimation()
     }
 
     private val toolbarShown: Boolean get() = !resizing && (noticeOverridesCandidates || strip.isEmpty && notice == null)
@@ -590,7 +601,7 @@ class CandidateBarView(
         gestureSelectionIndex = -1
         closePopup()
         // 只有用户真正开始组合输入时才清除提示；空 preedit 状态下的候选帧刷新不能吞掉提示。
-        if (preedit.isNotEmpty()) clearNotice.run()
+        if (preedit.isNotEmpty()) clearNotice()
         // Clear focus/hover before replacing position-based virtual IDs with different candidates.
         clearReplacedAccessibilityTargets(candidates)
         strip.show(preedit, candidates, animateCandidates)
@@ -674,8 +685,7 @@ class CandidateBarView(
     fun showNotice(message: String, action: () -> Unit) {
         notice = message to action
         noticeOverridesCandidates = false
-        removeCallbacks(clearNotice)
-        postDelayed(clearNotice, NOTICE_MS)
+        scheduleNoticeFade(NOTICE_MS)
         invalidate()
     }
 
@@ -687,9 +697,16 @@ class CandidateBarView(
     fun showPersistentNotice(message: String, autoDismissMs: Long? = null, action: () -> Unit) {
         notice = message to action
         noticeOverridesCandidates = true
-        removeCallbacks(clearNotice)
-        if (autoDismissMs != null && autoDismissMs > 0L) postDelayed(clearNotice, autoDismissMs)
+        scheduleNoticeFade(autoDismissMs?.takeIf { it > 0L } ?: NOTICE_MS)
         invalidate()
+    }
+
+    /** 顶部提示闲置五秒后，与候选栏闲置动画同步淡出。 */
+    private fun scheduleNoticeFade(delayMs: Long) {
+        removeCallbacks(startNoticeFade)
+        removeCallbacks(finishNoticeFade)
+        noticeFadeStartedAt = 0L
+        postDelayed(startNoticeFade, delayMs)
     }
 
     /** 动态背景开关变化时同步更新候选条底色及布局快照的透明背景处理。 */
@@ -703,13 +720,15 @@ class CandidateBarView(
     }
 
     /** 没有可用剪贴板内容时立即收起旧提示，避免展示过期验证码/文本。 */
-    fun clearNotice() {
-        removeCallbacks(clearNotice)
-        if (notice != null) {
-            notice = null
-            noticeOverridesCandidates = false
-            invalidate()
-        }
+    fun clearNotice(): Boolean {
+        removeCallbacks(startNoticeFade)
+        removeCallbacks(finishNoticeFade)
+        val hadNotice = notice != null
+        notice = null
+        noticeOverridesCandidates = false
+        noticeFadeStartedAt = 0L
+        if (hadNotice) invalidate()
+        return hadNotice
     }
 
     /** 进入拖动调高度（功能面板里点「键盘高度」）。 */
@@ -786,8 +805,27 @@ class CandidateBarView(
 
     override fun onDraw(canvas: Canvas) = when {
         resizing -> resizeHandle.draw(canvas, width)
-        notice != null && (noticeOverridesCandidates || strip.isEmpty) ->
+        notice != null && (noticeOverridesCandidates || strip.isEmpty) -> {
+            val elapsed = if (noticeFadeStartedAt == 0L) 0L else
+                android.os.SystemClock.uptimeMillis() - noticeFadeStartedAt
+            val progress = (elapsed / noticeFadeDurationMs.toFloat()).coerceIn(0f, 1f)
+            val eased = progress * progress * (3f - 2f * progress)
+            // 顶部图标与提示共享同一进度：提示淡出时工具栏图标反向淡入。
+            adaptiveToolbarBackgroundSampler?.invoke()?.let(toolbar::setAdaptiveColors)
+            val toolbarLayer = canvas.saveLayerAlpha(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                (255f * eased).toInt().coerceIn(0, 255),
+            )
+            toolbar.draw(canvas, width)
+            canvas.restoreToCount(toolbarLayer)
+            val noticeLayer = canvas.saveLayerAlpha(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                (255f * (1f - eased)).toInt().coerceIn(0, 255),
+            )
             toolbar.drawNotice(canvas, width, notice!!.first)
+            canvas.restoreToCount(noticeLayer)
+            if (noticeFadeStartedAt != 0L && progress < 1f) postInvalidateOnAnimation()
+        }
         strip.isEmpty -> {
             adaptiveToolbarBackgroundSampler?.invoke()?.let(toolbar::setAdaptiveColors)
             toolbar.draw(canvas, width)
@@ -1160,7 +1198,7 @@ class CandidateBarView(
         // 主动提示显示期间，点击候选栏任意区域都执行提示动作，而不是误选被临时覆盖的候选。
         if (notice != null && noticeOverridesCandidates) {
             val action = notice!!.second
-            clearNotice.run()
+            clearNotice()
             action()
             return
         }
@@ -1184,7 +1222,7 @@ class CandidateBarView(
             return
         }
         notice?.let { (_, action) ->
-            clearNotice.run()
+            clearNotice()
             action()
             return
         }
@@ -1252,6 +1290,8 @@ class CandidateBarView(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(deferredRepaint)
+        removeCallbacks(startNoticeFade)
+        removeCallbacks(finishNoticeFade)
         repaintPosted = false
         idleHandler.removeCallbacks(hideIdleCandidates)
         val focused = accessibilityFocusedCandidate
