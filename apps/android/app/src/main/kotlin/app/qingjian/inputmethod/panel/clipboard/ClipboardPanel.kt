@@ -837,8 +837,14 @@ class ClipboardPanel(
         } else {
             restoreClipScrollPending = false
         }
+        // 常用语遮罩向上下接缝各延伸 6dp，避免渐隐在列表矩形边缘被硬裁切；剪贴板边界保持原样。
+        val listClipBounds = if (showingPhrases) {
+            RectF(list.left, list.top - ink.dp(6f), list.right, list.bottom + ink.dp(6f))
+        } else {
+            RectF(list)
+        }
         canvas.save()
-        canvas.clipRect(list)
+        canvas.clipRect(listClipBounds)
         // 列表底层保持面板底色，与剪贴板页一致；每张 surface 卡片因此能清楚分离。
         // 不要在常用语列表整块铺 surface，否则卡片和底板同色，会视觉上融合成一整片。
         if (count == 0) {
@@ -849,7 +855,7 @@ class ClipboardPanel(
         }
         // 所有卡片先绘制到同一图层，再统一施加列表顶部渐隐遮罩。
         // 这样相邻卡片、卡片间距和文字共用同一条连续 alpha 曲线，不会逐项出现遮罩接缝。
-        val listLayer = canvas.saveLayer(list, null)
+        val listLayer = canvas.saveLayer(listClipBounds, null)
         for (i in 0 until count) {
             val top = list.top + tops[i] - listScroll.offset
             val bottom = list.top + bottoms[i] - listScroll.offset
@@ -865,24 +871,25 @@ class ClipboardPanel(
             drawCard(canvas, i, top, bottom)
             canvas.restoreToCount(save)
         }
-        val fadeHeight = minOf(ink.dp(58f), list.height() * 0.22f).coerceAtLeast(1f)
+        val fadeBounds = if (showingPhrases) listClipBounds else list
+        val fadeHeight = minOf(ink.dp(58f), fadeBounds.height() * 0.22f).coerceAtLeast(1f)
         itemFadeMaskPaint.maskFilter = null
         if (showingPhrases) {
-            // 仅常用语使用缓动渐隐；剪贴板继续保持原有线性渐隐，避免影响其视觉与滚动表现。
+            // 遮罩覆盖列表边界与上下分隔缝：透明端落在相邻面板区域内，不在卡片边缘突然截断。
             itemFadeMaskPaint.shader = LinearGradient(
-                0f, list.top, 0f, list.top + fadeHeight,
+                0f, fadeBounds.top, 0f, fadeBounds.top + fadeHeight,
                 intArrayOf(Color.TRANSPARENT, 0x66FFFFFF, Color.WHITE),
                 floatArrayOf(0f, 0.35f, 1f),
                 Shader.TileMode.CLAMP,
             )
-            canvas.drawRect(list.left, list.top, list.right, list.top + fadeHeight, itemFadeMaskPaint)
+            canvas.drawRect(fadeBounds.left, fadeBounds.top, fadeBounds.right, fadeBounds.top + fadeHeight, itemFadeMaskPaint)
             itemFadeMaskPaint.shader = LinearGradient(
-                0f, list.bottom - fadeHeight, 0f, list.bottom,
+                0f, fadeBounds.bottom - fadeHeight, 0f, fadeBounds.bottom,
                 intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
                 floatArrayOf(0f, 0.65f, 1f),
                 Shader.TileMode.CLAMP,
             )
-            canvas.drawRect(list.left, list.bottom - fadeHeight, list.right, list.bottom, itemFadeMaskPaint)
+            canvas.drawRect(fadeBounds.left, fadeBounds.bottom - fadeHeight, fadeBounds.right, fadeBounds.bottom, itemFadeMaskPaint)
         } else {
             // 剪贴板保留修改前的线性遮罩。
             itemFadeMaskPaint.shader = LinearGradient(0f, list.top, 0f, list.top + fadeHeight,
