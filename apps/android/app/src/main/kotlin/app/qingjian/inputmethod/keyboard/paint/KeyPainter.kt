@@ -332,10 +332,15 @@ class KeyPainter(
             val measured = ink.measureText(label).coerceAtLeast(1f)
             minOf(targetSize, targetSize * maxLabelWidth / measured)
         } else (if (useText) 8.5f else 11f) * scaledDensity
+        // 句号提示单独按真实字形墨迹中心校正，修正中文字体不对称 side-bearing。
+        val drawX = if (punctuationOnly) {
+            ink.getTextBounds(shown, 0, shown.length, glyphBounds)
+            x + ink.measureText(shown) / 2f - (glyphBounds.left + glyphBounds.right) / 2f
+        } else x
         // 只有完整动作文字超出键帽可用宽度时才退化为图标。
         ink.color = if (onBrand) labelColorForBrand() else secondaryColor
         ink.clearShadowLayer()
-        canvas.drawText(shown, x, baseline, ink)
+        canvas.drawText(shown, drawX, baseline, ink)
         ink.textAlign = Paint.Align.CENTER
     }
 

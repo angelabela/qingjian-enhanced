@@ -807,6 +807,17 @@ class CandidateBarView(
             val idleEased = idleProgress * idleProgress * (3f - 2f * idleProgress)
             val idleAlpha = if (idleFadeStartedAt == 0L) 255 else
                 (255f * (1f - idleEased)).toInt().coerceIn(0, 255)
+            // 候选栏闲置融入背景时，工具栏从同一动画进度反向淡入，
+            // 避免 strip 清空后才进入 toolbar 分支造成图标突然出现。
+            if (idleFadeStartedAt != 0L && idleEased > 0f) {
+                adaptiveToolbarBackgroundSampler?.invoke()?.let(toolbar::setAdaptiveColors)
+                val toolbarLayer = canvas.saveLayerAlpha(
+                    0f, 0f, width.toFloat(), height.toFloat(),
+                    (255f * idleEased).toInt().coerceIn(0, 255),
+                )
+                toolbar.draw(canvas, width)
+                canvas.restoreToCount(toolbarLayer)
+            }
             val idleLayer = canvas.saveLayerAlpha(
                 scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
             )
