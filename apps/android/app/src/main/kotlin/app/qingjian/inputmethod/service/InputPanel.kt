@@ -982,7 +982,7 @@ class InputPanel(
     /** 每 160ms 低分辨率采样一次；每个图标独立提取背景色并生成高对比彩色渐变。 */
     // 697 的逐图标 RGB 自适应采样已由液态玻璃材质取代；保留兼容入口但不再做周期采样。
     private fun updateAdaptiveToolbarColors(force: Boolean = false) {
-        bar.setAdaptiveToolbarColors(null)
+        bar.setAdaptiveToolbarKeyBackground(keyboard.toolbarIconBackgroundColor())
     }
 
     /** 只替换视频/亮度层，保留键盘、候选栏和当前打开的子面板实例。 */
@@ -1033,7 +1033,7 @@ class InputPanel(
         )
         if (!effectEnabled) activeFlowBackground = null
         root.background = android.graphics.drawable.ColorDrawable(palette.board)
-        if (uri != null || !effectEnabled) bar.setAdaptiveToolbarColors(null)
+        if (uri != null || !effectEnabled) bar.setAdaptiveToolbarKeyBackground(keyboard.toolbarIconBackgroundColor())
         else updateAdaptiveToolbarColors(force = true)
         root.invalidate()
     }
