@@ -379,6 +379,12 @@ class CandidateBarView(
     fun adaptiveToolbarSampleXs(): FloatArray = toolbar.sampleXs(width)
 
     /** 输入法背景采样后回填每个图标附近的真实 RGB 颜色；null 恢复主题图标色。 */
+    /** 当前打开面板对应的工具图标高亮；关闭面板时传 null。 */
+    fun setActiveToolbarTool(tool: ToolbarTool?) {
+        toolbar.setActiveTool(tool)
+        invalidate()
+    }
+
     fun setAdaptiveToolbarColors(colors: IntArray?) {
         toolbar.setAdaptiveColors(colors)
         invalidate()
