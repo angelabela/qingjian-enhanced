@@ -32,14 +32,16 @@ class ScrollState(
     var max: Float
         get() = maximum
         set(value) {
-            maximum = value.coerceAtLeast(0f)
+            val nextMaximum = value.coerceAtLeast(0f)
+            if (nextMaximum == maximum) return
+            maximum = nextMaximum
             if (!elastic && (offset < 0f || offset > maximum)) {
                 cancelAnimations()
                 offset = offset.coerceIn(0f, maximum)
                 holder.value = offset
                 onUpdate()
             }
-            rawDragOffset = offset
+            // 布局变化时保留拖动累计值；普通重绘/arrange 不得重置橡皮筋的 raw offset。
         }
 
     private val springAnimation = SpringAnimation(holder).apply {
