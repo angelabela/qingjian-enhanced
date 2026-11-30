@@ -82,6 +82,8 @@ class AiExpressionPanel(
                 gravity = Gravity.CENTER
             })
         }, LayoutParams(LayoutParams.MATCH_PARENT, headerHeight.toInt().coerceAtLeast(dp(48))))
+        // AI 工作区由顶部工具栏统一导航，此处不再占用独立标题栏。
+        getChildAt(0)?.visibility = View.GONE
         addView(ScrollView(context).apply {
             isFillViewport = true
             addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
