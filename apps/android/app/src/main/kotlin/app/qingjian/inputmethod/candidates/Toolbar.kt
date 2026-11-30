@@ -67,6 +67,10 @@ class Toolbar(
         backdropProvider = provider
     }
 
+    fun setAdaptiveKeyBackground(color: Int) {
+        setAdaptiveColors(IntArray(tools.size + 1) { color })
+    }
+
     private fun iconMask(icon: Icon, renderSize: Int, iconSize: Float): Bitmap {
         val key = icon to renderSize
         return iconMaskCache.getOrPut(key) {
