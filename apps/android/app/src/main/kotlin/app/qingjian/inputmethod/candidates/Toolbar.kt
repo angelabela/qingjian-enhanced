@@ -45,6 +45,29 @@ class Toolbar(
     private var adaptiveStartColors: IntArray? = null
     private var adaptiveTransitionStartedAt = 0L
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var activeTool: ToolbarTool? = null
+
+    fun setActiveTool(tool: ToolbarTool?) {
+        if (activeTool == tool) return
+        activeTool = tool
+    }
+
+    private fun drawActiveToolGlow(canvas: Canvas, tool: ToolbarTool, cx: Float, cy: Float) {
+        if (activeTool != tool) return
+        glowPaint.shader = null
+        glowPaint.style = Paint.Style.STROKE
+        glowPaint.strokeCap = Paint.Cap.ROUND
+        glowPaint.strokeJoin = Paint.Join.ROUND
+        glowPaint.strokeWidth = 4.8f * density
+        glowPaint.color = withAlpha(palette.brand, 150)
+        glowPaint.setShadowLayer(9f * density, 0f, 0f, withAlpha(palette.brand, 210))
+        PanelIcons.draw(canvas, tool.icon, cx, cy, 27f * density, glowPaint)
+        glowPaint.clearShadowLayer()
+        glowPaint.strokeWidth = 2.2f * density
+        glowPaint.color = withAlpha(palette.brand, 255)
+        PanelIcons.draw(canvas, tool.icon, cx, cy, 26f * density, glowPaint)
+        glowPaint.style = Paint.Style.FILL
+    }
     private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassEffectPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val backdropMatrix = Matrix()
@@ -340,12 +363,13 @@ class Toolbar(
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
         tools.forEachIndexed { i, tool ->
             val cx = logoSlot + slot * (i + 0.5f) - offset
-            if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth)
-            else {
+            if (liquidGlassEnabled && activeTool != tool) drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth)
+            else if (activeTool != tool) {
                 stroke.shader = null
                 stroke.color = palette.gloss
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
             }
+            drawActiveToolGlow(canvas, tool, cx, cy)
         }
         canvas.restore()
         line.strokeWidth = density
