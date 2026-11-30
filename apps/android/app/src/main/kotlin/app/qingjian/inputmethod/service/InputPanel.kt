@@ -1113,6 +1113,15 @@ class InputPanel(
 
     /** 打开 [kind]；拆词要带上那段文字 [text]。 */
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
+        // Repeated taps on the already-open tool must not reconstruct its view or
+        // reset its internal state. A different tool replaces the current one.
+        if (openPanel == kind && panelView != null) return
+        // Rapid toolbar taps can start a second transition before the first outgoing
+        // panel has finished. Remove that older page first so only one outgoing page
+        // and one active page can exist in the stack.
+        outgoingPanelView?.animate()?.cancel()
+        outgoingPanelView?.let(stack::removeView)
+        outgoingPanelView = null
         val previousPanel = panelView
         fallingKeyboardOverlay?.cancelAndRemove()
         fallingKeyboardOverlay = null
