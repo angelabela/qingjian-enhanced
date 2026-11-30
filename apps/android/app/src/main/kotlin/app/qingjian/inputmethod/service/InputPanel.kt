@@ -960,6 +960,7 @@ class InputPanel(
 
     init {
         bar.setLiquidGlassBackdropProvider(::captureToolbarBackdrop)
+        updateAdaptiveToolbarColors(force = true)
     }
 
     private fun createFlowingBackground(style: Int, alpha: Float, brightness: Int): FlowingKeyboardBackgroundDrawable =
@@ -973,7 +974,10 @@ class InputPanel(
     /** 每 160ms 低分辨率采样一次；每个图标独立提取背景色并生成高对比彩色渐变。 */
     // 697 的逐图标 RGB 自适应采样已由液态玻璃材质取代；保留兼容入口但不再做周期采样。
     private fun updateAdaptiveToolbarColors(force: Boolean = false) {
-        bar.setAdaptiveToolbarColors(null)
+        // 直接读取 KeyPainter 正在使用的键帽底色；不再采样键盘背景特效、主题面板底色或液态玻璃纹理。
+        val keyBackground = keyboard.toolbarBackgroundColor()
+        val count = bar.adaptiveToolbarSampleXs().size
+        bar.setAdaptiveToolbarColors(IntArray(count) { keyBackground })
     }
 
     /** 只替换视频/亮度层，保留键盘、候选栏和当前打开的子面板实例。 */
@@ -992,6 +996,7 @@ class InputPanel(
         keyboard.setMarqueeEnabled(prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false))
         // 边缘发光、立体键帽和自定义颜色在同一 Painter 中立即刷新，不依赖关闭/重开面板。
         keyboard.refreshKeyEffects()
+        updateAdaptiveToolbarColors(force = true)
         val settingsPrefs = Settings.preferences(context)
         val effectEnabled = mode == DynamicBackgroundActivity.MODE_EFFECT
         val style = Settings.normalizeKeyboardBackgroundStyle(settingsPrefs.getString(Settings.KEY_BACKGROUND_STYLE, settings.keyboardBackgroundStyle.toString())?.toIntOrNull() ?: settings.keyboardBackgroundStyle)
@@ -1175,7 +1180,23 @@ class InputPanel(
 
     private fun cover(kind: PanelKind, panel: View) {
         applyFontWeight(panel)
-        (panel as? app.qingjian.inputmethod.panel.base.PanelView)?.useAnimatedBackground(transparentBackground)
+        // 键盘切换面板与 AI 面板统一使用透明容器，不绘制独立标题栏背景。
+        (panel as? app.qingjian.inputmethod.panel.base.PanelView)?.useAnimatedBackground(
+            transparentBackground || kind == PanelKind.KEYBOARDS,
+        )
+        bar.setActiveToolbarTool(
+            when (kind) {
+                PanelKind.KEYBOARDS -> app.qingjian.inputmethod.settings.ToolbarTool.KEYBOARDS
+                PanelKind.VOICE -> app.qingjian.inputmethod.settings.ToolbarTool.VOICE
+                PanelKind.EMOJI -> app.qingjian.inputmethod.settings.ToolbarTool.EMOJI
+                PanelKind.SYMBOLS -> app.qingjian.inputmethod.settings.ToolbarTool.SYMBOLS
+                PanelKind.CLIPBOARD -> app.qingjian.inputmethod.settings.ToolbarTool.CLIPBOARD
+                PanelKind.PHRASES -> app.qingjian.inputmethod.settings.ToolbarTool.PHRASES
+                PanelKind.AI_CHAT -> app.qingjian.inputmethod.settings.ToolbarTool.AI_CHAT
+                PanelKind.AI_EXPRESSION -> app.qingjian.inputmethod.settings.ToolbarTool.AI_EXPRESSION
+                else -> null
+            },
+        )
         // AI 对话与 AI 情境表达使用完全相同的面板容器和测量高度，
         // 不再额外搬动候选栏或创建覆盖整块输入法窗口的特殊层。
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
@@ -1319,6 +1340,7 @@ class InputPanel(
         chatPanel = null
         expressionPanel = null
         openPanel = null
+        bar.setActiveToolbarTool(null)
         main.visibility = View.VISIBLE
     }
 
