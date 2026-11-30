@@ -676,6 +676,23 @@ class KeyboardView(
         )
     }
 
+    /**
+     * 按工具栏每个图标的实际横向位置，映射到当前键盘最近的键帽并读取 Painter 的真实底色。
+     * 工具栏横向滚动时 sampleXs 会变化，因此不会再把同一个全局色套给所有图标。
+     */
+    fun toolbarIconBackgroundColors(sampleXs: FloatArray, toolbarWidth: Int): IntArray {
+        if (sampleXs.isEmpty()) return intArrayOf(toolbarIconBackgroundColor())
+        if (width <= 0 || toolbarWidth <= 0 || slots.isEmpty()) {
+            return IntArray(sampleXs.size) { toolbarIconBackgroundColor() }
+        }
+        return IntArray(sampleXs.size) { index ->
+            val keyboardX = (sampleXs[index] / toolbarWidth.toFloat() * width)
+                .coerceIn(0f, width.toFloat())
+            val nearest = slots.minByOrNull { kotlin.math.abs(it.bounds.centerX() - keyboardX) }
+            nearest?.let(painter::sampleSurfaceColor) ?: toolbarIconBackgroundColor()
+        }
+    }
+
     /** 设置面板广播变更后立即读取颜色/开关并更新同一个 Painter，不需要重建输入法面板。 */
     fun refreshKeyEffects() {
         val border = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
