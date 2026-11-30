@@ -49,7 +49,7 @@ fn user_weight_lifts_near_ties_but_is_capped() {
     let lifted = |count: u32| {
         convert(
             &SearchInput::new(
-                &[&dictionary],
+                &dictionaries,
                 &NoLanguageModel,
                 Personal::NONE,
                 |t| if t == "卧" { count } else { 0 },
@@ -583,6 +583,8 @@ fn decoder_limit_matrix_benchmark() {
         source.push_str(&format!("{word}\t{reading}\t{frequency}\n"));
     }
     let dictionary = Dictionary::parse(&source).unwrap();
+    // Keep the dictionary reference array alive for the full SearchInput lifetime.
+    let dictionaries = [&dictionary];
     let patterns = complete(&syllables);
     let span_limits = [6, 12, 15];
     let beam_widths = [8, 16, 32];
