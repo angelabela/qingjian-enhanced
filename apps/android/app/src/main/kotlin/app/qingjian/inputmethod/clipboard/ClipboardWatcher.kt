@@ -90,7 +90,7 @@ class ClipboardWatcher(
             return
         }
         // 某些应用复制的是 URI/Intent：text 为空时仍允许系统转换成可粘贴文本。
-        val text = runCatching { item.coerceToText(context)?.toString() }
+        val text = runCatching { item.coerceToText(context)?.toString()?.let(ScanContent::normalizePhoneSpacing) }
             .onFailure { AppLog.warn("[CLIPBOARD_DIAG] clip text conversion failed: ${it.javaClass.simpleName}") }
             .getOrNull()?.takeIf { it.isNotBlank() } ?: run {
                 AppLog.debug("[CLIPBOARD_DIAG] capture skipped: item has no convertible text")
