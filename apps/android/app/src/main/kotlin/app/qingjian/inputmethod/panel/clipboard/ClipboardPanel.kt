@@ -882,7 +882,7 @@ class ClipboardPanel(
             // 常用语上沿加长渐隐：透明端延伸到标题栏下方，第一张卡片从极低 alpha 连续显现。
             itemFadeMaskPaint.shader = LinearGradient(
                 0f, fadeBounds.top, 0f, fadeBounds.top + fadeHeight,
-                intArrayOf(Color.TRANSPARENT, 0x22FFFFFF, 0x88FFFFFF, Color.WHITE),
+                intArrayOf(Color.TRANSPARENT, 0x22FFFFFF.toInt(), 0x88FFFFFF.toInt(), Color.WHITE),
                 floatArrayOf(0f, 0.58f, 0.84f, 1f),
                 Shader.TileMode.CLAMP,
             )
