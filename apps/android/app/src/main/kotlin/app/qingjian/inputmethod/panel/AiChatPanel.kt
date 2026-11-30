@@ -83,6 +83,8 @@ class AiChatPanel(
             })
         }, LayoutParams(LayoutParams.MATCH_PARENT, headerHeight.toInt().coerceAtLeast(dp(48))))
 
+        // AI 工作区由顶部工具栏统一导航，此处不再占用独立标题栏。
+        getChildAt(0)?.visibility = View.GONE
         addView(ScrollView(context).apply {
             isFillViewport = true
             addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
