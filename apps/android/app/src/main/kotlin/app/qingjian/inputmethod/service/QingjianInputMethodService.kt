@@ -1222,10 +1222,11 @@ class QingjianInputMethodService :
     override fun onKey(key: Key) {
         KeySounds.play(this, key)
         if (ClipboardPanel.handleSearchKey(key)) return
-        // 空格默认确认首选候选：在 Core 清空候选快照前捕获文字与当前候选样式。
+        // 空格优先确认本机结构化记忆候选（若存在），否则沿用首选；清空快照前捕获正确下标。
         if (key is Key.Space && shownCandidates.isNotEmpty()) {
-            pendingCandidateCommitIndex = 0
-            panel?.bar?.animateCandidateCommit(0)
+            val structuredIndex = shownCandidates.indexOfFirst { it.structured }
+            pendingCandidateCommitIndex = structuredIndex.takeIf { it >= 0 } ?: 0
+            panel?.bar?.animateCandidateCommit(pendingCandidateCommitIndex)
         }
         composer.onKey(key)
     }
