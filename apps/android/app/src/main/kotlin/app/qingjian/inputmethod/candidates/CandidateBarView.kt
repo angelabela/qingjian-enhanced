@@ -589,6 +589,10 @@ class CandidateBarView(
         if (!preserveScroll) scrollTo(0, 0)
         repaint()
         if (preserveScroll) scrollTo(previousScroll.coerceIn(0, maxScroll()), 0)
+        // 结构化记忆候选是当前输入的完整补全；自动滚入视口，用户无需先横向寻找它。
+        if (strip.candidates.any { it.structured }) {
+            scrollCandidateIntoView(strip.firstDisplayableCandidateIndex)
+        }
         notifyAccessibilityContentChanged()
     }
 
