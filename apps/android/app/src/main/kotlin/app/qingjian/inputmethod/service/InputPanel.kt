@@ -1224,8 +1224,16 @@ class InputPanel(
             openPanel = kind
 
             if (previousPanel != null) {
+                // 普通功能页原本会隐藏 main；恢复 main 只为显示固定工具栏，键盘本体保持透明。
+                main.visibility = View.VISIBLE
+                keyboard.animate().cancel()
+                keyboard.translationX = 0f
+                keyboard.alpha = 0f
+                bottomActions?.animate()?.cancel()
+                bottomActions?.translationX = 0f
+                bottomActions?.alpha = 0f
                 // 上一页与新 AI 页交错滑动：旧页向左退出，新页从右侧进入。
-                // 这里不触碰 keyboard/bottomActions，避免每次切换都闪过键盘或触发按键碎裂感。
+                // 这里不触碰键盘动画，避免每次切换都闪过键盘或触发按键碎裂感。
                 outgoingPanelView = previousPanel
                 stack.addView(panel, params)
                 previousPanel.animate().cancel()
