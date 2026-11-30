@@ -31,6 +31,7 @@ object StructuredTokenStore {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return prefs.getStringSet(KEY_TOKENS, emptySet()).orEmpty()
             .asSequence()
+            .filter(::isRememberable)
             .filter { it.length > prefix.length && it.startsWith(prefix) }
             .sortedWith(compareBy<String>({ it.length }, { it }))
             .take(5)
