@@ -1548,7 +1548,12 @@ class ClipboardPanel(
             }
             inActions -> onAction(i, ((x - ink.dp(CARD_MARGIN_DP + CARD_PADDING_DP)) / actionWidth()).toInt())
             showingPhrases -> actions.commitText(shownPhrases()[i].text)
-            else -> clipAt(i)?.let { clip -> clip.image?.let(actions::commitImage) ?: actions.commitClipboardText(clip.text) }
+            else -> clipAt(i)?.let { clip ->
+                clip.image?.let(actions::commitImage) ?: actions.commitClipboardText(clip.text)
+                // 表格应用会连续把多条剪贴板内容送入不同单元格；每次上屏后同步刷新列表，
+                // 但保留当前面板、搜索条件与滚动位置，不要求用户重新打开剪贴板。
+                refreshClips()
+            }
         }
     }
 
@@ -1575,7 +1580,11 @@ class ClipboardPanel(
             "电话号码",
             number,
             listOf(
-                PhonePopupAction("拨打电话", primary = true) {
+                PhonePopupAction("粘贴号码", primary = true) {
+                    phoneActionPopup?.dismiss()
+                    actions.commitText(number)
+                },
+                PhonePopupAction("拨打电话", primary = false) {
                     phoneActionPopup?.dismiss()
                     runCatching {
                         context.startActivity(
@@ -1724,6 +1733,21 @@ class ClipboardPanel(
             }
             "删除" -> deleteClipAt(i)
         }
+    }
+
+    /** 系统剪贴板变化或连续粘贴后刷新记录；不重建面板并保留当前列表滚动位置。 */
+    fun refreshClips() {
+        if (showingPhrases) return
+        val latest = ClipboardStore.list(context, actions.clipboardLimit)
+        if (latest == clips) {
+            invalidate()
+            return
+        }
+        clearAccessibilityElementFocusForContentReplacement()
+        clips = latest
+        rebuildClipSearchIndex()
+        collapse(resetScroll = false)
+        notifyAccessibilityContentChanged()
     }
 
     private fun reloadPhrases(page: PhrasePage) {
