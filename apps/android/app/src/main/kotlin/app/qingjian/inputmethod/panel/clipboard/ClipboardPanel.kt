@@ -825,7 +825,8 @@ class ClipboardPanel(
             pasteNextCellRect.setEmpty()
         }
         val listTop = if (showingPhrases) headerHeight else searchTop + ink.dp(SEARCH_BAR_DP)
-        val listBottom = if (showingPhrases) groupTop() else height - ink.dp(6f)
+        // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
+        val listBottom = height - ink.dp(4f)
         list.set(0f, listTop, width.toFloat(), listBottom)
         arrange()
         if (!showingPhrases) {
@@ -907,6 +908,7 @@ class ClipboardPanel(
         canvas.restoreToCount(listLayer)
         canvas.restore()
         if (showingPhrases) {
+            // 分组栏浮动在列表内容上层；列表可延伸到面板底部，分组按钮不再占一整行。
             groups.setBounds(ink.dp(6f), groupTop(), width - ink.dp(6f), height.toFloat() - ink.dp(4f))
             groups.draw(canvas)
         }
