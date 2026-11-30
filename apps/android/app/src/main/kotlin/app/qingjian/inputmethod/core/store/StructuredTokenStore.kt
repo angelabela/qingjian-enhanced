@@ -50,5 +50,5 @@ object StructuredTokenStore {
         return hasLetter && (hasDigit || hasSymbol)
     }
 
-    private val IPV4_PATTERN = Regex("""\\d{1,3}(?:\\.\\d{1,3}){3}""")
+    private val IPV4_PATTERN = Regex("""\d{1,3}(?:\.\d{1,3}){3}""")
 }
