@@ -125,8 +125,8 @@ class CandidateStrip(
         val text = candidates.getOrNull(index)?.text ?: return
         emojiAnimations.resumeForLongPress(text)
     }
-    // 结束长按预览；普通点击抬手也会经过此回调，不能把全部动画永久暂停。
-    fun pauseEmojiAfterLongPress() = emojiAnimations.resumeAll()
+    // 结束长按预览；普通点击抬手也会经过此回调，不能重置输入防抖或生命周期状态。
+    fun pauseEmojiAfterLongPress() = emojiAnimations.finishLongPressPreview()
     fun pauseAll() = emojiAnimations.pauseAll()
     fun resumeAll() = emojiAnimations.resumeAll()
 
