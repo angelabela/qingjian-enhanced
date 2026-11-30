@@ -10,4 +10,6 @@ data class Candidate(
     val cloud: Boolean = false,
     /** 通讯录里的名字，候选条在词的右上角画一个人头。 */
     val contact: Boolean = false,
+    /** 本机结构化词条补全；由 Android 补充布局绘制，不进入 Rust 原生候选几何帧。 */
+    val structured: Boolean = false,
 )
