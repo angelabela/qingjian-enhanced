@@ -154,6 +154,8 @@ class QingjianInputMethodService :
     private var reopenPanel: PanelKind? = null
     /** 当前由用户选择并应保持显示的面板；系统输入连接重启不能擅自清除此状态。 */
     private var activePanelState: PanelKind? = null
+    /** 当前面板所属应用；同一应用内切换多个输入框/表格单元格时保留面板实例与状态。 */
+    private var activePanelEditorPackage: String? = null
     /** 剪贴板面板所属编辑器；同一应用的 InputConnection 重启 / 表格单元格更新仍视为同一场景。 */
     private var clipboardPanelEditorPackage: String? = null
     private var clipboardPanelOwnerFieldId: Int? = null
@@ -165,9 +167,15 @@ class QingjianInputMethodService :
         isClipboardPanel() && (
             // 搜索框属于剪贴板面板自身，焦点切入时不能让 onStartInput 卸载面板。
             (info.packageName == packageName && ClipboardPanel.isSearchEditorActive(this)) ||
-                (clipboardPanelEditorPackage == info.packageName &&
-                    (restarting || clipboardPanelOwnerFieldId == info.fieldId))
+                // fieldId 在 Excel 等表格中会随单元格变化；同一宿主应用始终属于同一面板会话。
+                clipboardPanelEditorPackage == info.packageName
         )
+
+    private fun shouldKeepActivePanel(info: EditorInfo): Boolean {
+        val kind = activePanelState ?: return false
+        if (kind == PanelKind.VOICE) return false
+        return activePanelEditorPackage == info.packageName || shouldKeepClipboardPanel(info, restarting = false)
+    }
 
     private val clipboardWatcher by lazy { ClipboardWatcher(this) }
     private var clipboardNoticeRetryPending = false
@@ -717,8 +725,9 @@ class QingjianInputMethodService :
         // 避免输入法首次显示键盘时在主线程做额外配置工作。
         // 布局没变时 layout 的 setter 不会重设方案，双拼方案、混输这些改了也得补上
         composer.applyScheme()
-        val panelToRestore = reopenPanel ?: activePanelState?.takeIf { it == PanelKind.DYNAMIC_BACKGROUND || isClipboardPanel(it) }
-            ?: this.panel?.openPanel?.takeIf { it == PanelKind.DYNAMIC_BACKGROUND || isClipboardPanel(it) }
+        val panelToRestore = reopenPanel
+            ?: activePanelState?.takeIf { it != PanelKind.VOICE }
+            ?: this.panel?.openPanel?.takeIf { it != PanelKind.VOICE }
         val panel = InputPanel(
             this, settings, this,
             stripSource = { highlighted, dark, visibleWidth -> engine.renderStrip(highlighted, dark, visibleWidth) },
@@ -812,18 +821,19 @@ class QingjianInputMethodService :
             lastInputEditorFieldId = nextFieldId
         }
         quickAiSequence++
-        val keepClipboard = shouldKeepClipboardPanel(attribute, restarting)
-        if (isClipboardPanel() && !keepClipboard) {
+        val keepActivePanel = shouldKeepActivePanel(attribute)
+        if (activePanelState != null && !keepActivePanel) {
             AppLog.info(
-                "clipboard panel released: owner=$clipboardPanelEditorPackage/$clipboardPanelOwnerFieldId, " +
+                "panel released on app switch: panel=$activePanelState owner=$activePanelEditorPackage " +
                     "next=${attribute.packageName}/${attribute.fieldId}, restarting=$restarting",
             )
             activePanelState = null
+            activePanelEditorPackage = null
             clipboardPanelEditorPackage = null
             clipboardPanelOwnerFieldId = null
             panel?.close()
-        } else if (keepClipboard) {
-            AppLog.info("clipboard panel retained for ${attribute.packageName}/${attribute.fieldId}, restarting=$restarting")
+        } else if (keepActivePanel) {
+            AppLog.info("retaining panel=$activePanelState for app=${attribute.packageName}; fieldId changes are ignored")
         }
         hasActiveSelection = false
         val passwordSuggestions = attribute.wantsPasswordSuggestions()
@@ -844,12 +854,12 @@ class QingjianInputMethodService :
                 "imeOptions 0x${Integer.toHexString(info.imeOptions)}, restarting $restarting",
         )
         game.rememberLandscapeApp(info.packageName)
-        val keepClipboard = shouldKeepClipboardPanel(info, restarting)
-        if (keepClipboard && panel?.openPanel != activePanelState) {
-            // Excel 等表格会在粘贴后重启输入视图；若视图对象被系统替换，按用户选择恢复剪贴板页。
+        val keepActivePanel = shouldKeepActivePanel(info)
+        if (keepActivePanel && panel?.openPanel != activePanelState) {
+            // 系统确实替换了输入视图时才恢复面板；普通单元格/输入框切换不关闭、不重建当前面板。
             activePanelState?.let { panel?.open(it) }
             showKeyboard()
-            AppLog.info("restored clipboard panel after input view restart")
+            AppLog.info("restored existing panel after same-app input view restart: $activePanelState")
         }
         if (panel?.stale() == true || game.target() != game.packageName) {
             setInputView(onCreateInputView())
@@ -916,15 +926,15 @@ class QingjianInputMethodService :
         super.onFinishInputView(finishingInput)
         voice.cancel()
         closeEditor()
-        // 部分编辑器（尤其表格单元格）在提交文本后会以 finishingInput=true
-        // 结束当前输入视图，但焦点仍属于同一个编辑器。剪贴板面板需要跨过这次
-        // 生命周期抖动；切换到另一个应用时再由 onStartInput 按 package 清理。
-        val keepClipboard = isClipboardPanel()
-        if (finishingInput && !keepClipboard) {
+        // finishingInput=true 也可能只是 Excel 单元格/同页输入框切换；当前面板由 onStartInput
+        // 按宿主 package 判断是否仍属同一应用，不能在这里提前销毁。
+        val keepActivePanel = activePanelState != null && activePanelState != PanelKind.VOICE
+        if (finishingInput && !keepActivePanel) {
             activePanelState = null
+            activePanelEditorPackage = null
             panel?.close()
-        } else if (keepClipboard) {
-            AppLog.info("keeping clipboard panel through finishInputView; finishingInput=$finishingInput")
+        } else if (keepActivePanel) {
+            AppLog.info("keeping panel through finishInputView; finishingInput=$finishingInput panel=$activePanelState")
         }
         composer.finishStructuredToken()
         // 输入视图隐藏不等于编辑器会话结束；保留当前数字/符号页，真正切换输入框时由 onStartInput 重置。
@@ -1776,6 +1786,7 @@ class QingjianInputMethodService :
 
     override fun openPanel(kind: PanelKind) {
         activePanelState = kind
+        activePanelEditorPackage = currentInputEditorInfo?.packageName
         if (isClipboardPanel(kind)) {
             clipboardPanelEditorPackage = currentInputEditorInfo?.packageName
             clipboardPanelOwnerFieldId = currentInputEditorInfo?.fieldId
@@ -1831,6 +1842,7 @@ class QingjianInputMethodService :
         }
         val candidates = panel?.openPanel == PanelKind.CANDIDATES
         activePanelState = null
+        activePanelEditorPackage = null
         clipboardPanelEditorPackage = null
         clipboardPanelOwnerFieldId = null
         panel?.close()
