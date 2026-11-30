@@ -370,8 +370,23 @@ class Toolbar(
                     (tool == ToolbarTool.AI_EXPRESSION && activePanel == PanelKind.AI_EXPRESSION)
             val iconColor = if (aiToolActive) palette.brand
                 else iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
-            if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
-            else {
+            if (aiToolActive) {
+                // AI 当前页采用彩色边框泛光：外层柔光、内层清晰描边，避免液态玻璃把高亮压暗。
+                glowPaint.shader = null
+                glowPaint.style = Paint.Style.STROKE
+                glowPaint.strokeCap = Paint.Cap.ROUND
+                glowPaint.strokeJoin = Paint.Join.ROUND
+                glowPaint.strokeWidth = 3.2f * density
+                glowPaint.color = withAlpha(palette.brand, 220)
+                glowPaint.setShadowLayer(7f * density, 0f, 0f, withAlpha(palette.brand, 210))
+                PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, glowPaint)
+                glowPaint.clearShadowLayer()
+                glowPaint.strokeWidth = 1.9f * density
+                glowPaint.color = withAlpha(Color.WHITE, 210)
+                PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, glowPaint)
+            } else if (liquidGlassEnabled) {
+                drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
+            } else {
                 stroke.shader = null
                 stroke.color = iconColor
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
