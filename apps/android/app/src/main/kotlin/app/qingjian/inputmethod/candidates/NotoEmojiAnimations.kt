@@ -37,7 +37,11 @@ internal class NotoEmojiAnimations(
             }
         }
     }
-    // Lottie 的 isAnimating 在暂停态并不可靠地表示“从未启动”。用 Drawable 身份记录是否已启动，\n    // 绘制帧只负责 draw，不再每帧 playAnimation()/重置 progress。\n    private val startedDrawables = Collections.newSetFromMap(IdentityHashMap<LottieDrawable, Boolean>())\n    private val compositions = LruCache<String, LottieComposition>(24)\n    private val drawables = object : LruCache<String, LottieDrawable>(16) {
+    // Lottie 的 isAnimating 在暂停态并不可靠地表示“从未启动”。用 Drawable 身份记录是否已启动，
+    // 绘制帧只负责 draw，不再每帧 playAnimation()/重置 progress。
+    private val startedDrawables = Collections.newSetFromMap(IdentityHashMap<LottieDrawable, Boolean>())
+    private val compositions = LruCache<String, LottieComposition>(24)
+    private val drawables = object : LruCache<String, LottieDrawable>(16) {
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: LottieDrawable, newValue: LottieDrawable?) {
             oldValue.cancelAnimation()
             startedDrawables.remove(oldValue)
