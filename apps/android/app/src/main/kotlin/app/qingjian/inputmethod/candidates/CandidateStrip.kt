@@ -125,7 +125,8 @@ class CandidateStrip(
         val text = candidates.getOrNull(index)?.text ?: return
         emojiAnimations.resumeForLongPress(text)
     }
-    fun pauseEmojiAfterLongPress() = emojiAnimations.pauseAll()
+    // 结束长按预览；普通点击抬手也会经过此回调，不能把全部动画永久暂停。
+    fun pauseEmojiAfterLongPress() = emojiAnimations.resumeAll()
     fun pauseAll() = emojiAnimations.pauseAll()
     fun resumeAll() = emojiAnimations.resumeAll()
 
@@ -271,12 +272,24 @@ class CandidateStrip(
             return
         }
         // frame_id 只表示 Rust 内部先后；候选帧与布局异步抵达时，还必须确认内容本身相同。
-        if (image.preedit != preedit) return
-        if (image.candidateTexts != candidates.map { it.text }) return
+        if (image.preedit != preedit) {
+            Log.w("QJ_CANDIDATE_DIAG", "layout_rejected reason=preedit frame=${image.frameId} expected=$preedit actual=${image.preedit}")
+            return
+        }
+        val currentTexts = candidates.map { it.text }
+        if (image.candidateTexts != currentTexts) {
+            Log.w("QJ_CANDIDATE_DIAG", "layout_rejected reason=text_snapshot frame=${image.frameId} expectedCount=${currentTexts.size} actualCount=${image.candidateTexts.size}")
+            return
+        }
         val expectedLocalCandidates = candidates.indices.filter {
             !candidates[it].cloud && isDisplayableCandidate(candidates[it])
         }
-        if (image.candidateIndices != expectedLocalCandidates) return
+        if (image.candidateIndices != expectedLocalCandidates) {
+            val filtered = candidates.indices.filter { !isDisplayableCandidate(candidates[it]) }
+                .joinToString("|") { index -> "$index:${candidates[index].text}" }
+            Log.e("QJ_CANDIDATE_DIAG", "layout_rejected reason=index_map frame=${image.frameId} expected=${expectedLocalCandidates.joinToString(",")} actual=${image.candidateIndices.joinToString(",")} filtered=[$filtered]")
+            return
+        }
         if (awaitingCandidateFrame && image.frameId <= lastAcceptedFrameId) return
         // 本地候选缺少主矩形属于布局协议错误，不能降级伪装成云候选补充项。
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
