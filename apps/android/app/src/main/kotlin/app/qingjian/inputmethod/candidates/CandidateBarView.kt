@@ -464,11 +464,16 @@ class CandidateBarView(
             dampingRatio = 0.86f
         }
         addUpdateListener { _, value, _ ->
-            toolbar.scrollToElastic(value, width, (height * 0.42f).coerceAtLeast(1f))
-            invalidate()
+            if (!toolbarDragging) {
+                toolbar.scrollToElastic(value, width, (height * 0.42f).coerceAtLeast(1f))
+                invalidate()
+            }
         }
     }
     private var toolbarVelocityTracker: VelocityTracker? = null
+    private var toolbarDragging = false
+    private var toolbarDownRawX = 0f
+    private var toolbarDownRawOffset = 0f
     private var toolbarRawDragOffset = 0f
     private var toolbarGestureMoved = false
 
@@ -484,7 +489,10 @@ class CandidateBarView(
         override fun onDown(e: MotionEvent): Boolean {
             scroller.forceFinished(true)
             if (toolbarSpring.isRunning) toolbarSpring.cancel()
-            toolbarRawDragOffset = rawToolbarOffset(toolbar.offset, toolbar.maxOffset(width), (height * 0.42f).coerceAtLeast(1f))
+            toolbarDragging = true
+            toolbarDownRawX = e.rawX
+            toolbarDownRawOffset = rawToolbarOffset(toolbar.offset, toolbar.maxOffset(width), (height * 0.42f).coerceAtLeast(1f))
+            toolbarRawDragOffset = toolbarDownRawOffset
             toolbarGestureMoved = false
             return true
         }
@@ -495,7 +503,8 @@ class CandidateBarView(
                 val limit = (height * 0.42f).coerceAtLeast(1f)
                 toolbarGestureMoved = true
                 // 先累计未阻尼的总位移，再对“总越界量”做 iOS 式映射；避免逐帧阻尼造成边缘抖动。
-                toolbarRawDragOffset += dx
+                // 绝对坐标映射：拖动期间只有手指能写 offset，禁止增量累积误差。
+                toolbarRawDragOffset = toolbarDownRawOffset + (toolbarDownRawX - e2.rawX)
                 val displayed = when {
                     toolbarRawDragOffset < 0f ->
                         -rubberBand(toolbarRawDragOffset * -1f, limit)
@@ -726,7 +735,7 @@ class CandidateBarView(
                 scrollTo(scroller.currX, 0)
             }
             postInvalidateOnAnimation()
-        } else if (toolbarShown && !toolbarSpring.isRunning) {
+        } else if (toolbarShown && !toolbarDragging && !toolbarSpring.isRunning) {
             val max = toolbar.maxOffset(width)
             if (toolbar.offset < 0f || toolbar.offset > max) settleToolbar()
         }
@@ -814,6 +823,7 @@ class CandidateBarView(
             }
             val handled = gestures.onTouchEvent(event)
             if (toolbarShown && event.actionMasked == MotionEvent.ACTION_UP) {
+                toolbarDragging = false
                 val max = toolbar.maxOffset(width).toInt()
                 val limit = (height * 0.42f).toInt().coerceAtLeast(1)
                 if (toolbar.offset < 0f || toolbar.offset > max) {
@@ -829,6 +839,7 @@ class CandidateBarView(
                     }
                 }
             } else if (toolbarShown && event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                toolbarDragging = false
                 val max = toolbar.maxOffset(width).toInt()
                 if (toolbar.offset < 0f || toolbar.offset > max) settleToolbar()
             }
@@ -836,6 +847,7 @@ class CandidateBarView(
                 toolbarVelocityTracker?.recycle()
                 toolbarVelocityTracker = null
                 toolbarGestureMoved = false
+                toolbarDragging = false
                 strip.pauseEmojiAfterLongPress()
             }
             if (onPreedit && (event.actionMasked == MotionEvent.ACTION_UP ||
