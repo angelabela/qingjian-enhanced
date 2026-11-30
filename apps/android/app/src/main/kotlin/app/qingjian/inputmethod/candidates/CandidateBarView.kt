@@ -112,7 +112,8 @@ class CandidateBarView(
             info.isFocusable = true
             info.isClickable = true
             info.isSelected = virtualViewId == gestureSelectionIndex ||
-                virtualViewId == popupIndex || (gestureSelectionIndex < 0 && popupIndex < 0 && virtualViewId == 0)
+                virtualViewId == popupIndex || (gestureSelectionIndex < 0 && popupIndex < 0 &&
+                virtualViewId == strip.firstDisplayableCandidateIndex)
             info.isAccessibilityFocused = accessibilityFocusedCandidate == virtualViewId
             info.setBoundsInParent(bounds)
             val screenBounds = Rect(bounds)
@@ -451,7 +452,7 @@ class CandidateBarView(
         get() = when {
             gestureSelectionIndex in strip.candidates.indices -> gestureSelectionIndex
             popupIndex in strip.candidates.indices -> popupIndex
-            else -> 0
+            else -> strip.firstDisplayableCandidateIndex
         }
 
     /** 气泡里「删除」那一项的下标；这个候选删不了时为 -1。 */
@@ -608,7 +609,7 @@ class CandidateBarView(
 
     /** 空格横滑预选候选；不重新计算 Rust 布局，只更新独立选中层。 */
     fun setGestureSelection(index: Int) {
-        val next = index.takeIf { it in strip.candidates.indices } ?: -1
+        val next = index.takeIf { strip.isCandidateDisplayable(it) } ?: -1
         if (gestureSelectionIndex == next) return
         gestureSelectionIndex = next
         if (next >= 0) scrollCandidateIntoView(next)
@@ -638,7 +639,7 @@ class CandidateBarView(
         val selected = gestureSelectionIndex
         gestureSelectionIndex = -1
         invalidate()
-        if (commit && selected in strip.candidates.indices) {
+        if (commit && strip.isCandidateDisplayable(selected)) {
             animateCandidateCommit(selected)
             listener.onSelect(selected)
         }
@@ -758,7 +759,7 @@ class CandidateBarView(
             val activeHighlightIndex = when {
                 gestureSelectionIndex in strip.candidates.indices -> gestureSelectionIndex
                 popupIndex in strip.candidates.indices -> popupIndex
-                else -> 0
+                else -> strip.firstDisplayableCandidateIndex
             }
             val idleElapsed = if (idleFadeStartedAt == 0L) 0L else
                 android.os.SystemClock.uptimeMillis() - idleFadeStartedAt
