@@ -34,6 +34,7 @@ class KeyPainter(
     private val density = metrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fontTypeface = fontWeight.typeface
+    private val glyphBounds = android.graphics.Rect()
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = fontTypeface
@@ -504,7 +505,13 @@ class KeyPainter(
         ink.style = Paint.Style.FILL
         ink.clearShadowLayer()
         ink.isFakeBoldText = fontWeight.weight >= 600
-        val baseline = cy - (ink.descent() + ink.ascent()) / 2
+        // 用实际字形墨迹边界居中，而不是用字体行高居中；标点、圆点和不同字形的视觉重心会因此对齐。
+        ink.getTextBounds(value, 0, value.length, glyphBounds)
+        val baseline = if (glyphBounds.height() > 0) {
+            cy - (glyphBounds.top + glyphBounds.bottom) / 2f
+        } else {
+            cy - (ink.descent() + ink.ascent()) / 2
+        }
         when (textEffectPreset) {
             Settings.TextEffectPreset.STANDARD -> canvas.drawText(value, cx, baseline, ink)
             Settings.TextEffectPreset.BOLD_DEPTH -> {
