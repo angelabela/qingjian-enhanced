@@ -1257,8 +1257,12 @@ class InputPanel(
                 keyboard.animate().cancel()
                 keyboard.translationX = 0f
                 keyboard.alpha = 1f
+                // 将整个键盘作为一个硬件合成层滑出，避免内部按键重绘时产生逐键碎裂/闪断观感。
+                keyboard.setLayerType(View.LAYER_TYPE_HARDWARE, null)
                 keyboard.animate().translationX(-flyDistance).alpha(0f).setDuration(190L)
-                    .setInterpolator(android.view.animation.AccelerateInterpolator()).start()
+                    .setInterpolator(android.view.animation.AccelerateInterpolator())
+                    .withEndAction { keyboard.setLayerType(View.LAYER_TYPE_NONE, null) }
+                    .start()
                 bottomActions?.animate()?.cancel()
                 bottomActions?.translationX = 0f
                 bottomActions?.alpha = 1f
@@ -1441,6 +1445,7 @@ class InputPanel(
         voiceView?.let(stack::removeView)
         bar.setAiMode(false)
         keyboard.animate().cancel()
+        keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
         keyboard.alpha = 1f
         bottomActions?.animate()?.cancel()
