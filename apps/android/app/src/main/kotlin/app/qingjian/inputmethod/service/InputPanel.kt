@@ -1200,6 +1200,7 @@ class InputPanel(
             voiceView = voice
             stack.addView(voice, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             openPanel = PanelKind.VOICE
+            bar.setActivePanel(null)
             overlay?.bringToFront()
             voice.bringToFront()
         }
@@ -1212,6 +1213,7 @@ class InputPanel(
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION
         bar.setAiMode(isAiWorkspace)
+        bar.setActivePanel(kind)
         val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
         val params = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1283,7 +1285,7 @@ class InputPanel(
         panel.animate().alpha(1f).translationY(0f).setStartDelay(95L).setDuration(290L)
             .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
 
-        if (keyBitmap != null && keyRects.isNotEmpty()) {
+        if (isAiWorkspace && keyBitmap != null && keyRects.isNotEmpty()) {
             val falling = FallingKeyboardOverlay(
                 context,
                 keyBitmap,
@@ -1542,6 +1544,7 @@ class InputPanel(
         outgoingPanelView = null
         voiceView?.let(stack::removeView)
         bar.setAiMode(false)
+        bar.setActivePanel(null)
         keyboard.animate().cancel()
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
