@@ -31,6 +31,11 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
 
+      # Resolve the workspace lockfile first, matching the Android release workflow.
+      # The repository lockfile can be stale for the current workspace package set.
+      - name: Resolve Rust workspace lockfile
+        run: cargo test -p qingjian-core --no-run
+
       - name: Run release decoder limit matrix
         shell: bash
         run: |
