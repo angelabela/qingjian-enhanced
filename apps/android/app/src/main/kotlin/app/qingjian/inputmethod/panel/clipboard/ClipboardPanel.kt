@@ -211,7 +211,7 @@ class ClipboardPanel(
     }
 
     private val list = RectF()
-    private val listScroll = scrollable(false, friction = 0.009f) { x, y -> list.contains(x, y) }
+    private val listScroll = scrollable(false, friction = 0.009f, elastic = true) { x, y -> list.contains(x, y) }
     private var restoreClipScrollPending = !phrasesFirst && tabs.selected == CLIPS
 
     /** 展开着的那一张（列表里的下标），-1 是都收着。 */
