@@ -850,7 +850,12 @@ class QingjianInputMethodService :
             showKeyboard()
             AppLog.info("restored active panel after input view restart: $activePanelState")
         }
-        if (panel?.stale() == true || game.target() != game.packageName) {
+        // Same-app field/cell changes are common in spreadsheets and forms. Even if
+        // Android briefly reports a different navigation inset during that hand-off,
+        // do not replace the live InputPanel: doing so discards clipboard scroll,
+        // selection and panel animation state. Reconcile stale insets on the next
+        // ordinary editor session instead.
+        if ((!keepActivePanel && panel?.stale() == true) || game.target() != game.packageName) {
             setInputView(onCreateInputView())
             updateFullscreenMode()
         }
