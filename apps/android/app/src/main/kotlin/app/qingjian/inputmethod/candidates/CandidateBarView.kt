@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
 import android.view.View
 import android.widget.OverScroller
 import kotlin.math.sin
+import kotlin.math.pow
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.core.frame.Candidate
 import app.qingjian.inputmethod.keyboard.Haptics
@@ -470,7 +471,22 @@ class CandidateBarView(
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             if (toolbarShown) {
-                toolbar.scrollTo(toolbar.offset + dx, width)
+                val max = toolbar.maxOffset(width)
+                val limit = (height * 0.42f).coerceAtLeast(1f)
+                val over = when {
+                    toolbar.offset < 0f -> -toolbar.offset
+                    toolbar.offset > max -> toolbar.offset - max
+                    else -> 0f
+                }
+                val movingFurtherOut =
+                    (toolbar.offset < 0f && dx > 0f) ||
+                    (toolbar.offset > max && dx < 0f)
+                val resistance = if (over > 0f && movingFurtherOut) {
+                    1f / (1f + over / limit).pow(2)
+                } else {
+                    1f
+                }
+                toolbar.scrollToElastic(toolbar.offset + dx * resistance, width, limit)
                 invalidate()
                 return true
             }
@@ -480,7 +496,13 @@ class CandidateBarView(
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
             if (toolbarShown) {
-                scroller.fling(toolbar.offset.toInt(), 0, -vx.toInt(), 0, 0, toolbar.maxOffset(width).toInt(), 0, 0)
+                val max = toolbar.maxOffset(width).toInt()
+                val limit = (height * 0.42f).toInt().coerceAtLeast(1)
+                if (toolbar.offset < 0f || toolbar.offset > max) {
+                    scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
+                } else {
+                    scroller.fling(toolbar.offset.toInt(), 0, -vx.toInt(), 0, -limit, max + limit, 0, 0)
+                }
             } else {
                 scroller.fling(scrollX, 0, -vx.toInt(), 0, 0, maxScroll(), 0, 0)
             }
@@ -661,7 +683,16 @@ class CandidateBarView(
 
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) {
-            if (toolbarShown) toolbar.scrollTo(scroller.currX.toFloat(), width) else scrollTo(scroller.currX, 0)
+            if (toolbarShown) {
+                val max = toolbar.maxOffset(width)
+                val limit = (height * 0.42f).coerceAtLeast(1f)
+                toolbar.scrollToElastic(scroller.currX.toFloat(), width, limit)
+                if (scroller.isFinished && (toolbar.offset < 0f || toolbar.offset > max)) {
+                    scroller.springBack(toolbar.offset.toInt(), 0, 0, max.toInt(), 0, 0)
+                }
+            } else {
+                scrollTo(scroller.currX, 0)
+            }
             postInvalidateOnAnimation()
         }
     }
@@ -738,6 +769,13 @@ class CandidateBarView(
             // 拼音光标拖动不再只依赖 GestureDetector 的 onScroll 阈值回调；
             // 直接消费每一帧 ACTION_MOVE，避免悬浮层/父容器分发导致拖动时光标不更新。
             val handled = gestures.onTouchEvent(event)
+            if (toolbarShown && event.actionMasked in setOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+                val max = toolbar.maxOffset(width).toInt()
+                if (toolbar.offset < 0f || toolbar.offset > max) {
+                    scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
+                    postInvalidateOnAnimation()
+                }
+            }
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 strip.pauseEmojiAfterLongPress()
             }
