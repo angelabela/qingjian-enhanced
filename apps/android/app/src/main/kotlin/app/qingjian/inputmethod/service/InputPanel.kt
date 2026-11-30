@@ -1205,8 +1205,13 @@ class InputPanel(
                 .setInterpolator(android.view.animation.AccelerateInterpolator()).start()
             bottomActions?.animate()?.cancel()
             bottomActions?.translationX = 0f
-            bottomActions?.animate()?.translationX(-flyDistance).alpha(0f).setDuration(190L)
-                ?.setInterpolator(android.view.animation.AccelerateInterpolator())?.start()
+            bottomActions?.animate()?.apply {
+                translationX(-flyDistance)
+                alpha(0f)
+                duration = 190L
+                interpolator = android.view.animation.AccelerateInterpolator()
+                start()
+            }
             val params = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
