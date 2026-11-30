@@ -65,6 +65,7 @@ internal class NotoEmojiAnimations(
     }
 
     fun resumeAll() {
+        previewText = null
         paused = false
         if (!typing) drawables.snapshot().values.forEach { it.resumeAnimation() }
     }
