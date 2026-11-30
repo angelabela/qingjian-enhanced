@@ -682,21 +682,10 @@ class KeyboardView(
      */
     fun toolbarIconBackgroundColors(sampleXs: FloatArray, toolbarWidth: Int): IntArray {
         if (sampleXs.isEmpty()) return intArrayOf(toolbarIconBackgroundColor())
-        // 用户设置了统一自定义键帽底色时，直接以最终合成色作为工具栏对比基准。
-        // 不能再按图标横坐标映射到键盘某个具体键位，否则不同列的默认键色会覆盖自定义色。
-        if (activeKeyBackgroundColor != 0) {
-            val background = toolbarIconBackgroundColor()
-            return IntArray(sampleXs.size) { background }
-        }
-        if (width <= 0 || toolbarWidth <= 0 || slots.isEmpty()) {
-            return IntArray(sampleXs.size) { toolbarIconBackgroundColor() }
-        }
-        return IntArray(sampleXs.size) { index ->
-            val keyboardX = (sampleXs[index] / toolbarWidth.toFloat() * width)
-                .coerceIn(0f, width.toFloat())
-            val nearest = slots.minByOrNull { kotlin.math.abs(it.bounds.centerX() - keyboardX) }
-            nearest?.let(painter::sampleSurfaceColor) ?: toolbarIconBackgroundColor()
-        }
+        // 工具栏图标统一跟随当前键帽背景设置，而不是按图标横坐标取样到不同功能键。
+        // toolbarIconBackgroundColor() 已按 KeyPainter 的合成规则处理主题底色、自定义色与透明度。
+        val background = toolbarIconBackgroundColor()
+        return IntArray(sampleXs.size) { background }
     }
 
     /** 设置面板广播变更后立即读取颜色/开关并更新同一个 Painter，不需要重建输入法面板。 */

@@ -170,9 +170,18 @@ class QingjianInputMethodService :
     private fun shouldKeepActivePanel(info: EditorInfo): Boolean {
         val kind = activePanelState ?: return false
         if (kind == PanelKind.VOICE) return false
+        // 剪贴板/常用语是用户主动打开的工具页；切换宿主输入框时保留同一面板实例，
+        // 避免表格单元格、表单焦点交接触发关闭/重建与滚动位置丢失。
+        if (isClipboardPanel(kind)) {
+            val variation = info.inputType and android.text.InputType.TYPE_MASK_VARIATION
+            val password = variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            return !password && !info.wantsPrivacy()
+        }
         // 剪贴板自己的搜索框也属于当前面板，不应被当成切换到另一个宿主应用。
         if (info.packageName == packageName && ClipboardPanel.isSearchEditorActive(this)) return true
-        // 同一宿主应用的不同输入框（包括 Excel 单元格）共享当前面板实例与滚动/选择状态。
         return activePanelEditorPackage == info.packageName
     }
 
@@ -268,6 +277,11 @@ class QingjianInputMethodService :
         val bar = panel?.bar
         if (bar == null) {
             AppLog.debug("[CLIPBOARD_NOTICE] skip: candidate bar missing panel=${panel != null} panelKind=${activePanelState}")
+            return
+        }
+        // 剪贴板/常用语列表本身就是当前内容，不允许启动/焦点切换时的历史提示覆盖工具栏。
+        if (isClipboardPanel()) {
+            bar.clearNotice()
             return
         }
         if (shownPreedit.isNotEmpty()) {
@@ -2398,6 +2412,11 @@ class QingjianInputMethodService :
 
     override fun onBackspaceDown() {
         if (ClipboardPanel.isSearchEditorActive(this)) return
+        // 剪贴板/常用语面板打开时，删除键先收起该面板，不误删宿主输入框文字。
+        if (isClipboardPanel()) {
+            closePanel()
+            return
+        }
         if (panel?.cancelAiGeneration() == true) return
         if (cancelQuickAiGeneration()) return
         composer.onBackspaceDown()

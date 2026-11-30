@@ -455,7 +455,11 @@ class Toolbar(
         val selectedIndex = tools.indexOfFirst(::isToolActive)
         if (selectedIndex >= 0) {
             val targetCx = logoSlot + slot * (selectedIndex + 0.5f)
-            pill.moveTo(targetCx, 44f * density, animate = lastPillIndex >= 0)
+            if (lastPillIndex < 0) {
+                // 首次进入面板也要有可见的弹簧位移：从目标右侧短距离滑入，而不是静态出现。
+                pill.moveTo(targetCx + 18f * density, 44f * density, animate = false)
+            }
+            pill.moveTo(targetCx, 44f * density, animate = true)
             lastPillIndex = selectedIndex
         } else if (lastPillIndex >= 0) {
             pill.hide()
