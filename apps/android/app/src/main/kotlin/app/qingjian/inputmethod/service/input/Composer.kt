@@ -273,14 +273,19 @@ class Composer(private val engine: Engine, private val host: Host) {
     private fun isStructuredTokenMode(): Boolean =
         structuredTokenBuffer.any { it.isUpperCase() || it.isDigit() || !it.isLetterOrDigit() }
 
+    /** 允许字母数字串与 IPv4 前缀在输入过程中召回；至少两个字符才开始展示，避免单键噪声。 */
+    private fun canSuggestStructuredToken(prefix: String): Boolean {
+        if (prefix.length < 2) return false
+        if (prefix.any { it in 'A'..'Z' || it in 'a'..'z' }) return true
+        return prefix.matches(Regex("""\\d{1,3}(?:\\.\\d{0,3}){0,3}"""))
+    }
+
     fun finishStructuredToken() = flushStructuredToken()
 
     private fun flushStructuredToken() {
         val token = structuredTokenBuffer.toString()
-        val hasLetter = token.any { it.isLetter() }
-        val hasDigit = token.any { it.isDigit() }
-        val hasSymbol = token.any { !it.isLetterOrDigit() }
-        if (token.length in 4..64 && hasLetter && (hasDigit || hasSymbol)) {
+        if (token.length in 4..64 && !privateInput && !directInput) {
+            // 具体格式校验由 StructuredTokenStore 统一完成：既收混合编码，也收 IPv4 地址。
             host.rememberStructuredToken(token)
         }
         structuredTokenBuffer.clear()
@@ -295,7 +300,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         structuredCompletions = if (
             // 数字+冒号（如 2: / 4: / 5:）是用户常用的编号前缀，不应立刻弹出
             // 历史结构化编码候选；至少出现一个字母后才开始匹配，避免候选栏被旧编码污染。
-            composing && !privateInput && !directInput && prefix.length >= 2 && prefix.any { it.isLetter() }
+            composing && !privateInput && !directInput && canSuggestStructuredToken(prefix)
         ) {
             host.structuredTokenSuggestions(prefix)
                 .filter { it != prefix && it !in baseTexts }
@@ -649,8 +654,8 @@ class Composer(private val engine: Engine, private val host: Host) {
             val expectedCommittedPrefix = typedPrefix.dropLast(activePreeditLength.coerceIn(0, typedPrefix.length))
             // 中文标点可能把半角编码中的冒号转换成全角冒号后上屏。
             // 校验时统一成半角比较，避免 5: / 5：这类编码被误判为宿主文本不匹配。
-            val normalizedDeleted = deleted.replace('：', ':')
-            val normalizedExpected = expectedCommittedPrefix.replace('：', ':')
+            val normalizedDeleted = normalizeStructuredTokenText(deleted)
+            val normalizedExpected = normalizeStructuredTokenText(expectedCommittedPrefix)
             if (normalizedDeleted != normalizedExpected) {
                 host.showNotice("无法替换当前编码")
                 structuredTokenBuffer.clear()
@@ -777,13 +782,13 @@ class Composer(private val engine: Engine, private val host: Host) {
      */
     fun refreshCompletions() {
         if (composing) return
-        if (!engine.ready || directInput || plainPunctuation || privateInput) {
+        if (!engine.ready || directInput || privateInput) {
             structuredCompletions = emptyList()
             structuredCompletionStart = Int.MAX_VALUE
             return
         }
         val before = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
-        val symbols = punctuationSuggestions(before)
+        val symbols = if (plainPunctuation) emptyList() else punctuationSuggestions(before)
         if (before.isEmpty()) {
             completing = false
             localCompletions = emptyList()
@@ -795,14 +800,14 @@ class Composer(private val engine: Engine, private val host: Host) {
             return
         }
         // 普通中文词句也请求 Core 的上下文补全；不能只在邮箱、网址或标点命中时才显示候选。
-        val frame = engine.complete(before)
-        localCompletionStart = frame.candidates.size
+        val frameCandidates = if (plainPunctuation) emptyList() else engine.complete(before).candidates
+        localCompletionStart = frameCandidates.size
         localCompletions = symbols
-        val base = (frame.candidates + symbols.filterNot { symbol -> frame.candidates.any { it.text == symbol } }
+        val base = (frameCandidates + symbols.filterNot { symbol -> frameCandidates.any { it.text == symbol } }
             .map { Candidate(text = it, senses = emptyList()) }).distinctBy { it.text }
         val prefix = structuredTokenBuffer.toString()
         // 连续联想只保留真正补全当前前缀的词；与 Core 候选、标点候选去重，避免同一词出现两次。
-        structuredCompletions = if (prefix.length >= 2 && prefix.any { it.isLetter() }) {
+        structuredCompletions = if (canSuggestStructuredToken(prefix)) {
             host.structuredTokenSuggestions(prefix)
                 .asSequence()
                 .filter { it.isNotBlank() && it != prefix }
