@@ -1492,9 +1492,9 @@ class InputPanel(
         }
     }
 
-    /** 刷新剪贴板管理面板；临时预览由 ClipboardWatcher 单独更新。 */
+    /** 刷新剪贴板管理面板；不重建页面，避免 Excel 连续粘贴时丢失面板状态。 */
     fun refreshClipboard() {
-        if (openPanel == PanelKind.CLIPBOARD) open(PanelKind.CLIPBOARD)
+        if (openPanel == PanelKind.CLIPBOARD) (panelView as? ClipboardPanel)?.refreshClips()
     }
 
     fun refreshFunctions() {
