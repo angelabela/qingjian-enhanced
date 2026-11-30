@@ -103,7 +103,12 @@ class Toolbar(
         PanelKind.KEYBOARDS -> tool == ToolbarTool.KEYBOARDS
         PanelKind.EMOJI -> tool == ToolbarTool.EMOJI
         PanelKind.SYMBOLS -> tool == ToolbarTool.SYMBOLS
-        PanelKind.CLIPBOARD, PanelKind.PHRASES -> tool == ToolbarTool.CLIPBOARD
+        PanelKind.CLIPBOARD -> tool == ToolbarTool.CLIPBOARD || tool == ToolbarTool.PHRASES
+        PanelKind.PHRASES -> tool == ToolbarTool.PHRASES || tool == ToolbarTool.CLIPBOARD
+        PanelKind.CONTEXT_TOOLS -> tool == ToolbarTool.TRANSLATE
+        PanelKind.PIECES -> tool == ToolbarTool.CLIPBOARD
+        PanelKind.DYNAMIC_BACKGROUND, PanelKind.KEY_EFFECTS, PanelKind.TOOLBAR, PanelKind.FUNCTIONS ->
+            tool == ToolbarTool.SETTINGS
         else -> false
     }
 
