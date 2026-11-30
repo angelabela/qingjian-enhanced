@@ -23,6 +23,7 @@ class KeyboardPickerPanel(
     headerHeight: Float,
     private val current: Settings.Layout,
 ) : PanelView(context, palette, actions, headerHeight) {
+    override val hasHeader = false
     private enum class Mode { CHINESE, ENGLISH, JAPANESE }
 
     /** 一种输入方式；英文、日语不改中文布局，[layout] 为 null。 */
@@ -55,7 +56,7 @@ class KeyboardPickerPanel(
     private val columns = 5
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        card.set(ink.dp(10f), headerHeight, w - ink.dp(10f), h - ink.dp(8f))
+        card.set(ink.dp(10f), ink.dp(8f), w - ink.dp(10f), h - ink.dp(8f))
     }
 
     override fun accessibilityElements(): List<AccessibilityElement> {
@@ -74,8 +75,7 @@ class KeyboardPickerPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
-        drawHeader(canvas, tabs, Icon.SETTINGS)
-        card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
+        card.set(ink.dp(10f), ink.dp(8f), width - ink.dp(10f), height - ink.dp(8f))
         ink.round(canvas, card, 16f, palette.surface)
         choices.forEachIndexed { i, choice ->
             val cx = card.left + cellWidth() * (i % columns + 0.5f)
@@ -108,10 +108,6 @@ class KeyboardPickerPanel(
     }
 
     override fun onTap(x: Float, y: Float) {
-        if (isRightIcon(x, y)) {
-            actions.openSettings()
-            return
-        }
         if (!card.contains(x, y)) return
         val row = ((y - card.top - ink.dp(8f)) / cellHeight()).toInt()
         val column = ((x - card.left) / cellWidth()).toInt()
