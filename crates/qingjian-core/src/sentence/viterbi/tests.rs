@@ -547,3 +547,63 @@ fn alternatives_reach_the_head_of_the_sentence_not_just_its_tail() {
     let tail_only = texts[1..9].iter().filter(|t| t.starts_with(&tail)).count();
     assert!(tail_only <= 2, "{texts:?}");
 }
+
+
+/// 手动运行的搜索规模矩阵基准：
+/// cargo test -p qingjian-core decoder_limit_matrix_benchmark -- --ignored --nocapture
+/// 注意：SAMPLE 是合成小词库，只比较搜索规模和耗时，不代表真实语料准确率。
+#[test]
+#[ignore = "手动调参基准；需要在同一设备/构建模式下比较各组"]
+fn decoder_limit_matrix_benchmark() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    let dictionary = Dictionary::parse(SAMPLE).unwrap();
+    let patterns = complete(&["wo", "xiang", "qu", "chi", "fan"]);
+    let span_limits = [6, 12, 15];
+    let beam_widths = [8, 16, 32];
+
+    // 先预热字典查询与分配路径，随后每组使用独立缓存，避免组间缓存污染。
+    for span_candidates in span_limits {
+        for beam_width in beam_widths {
+            let limits = SearchLimits {
+                span_candidates,
+                abbreviated_span_candidates: 20,
+                beam_width,
+            };
+            let input = SearchInput::new(
+                &[&dictionary],
+                &NoLanguageModel,
+                Personal::NONE,
+                |_| 0,
+                |_, _| 0.0,
+            )
+            .with_limits(limits);
+            let mut cache = SpanCache::default();
+            let _ = convert_paths(&input, &patterns, false, 16, &mut cache);
+
+            let iterations = 500;
+            let started = Instant::now();
+            let mut path_count = 0usize;
+            for _ in 0..iterations {
+                let paths = convert_paths(
+                    &input,
+                    &patterns,
+                    false,
+                    16,
+                    &mut cache,
+                );
+                path_count += paths.len();
+                black_box(&paths);
+            }
+            let elapsed = started.elapsed();
+            let average_us = elapsed.as_secs_f64() * 1_000_000.0
+                / iterations as f64;
+            println!(
+                "span={span_candidates:>2} abbreviated=20 beam={beam_width:>2}                  avg={average_us:>8.2}us paths/run={:.2} cache_entries={}",
+                path_count as f64 / iterations as f64,
+                cache.len(),
+            );
+        }
+    }
+}
