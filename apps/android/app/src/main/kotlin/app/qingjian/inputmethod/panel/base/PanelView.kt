@@ -476,7 +476,7 @@ abstract class PanelView(
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
-            scrollables.forEach { it.state.stop() }
+            // 只取消手指实际按中的滚动区域；点到其他位置不能中断列表自己的惯性/回弹。
             dragging = scrollables.firstOrNull { it.contains(e.x, e.y) }
             scrollGestureMoved = false
             dragging?.state?.beginDrag()
