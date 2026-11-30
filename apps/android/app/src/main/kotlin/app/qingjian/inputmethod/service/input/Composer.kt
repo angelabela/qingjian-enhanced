@@ -307,8 +307,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         val prefix = structuredTokenBuffer.toString()
         val baseTexts = base.mapTo(HashSet()) { it.text }
         structuredCompletions = if (
-            // 数字+冒号（如 2: / 4: / 5:）是用户常用的编号前缀，不应立刻弹出
-            // 历史结构化编码候选；至少出现一个字母后才开始匹配，避免候选栏被旧编码污染。
+            // 数字+冒号（如 2: / 4: / 5:）仍允许作为前缀；字母数字串与 IPv4 数字点号前缀均可召回。
             composing && !privateInput && !directInput && canSuggestStructuredToken(prefix)
         ) {
             host.structuredTokenSuggestions(prefix)
