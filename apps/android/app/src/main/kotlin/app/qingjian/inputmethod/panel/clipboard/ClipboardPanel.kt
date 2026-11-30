@@ -254,6 +254,14 @@ class ClipboardPanel(
         textAlign = Paint.Align.RIGHT
         color = palette.gloss
     }
+    /** 字数标签：按 Unicode 码点计数，不把 emoji 代理对拆成两个字符。 */
+    private val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = ink.sp(10.5f)
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val countChipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val countChip = RectF()
     private val card = RectF()
     private val layouts = HashMap<String, StaticLayout>()
     private val thumbnails = HashMap<String, Bitmap?>()
@@ -840,14 +848,11 @@ class ClipboardPanel(
         } else {
             restoreClipScrollPending = false
         }
-        // 常用语遮罩向上下接缝各延伸 6dp，避免渐隐在列表矩形边缘被硬裁切；剪贴板边界保持原样。
-        val listClipBounds = if (showingPhrases) {
-            // 把遮罩的透明起点放进表头下缘，而不是从列表裁切线才开始；
-            // 这样首张卡片滑到顶端时会连续淡入/淡出，不会留下 1px 的硬分界。
-            RectF(list.left, list.top - ink.dp(20f), list.right, list.bottom + ink.dp(8f))
-        } else {
-            RectF(list)
-        }
+        // 剪贴板与常用语共用延伸后的遮罩裁切区：顶部从表头下缘开始渐显，
+        // 底部越过列表边界 8dp 再完全透明，避免渐隐层上方露出透明细缝。
+        val listClipBounds = RectF(
+            list.left, list.top - ink.dp(20f), list.right, list.bottom + ink.dp(8f),
+        )
         canvas.save()
         canvas.clipRect(listClipBounds)
         // 列表底层保持面板底色，与剪贴板页一致；每张 surface 卡片因此能清楚分离。
@@ -876,41 +881,31 @@ class ClipboardPanel(
             drawCard(canvas, i, top, bottom)
             canvas.restoreToCount(save)
         }
-        val fadeBounds = if (showingPhrases) listClipBounds else list
+        val fadeBounds = listClipBounds
         val fadeHeight = if (showingPhrases) {
             minOf(ink.dp(82f), fadeBounds.height() * 0.30f).coerceAtLeast(1f)
         } else {
             minOf(ink.dp(58f), fadeBounds.height() * 0.22f).coerceAtLeast(1f)
         }
         itemFadeMaskPaint.maskFilter = null
-        if (showingPhrases) {
-            // 顶部遮罩从表头内部开始，并在列表可视区域内渐显；
-            // DST_IN 作用于整张列表图层，卡片、阴影和文字共用同一连续 alpha。
-            val phraseTopFadeStart = list.top - ink.dp(20f)
-            val phraseTopFadeEnd = list.top + fadeHeight
-            itemFadeMaskPaint.shader = LinearGradient(
-                0f, phraseTopFadeStart, 0f, phraseTopFadeEnd,
-                intArrayOf(Color.TRANSPARENT, 0x18FFFFFF, 0x66FFFFFF, Color.WHITE),
-                floatArrayOf(0f, 0.28f, 0.72f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(fadeBounds.left, phraseTopFadeStart, fadeBounds.right, phraseTopFadeEnd, itemFadeMaskPaint)
-            itemFadeMaskPaint.shader = LinearGradient(
-                0f, fadeBounds.bottom - fadeHeight, 0f, fadeBounds.bottom,
-                intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.65f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(fadeBounds.left, fadeBounds.bottom - fadeHeight, fadeBounds.right, fadeBounds.bottom, itemFadeMaskPaint)
-        } else {
-            // 剪贴板保留修改前的线性遮罩。
-            itemFadeMaskPaint.shader = LinearGradient(0f, list.top, 0f, list.top + fadeHeight,
-                intArrayOf(Color.TRANSPARENT, Color.WHITE), null, Shader.TileMode.CLAMP)
-            canvas.drawRect(list.left, list.top, list.right, list.top + fadeHeight, itemFadeMaskPaint)
-            itemFadeMaskPaint.shader = LinearGradient(0f, list.bottom - fadeHeight, 0f, list.bottom,
-                intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            canvas.drawRect(list.left, list.bottom - fadeHeight, list.right, list.bottom, itemFadeMaskPaint)
-        }
+        // 两个面板共用连续 DST_IN 遮罩。底部渐隐延伸到列表外 8dp，
+        // 使卡片、阴影和文字一起淡出，而不是在渐隐层上沿留下透明缝。
+        val topFadeStart = list.top - ink.dp(20f)
+        val topFadeEnd = list.top + fadeHeight
+        itemFadeMaskPaint.shader = LinearGradient(
+            0f, topFadeStart, 0f, topFadeEnd,
+            intArrayOf(Color.TRANSPARENT, 0x18FFFFFF, 0x66FFFFFF, Color.WHITE),
+            floatArrayOf(0f, 0.28f, 0.72f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, itemFadeMaskPaint)
+        itemFadeMaskPaint.shader = LinearGradient(
+            0f, fadeBounds.bottom - fadeHeight, 0f, fadeBounds.bottom,
+            intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.65f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(fadeBounds.left, fadeBounds.bottom - fadeHeight, fadeBounds.right, fadeBounds.bottom, itemFadeMaskPaint)
         itemFadeMaskPaint.shader = null
         canvas.restoreToCount(listLayer)
         canvas.restore()
@@ -1085,13 +1080,21 @@ class ClipboardPanel(
         }
         val clip = clipAt(i) ?: return 0f
         val bodyHeight = if (clip.image != null) ink.dp(IMAGE_DP) else layout(i).height.toFloat()
-        val timestampHeight = if (clip.copiedAtSeconds > 0L) ink.dp(TIME_LINE_DP) else 0f
-        return bodyHeight + timestampHeight
+        val hasMetadata = clip.copiedAtSeconds > 0L || clip.text.isNotEmpty()
+        val metadataHeight = if (hasMetadata) ink.dp(TIME_LINE_DP) else 0f
+        return bodyHeight + metadataHeight
     }
 
     private fun timestampOf(i: Int): String? = if (showingPhrases) null else clipAt(i)?.copiedAtSeconds
         ?.takeIf { it > 0L }
         ?.let { clipTimestampFormat.format(Date(it * 1000L)) }
+
+    /** 按 Unicode 码点统计剪贴板文本字符数；图片条目不显示字数。 */
+    private fun characterCountOf(i: Int): Int {
+        if (showingPhrases) return 0
+        val value = clipAt(i)?.text ?: return 0
+        return value.codePointCount(0, value.length)
+    }
 
     /** 常用语的输入码（有才画一行）。 */
     private fun codeOf(i: Int): String? = if (showingPhrases) shownPhrases()[i].code.ifEmpty { null } else null
@@ -1167,11 +1170,28 @@ class ClipboardPanel(
                 ink.textStart(canvas, "输入码  $code", 12.5f, palette.gloss, margin + padding, y, width - margin)
             }
         }
-        timestampOf(i)?.let { timestamp ->
-            timestampPaint.color = palette.gloss
+        val timestamp = timestampOf(i)
+        val characterCount = characterCountOf(i)
+        if (timestamp != null || characterCount > 0) {
             val centerY = top + padding + bodyHeight + ink.dp(TIME_LINE_DP) / 2f
-            val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
-            canvas.drawText(timestamp, width - margin - padding, baseline, timestampPaint)
+            timestamp?.let {
+                timestampPaint.color = palette.gloss
+                val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
+                canvas.drawText(it, width - margin - padding, baseline, timestampPaint)
+            }
+            if (characterCount > 0) {
+                val label = "${characterCount}字"
+                val timeWidth = timestamp?.let(timestampPaint::measureText) ?: 0f
+                val right = width - margin - padding - timeWidth - if (timestamp != null) ink.dp(8f) else 0f
+                val chipWidth = countPaint.measureText(label) + ink.dp(12f)
+                val chipHeight = ink.dp(16f)
+                countChip.set(right - chipWidth, centerY - chipHeight / 2f, right, centerY + chipHeight / 2f)
+                countChipPaint.color = (0x24 shl 24) or (palette.brand and 0x00FFFFFF)
+                canvas.drawRoundRect(countChip, chipHeight / 2f, chipHeight / 2f, countChipPaint)
+                countPaint.color = palette.brand
+                val baseline = centerY - (countPaint.ascent() + countPaint.descent()) / 2f
+                canvas.drawText(label, countChip.centerX(), baseline, countPaint)
+            }
         }
         val open = i == expanded
         ink.icon(canvas, if (open) Icon.COLLAPSE else Icon.EXPAND, width - margin - ink.dp(CHEVRON_DP) / 2, top + padding + ink.dp(11f), 20f, palette.gloss)

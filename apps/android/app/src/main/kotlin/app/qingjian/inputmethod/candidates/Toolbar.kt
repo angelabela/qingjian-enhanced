@@ -39,6 +39,9 @@ private class SlidingPill(
     private var left = 0f
     private var right = 0f
     private var inited = false
+    /** hide() 后保留上次位置，下一次打开其他工具时胶囊可从旧图标滑过来。 */
+    private var hasPosition = false
+    val hasPreviousPosition: Boolean get() = hasPosition
     private val rect = RectF()
     private val glass = GlassCapsule(dp).apply {
         tint = (0x30 shl 24) or (themeColor and 0x00FFFFFF)
@@ -63,8 +66,9 @@ private class SlidingPill(
     fun moveTo(targetCx: Float, targetW: Float, animate: Boolean = true) {
         val targetLeft = targetCx - targetW / 2f
         val targetRight = targetCx + targetW / 2f
-        if (!inited || !animate) {
+        if (!hasPosition || !animate) {
             inited = true
+            hasPosition = true
             leftAnim.cancel()
             rightAnim.cancel()
             left = targetLeft
@@ -72,6 +76,8 @@ private class SlidingPill(
             invalidate()
             return
         }
+        // 即使中间经过无选中工具的状态，也从上一次的位置继续弹簧过渡。
+        inited = true
         val movingRight = targetCx > (left + right) / 2f
         leftAnim.spring.stiffness = if (movingRight) slow else fast
         rightAnim.spring.stiffness = if (movingRight) fast else slow
@@ -489,8 +495,8 @@ class Toolbar(
         val selectedIndex = tools.indexOfFirst(::isToolActive)
         if (selectedIndex >= 0) {
             val targetCx = logoSlot + slot * (selectedIndex + 0.5f)
-            if (lastPillIndex < 0) {
-                // 首次进入面板也要有可见的弹簧位移：从目标右侧短距离滑入，而不是静态出现。
+            if (lastPillIndex < 0 && !pill.hasPreviousPosition) {
+                // 首次进入面板也要有可见的弹簧位移；已有上次位置时则直接从旧图标滑来。
                 pill.moveTo(targetCx + 18f * density, 44f * density, animate = false)
             }
             pill.moveTo(targetCx, 44f * density, animate = true)
