@@ -1060,6 +1060,7 @@ class ClipboardPanel(
             bottoms[i] = y
             y += ink.dp(CARD_GAP_DP)
         }
+        listScroll.overscrollLimit = list.height() * 0.15f
         listScroll.max = y - list.height()
     }
 
