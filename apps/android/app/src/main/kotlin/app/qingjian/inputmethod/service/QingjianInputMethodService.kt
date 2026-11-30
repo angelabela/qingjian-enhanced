@@ -1573,7 +1573,17 @@ class QingjianInputMethodService :
                 return
             }
             val connection = currentInputConnection
-            val textToCopy = runCatching { connection?.getSelectedText(0)?.toString().orEmpty() }.getOrDefault("")
+            // 通过只读 ExtractedText 快照读取选区，避免部分表格/富文本编辑器的
+            // getSelectedText 实现触发选区状态副作用；复制路径绝不提交、删除或清空输入内容。
+            val textToCopy = runCatching {
+                val extracted = connection?.getExtractedText(ExtractedTextRequest(), 0)
+                    ?: return@runCatching ""
+                val snapshot = extracted.text?.toString().orEmpty()
+                val start = minOf(extracted.selectionStart, extracted.selectionEnd)
+                val end = maxOf(extracted.selectionStart, extracted.selectionEnd)
+                if (start >= 0 && end > start && end <= snapshot.length) snapshot.substring(start, end)
+                else ""
+            }.getOrDefault("")
             if (textToCopy.isEmpty()) {
                 toast("请先选中要复制的文字")
                 return
