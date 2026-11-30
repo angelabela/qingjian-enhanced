@@ -682,6 +682,12 @@ class KeyboardView(
      */
     fun toolbarIconBackgroundColors(sampleXs: FloatArray, toolbarWidth: Int): IntArray {
         if (sampleXs.isEmpty()) return intArrayOf(toolbarIconBackgroundColor())
+        // 用户设置了统一自定义键帽底色时，直接以最终合成色作为工具栏对比基准。
+        // 不能再按图标横坐标映射到键盘某个具体键位，否则不同列的默认键色会覆盖自定义色。
+        if (activeKeyBackgroundColor != 0) {
+            val background = toolbarIconBackgroundColor()
+            return IntArray(sampleXs.size) { background }
+        }
         if (width <= 0 || toolbarWidth <= 0 || slots.isEmpty()) {
             return IntArray(sampleXs.size) { toolbarIconBackgroundColor() }
         }

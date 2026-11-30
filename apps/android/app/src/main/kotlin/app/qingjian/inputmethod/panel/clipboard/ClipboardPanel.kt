@@ -1739,10 +1739,16 @@ class ClipboardPanel(
     fun refreshClips() {
         if (showingPhrases) return
         val latest = ClipboardStore.list(context, actions.clipboardLimit)
-        if (latest == clips) {
-            invalidate()
-            return
+        // ClipItem 是普通 class（没有 equals/hashCode）；每次从 Rust 读取都会产生新实例。
+        // 直接比较 List 会永远判定为变化，导致焦点切换/重复剪贴板通知时整页重新排版闪烁。
+        val sameSnapshot = latest.size == clips.size && latest.indices.all { index ->
+            val fresh = latest[index]
+            val current = clips[index]
+            fresh.text == current.text &&
+                fresh.image == current.image &&
+                fresh.copiedAtSeconds == current.copiedAtSeconds
         }
+        if (sameSnapshot) return
         clearAccessibilityElementFocusForContentReplacement()
         // 记录变化不等于用户离开当前列表：保留滚动偏移、展开卡片和展开动画。
         // 若最新剪贴板在列表头部插入新记录，按旧记录对象重新定位展开项。

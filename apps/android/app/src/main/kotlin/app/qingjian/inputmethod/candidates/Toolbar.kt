@@ -9,6 +9,10 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.dynamicanimation.animation.DynamicAnimation
+import androidx.dynamicanimation.animation.FloatValueHolder
+import androidx.dynamicanimation.animation.SpringAnimation
+import androidx.dynamicanimation.animation.SpringForce
 import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
@@ -35,7 +39,10 @@ class Toolbar(
     private val density: Float,
     private val barHeight: Float,
     private val tools: List<ToolbarTool>,
+    invalidate: () -> Unit,
 ) {
+    private val pill = SlidingPill(invalidate) { it * density }
+    private var lastPillIndex = -1
     private val logo = context.getDrawable(R.drawable.ic_launcher_foreground)
     private val logoSlot = 62f * density
     private val hideSlot = 62f * density
@@ -95,6 +102,10 @@ class Toolbar(
     fun setActivePanel(kind: PanelKind?) {
         if (activePanel == kind) return
         activePanel = kind
+        if (kind == null) {
+            lastPillIndex = -1
+            pill.hide()
+        }
     }
 
     private fun isToolActive(tool: ToolbarTool): Boolean = when (activePanel) {
@@ -376,32 +387,25 @@ class Toolbar(
         val backdrop = if (liquidGlassEnabled && Build.VERSION.SDK_INT >= 33) backdropProvider?.invoke() else null
         val slot = middleSlot(viewWidth)
         val divider = viewWidth - hideSlot
+        val selectedIndex = tools.indexOfFirst(::isToolActive)
+        if (selectedIndex >= 0) {
+            val targetCx = logoSlot + slot * (selectedIndex + 0.5f)
+            pill.moveTo(targetCx, 44f * density, animate = lastPillIndex >= 0)
+            lastPillIndex = selectedIndex
+        } else if (lastPillIndex >= 0) {
+            pill.hide()
+            lastPillIndex = -1
+        }
         canvas.save()
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
+        // 胶囊与图标处于同一内容坐标系，横向拖动时一起移动。
+        canvas.translate(-offset, 0f)
+        pill.draw(canvas, cy)
         tools.forEachIndexed { i, tool ->
-            val cx = logoSlot + slot * (i + 0.5f) - offset
-            val toolActive = isToolActive(tool)
-            // 活动图标也使用当前键帽位置的采样色；活动态只叠加光晕，不再覆盖自适应颜色。
+            val cx = logoSlot + slot * (i + 0.5f)
             val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
-            if (toolActive) {
-                glowPaint.shader = null
-                glowPaint.style = Paint.Style.FILL
-                glowPaint.color = withAlpha(iconColor, 0x38)
-                glowPaint.setShadowLayer(18f * density, 0f, 0f, withAlpha(iconColor, 0xD8))
-                canvas.drawCircle(cx, cy, 13.5f * density, glowPaint)
-                glowPaint.clearShadowLayer()
-                glowPaint.style = Paint.Style.STROKE
-                glowPaint.strokeCap = Paint.Cap.ROUND
-                glowPaint.strokeJoin = Paint.Join.ROUND
-                glowPaint.strokeWidth = 5.2f * density
-                glowPaint.color = withAlpha(iconColor, 250)
-                glowPaint.setShadowLayer(17f * density, 0f, 0f, withAlpha(iconColor, 245))
-                PanelIcons.draw(canvas, tool.icon, cx, cy, 28 * density, glowPaint)
-                glowPaint.clearShadowLayer()
-                glowPaint.strokeWidth = 2.3f * density
-                glowPaint.color = withAlpha(Color.WHITE, 235)
-                PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, glowPaint)
-            } else if (liquidGlassEnabled) {
+            // 当前面板只由滑动胶囊标识；图标自身不再叠加泛光、描边或特殊高亮。
+            if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
             } else {
                 stroke.shader = null

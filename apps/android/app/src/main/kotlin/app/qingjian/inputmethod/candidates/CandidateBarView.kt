@@ -309,7 +309,7 @@ class CandidateBarView(
     /** 扩展候选面板直接复用候选栏的样式引擎，保证颜色、字重、字号和特效配置完全一致。 */
     val candidateTextStyleEngine: CandidateTextStyleEngine get() = strip.textStyles
 
-    private val toolbar = Toolbar(context, palette, density, barHeight, tools)
+    private val toolbar = Toolbar(context, palette, density, barHeight, tools) { invalidate() }
     private var adaptiveToolbarBackgroundSampler: (() -> IntArray)? = null
 
     /** 由输入面板提供逐图标键帽取样器；在工具栏绘制时读取当前滚动位置。 */
