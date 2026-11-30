@@ -15,6 +15,7 @@ import kotlin.math.pow
 class ScrollState(
     context: Context,
     friction: Float = 0.015f,
+    private val elastic: Boolean = false,
     private val onUpdate: () -> Unit = {},
 ) {
     private val holder = FloatValueHolder()
@@ -57,7 +58,7 @@ class ScrollState(
         }
         addEndListener { _, canceled, value, velocity ->
             offset = value
-            if (!canceled && (offset < 0f || offset > maximum)) settle(velocity)
+            if (!canceled && elastic && (offset < 0f || offset > maximum)) settle(velocity)
             onUpdate()
         }
     }
@@ -81,6 +82,12 @@ class ScrollState(
     /** delta 与滚动方向一致：手指上推时 delta 为正，offset 增大。 */
     fun drag(delta: Float) {
         cancelAnimations()
+        if (!elastic || maximum <= 0f) {
+            offset = (offset + delta).coerceIn(0f, maximum)
+            holder.value = offset
+            onUpdate()
+            return
+        }
         val over = when {
             offset < 0f -> -offset
             offset > maximum -> offset - maximum
@@ -104,7 +111,20 @@ class ScrollState(
     fun fling(velocity: Float) {
         cancelAnimations()
         val scrollVelocity = -velocity
-        if (offset < 0f || offset > maximum || abs(scrollVelocity) < 1f || maximum <= 0f) {
+        if (maximum <= 0f || abs(scrollVelocity) < 1f) {
+            settle(scrollVelocity)
+            return
+        }
+        if (!elastic) {
+            flingAnimation
+                .setStartValue(offset.coerceIn(0f, maximum))
+                .setStartVelocity(scrollVelocity)
+                .setMinValue(0f)
+                .setMaxValue(maximum)
+                .start()
+            return
+        }
+        if (offset < 0f || offset > maximum) {
             settle(scrollVelocity)
             return
         }
