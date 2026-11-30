@@ -310,6 +310,13 @@ class CandidateBarView(
     val candidateTextStyleEngine: CandidateTextStyleEngine get() = strip.textStyles
 
     private val toolbar = Toolbar(context, palette, density, barHeight, tools)
+    private var adaptiveToolbarBackgroundSampler: (() -> IntArray)? = null
+
+    /** 由输入面板提供逐图标键帽取样器；在工具栏绘制时读取当前滚动位置。 */
+    fun setAdaptiveToolbarBackgroundSampler(sampler: (() -> IntArray)?) {
+        adaptiveToolbarBackgroundSampler = sampler
+        invalidate()
+    }
 
     fun setAiMode(enabled: Boolean) { toolbar.aiMode = enabled; invalidate() }
     fun setActivePanel(kind: PanelKind?) { toolbar.setActivePanel(kind); invalidate() }
@@ -762,6 +769,7 @@ class CandidateBarView(
         notice != null && (noticeOverridesCandidates || strip.isEmpty) ->
             toolbar.drawNotice(canvas, width, notice!!.first)
         strip.isEmpty -> {
+            adaptiveToolbarBackgroundSampler?.invoke()?.let(toolbar::setAdaptiveColors)
             toolbar.draw(canvas, width)
             drawCommitFly(canvas)
             postInvalidateOnAnimation()
