@@ -573,6 +573,9 @@ class KeyboardView(
         setBackgroundColor(if (transparentBackground) android.graphics.Color.TRANSPARENT else palette.board)
     }
 
+    /** 与按键绘制器共用同一个颜色源，避免工具栏误采样动态背景或主题面板色。 */
+    fun toolbarBackgroundColor(): Int = painter.toolbarBackgroundColor()
+
     fun setKeySurface(alpha: Float, frosted: Boolean) {
         painter.setKeySurface(alpha, frosted)
         invalidate()
