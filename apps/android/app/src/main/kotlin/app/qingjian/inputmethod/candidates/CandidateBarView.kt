@@ -76,6 +76,8 @@ class CandidateBarView(
         /** 工具栏右端：收起键盘。 */
         fun hideKeyboard()
 
+        fun onToolbarKeyboard()
+
         /** 拖动调高度：[deltaPx] 是手指相对按下处往上走的距离，[done] 表示手指抬起。 */
         fun onResizeDrag(deltaPx: Float, done: Boolean)
 
@@ -306,6 +308,8 @@ class CandidateBarView(
     val candidateTextStyleEngine: CandidateTextStyleEngine get() = strip.textStyles
 
     private val toolbar = Toolbar(context, palette, density, barHeight, tools)
+
+    fun setAiMode(enabled: Boolean) { toolbar.aiMode = enabled; invalidate() }
     private val resizeHandle = ResizeHandle(
         palette, density, barHeight,
         onDrag = listener::onResizeDrag,
@@ -1132,7 +1136,7 @@ class CandidateBarView(
         }
         when {
             toolbar.onLogo(x) -> listener.openFunctions()
-            toolbar.onHide(x, width) -> listener.hideKeyboard()
+            toolbar.onHide(x, width) -> if (toolbar.aiMode) listener.onToolbarKeyboard() else listener.hideKeyboard()
             else -> when (val tool = toolbar.toolAt(x, width)) {
                 null -> Unit
                 ToolbarTool.RESIZE -> resizing = true
