@@ -847,6 +847,8 @@ class QingjianInputMethodService :
             setInputView(onCreateInputView())
             updateFullscreenMode()
         }
+        // 从按键效果设置页返回时，重新读取自定义键帽颜色并同步工具栏图标对比色。
+        panel?.refreshKeyEffects()
         // 网络可能换了（「只在 Wi-Fi 下使用」）
         cloud.sync()
         // 上次读通讯录时系统给了空结果（「仅在使用中允许」时后台读不到），键盘弹出时再读
@@ -880,6 +882,8 @@ class QingjianInputMethodService :
     override fun onWindowShown() {
         super.onWindowShown()
         panel?.animateIn()
+        // 某些 ROM 从设置页返回时不重新触发输入视图创建，只触发窗口显示。
+        panel?.refreshKeyEffects()
         AppLog.info("window shown")
         // 同一编辑器中再次展开键盘时也刷新一次最新验证码/剪贴板内容。
         showLatestClipboardNotice()
