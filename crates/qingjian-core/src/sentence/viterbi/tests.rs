@@ -567,7 +567,7 @@ fn decoder_limit_matrix_benchmark() {
             let character = char::from_u32(codepoint).expect("valid CJK codepoint");
             codepoint += 1;
             let frequency = 1_000_000u32.saturating_sub(rank * 10_000 + position as u32 * 100);
-            source.push_str(&format!("{character}\\t{syllable}\\t{frequency}\\n"));
+            source.push_str(&format!("{character}\t{syllable}\t{frequency}\n"));
         }
     }
     // 补充跨音节词，制造不同分词路径，而不只测单字组合。
@@ -580,7 +580,7 @@ fn decoder_limit_matrix_benchmark() {
         ("想去吃", "xiang qu chi", 400_000),
         ("去吃饭", "qu chi fan", 300_000),
     ] {
-        source.push_str(&format!("{word}\\t{reading}\\t{frequency}\\n"));
+        source.push_str(&format!("{word}\t{reading}\t{frequency}\n"));
     }
     let dictionary = Dictionary::parse(&source).unwrap();
     let patterns = complete(&syllables);
@@ -639,8 +639,8 @@ fn decoder_limit_matrix_benchmark() {
                 / warm_iterations as f64;
 
             println!(
-                "span={span_candidates:>2} abbreviated=20 beam={beam_width:>2} \\
-                 cold={cold_average_us:>9.2}us warm={warm_average_us:>9.2}us \\
+                "span={span_candidates:>2} abbreviated=20 beam={beam_width:>2} \
+                 cold={cold_average_us:>9.2}us warm={warm_average_us:>9.2}us \
                  cold_paths/run={:.2} warm_paths/run={:.2} cache_entries={}",
                 cold_paths as f64 / cold_iterations as f64,
                 warm_paths as f64 / warm_iterations as f64,
