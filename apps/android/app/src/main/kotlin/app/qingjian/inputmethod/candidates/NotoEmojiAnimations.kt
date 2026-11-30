@@ -8,6 +8,8 @@ import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import java.util.Collections
+import java.util.IdentityHashMap
 import com.airbnb.lottie.LottieComposition
 import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
@@ -35,10 +37,10 @@ internal class NotoEmojiAnimations(
             }
         }
     }
-    private val compositions = LruCache<String, LottieComposition>(24)
-    private val drawables = object : LruCache<String, LottieDrawable>(16) {
+    // Lottie 的 isAnimating 在暂停态并不可靠地表示“从未启动”。用 Drawable 身份记录是否已启动，\n    // 绘制帧只负责 draw，不再每帧 playAnimation()/重置 progress。\n    private val startedDrawables = Collections.newSetFromMap(IdentityHashMap<LottieDrawable, Boolean>())\n    private val compositions = LruCache<String, LottieComposition>(24)\n    private val drawables = object : LruCache<String, LottieDrawable>(16) {
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: LottieDrawable, newValue: LottieDrawable?) {
             oldValue.cancelAnimation()
+            startedDrawables.remove(oldValue)
             oldValue.callback = null
         }
     }
@@ -75,10 +77,7 @@ internal class NotoEmojiAnimations(
             callback = this@NotoEmojiAnimations.callback
             repeatCount = LottieDrawable.INFINITE
             speed = 1f
-            if (!isAnimating) {
-                progress = 0f
-                playAnimation()
-            } else resumeAnimation()
+            if (startedDrawables.add(this)) playAnimation() else resumeAnimation()
             this@NotoEmojiAnimations.callback.invalidateDrawable(this)
         }
         drawables.snapshot().values.forEach {
@@ -107,15 +106,10 @@ internal class NotoEmojiAnimations(
         canvas.save()
         canvas.clipRect(rect)
         drawable.bounds = Rect(left, top, right.coerceAtLeast(left + 1), bottom.coerceAtLeast(top + 1))
-        // Candidate frames can replace/evict a drawable while it is off-screen. Re-arm
-        // the animation whenever it becomes visible again; resume paused instances.
+        // 首次进入可视区域时启动一次；后续帧绝不重启/归零。暂停后的实例由
+        // resumeAll()/防抖结束逻辑恢复，避免每次 Canvas.draw 都重置动画进度。
         drawable.repeatCount = LottieDrawable.INFINITE
-        if (drawable.isAnimating) {
-            drawable.resumeAnimation()
-        } else {
-            drawable.progress = 0f
-            drawable.playAnimation()
-        }
+        if (startedDrawables.add(drawable)) drawable.playAnimation()
         drawable.draw(canvas)
         canvas.restore()
         return true
