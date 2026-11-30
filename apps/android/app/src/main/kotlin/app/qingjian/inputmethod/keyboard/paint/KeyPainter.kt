@@ -52,6 +52,13 @@ class KeyPainter(
         strokeJoin = Paint.Join.ROUND
     }
 
+    /** 工具栏自适应图标的真实取色源：优先使用用户设置的键帽底色，否则取普通字母键底色。 */
+    fun toolbarBackgroundColor(): Int = when {
+        customBackgroundColor != 0 -> customBackgroundColor
+        keySkin == Settings.KeySkin.ORIGINAL -> palette.surface
+        else -> keySkin.base
+    }
+
     fun setKeySurface(alpha: Float, frosted: Boolean) {
         keyBackgroundAlpha = alpha.coerceIn(0f, 1f)
         keyBackgroundFrosted = frosted
