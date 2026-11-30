@@ -896,8 +896,10 @@ class ClipboardPanel(
         // 透明起点紧贴列表边界，渐变范围完全位于列表裁剪区内，避免侵入表头/搜索栏。
         itemFadeMaskPaint.shader = LinearGradient(
             0f, topFadeStart, 0f, topFadeEnd,
-            intArrayOf(Color.TRANSPARENT, 0x18FFFFFF, 0x66FFFFFF, Color.WHITE),
-            floatArrayOf(0f, 0.28f, 0.72f, 1f),
+            // 顶边保留少量可见 alpha，避免列表起始处形成一条完全透明的空缝；
+            // 随后快速过渡到完整不透明，滚动与静止状态都保持连续渐隐。
+            intArrayOf(0x40FFFFFF, 0xA8FFFFFF.toInt(), Color.WHITE),
+            floatArrayOf(0f, 0.22f, 0.68f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, itemFadeMaskPaint)
