@@ -107,8 +107,13 @@ internal class NotoEmojiAnimations(
         canvas.save()
         canvas.clipRect(rect)
         drawable.bounds = Rect(left, top, right.coerceAtLeast(left + 1), bottom.coerceAtLeast(top + 1))
-        if (!drawable.isAnimating) {
-            drawable.repeatCount = LottieDrawable.INFINITE
+        // Candidate frames can replace/evict a drawable while it is off-screen. Re-arm
+        // the animation whenever it becomes visible again; resume paused instances.
+        drawable.repeatCount = LottieDrawable.INFINITE
+        if (drawable.isAnimating) {
+            drawable.resumeAnimation()
+        } else {
+            drawable.progress = 0f
             drawable.playAnimation()
         }
         drawable.draw(canvas)
@@ -146,6 +151,7 @@ internal class NotoEmojiAnimations(
             setComposition(parsed)
             repeatCount = LottieDrawable.INFINITE
             callback = this@NotoEmojiAnimations.callback
+            // Start only when actually drawn, so off-screen candidates do not consume frames.
         }.also { drawables.put(text, it) }
     }
 }
