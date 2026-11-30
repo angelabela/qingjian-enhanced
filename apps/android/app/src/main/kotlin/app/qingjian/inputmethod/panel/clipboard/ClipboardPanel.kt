@@ -824,7 +824,9 @@ class ClipboardPanel(
             pasteToggleRect.setEmpty()
             pasteNextCellRect.setEmpty()
         }
-        val listTop = if (showingPhrases) headerHeight else searchTop + ink.dp(SEARCH_BAR_DP)
+        // 仅常用语页让列表向表头下方延伸 1dp，消除滑动到顶端时露出的背景细缝。
+        // 剪贴板页的搜索栏与列表起点完全不变。
+        val listTop = if (showingPhrases) headerHeight - ink.dp(1f) else searchTop + ink.dp(SEARCH_BAR_DP)
         // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
         val listBottom = height - ink.dp(4f)
         list.set(0f, listTop, width.toFloat(), listBottom)
@@ -840,7 +842,9 @@ class ClipboardPanel(
         }
         // 常用语遮罩向上下接缝各延伸 6dp，避免渐隐在列表矩形边缘被硬裁切；剪贴板边界保持原样。
         val listClipBounds = if (showingPhrases) {
-            RectF(list.left, list.top - ink.dp(14f), list.right, list.bottom + ink.dp(8f))
+            // 把遮罩的透明起点放进表头下缘，而不是从列表裁切线才开始；
+            // 这样首张卡片滑到顶端时会连续淡入/淡出，不会留下 1px 的硬分界。
+            RectF(list.left, list.top - ink.dp(20f), list.right, list.bottom + ink.dp(8f))
         } else {
             RectF(list)
         }
@@ -880,14 +884,17 @@ class ClipboardPanel(
         }
         itemFadeMaskPaint.maskFilter = null
         if (showingPhrases) {
-            // 常用语上沿加长渐隐：透明端延伸到标题栏下方，第一张卡片从极低 alpha 连续显现。
+            // 顶部遮罩从表头内部开始，并在列表可视区域内渐显；
+            // DST_IN 作用于整张列表图层，卡片、阴影和文字共用同一连续 alpha。
+            val phraseTopFadeStart = list.top - ink.dp(20f)
+            val phraseTopFadeEnd = list.top + fadeHeight
             itemFadeMaskPaint.shader = LinearGradient(
-                0f, fadeBounds.top, 0f, fadeBounds.top + fadeHeight,
-                intArrayOf(Color.TRANSPARENT, 0x22FFFFFF.toInt(), 0x88FFFFFF.toInt(), Color.WHITE),
-                floatArrayOf(0f, 0.58f, 0.84f, 1f),
+                0f, phraseTopFadeStart, 0f, phraseTopFadeEnd,
+                intArrayOf(Color.TRANSPARENT, 0x18FFFFFF, 0x66FFFFFF, Color.WHITE),
+                floatArrayOf(0f, 0.28f, 0.72f, 1f),
                 Shader.TileMode.CLAMP,
             )
-            canvas.drawRect(fadeBounds.left, fadeBounds.top, fadeBounds.right, fadeBounds.top + fadeHeight, itemFadeMaskPaint)
+            canvas.drawRect(fadeBounds.left, phraseTopFadeStart, fadeBounds.right, phraseTopFadeEnd, itemFadeMaskPaint)
             itemFadeMaskPaint.shader = LinearGradient(
                 0f, fadeBounds.bottom - fadeHeight, 0f, fadeBounds.bottom,
                 intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
