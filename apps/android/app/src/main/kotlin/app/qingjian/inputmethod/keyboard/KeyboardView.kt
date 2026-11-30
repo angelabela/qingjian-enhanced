@@ -662,7 +662,9 @@ class KeyboardView(
             settings.keySkin == Settings.KeySkin.ORIGINAL -> palette.surface
             else -> settings.keySkin.base
         }
-        val alpha = activeKeyBackgroundAlpha
+        // 自定义键帽颜色本身可能带 ARGB（例如预设色块的 0x40 半透明色）。
+        // 旧逻辑只乘设置里的整体透明度，却把颜色自身 alpha 当成不透明，采样结果与实际键帽不一致。
+        val alpha = (android.graphics.Color.alpha(base) / 255f * activeKeyBackgroundAlpha).coerceIn(0f, 1f)
         val under = palette.board
         return android.graphics.Color.rgb(
             (android.graphics.Color.red(base) * alpha + android.graphics.Color.red(under) * (1f - alpha)).toInt(),
