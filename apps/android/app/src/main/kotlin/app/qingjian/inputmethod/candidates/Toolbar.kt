@@ -97,6 +97,16 @@ class Toolbar(
         activePanel = kind
     }
 
+    private fun isToolActive(tool: ToolbarTool): Boolean = when (activePanel) {
+        PanelKind.AI_CHAT -> tool == ToolbarTool.AI_CHAT
+        PanelKind.AI_EXPRESSION -> tool == ToolbarTool.AI_EXPRESSION
+        PanelKind.KEYBOARDS -> tool == ToolbarTool.KEYBOARDS
+        PanelKind.EMOJI -> tool == ToolbarTool.EMOJI
+        PanelKind.SYMBOLS -> tool == ToolbarTool.SYMBOLS
+        PanelKind.CLIPBOARD, PanelKind.PHRASES -> tool == ToolbarTool.CLIPBOARD
+        else -> false
+    }
+
     var offset = 0f
         private set
 
@@ -365,25 +375,23 @@ class Toolbar(
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
         tools.forEachIndexed { i, tool ->
             val cx = logoSlot + slot * (i + 0.5f) - offset
-            val aiToolActive =
-                (tool == ToolbarTool.AI_CHAT && activePanel == PanelKind.AI_CHAT) ||
-                    (tool == ToolbarTool.AI_EXPRESSION && activePanel == PanelKind.AI_EXPRESSION)
-            val iconColor = if (aiToolActive) palette.brand
+            val toolActive = isToolActive(tool)
+            val iconColor = if (toolActive) palette.brand
                 else iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
-            if (aiToolActive) {
-                // AI 当前页采用彩色边框泛光：外层柔光、内层清晰描边，避免液态玻璃把高亮压暗。
+            if (toolActive) {
+                // 当前打开的工具页始终使用品牌彩色图标与双层边框泛光，不让液态玻璃覆盖高亮。
                 glowPaint.shader = null
                 glowPaint.style = Paint.Style.STROKE
                 glowPaint.strokeCap = Paint.Cap.ROUND
                 glowPaint.strokeJoin = Paint.Join.ROUND
-                glowPaint.strokeWidth = 3.2f * density
-                glowPaint.color = withAlpha(palette.brand, 220)
-                glowPaint.setShadowLayer(7f * density, 0f, 0f, withAlpha(palette.brand, 210))
-                PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, glowPaint)
+                glowPaint.strokeWidth = 3.8f * density
+                glowPaint.color = withAlpha(palette.brand, 235)
+                glowPaint.setShadowLayer(10f * density, 0f, 0f, withAlpha(palette.brand, 230))
+                PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, glowPaint)
                 glowPaint.clearShadowLayer()
                 glowPaint.strokeWidth = 1.9f * density
-                glowPaint.color = withAlpha(Color.WHITE, 210)
-                PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, glowPaint)
+                glowPaint.color = withAlpha(Color.WHITE, 225)
+                PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, glowPaint)
             } else if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
             } else {
