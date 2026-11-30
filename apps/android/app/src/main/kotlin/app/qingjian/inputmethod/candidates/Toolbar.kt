@@ -3,13 +3,10 @@ package app.qingjian.inputmethod.candidates
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.FloatValueHolder
@@ -137,7 +134,7 @@ class Toolbar(
             )
             recordCanvas.drawBitmap(bitmap, null, backdropRect, backdropPaint)
         } else {
-            recordCanvas.drawColor(palette.board)
+            recordCanvas.drawColor(palette.surface)
         }
     }
     private val blur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BackdropBlur { it * density } else null
