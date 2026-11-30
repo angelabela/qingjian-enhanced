@@ -235,6 +235,8 @@ class CandidateStrip(
     /** Replace the current layout snapshot and reject stale asynchronous frames. */
     /** 与 Rust strip::displayable_candidate 保持完全一致，所有布局路径共用此准入规则。 */
     private fun isDisplayableCandidate(candidate: Candidate): Boolean {
+        // 结构化词条由本机记忆库明确标记，允许混合大小写/数字/分隔符；普通脏候选仍按规则过滤。
+        if (candidate.structured) return true
         val value = candidate.text.trim()
         if (value.isEmpty() || value.any { Character.isISOControl(it) }) return false
         if (value.startsWith(':')) return false
@@ -276,13 +278,13 @@ class CandidateStrip(
             Log.w("QJ_CANDIDATE_DIAG", "layout_rejected reason=preedit frame=${image.frameId} expected=$preedit actual=${image.preedit}")
             return
         }
-        val currentTexts = candidates.map { it.text }
+        val currentTexts = candidates.filterNot { it.structured }.map { it.text }
         if (image.candidateTexts != currentTexts) {
             Log.w("QJ_CANDIDATE_DIAG", "layout_rejected reason=text_snapshot frame=${image.frameId} expectedCount=${currentTexts.size} actualCount=${image.candidateTexts.size}")
             return
         }
         val expectedLocalCandidates = candidates.indices.filter {
-            !candidates[it].cloud && isDisplayableCandidate(candidates[it])
+            !candidates[it].cloud && !candidates[it].structured && isDisplayableCandidate(candidates[it])
         }
         if (image.candidateIndices != expectedLocalCandidates) {
             val filtered = candidates.indices.filter { !isDisplayableCandidate(candidates[it]) }
@@ -424,9 +426,9 @@ class CandidateStrip(
                 if (frame.wordRect(index) != null) return@filter false
                 val candidate = candidates[index]
                 if (!isDisplayableCandidate(candidate)) return@filter false
-                // 没有 Rust 主布局格的补充项只允许云候选或纯标点/符号。
-                // 本地字词若缺少有效矩形属于异常帧，不能悄悄追加成一个可点击的隐形占位。
-                candidate.cloud || isPunctuationOrSymbolOnly(candidate.text)
+                // 没有 Rust 主布局格的补充项只允许云候选、本机结构化词条或纯标点/符号。
+                // 其他本地字词若缺少有效矩形仍属于异常帧，不能悄悄追加成隐形占位。
+                candidate.cloud || candidate.structured || isPunctuationOrSymbolOnly(candidate.text)
             }
             .also { extra ->
                 cachedExtraCandidates = extra
