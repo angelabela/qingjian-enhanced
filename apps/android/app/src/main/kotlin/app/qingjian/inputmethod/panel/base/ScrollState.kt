@@ -35,6 +35,13 @@ class ScrollState(
             val nextMaximum = value.coerceAtLeast(0f)
             if (nextMaximum == maximum) return
             maximum = nextMaximum
+            if (maximum <= 0f && elastic && offset != 0f) {
+                cancelAnimations()
+                offset = 0f
+                rawDragOffset = 0f
+                holder.value = 0f
+                onUpdate()
+            }
             if (!elastic && (offset < 0f || offset > maximum)) {
                 cancelAnimations()
                 offset = offset.coerceIn(0f, maximum)
@@ -51,6 +58,7 @@ class ScrollState(
         }
         addUpdateListener { _, value, _ ->
             offset = value
+            rawDragOffset = value
             onUpdate()
         }
     }
