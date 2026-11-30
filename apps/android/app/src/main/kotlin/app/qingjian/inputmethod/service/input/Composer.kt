@@ -339,9 +339,8 @@ class Composer(private val engine: Engine, private val host: Host) {
             lastClearSnapshot = null
             clearAfterCursorNext = false
         }
-        // 已有上下文候选时，空格应选择首候选；不要先 flush 混合编码缓冲区，
-        // 否则会把 structuredCompletions 清空，导致空格无法选中它。
-        val preserveStructuredCompletion = key is Key.Space && !composing && completing &&
+        // 有本机结构化补全时，空格优先提交完整记忆词条；不要先 flush 缓冲区清掉补全。
+        val preserveStructuredCompletion = key is Key.Space &&
             candidates.isNotEmpty() && structuredCompletions.isNotEmpty()
         if (!preserveStructuredCompletion) trackStructuredTokenInput(key)
         val groupedEdit = key is Key.Space || key is Key.Text
@@ -458,6 +457,7 @@ class Composer(private val engine: Engine, private val host: Host) {
             }
 
             is Key.Space -> when {
+                structuredCompletions.isNotEmpty() && candidates.isNotEmpty() -> select(structuredCompletionStart)
                 composing && (chinese || japanese) -> apply(engine.space())
                 composing -> {
                     apply(engine.commitRaw())
