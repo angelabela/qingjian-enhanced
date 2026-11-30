@@ -49,7 +49,7 @@ fn user_weight_lifts_near_ties_but_is_capped() {
     let lifted = |count: u32| {
         convert(
             &SearchInput::new(
-                &dictionaries,
+                &[dictionary],
                 &NoLanguageModel,
                 Personal::NONE,
                 |t| if t == "卧" { count } else { 0 },
@@ -603,7 +603,7 @@ fn decoder_limit_matrix_benchmark() {
                 beam_width,
             };
             let input = SearchInput::new(
-                &[&dictionary],
+                &dictionaries,
                 &NoLanguageModel,
                 Personal::NONE,
                 |_| 0,
