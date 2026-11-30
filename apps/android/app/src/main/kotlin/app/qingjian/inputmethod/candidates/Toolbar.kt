@@ -79,6 +79,8 @@ class Toolbar(
     }
 
     /** 中间那排滑过去的距离（像素）。 */
+    var aiMode = false
+
     var offset = 0f
         private set
 
