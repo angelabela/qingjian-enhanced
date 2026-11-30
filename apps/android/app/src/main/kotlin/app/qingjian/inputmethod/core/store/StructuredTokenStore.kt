@@ -3,7 +3,7 @@ package app.qingjian.inputmethod.core.store
 import android.content.Context
 
 /**
- * 本机混合编码词条。只存储用户明确输入并以空格/分隔符结束的字母数字符号串；
+ * 本机结构化词条。只存储用户明确输入并以空格/分隔符结束的混合字母数字符号串或 IPv4 地址；
  * 不接云端、不参与私密输入，也不写入统计数据。
  */
 object StructuredTokenStore {
