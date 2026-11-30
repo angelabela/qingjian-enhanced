@@ -18,6 +18,7 @@ import android.text.TextUtils
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.panel.base.PanelIcons
 import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
+import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.settings.ToolbarTool
 import app.qingjian.inputmethod.theme.Palette
@@ -89,6 +90,12 @@ class Toolbar(
 
     /** 中间那排滑过去的距离（像素）。 */
     var aiMode = false
+    private var activePanel: PanelKind? = null
+
+    fun setActivePanel(kind: PanelKind?) {
+        if (activePanel == kind) return
+        activePanel = kind
+    }
 
     var offset = 0f
         private set
@@ -330,8 +337,7 @@ class Toolbar(
         val cy = barHeight / 2
         val iconColors = animatedColors(SystemClock.uptimeMillis())
             ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
-        // 左侧 APP 图标也使用同一键帽底色对比色，不能保留启动器图标原本的固定彩色。
-        logo?.setTint(iconColors.firstOrNull() ?: adaptiveIconColor(palette.surface))
+        // 左侧 APP 标识保留资源自身的原始颜色，不参与工具栏图标自适应染色。
         // 改为轻柔的呼吸悬浮：缩放与上下浮动错相循环，不再旋转图标，也不加辉光。
         val logoSize = (30 * density).toInt()
         val logoCentre = (logoSlot / 2).toFloat()
@@ -358,7 +364,11 @@ class Toolbar(
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
         tools.forEachIndexed { i, tool ->
             val cx = logoSlot + slot * (i + 0.5f) - offset
-            val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
+            val aiToolActive =
+                (tool == ToolbarTool.AI_CHAT && activePanel == PanelKind.AI_CHAT) ||
+                    (tool == ToolbarTool.AI_EXPRESSION && activePanel == PanelKind.AI_EXPRESSION)
+            val iconColor = if (aiToolActive) palette.brand
+                else iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
             if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
             else {
                 stroke.shader = null
