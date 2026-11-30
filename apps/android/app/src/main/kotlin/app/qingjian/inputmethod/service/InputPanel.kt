@@ -62,6 +62,7 @@ import app.qingjian.inputmethod.panel.editor.FloatingEditor
 import app.qingjian.inputmethod.settings.BottomAction
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.theme.Palette
+import app.qingjian.inputmethod.translate.TranslateBar
 import androidx.core.content.ContextCompat
 
 /** 各动态背景的代表性亮度，用于候选文字和全局背景衬层的自适应对比度。 */
@@ -1276,6 +1277,21 @@ class InputPanel(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
             )
+            if (it is TranslateBar) {
+                // 翻译条从工具栏上方轻微展开，越过终点后柔和回落；不改变输入焦点和触摸区域。
+                it.alpha = 0f
+                it.scaleY = 0.94f
+                it.translationY = -6f * context.resources.displayMetrics.density
+                it.pivotY = 0f
+                it.animate().cancel()
+                it.animate()
+                    .alpha(1f)
+                    .scaleY(1f)
+                    .translationY(0f)
+                    .setDuration(360L)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(0.55f))
+                    .start()
+            }
         }
     }
 
