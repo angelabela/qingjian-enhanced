@@ -59,15 +59,33 @@ internal class NotoEmojiAnimations(
 
     fun pauseAll() {
         previewText = null
+        typing = false
         paused = true
         handler.removeCallbacks(resumeAfterTyping)
         drawables.snapshot().values.forEach { it.pauseAnimation() }
     }
 
+    /** View re-attachment is an explicit resume boundary; do not retain a cancelled typing debounce. */
     fun resumeAll() {
         previewText = null
+        handler.removeCallbacks(resumeAfterTyping)
+        typing = false
         paused = false
-        if (!typing) drawables.snapshot().values.forEach { it.resumeAnimation() }
+        drawables.snapshot().values.forEach {
+            it.resumeAnimation()
+            callback.invalidateDrawable(it)
+        }
+    }
+
+    /** End a long-press preview without cancelling the 300ms typing debounce or lifecycle pause. */
+    fun finishLongPressPreview() {
+        previewText = null
+        if (!paused && !typing) {
+            drawables.snapshot().values.forEach {
+                it.resumeAnimation()
+                callback.invalidateDrawable(it)
+            }
+        }
     }
 
     /** Long-press preview is an explicit user request; do not let the typing debounce suppress it. */
