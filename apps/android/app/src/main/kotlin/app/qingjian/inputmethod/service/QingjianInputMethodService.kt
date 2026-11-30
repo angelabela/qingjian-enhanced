@@ -1704,6 +1704,8 @@ class QingjianInputMethodService :
         ToolbarTool.SCAN -> openBarcodeScanner()
     }
 
+    override fun onToolbarKeyboard() = closePanel()
+
     override fun openFunctions() = openPanel(PanelKind.FUNCTIONS)
 
     private fun openBarcodeScanner() {
