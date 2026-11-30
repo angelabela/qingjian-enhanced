@@ -115,6 +115,7 @@ class KeyboardView(
     private val backgroundColor = keyEffectPrefs.getInt("keyboard_key_background_color", 0).takeIf { it != 0 }
         ?: backgroundColors[keyEffectPrefs.getInt("keyboard_key_background_index", 0).coerceIn(0, backgroundColors.lastIndex)]
     private var activeKeyBackgroundColor = backgroundColor
+    private var activeKeyBackgroundAlpha = keyBackgroundAlpha.coerceIn(0f, 1f)
     private val painter = KeyPainter(
         palette, metrics, settings.keyFontSize / 20f, settings.keySkin, settings.keyboardFontWeight,
         keyBackgroundAlpha, keyBackgroundFrosted, settings.keyboardTextPreset,
@@ -629,9 +630,13 @@ class KeyboardView(
     }
 
     fun setKeySurface(alpha: Float, frosted: Boolean) {
+        activeKeyBackgroundAlpha = alpha.coerceIn(0f, 1f)
         painter.setKeySurface(alpha, frosted)
         invalidate()
     }
+
+    /** 每个实际键帽的矩形快照，供键盘退场动画逐键绘制独立碎片。 */
+    fun keyBoundsSnapshot(): List<RectF> = slots.map { RectF(it.bounds) }
 
     /** 与候选栏同步切换主题实底/动态背景透明模式。 */
     fun setTransparentBackground(enabled: Boolean, backgroundColor: Int) {
@@ -650,13 +655,19 @@ class KeyboardView(
 
     /** 返回键帽实际底色（半透明自定义色与主题键面合成后），供顶部图标做对比度自适应。 */
     fun toolbarIconBackgroundColor(): Int {
-        val color = activeKeyBackgroundColor
-        val alpha = android.graphics.Color.alpha(color) / 255f
-        if (alpha <= 0f) return palette.surface
+        // KeyPainter 在无自定义底色时使用当前键帽皮肤的 base；
+        // 自定义色覆盖 base，并按键面透明度与键盘底板混合。
+        val base = when {
+            activeKeyBackgroundColor != 0 -> activeKeyBackgroundColor
+            settings.keySkin == Settings.KeySkin.ORIGINAL -> palette.surface
+            else -> settings.keySkin.base
+        }
+        val alpha = activeKeyBackgroundAlpha
+        val under = palette.board
         return android.graphics.Color.rgb(
-            (android.graphics.Color.red(color) * alpha + android.graphics.Color.red(palette.surface) * (1f - alpha)).toInt(),
-            (android.graphics.Color.green(color) * alpha + android.graphics.Color.green(palette.surface) * (1f - alpha)).toInt(),
-            (android.graphics.Color.blue(color) * alpha + android.graphics.Color.blue(palette.surface) * (1f - alpha)).toInt(),
+            (android.graphics.Color.red(base) * alpha + android.graphics.Color.red(under) * (1f - alpha)).toInt(),
+            (android.graphics.Color.green(base) * alpha + android.graphics.Color.green(under) * (1f - alpha)).toInt(),
+            (android.graphics.Color.blue(base) * alpha + android.graphics.Color.blue(under) * (1f - alpha)).toInt(),
         )
     }
 
