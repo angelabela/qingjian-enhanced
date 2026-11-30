@@ -479,8 +479,8 @@ class CandidateBarView(
                     else -> 0f
                 }
                 val movingFurtherOut =
-                    (toolbar.offset < 0f && dx > 0f) ||
-                    (toolbar.offset > max && dx < 0f)
+                    (toolbar.offset < 0f && dx < 0f) ||
+                    (toolbar.offset > max && dx > 0f)
                 val resistance = if (over > 0f && movingFurtherOut) {
                     1f / (1f + over / limit).pow(2)
                 } else {
@@ -682,18 +682,22 @@ class CandidateBarView(
     }
 
     override fun computeScroll() {
-        if (scroller.computeScrollOffset()) {
+        val more = scroller.computeScrollOffset()
+        if (more) {
             if (toolbarShown) {
-                val max = toolbar.maxOffset(width)
                 val limit = (height * 0.42f).coerceAtLeast(1f)
                 toolbar.scrollToElastic(scroller.currX.toFloat(), width, limit)
-                if (scroller.isFinished && (toolbar.offset < 0f || toolbar.offset > max)) {
-                    scroller.springBack(toolbar.offset.toInt(), 0, 0, max.toInt(), 0, 0)
-                }
             } else {
                 scrollTo(scroller.currX, 0)
             }
             postInvalidateOnAnimation()
+        } else if (toolbarShown) {
+            val max = toolbar.maxOffset(width).toInt()
+            if ((toolbar.offset < 0f || toolbar.offset > max) &&
+                scroller.springBack(toolbar.offset.toInt(), 0, 0, max, 0, 0)
+            ) {
+                postInvalidateOnAnimation()
+            }
         }
     }
 
