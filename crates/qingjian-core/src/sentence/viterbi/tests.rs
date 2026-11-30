@@ -550,20 +550,49 @@ fn alternatives_reach_the_head_of_the_sentence_not_just_its_tail() {
 
 
 /// 手动运行的搜索规模矩阵基准：
-/// cargo test -p qingjian-core decoder_limit_matrix_benchmark -- --ignored --nocapture
-/// 注意：SAMPLE 是合成小词库，只比较搜索规模和耗时，不代表真实语料准确率。
+/// cargo test -p qingjian-core decoder_limit_matrix_benchmark --release -- --ignored --nocapture
+/// 使用合成的高同音密度词库，比较候选上限/beam 的搜索规模与耗时；不代表真实语料准确率。
 #[test]
 #[ignore = "手动调参基准；需要在同一设备/构建模式下比较各组"]
 fn decoder_limit_matrix_benchmark() {
     use std::hint::black_box;
     use std::time::Instant;
 
-    let dictionary = Dictionary::parse(SAMPLE).unwrap();
-    let patterns = complete(&["wo", "xiang", "qu", "chi", "fan"]);
+    // 每个音节生成 24 个不同字，确保 6/12/15 的候选上限确实会影响搜索规模。
+    let syllables = ["wo", "xiang", "qu", "chi", "fan"];
+    let mut source = String::new();
+    let mut codepoint = 0x4E00u32;
+    for (position, syllable) in syllables.iter().enumerate() {
+        for rank in 0..24u32 {
+            let character = char::from_u32(codepoint).expect("valid CJK codepoint");
+            codepoint += 1;
+            let frequency = 1_000_000u32.saturating_sub(rank * 10_000 + position as u32 * 100);
+            source.push_str(&format!("{character}\\t{syllable}\\t{frequency}\\n"));
+        }
+    }
+    // 补充跨音节词，制造不同分词路径，而不只测单字组合。
+    for (word, reading, frequency) in [
+        ("我想", "wo xiang", 900_000),
+        ("想去", "xiang qu", 800_000),
+        ("去吃", "qu chi", 700_000),
+        ("吃饭", "chi fan", 600_000),
+        ("我想去", "wo xiang qu", 500_000),
+        ("想去吃", "xiang qu chi", 400_000),
+        ("去吃饭", "qu chi fan", 300_000),
+    ] {
+        source.push_str(&format!("{word}\\t{reading}\\t{frequency}\\n"));
+    }
+    let dictionary = Dictionary::parse(&source).unwrap();
+    let patterns = complete(&syllables);
     let span_limits = [6, 12, 15];
     let beam_widths = [8, 16, 32];
 
-    // 先预热字典查询与分配路径，随后每组使用独立缓存，避免组间缓存污染。
+    println!(
+        "decoder benchmark: synthetic_entries={}, positions={}, mode=release",
+        source.lines().count(),
+        syllables.len()
+    );
+
     for span_candidates in span_limits {
         for beam_width in beam_widths {
             let limits = SearchLimits {
@@ -579,29 +608,42 @@ fn decoder_limit_matrix_benchmark() {
                 |_, _| 0.0,
             )
             .with_limits(limits);
-            let mut cache = SpanCache::default();
-            let _ = convert_paths(&input, &patterns, false, 16, &mut cache);
 
-            let iterations = 500;
-            let started = Instant::now();
-            let mut path_count = 0usize;
-            for _ in 0..iterations {
-                let paths = convert_paths(
-                    &input,
-                    &patterns,
-                    false,
-                    16,
-                    &mut cache,
-                );
-                path_count += paths.len();
+            // Cold-cache：每轮新建缓存，包含词格查询与 Viterbi 搜索成本。
+            let cold_iterations = 200;
+            let cold_started = Instant::now();
+            let mut cold_paths = 0usize;
+            for _ in 0..cold_iterations {
+                let mut cache = SpanCache::default();
+                let paths = convert_paths(&input, &patterns, false, 16, &mut cache);
+                cold_paths += paths.len();
                 black_box(&paths);
             }
-            let elapsed = started.elapsed();
-            let average_us = elapsed.as_secs_f64() * 1_000_000.0
-                / iterations as f64;
+            let cold_elapsed = cold_started.elapsed();
+            let cold_average_us = cold_elapsed.as_secs_f64() * 1_000_000.0
+                / cold_iterations as f64;
+
+            // Warm-cache：预热后复用同一缓存，单独观察缓存命中后的解码成本。
+            let mut cache = SpanCache::default();
+            let _ = convert_paths(&input, &patterns, false, 16, &mut cache);
+            let warm_iterations = 500;
+            let warm_started = Instant::now();
+            let mut warm_paths = 0usize;
+            for _ in 0..warm_iterations {
+                let paths = convert_paths(&input, &patterns, false, 16, &mut cache);
+                warm_paths += paths.len();
+                black_box(&paths);
+            }
+            let warm_elapsed = warm_started.elapsed();
+            let warm_average_us = warm_elapsed.as_secs_f64() * 1_000_000.0
+                / warm_iterations as f64;
+
             println!(
-                "span={span_candidates:>2} abbreviated=20 beam={beam_width:>2}                  avg={average_us:>8.2}us paths/run={:.2} cache_entries={}",
-                path_count as f64 / iterations as f64,
+                "span={span_candidates:>2} abbreviated=20 beam={beam_width:>2} \\
+                 cold={cold_average_us:>9.2}us warm={warm_average_us:>9.2}us \\
+                 cold_paths/run={:.2} warm_paths/run={:.2} cache_entries={}",
+                cold_paths as f64 / cold_iterations as f64,
+                warm_paths as f64 / warm_iterations as f64,
                 cache.len(),
             );
         }
