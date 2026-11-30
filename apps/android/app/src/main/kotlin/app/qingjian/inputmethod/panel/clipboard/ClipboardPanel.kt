@@ -839,7 +839,7 @@ class ClipboardPanel(
         }
         // 常用语遮罩向上下接缝各延伸 6dp，避免渐隐在列表矩形边缘被硬裁切；剪贴板边界保持原样。
         val listClipBounds = if (showingPhrases) {
-            RectF(list.left, list.top - ink.dp(6f), list.right, list.bottom + ink.dp(6f))
+            RectF(list.left, list.top - ink.dp(14f), list.right, list.bottom + ink.dp(8f))
         } else {
             RectF(list)
         }
@@ -872,14 +872,18 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = if (showingPhrases) listClipBounds else list
-        val fadeHeight = minOf(ink.dp(58f), fadeBounds.height() * 0.22f).coerceAtLeast(1f)
+        val fadeHeight = if (showingPhrases) {
+            minOf(ink.dp(82f), fadeBounds.height() * 0.30f).coerceAtLeast(1f)
+        } else {
+            minOf(ink.dp(58f), fadeBounds.height() * 0.22f).coerceAtLeast(1f)
+        }
         itemFadeMaskPaint.maskFilter = null
         if (showingPhrases) {
-            // 遮罩覆盖列表边界与上下分隔缝：透明端落在相邻面板区域内，不在卡片边缘突然截断。
+            // 常用语上沿加长渐隐：透明端延伸到标题栏下方，第一张卡片从极低 alpha 连续显现。
             itemFadeMaskPaint.shader = LinearGradient(
                 0f, fadeBounds.top, 0f, fadeBounds.top + fadeHeight,
-                intArrayOf(Color.TRANSPARENT, 0x66FFFFFF, Color.WHITE),
-                floatArrayOf(0f, 0.35f, 1f),
+                intArrayOf(Color.TRANSPARENT, 0x22FFFFFF, 0x88FFFFFF, Color.WHITE),
+                floatArrayOf(0f, 0.58f, 0.84f, 1f),
                 Shader.TileMode.CLAMP,
             )
             canvas.drawRect(fadeBounds.left, fadeBounds.top, fadeBounds.right, fadeBounds.top + fadeHeight, itemFadeMaskPaint)
