@@ -49,7 +49,7 @@ fn user_weight_lifts_near_ties_but_is_capped() {
     let lifted = |count: u32| {
         convert(
             &SearchInput::new(
-                &[dictionary],
+                &[&dictionary],
                 &NoLanguageModel,
                 Personal::NONE,
                 |t| if t == "卧" { count } else { 0 },
