@@ -825,6 +825,7 @@ class CandidateBarView(
             toolbar.drawNotice(canvas, width, notice!!.first)
             canvas.restoreToCount(noticeLayer)
             if (noticeFadeStartedAt != 0L && progress < 1f) postInvalidateOnAnimation()
+            Unit
         }
         strip.isEmpty -> {
             adaptiveToolbarBackgroundSampler?.invoke()?.let(toolbar::setAdaptiveColors)
