@@ -114,6 +114,7 @@ class KeyboardView(
         ?: borderColors[keyEffectPrefs.getInt("keyboard_key_border_index", 0).coerceIn(0, borderColors.lastIndex)]
     private val backgroundColor = keyEffectPrefs.getInt("keyboard_key_background_color", 0).takeIf { it != 0 }
         ?: backgroundColors[keyEffectPrefs.getInt("keyboard_key_background_index", 0).coerceIn(0, backgroundColors.lastIndex)]
+    private var activeKeyBackgroundColor = backgroundColor
     private val painter = KeyPainter(
         palette, metrics, settings.keyFontSize / 20f, settings.keySkin, settings.keyboardFontWeight,
         keyBackgroundAlpha, keyBackgroundFrosted, settings.keyboardTextPreset,
@@ -647,12 +648,25 @@ class KeyboardView(
         invalidate()
     }
 
+    /** 返回键帽实际底色（半透明自定义色与主题键面合成后），供顶部图标做对比度自适应。 */
+    fun toolbarIconBackgroundColor(): Int {
+        val color = activeKeyBackgroundColor
+        val alpha = android.graphics.Color.alpha(color) / 255f
+        if (alpha <= 0f) return palette.surface
+        return android.graphics.Color.rgb(
+            (android.graphics.Color.red(color) * alpha + android.graphics.Color.red(palette.surface) * (1f - alpha)).toInt(),
+            (android.graphics.Color.green(color) * alpha + android.graphics.Color.green(palette.surface) * (1f - alpha)).toInt(),
+            (android.graphics.Color.blue(color) * alpha + android.graphics.Color.blue(palette.surface) * (1f - alpha)).toInt(),
+        )
+    }
+
     /** 设置面板广播变更后立即读取颜色/开关并更新同一个 Painter，不需要重建输入法面板。 */
     fun refreshKeyEffects() {
         val border = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
             ?: borderColors[keyEffectPrefs.getInt("keyboard_key_border_index", 0).coerceIn(0, borderColors.lastIndex)]
         val background = keyEffectPrefs.getInt("keyboard_key_background_color", 0).takeIf { it != 0 }
             ?: backgroundColors[keyEffectPrefs.getInt("keyboard_key_background_index", 0).coerceIn(0, backgroundColors.lastIndex)]
+        activeKeyBackgroundColor = background
         painter.setCustomKeyColors(border, background)
         painter.setKeyStyleEffects(
             edgeGlow = keyEffectPrefs.getBoolean("keyboard_key_edge_glow", false),
