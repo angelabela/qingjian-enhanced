@@ -317,8 +317,8 @@ class Composer(private val engine: Engine, private val host: Host) {
         } else {
             emptyList()
         }
-        structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else 0
-        candidates = structuredCompletions.map { Candidate(text = it, senses = emptyList()) } + base
+        structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else base.size
+        candidates = base + structuredCompletions.map { Candidate(text = it, senses = emptyList(), structured = true) }
         host.showComposition(preedit, candidates, animateCandidates)
     }
 
@@ -699,11 +699,11 @@ class Composer(private val engine: Engine, private val host: Host) {
             refreshCompletions()
             return
         }
-        val structuredCount = structuredCompletions.size
         structuredTokenBuffer.clear()
         structuredCompletions = emptyList()
         structuredCompletionStart = Int.MAX_VALUE
-        val nativeIndex = index - structuredCount
+        // 结构化补全追加在 Rust 候选之后，原生候选下标保持不变。
+        val nativeIndex = index
         val localIndex = nativeIndex - localCompletionStart
         val local = localCompletions.getOrNull(localIndex)
         if (local != null) {
@@ -826,8 +826,8 @@ class Composer(private val engine: Engine, private val host: Host) {
         } else {
             emptyList()
         }
-        structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else 0
-        val merged = structuredCompletions.map { Candidate(text = it, senses = emptyList()) } + base
+        structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else base.size
+        val merged = base + structuredCompletions.map { Candidate(text = it, senses = emptyList(), structured = true) }
         candidates = merged
         completing = merged.isNotEmpty()
         host.showComposition("", merged)
