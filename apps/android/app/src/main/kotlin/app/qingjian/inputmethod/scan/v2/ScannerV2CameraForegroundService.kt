@@ -684,10 +684,16 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     }
 
     private fun closeRecognitionClientsNow() {
-        barcodeScanner?.close()
+        // Detach both references first, then close independently. A failure in
+        // one ML Kit client must never prevent releasing the other client.
+        val barcode = barcodeScanner
+        val text = textRecognizer
         barcodeScanner = null
-        textRecognizer?.close()
         textRecognizer = null
+        runCatching { barcode?.close() }
+            .onFailure { android.util.Log.w(TAG, "Unable to close V2 barcode recognizer", it) }
+        runCatching { text?.close() }
+            .onFailure { android.util.Log.w(TAG, "Unable to close V2 text recognizer", it) }
     }
 
     private fun showResultCard(content: ScannerV2ClassifiedContent) {
