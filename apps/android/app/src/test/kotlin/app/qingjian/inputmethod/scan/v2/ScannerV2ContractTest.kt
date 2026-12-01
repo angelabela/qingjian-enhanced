@@ -21,7 +21,9 @@ class ScannerV2ContractTest {
     @Test fun openRequestsPermissionBeforeStartingCamera() {
         val state = ScannerV2Reducer.reduce(ScannerV2UiState(), ScannerV2Event.Open)
         assertEquals(ScannerV2Phase.PERMISSION_REQUIRED, state.phase)
-        assertEquals(ScannerV2UiState(), ScannerV2Reducer.reduce(state, ScannerV2Event.CameraReady))
+        val afterLateCameraReady = ScannerV2Reducer.reduce(state, ScannerV2Event.CameraReady)
+        assertEquals(ScannerV2Phase.PERMISSION_REQUIRED, afterLateCameraReady.phase)
+        assertEquals(state, afterLateCameraReady)
     }
 
     @Test fun permissionGrantStartsAndCameraReadyShowsPreview() {
