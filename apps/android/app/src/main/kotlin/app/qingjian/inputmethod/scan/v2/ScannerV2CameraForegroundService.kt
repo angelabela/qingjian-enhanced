@@ -387,7 +387,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 .addOnCompleteListener(mainExecutor) { finishRecognitionTask() }
                         }
                     }
-                } catch (error: RuntimeException) {
+                } catch (error: Exception) {
+                    // Keep an unexpected frame-processing exception from escaping the
+                    // single-thread analyzer executor. ImageProxy is still closed below.
                     releaseRecognitionSlot()
                     android.util.Log.w(TAG, "V2 ROI analysis frame rejected", error)
                 } finally {
