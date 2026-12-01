@@ -834,7 +834,7 @@ class ClipboardPanel(
         }
         // 仅常用语页让列表向表头下方延伸 1dp，消除滑动到顶端时露出的背景细缝。
         // 剪贴板页的搜索栏与列表起点完全不变。
-        val listTop = if (showingPhrases) headerHeight - ink.dp(1f) else searchTop + ink.dp(SEARCH_BAR_DP)
+        val listTop = if (showingPhrases) headerHeight - ink.dp(8f) else searchTop + ink.dp(SEARCH_BAR_DP)
         // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
         val listBottom = height - ink.dp(4f)
         list.set(0f, listTop, width.toFloat(), listBottom)
@@ -883,9 +883,9 @@ class ClipboardPanel(
         }
         val fadeBounds = listClipBounds
         val fadeHeight = if (showingPhrases) {
-            minOf(ink.dp(82f), fadeBounds.height() * 0.30f).coerceAtLeast(1f)
+            minOf(ink.dp(112f), fadeBounds.height() * 0.42f).coerceAtLeast(1f)
         } else {
-            minOf(ink.dp(58f), fadeBounds.height() * 0.22f).coerceAtLeast(1f)
+            minOf(ink.dp(88f), fadeBounds.height() * 0.34f).coerceAtLeast(1f)
         }
         itemFadeMaskPaint.maskFilter = null
         // 两个面板共用连续 DST_IN 遮罩。底部渐隐延伸到列表外 8dp，
@@ -898,8 +898,8 @@ class ClipboardPanel(
             0f, topFadeStart, 0f, topFadeEnd,
             // 顶边保留少量可见 alpha，避免列表起始处形成一条完全透明的空缝；
             // 随后快速过渡到完整不透明，滚动与静止状态都保持连续渐隐。
-            intArrayOf(0x40FFFFFF, 0xA8FFFFFF.toInt(), Color.WHITE),
-            floatArrayOf(0f, 0.22f, 0.68f),
+            intArrayOf(Color.TRANSPARENT, 0x30FFFFFF, 0xB8FFFFFF.toInt(), Color.WHITE),
+            floatArrayOf(0f, 0.34f, 0.78f, 1f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, itemFadeMaskPaint)
