@@ -456,7 +456,14 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                             if (!epochs.isCurrent(epoch) || stopping) return
                                             // Invalidate now; republish only after the layout pass completes.
                                             previewGeometry = null
-                                            view.post { publishPreviewGeometry() }
+                                            view.post {
+                                                // A layout callback may already have queued this work
+                                                // when stop/restart replaces the PreviewView. Publish only
+                                                // for the same still-active camera activation and view.
+                                                if (epochs.isCurrent(epoch) && !stopping && previewView === view) {
+                                                    publishPreviewGeometry()
+                                                }
+                                            }
                                         }
                                     }
                                     previewTransformLayoutListener = transformListener
