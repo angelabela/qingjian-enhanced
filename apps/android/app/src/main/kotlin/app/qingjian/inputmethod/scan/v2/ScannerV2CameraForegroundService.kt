@@ -327,10 +327,21 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 .addOnCompleteListener(mainExecutor) { finishRecognitionTask() }
                         }
                         ScannerV2Mode.OCR -> {
+                            // Stop invalidates the session before detaching recognizers.
+                            // Check the epoch under the same lock used by teardown so a
+                            // late analyzer frame cannot create an OCR client after cleanup.
                             val recognizer = synchronized(scannerCloseLock) {
-                                textRecognizer ?: TextRecognition.getClient(
-                                    ChineseTextRecognizerOptions.Builder().build(),
-                                ).also { textRecognizer = it }
+                                if (!epochs.isCurrent(epoch) || stopping) {
+                                    null
+                                } else {
+                                    textRecognizer ?: TextRecognition.getClient(
+                                        ChineseTextRecognizerOptions.Builder().build(),
+                                    ).also { textRecognizer = it }
+                                }
+                            }
+                            if (recognizer == null) {
+                                releaseRecognitionSlot()
+                                return@setAnalyzer
                             }
                             recognizer.process(input)
                                 .addOnSuccessListener(mainExecutor) { result ->
