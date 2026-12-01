@@ -15,6 +15,8 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.provider.Settings
 import android.graphics.drawable.GradientDrawable
@@ -87,6 +89,35 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private val epochs = ScannerV2SessionEpoch()
     private lateinit var lifecycleCoordinator: ScannerV2CameraLifecycleCoordinator
     private var sessionEpoch: Long? = null
+    private val accessMonitorHandler = Handler(Looper.getMainLooper())
+    private var accessMonitorEpoch: Long? = null
+    private val accessMonitor = object : Runnable {
+        override fun run() {
+            val epoch = accessMonitorEpoch ?: return
+            if (stopping || !epochs.isCurrent(epoch)) return
+            val accessGranted = ScannerV2SessionAccessPolicy.shouldContinue(
+                cameraPermissionGranted = checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+                overlayPermissionGranted = Settings.canDrawOverlays(this@ScannerV2CameraForegroundService),
+            )
+            if (!accessGranted) {
+                android.util.Log.w(TAG, "V2 camera session access was revoked; stopping session")
+                failSession(epoch)
+                return
+            }
+            accessMonitorHandler.postDelayed(this, ACCESS_CHECK_INTERVAL_MS)
+        }
+    }
+
+    private fun startAccessMonitor(epoch: Long) {
+        accessMonitorEpoch = epoch
+        accessMonitorHandler.removeCallbacks(accessMonitor)
+        accessMonitorHandler.postDelayed(accessMonitor, ACCESS_CHECK_INTERVAL_MS)
+    }
+
+    private fun stopAccessMonitor() {
+        accessMonitorEpoch = null
+        accessMonitorHandler.removeCallbacks(accessMonitor)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -164,6 +195,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             return
         }
         sessionEpoch = epoch
+        startAccessMonitor(epoch)
         try {
             attachPreviewWindow()
             barcodeScanner = BarcodeScanning.getClient(
@@ -867,6 +899,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private fun stopCameraSession() {
         if (stopping) return
         stopping = true
+        stopAccessMonitor()
         showingResult = false
         previewGeometry = null
         latestRoi = null
