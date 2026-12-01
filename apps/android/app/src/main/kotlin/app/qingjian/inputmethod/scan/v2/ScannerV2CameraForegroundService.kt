@@ -55,6 +55,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var barcodeScanner: BarcodeScanner? = null
     private val recognitionInFlight = AtomicBoolean(false)
     private val barcodeResultGate = ScannerV2BarcodeResultGate()
+    private val scannerCloseLock = Any()
+    private var closeScannerWhenIdle = false
     @Volatile private var previewOutputTransform: OutputTransform? = null
     @Volatile private var previewAperture: RectF? = null
     @Volatile private var latestRoi: Rect? = null
@@ -81,9 +83,14 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     cameraBound = false
                 }
                 override fun closeRecognitionClients() {
-                    barcodeScanner?.close()
-                    barcodeScanner = null
-                    recognitionInFlight.set(false)
+                    synchronized(scannerCloseLock) {
+                        if (recognitionInFlight.get()) {
+                            closeScannerWhenIdle = true
+                        } else {
+                            barcodeScanner?.close()
+                            barcodeScanner = null
+                        }
+                    }
                     barcodeResultGate.reset()
                 }
                 override fun shutdownAnalyzerExecutor() {
@@ -210,7 +217,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         .addOnSuccessListener(mainExecutor) { results ->
                             if (!epochs.isCurrent(epoch) || stopping) return@addOnSuccessListener
                             val value = results.firstNotNullOfOrNull { code ->
-                                (code.rawValue ?: code.displayValue)?.trim()?.takeIf(String::isNotEmpty)
+                                (code.rawValue ?: code.displayValue)?.trim()?.takeIf { it.isNotEmpty() }
                             }
                             val stable = barcodeResultGate.accept(
                                 value, android.os.SystemClock.elapsedRealtime(),
@@ -230,7 +237,14 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             }
                         }
                         .addOnCompleteListener(mainExecutor) {
-                            recognitionInFlight.set(false)
+                            synchronized(scannerCloseLock) {
+                                recognitionInFlight.set(false)
+                                if (closeScannerWhenIdle) {
+                                    barcodeScanner?.close()
+                                    barcodeScanner = null
+                                    closeScannerWhenIdle = false
+                                }
+                            }
                         }
                 } catch (error: RuntimeException) {
                     recognitionInFlight.set(false)
