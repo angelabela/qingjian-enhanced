@@ -501,5 +501,7 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - The camera foreground service now handles display/configuration changes while its preview window is attached: it clamps the saved frame size and position to the refreshed display bounds, updates the existing overlay window, and persists the normalized geometry.
 - Preview-to-image transform and aperture caches are invalidated during the resize. The PreviewView is requested to lay out again; after layout, the aperture and streaming output transform are refreshed rather than allowing analysis to reuse the previous transform.
 - Drag and pinch callbacks now read current display metrics instead of retaining the metrics captured when the camera window was first created.
+- The analyzer now reads the aperture and CameraX `OutputTransform` from one immutable volatile snapshot. A layout/configuration change invalidates the whole snapshot first; it is republished only after the PreviewView/frame layout pass, so a frame cannot combine geometry from two different layouts.
+- A display/configuration change also clears the latest ROI and advances the result-gate generation. ML Kit callbacks submitted against the previous preview geometry are ignored instead of repopulating the new session's stability gate with a stale result.
 - The frame and entry views read scaled density dynamically so an updated font scale is used on subsequent drawing.
 - Automatic compilation/unit tests do not replace physical-device rotation, font-scale, and split-screen checks. No APK has been produced in this stage.
