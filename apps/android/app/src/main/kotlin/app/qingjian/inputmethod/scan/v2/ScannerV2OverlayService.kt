@@ -12,6 +12,8 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
@@ -39,6 +41,29 @@ class ScannerV2OverlayService : Service() {
     private var startX = 0
     private var startY = 0
     private var dragging = false
+    private val accessMonitorHandler = Handler(Looper.getMainLooper())
+    private val accessMonitor = object : Runnable {
+        override fun run() {
+            if (!Settings.canDrawOverlays(this@ScannerV2OverlayService)) {
+                android.util.Log.w(TAG, "V2 overlay permission was revoked; stopping preview service")
+                stopSelf()
+                return
+            }
+            if (overlay?.isAttachedToWindow != true) {
+                android.util.Log.w(TAG, "V2 entry overlay is no longer attached; stopping preview service")
+                stopSelf()
+                return
+            }
+            accessMonitorHandler.postDelayed(this, ACCESS_CHECK_INTERVAL_MS)
+        }
+    }
+    private fun startAccessMonitor() {
+        accessMonitorHandler.removeCallbacks(accessMonitor)
+        accessMonitorHandler.postDelayed(accessMonitor, ACCESS_CHECK_INTERVAL_MS)
+    }
+    private fun stopAccessMonitor() {
+        accessMonitorHandler.removeCallbacks(accessMonitor)
+    }
     private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
     private val density get() = currentDisplayMetrics().density
 
@@ -112,6 +137,7 @@ class ScannerV2OverlayService : Service() {
                     stopSelf()
                 }
             }
+            if (overlay?.isAttachedToWindow == true) startAccessMonitor()
         } catch (error: Exception) {
             android.util.Log.e(TAG, "Unable to initialize V2 camera-free overlay", error)
             releaseOverlayResources()
@@ -311,6 +337,7 @@ class ScannerV2OverlayService : Service() {
     }
 
     private fun releaseOverlayResources() {
+        stopAccessMonitor()
         val manager = if (this::windowManager.isInitialized) windowManager else null
         val frame = frameOverlay
         frameOverlay = null
@@ -427,6 +454,7 @@ class ScannerV2OverlayService : Service() {
         private const val TAG = "QingjianScannerV2"
         private const val CHANNEL_ID = "scanner_v2_preview"
         private const val NOTIFICATION_ID = 2417
+        private const val ACCESS_CHECK_INTERVAL_MS = 1_000L
         private const val PREFS = "scanner_v2_overlay"
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
