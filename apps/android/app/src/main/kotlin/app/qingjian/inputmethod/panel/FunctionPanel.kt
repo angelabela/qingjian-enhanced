@@ -811,14 +811,20 @@ class FunctionPanel(
     private fun syncTextEffectsEnabled(): Boolean =
         Settings.preferences(context).getBoolean("text_effect_sync_targets", false)
 
+    /**
+     * 文字效果是原位预览设置：直接写入偏好，不调用通用 setChoice/setIntChoice。
+     * 后两者会设置 reopenPanel 标记，导致宿主后续重建输入视图时重新装载整个面板。
+     */
     private fun setTextInt(key: String, value: Int) {
-        actions.setIntChoice(key, value)
-        if (syncTextEffectsEnabled()) pairedTextKey(key)?.let { actions.setIntChoice(it, value) }
+        val edit = Settings.preferences(context).edit().putInt(key, value)
+        if (syncTextEffectsEnabled()) pairedTextKey(key)?.let { edit.putInt(it, value) }
+        edit.apply()
     }
 
     private fun setTextChoice(key: String, value: String) {
-        actions.setChoice(key, value)
-        if (syncTextEffectsEnabled()) pairedTextKey(key)?.let { actions.setChoice(it, value) }
+        val edit = Settings.preferences(context).edit().putString(key, value)
+        if (syncTextEffectsEnabled()) pairedTextKey(key)?.let { edit.putString(it, value) }
+        edit.apply()
     }
 
     private fun drawTextEffectSettings(canvas: Canvas) {
@@ -1438,9 +1444,13 @@ class FunctionPanel(
                             when (key) {
                                 Settings.KEY_CANDIDATE_TEXT_COLOR, Settings.KEY_KEYBOARD_TEXT_COLOR,
                                 Settings.KEY_CANDIDATE_FONT_SIZE, Settings.KEY_KEY_FONT_SIZE ->
-                                    actions.setIntChoice(paired, Settings.preferences(context).getInt(key, 20))
-                                else -> actions.setChoice(paired, Settings.preferences(context).getString(key, null)
-                                    ?: if (key.contains("PRESET")) Settings.TextEffectPreset.STANDARD.name else Settings.FontWeight.NORMAL.name)
+                                    Settings.preferences(context).edit()
+                                        .putInt(paired, Settings.preferences(context).getInt(key, 20)).apply()
+                                else -> Settings.preferences(context).edit().putString(
+                                    paired,
+                                    Settings.preferences(context).getString(key, null)
+                                        ?: if (key.contains("PRESET")) Settings.TextEffectPreset.STANDARD.name else Settings.FontWeight.NORMAL.name,
+                                ).apply()
                             }
                         }
                     }
