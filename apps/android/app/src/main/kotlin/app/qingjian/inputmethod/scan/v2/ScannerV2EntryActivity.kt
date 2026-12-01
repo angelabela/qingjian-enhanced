@@ -191,15 +191,27 @@ class ScannerV2EntryActivity : Activity() {
     }
 
     private fun startPreview() {
+        if (!activityResumed || isFinishing) {
+            Toast.makeText(this, "请回到青简扫码页面后再启动悬浮预览", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!Settings.canDrawOverlays(this)) {
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             @Suppress("DEPRECATION")
             startActivityForResult(intent, REQUEST_OVERLAY)
             return
         }
-        val intent = Intent(this, ScannerV2OverlayService::class.java)
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
-        Toast.makeText(this, "V2 悬浮预览已启动（无相机）", Toast.LENGTH_SHORT).show()
+        try {
+            val intent = Intent(this, ScannerV2OverlayService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+            Toast.makeText(this, "V2 悬浮预览已启动（无相机）", Toast.LENGTH_SHORT).show()
+        } catch (error: SecurityException) {
+            android.util.Log.e("QingjianScannerV2", "Camera-free overlay service start denied", error)
+            Toast.makeText(this, "系统未允许启动悬浮预览服务，请确认权限后重试", Toast.LENGTH_LONG).show()
+        } catch (error: IllegalStateException) {
+            android.util.Log.e("QingjianScannerV2", "Camera-free overlay service start not allowed", error)
+            Toast.makeText(this, "当前系统状态不允许启动悬浮预览，请保持青简页面在前台后重试", Toast.LENGTH_LONG).show()
+        }
     }
 
     @Deprecated("Legacy permission result callback for API 26+ overlay settings")
