@@ -22,8 +22,8 @@ import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.abs
 
 /**
- * Stage 1 only: an isolated, camera-free V2 overlay prototype.
- * It deliberately does not touch ScanOverlayService or request CAMERA permission.
+ * Isolated, camera-free V2 overlay prototype. It deliberately does not touch
+ * ScanOverlayService or start a camera pipeline.
  */
 class ScannerV2OverlayService : Service() {
     private lateinit var windowManager: WindowManager
@@ -172,7 +172,7 @@ class ScannerV2OverlayService : Service() {
                 val metrics = resources.displayMetrics
                 frameParams.x = (frameParams.x + dx).coerceIn(0, (metrics.widthPixels - frameParams.width).coerceAtLeast(0))
                 frameParams.y = (frameParams.y + dy).coerceIn(0, (metrics.heightPixels - frameParams.height).coerceAtLeast(0))
-                runCatching { windowManager.updateViewLayout(frameOverlay, frameParams) }
+                frameOverlay?.let { frame -> runCatching { windowManager.updateViewLayout(frame, frameParams) } }
             },
             onResize = { scale ->
                 val metrics = resources.displayMetrics
