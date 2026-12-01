@@ -724,11 +724,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             .putString(KEY_RECOGNITION_MODE, mode.name)
             .apply()
         resetResultGates()
-        resultCard?.let { card ->
-            (previewWindow as? FrameLayout)?.removeView(card)
-        }
-        resultCard = null
-        showingResult = false
+        clearResultCard(resetGates = false)
         updateRecognitionModeToolbar()
     }
 
@@ -805,6 +801,22 @@ class ScannerV2CameraForegroundService : LifecycleService() {
      * emitted gate so the same still-visible content can be recognized again.
      * Called from inside resultGateEpoch.runIfCurrent().
      */
+    /**
+     * Clear service state before touching Window/View hierarchy. removeView can fail
+     * during window teardown; that must not leave scanning permanently paused or
+     * let a stale card reference be reused by a later result.
+     */
+    private fun clearResultCard(resetGates: Boolean) {
+        val card = resultCard
+        resultCard = null
+        showingResult = false
+        val root = previewWindow as? FrameLayout
+        runCatching {
+            if (card != null && card.parent === root) root?.removeView(card)
+        }.onFailure { android.util.Log.w(TAG, "Unable to detach V2 result card", it) }
+        if (resetGates) resetResultGates()
+    }
+
     private fun presentStableResult(content: ScannerV2ClassifiedContent) {
         if (showingResult) return
         val shown = runCatching { showResultCard(content) }
@@ -819,7 +831,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
 
     private fun showResultCard(content: ScannerV2ClassifiedContent): Boolean {
         val root = previewWindow as? FrameLayout ?: return false
-        resultCard?.let { root.removeView(it) }
+        // Detach any previous card through the same failure-isolated path.
+        clearResultCard(resetGates = false)
         val density = root.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
         val card = LinearLayout(root.context).apply {
@@ -963,10 +976,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             minimumHeight = dp(42)
             setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener {
-                resultCard?.let(root::removeView)
-                resultCard = null
-                showingResult = false
-                resetResultGates()
+                clearResultCard(resetGates = true)
             }
         }
         actions.addView(continueButton, LinearLayout.LayoutParams(
