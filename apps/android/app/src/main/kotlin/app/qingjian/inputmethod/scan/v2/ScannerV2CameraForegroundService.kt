@@ -49,7 +49,6 @@ import androidx.lifecycle.LifecycleService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * V2-only camera foreground service. It owns a real CameraX preview and a
@@ -71,8 +70,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var textRecognizer: TextRecognizer? = null
     @Volatile private var recognitionMode = ScannerV2Mode.BARCODE
     private val recognitionInFlight = AtomicBoolean(false)
-    private val resultGateGeneration = AtomicLong(0L)
-    private val resultGateLock = Any()
+    private val resultGateEpoch = ScannerV2ResultGateEpoch()
     private val barcodeResultGate = ScannerV2BarcodeResultGate()
     private val ocrResultGate = ScannerV2OcrResultGate()
     private val scannerCloseLock = Any()
@@ -244,7 +242,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         releaseRecognitionSlot()
                         return@setAnalyzer
                     }
-                    val gateGeneration = resultGateGeneration.get()
+                    val gateGeneration = resultGateEpoch.snapshot()
                     when (frameMode) {
                         ScannerV2Mode.BARCODE -> {
                             val recognizer = barcodeScanner
@@ -260,9 +258,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     val value = results.firstNotNullOfOrNull { code ->
                                         (code.rawValue ?: code.displayValue)?.trim()?.takeIf { it.isNotEmpty() }
                                     }
-                                    val stable = synchronized(resultGateLock) {
-                                        if (resultGateGeneration.get() != gateGeneration) null
-                                        else barcodeResultGate.accept(
+                                    val stable = resultGateEpoch.runIfCurrent(gateGeneration) {
+                                        barcodeResultGate.accept(
                                             value, android.os.SystemClock.elapsedRealtime(),
                                         )
                                     }
@@ -292,9 +289,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
                                         return@addOnSuccessListener
                                     }
-                                    val stable = synchronized(resultGateLock) {
-                                        if (resultGateGeneration.get() != gateGeneration) null
-                                        else ocrResultGate.accept(
+                                    val stable = resultGateEpoch.runIfCurrent(gateGeneration) {
+                                        ocrResultGate.accept(
                                             result.text, android.os.SystemClock.elapsedRealtime(),
                                         )
                                     }
@@ -591,17 +587,14 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     }
 
     private fun resetResultGates() {
-        synchronized(resultGateLock) {
-            resultGateGeneration.incrementAndGet()
+        resultGateEpoch.invalidate {
             barcodeResultGate.reset()
             ocrResultGate.reset()
         }
     }
 
     private fun resetResultGatesIfCurrent(expectedGeneration: Long) {
-        synchronized(resultGateLock) {
-            if (resultGateGeneration.get() != expectedGeneration) return
-            resultGateGeneration.incrementAndGet()
+        resultGateEpoch.invalidateIfCurrent(expectedGeneration) {
             barcodeResultGate.reset()
             ocrResultGate.reset()
         }
