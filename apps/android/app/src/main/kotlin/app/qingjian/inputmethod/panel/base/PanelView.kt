@@ -611,6 +611,7 @@ abstract class PanelView(
         tabs: Tabs?,
         rightIcon: PanelIcons.Icon? = null,
         leftIcon: PanelIcons.Icon = PanelIcons.Icon.BACK,
+        immersive: Boolean = false,
     ) {
         accessibilityRightLabel = rightIcon?.let { icon ->
             when (icon) {
@@ -629,7 +630,7 @@ abstract class PanelView(
         val inset = ink.dp(6f)
         headerCard.set(inset, inset, width - inset, headerHeight - ink.dp(4f))
         headerCard.offset(0f, ink.density)
-        if (!animatedBackgroundEnabled) {
+        if (!immersive && !animatedBackgroundEnabled) {
             ink.round(canvas, headerCard, 14f, palette.keyShadow)
             headerCard.offset(0f, -ink.density)
             ink.round(canvas, headerCard, 14f, palette.surface)
