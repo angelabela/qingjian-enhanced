@@ -25,7 +25,7 @@ internal class ScannerV2FrameView(
     private val previewOverlay: Boolean = false,
 ) : View(context) {
     private val density = resources.displayMetrics.density
-    private val textScale = resources.displayMetrics.scaledDensity
+    private val textScale get() = resources.displayMetrics.scaledDensity
     private val palette = runCatching { Palette.of(context) }.getOrNull()
     private val accent = palette?.brand ?: 0xFF62D6A8.toInt()
     private val label = palette?.text ?: 0xFFF5F5F5.toInt()
