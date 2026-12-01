@@ -582,3 +582,11 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Added the pure Kotlin `ScannerV2DeferredCleanupQueue` helper and JVM tests covering drain/clear behavior, multiple stopped sessions, and a subsequent batch after draining.
 - APK-free workflow #91 (run ID 46670871531, commit 525bf704e8f8e0afea41b626fe9070c9f2a05121) passed Kotlin compilation, JVM unit tests, and the no-APK assertion. Superseded runs #87–#90 were cancelled; #91 is the authoritative successful run.
 - This remains automated lifecycle coverage; rapid stop/restart behavior, CameraX device contention, and ML Kit task completion under real device load still require physical-device validation. No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.15 — Pending PreviewView bind-listener teardown
+
+- The PreviewView layout listener used to wait for a non-null ViewPort is now retained as a per-session reference. If the session becomes stale/stopping, or a valid ViewPort is obtained, the listener removes itself and clears the field only when the field still points to that exact listener instance.
+- Session teardown explicitly removes any still-pending bind listener from the old PreviewView before dropping the view references. This prevents a never-laid-out old PreviewView from retaining the listener closure and its Preview/ImageAnalysis/provider references after stop or rapid restart.
+- APK-free workflow #92 (run ID 46672070070, commit d5bbc5794f86e3eca6648404cb373a5d371cfa98) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion.
+- This is compile/JVM validation only. No CameraX OEM-device behavior or physical-device stop/restart test is claimed; no APK was assembled and V1 remains untouched.
