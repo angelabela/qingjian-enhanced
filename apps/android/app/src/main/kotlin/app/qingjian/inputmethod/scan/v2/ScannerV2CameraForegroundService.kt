@@ -82,7 +82,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private val barcodeResultGate = ScannerV2BarcodeResultGate()
     private val ocrResultGate = ScannerV2OcrResultGate()
     private val scannerCloseLock = Any()
-    private var closeRecognizersWhenIdle = false
+    private data class RecognitionClients(val barcode: BarcodeScanner?, val text: TextRecognizer?)
+    // Old ML Kit tasks may outlive a scan activation. Keep their clients detached
+    // from the fields used by a subsequently started activation.
+    private var pendingRecognitionClients: RecognitionClients? = null
     private var barcodeModeButton: Button? = null
     private var ocrModeButton: Button? = null
     private data class PreviewGeometrySnapshot(val aperture: RectF, val outputTransform: OutputTransform)
@@ -142,10 +145,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 }
                 override fun closeRecognitionClients() {
                     synchronized(scannerCloseLock) {
+                        val clients = detachRecognitionClients()
                         if (recognitionInFlight.get()) {
-                            closeRecognizersWhenIdle = true
+                            // Defer only these detached instances; a rapid restart may
+                            // already have installed a different pair in the live fields.
+                            pendingRecognitionClients = clients
                         } else {
-                            closeRecognitionClientsNow()
+                            closeRecognitionClientsNow(clients)
                         }
                     }
                     resetResultGates()
@@ -723,23 +729,28 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private fun finishRecognitionTask() {
         synchronized(scannerCloseLock) {
             recognitionInFlight.set(false)
-            if (closeRecognizersWhenIdle) {
-                closeRecognitionClientsNow()
-                closeRecognizersWhenIdle = false
-            }
+            // Close only the clients detached by the session that requested
+            // teardown. Never read the live fields here: they may belong to a
+            // newer session after a stop/restart race.
+            val pending = pendingRecognitionClients
+            pendingRecognitionClients = null
+            if (pending != null) closeRecognitionClientsNow(pending)
         }
     }
 
-    private fun closeRecognitionClientsNow() {
-        // Detach both references first, then close independently. A failure in
-        // one ML Kit client must never prevent releasing the other client.
-        val barcode = barcodeScanner
-        val text = textRecognizer
+    private fun detachRecognitionClients(): RecognitionClients {
+        val clients = RecognitionClients(barcodeScanner, textRecognizer)
         barcodeScanner = null
         textRecognizer = null
-        runCatching { barcode?.close() }
+        return clients
+    }
+
+    private fun closeRecognitionClientsNow(clients: RecognitionClients) {
+        // Close independently. A failure in one ML Kit client must never prevent
+        // releasing the other client from the same activation.
+        runCatching { clients.barcode?.close() }
             .onFailure { android.util.Log.w(TAG, "Unable to close V2 barcode recognizer", it) }
-        runCatching { text?.close() }
+        runCatching { clients.text?.close() }
             .onFailure { android.util.Log.w(TAG, "Unable to close V2 text recognizer", it) }
     }
 
