@@ -162,8 +162,8 @@ class ScannerV2OverlayService : Service() {
         val view = overlay ?: return
         val oldRight = params.x + params.width
         val metrics = windowContext.resources.displayMetrics
-        params.width = dp(if (expanded) 276 else 64).coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
-        params.height = dp(64).coerceAtMost(metrics.heightPixels.coerceAtLeast(1))
+        params.width = if (expanded) expandedEntryWidth(metrics.widthPixels) else dp(64).coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
+        params.height = entryHeight(metrics.heightPixels)
         if (expanded) params.x = (oldRight - params.width).coerceAtLeast(0)
         params.x = params.x.coerceIn(0, (windowContext.resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
         params.y = params.y.coerceIn(0, (windowContext.resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0))
@@ -257,8 +257,11 @@ class ScannerV2OverlayService : Service() {
         super.onConfigurationChanged(newConfig)
         if (!this::windowContext.isInitialized || !this::params.isInitialized) return
         val metrics = windowContext.resources.displayMetrics
-        params.width = params.width.coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
-        params.height = params.height.coerceAtMost(metrics.heightPixels.coerceAtLeast(1))
+        val previousRight = params.x + params.width
+        params.width = if (expanded) expandedEntryWidth(metrics.widthPixels)
+            else dp(64).coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
+        params.height = entryHeight(metrics.heightPixels)
+        if (expanded) params.x = (previousRight - params.width).coerceAtLeast(0)
         params.x = params.x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
         params.y = params.y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
         overlay?.let { view -> if (view.isAttachedToWindow) runCatching { windowManager.updateViewLayout(view, params) } }
@@ -268,6 +271,22 @@ class ScannerV2OverlayService : Service() {
             .putInt(KEY_FRAME_X, frameParams.x).putInt(KEY_FRAME_Y, frameParams.y)
             .putInt(KEY_FRAME_W, frameParams.width).putInt(KEY_FRAME_H, frameParams.height)
             .apply()
+    }
+
+    private fun expandedEntryWidth(availableWidth: Int): Int {
+        val fontScale = windowContext.resources.configuration.fontScale.coerceIn(1f, 2f)
+        val widthDp = 276f + 84f * (fontScale - 1f)
+        return (widthDp * density).toInt().coerceAtMost(availableWidth.coerceAtLeast(1))
+    }
+
+    private fun entryHeight(availableHeight: Int): Int {
+        val fontScale = windowContext.resources.configuration.fontScale
+        val heightDp = when {
+            fontScale >= 1.6f -> 76
+            fontScale >= 1.25f -> 70
+            else -> 64
+        }
+        return dp(heightDp).coerceAtMost(availableHeight.coerceAtLeast(1))
     }
 
     private fun dp(value: Int) = (value * density).toInt()
@@ -303,6 +322,7 @@ class ScannerV2OverlayService : Service() {
         private val textColor = palette?.text ?: 0xFFF5F5F5.toInt()
         private val muted = palette?.faint ?: 0xFFADB4C0.toInt()
         private val density = resources.displayMetrics.density
+        private val textScale = resources.displayMetrics.scaledDensity
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         var expanded = false
             set(value) { field = value; invalidate() }
@@ -332,13 +352,23 @@ class ScannerV2OverlayService : Service() {
             paint.style = Paint.Style.FILL
             if (expanded) {
                 paint.color = textColor
-                paint.textSize = 13f*d
+                paint.textSize = 13f*textScale
                 paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-                canvas.drawText("新版浮窗扫码", 61f*d, cy-2f*d, paint)
+                val textLeft = 61f*d
+                val textRight = width - 34f*d
+                val title = android.text.TextUtils.ellipsize(
+                    "新版浮窗扫码", paint, (textRight - textLeft).coerceAtLeast(0f),
+                    android.text.TextUtils.TruncateAt.END,
+                ).toString()
+                canvas.drawText(title, textLeft, cy-2f*textScale, paint)
                 paint.color = muted
-                paint.textSize = 10f*d
+                paint.textSize = 10f*textScale
                 paint.typeface = android.graphics.Typeface.DEFAULT
-                canvas.drawText("交互预览 · 相机尚未启动", 61f*d, cy+15f*d, paint)
+                val subtitle = android.text.TextUtils.ellipsize(
+                    "交互预览 · 相机尚未启动", paint, (textRight - textLeft).coerceAtLeast(0f),
+                    android.text.TextUtils.TruncateAt.END,
+                ).toString()
+                canvas.drawText(subtitle, textLeft, cy+15f*textScale, paint)
                 paint.color = muted
                 canvas.drawCircle(width-20f*d, cy-2f*d, 2f*d, paint)
                 canvas.drawCircle(width-14f*d, cy-2f*d, 2f*d, paint)
