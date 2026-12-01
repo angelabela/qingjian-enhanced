@@ -2427,8 +2427,8 @@ class QingjianInputMethodService :
         }
         if (panel?.cancelAiGeneration() == true) return
         if (cancelQuickAiGeneration()) return
+        panel?.bar?.requestBackspaceCandidateFade()
         composer.onBackspaceDown()
-        if (shownPreedit.isEmpty()) panel?.bar?.fadeCandidatesForBackspace()
     }
 
     override fun onClearAll() {
