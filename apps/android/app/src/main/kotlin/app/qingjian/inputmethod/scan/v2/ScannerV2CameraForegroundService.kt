@@ -449,10 +449,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                         }
                                     }
                                 } else {
-                                    // A current activation that cannot enter BOUND must not leave
-                                    // an idle foreground service or its access monitor behind.
-                                    stopCameraSession()
-                                    stopSelf()
+                                    // A failed/stale bind callback must never tear down a newer
+                                    // activation. Only the still-current activation may stop itself.
+                                    if (epochs.isCurrent(epoch)) failSession(epoch)
                                 }
                             } catch (error: Exception) {
                                 // CameraX can report camera contention/unavailability through
