@@ -374,6 +374,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 return
                             }
                             previewGeometry = null
+                            // PreviewView can report a null ViewPort during an early layout pass.
+                            // Keep this listener attached so a later layout can retry the CameraX bind.
                             val viewport = view.viewPort ?: return
                             view.removeOnLayoutChangeListener(this)
                             try {
@@ -415,7 +417,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                         }
                                     }
                                 } else {
+                                    // A current activation that cannot enter BOUND must not leave
+                                    // an idle foreground service or its access monitor behind.
                                     stopCameraSession()
+                                    stopSelf()
                                 }
                             } catch (error: Exception) {
                                 // CameraX can report camera contention/unavailability through
