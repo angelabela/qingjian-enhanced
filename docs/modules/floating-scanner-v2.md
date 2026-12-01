@@ -2,7 +2,7 @@
 
 > Status: In progress  
 > Project standard: QDES 1.0  
-> Compatibility baseline: Android API 21+; verify current target SDK and device behavior before implementation.
+> Compatibility baseline: Android minSdk 26 / targetSdk 36 from the current app module; verify API 26+ behavior and current target-device behavior before implementation.
 
 ## Non-negotiable constraints
 
