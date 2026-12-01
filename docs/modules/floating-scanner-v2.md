@@ -661,3 +661,19 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Recognition-slot acquisition now uses the same resource lock as completion and deferred recognizer cleanup, and also checks the session epoch/stopping state within that critical section. This makes acquisition, release, and detached-client draining mutually ordered.
 - APK-free workflow #115 (run ID 46682387045, code SHA d605b89aa926ab1f8892a0be8feb4736958e2382) is the authoritative compile/test validation for this change; verify its final result before marking this stage CI-verified.
 - No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.25 — Serialize recognition-slot acquisition with completion
+
+- A further concurrency review found that analyzer threads acquired the global recognition slot with an atomic compare-and-set outside the resource lock, while ML Kit completion released the slot under that lock. An old task's completion could therefore race a new session's acquisition and clear the new task's occupied state.
+- Recognition-slot acquisition now uses the same resource lock as completion and deferred recognizer cleanup, and also checks the session epoch/stopping state within that critical section. This makes acquisition, release, and detached-client draining mutually ordered.
+- APK-free workflow #115 (run ID 46682387045, code SHA d605b89aa926ab1f8892a0be8feb4736958e2382) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion.
+- No APK was assembled and V1 remains untouched.
+
+### Stage 4.26 — Cover stale bind failures and stop/restart serialization
+
+- Added JVM race regression coverage proving that a bind failure callback from an ended activation cannot stop the next activation.
+- Added a controlled cleanup interleaving test: while the previous activation is in STOPPING and resource release is blocked, a new activation must be rejected; after cleanup completes, a new activation can begin normally.
+- These tests exercise the lifecycle coordinator's epoch matching and the rule that the phase remains STOPPING until all ordered cleanup steps finish.
+- APK-free workflow #117 (run ID 46683251227, code SHA 3febc035ca379a8cd8b0ff7fdf0c30340b78bbc3) is validating the new tests; verify its final result before treating Stage 4.26 as CI-verified.
+- These are JVM lifecycle tests, not physical-device CameraX stress tests. No APK was assembled and V1 remains untouched.
