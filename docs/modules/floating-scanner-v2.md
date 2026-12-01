@@ -248,3 +248,17 @@ The overall project is not accepted until V2 meets the agreed feature scope, V1 
 - 同一时间不允许启动两个活动会话。
 
 本阶段只增加会话代际协议与测试，没有接入 CameraX、没有申请相机权限、没有启动相机、没有修改 V1，也没有生成 APK。后续实现 CameraX adapter 时，必须将 epoch 检查落实到 provider listener、analyzer、recognition completion 和主线程 UI 回调，并保证每个 ImageProxy 在所有路径恰好释放一次。
+
+
+### Stage 3.3（CameraX 生命周期协调层）— 源码已提交，等待 CI
+
+新增纯 Kotlin `ScannerV2CameraLifecycleCoordinator`，将未来 CameraX adapter 的生命周期顺序独立出来：
+- 仅允许 IDLE → STARTING → BOUND → STOPPING → IDLE 的单会话流程。
+- CameraProvider/绑定完成回调必须携带当前 session epoch；迟到的旧会话回调会被拒绝。
+- 用户停止与相机绑定失败共用确定性清理顺序：先停止 analyzer，再 unbind camera use cases，再关闭识别客户端，最后关闭 analyzer executor。
+- 各清理步骤独立保护；某一步异常不会阻止后续资源释放。
+- 绑定失败只允许终止它自己仍处于 STARTING 的会话；epoch 校验与进入 STOPPING 在同一临界区完成，避免迟到失败回调误停新会话。
+
+新增 5 项 JVM 测试覆盖绑定有效性、清理顺序、旧会话迟到回调、绑定失败和清理异常。
+
+本阶段仅实现平台无关的生命周期协议，没有创建 CameraX provider/use case，没有申请 CAMERA 运行时权限，没有启动相机或生成 APK；V1 未修改。下一阶段再设计 Activity 前台授权流程和 Android 14+/target 36 camera foreground-service 启动约束，不能从当前 specialUse camera-free 服务直接切换为 camera FGS。
