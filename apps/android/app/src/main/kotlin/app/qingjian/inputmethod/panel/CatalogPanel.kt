@@ -84,10 +84,13 @@ class CatalogPanel(
     private val emojiAnimationsDelegate = lazy { NotoEmojiAnimations(context, this) }
     private val emojiAnimations by emojiAnimationsDelegate
 
+    // Emoji 分类条使用可见的独立绘制路径；保留 Tabs 的命中/无障碍布局和同一滚动状态。
+    private val emojiCategoryScroll = scrollable(true) { x, y -> bottomTabsContain(x, y) }
+
     private val categories = if (leftColumn) {
         Tabs(ink, scrollable(false) { x, y -> categoryColumn.contains(x, y) }, Tabs.Style.COLUMN)
     } else {
-        Tabs(ink, scrollable(true) { x, y -> bottomTabsContain(x, y) }, Tabs.Style.PILL)
+        Tabs(ink, emojiCategoryScroll, Tabs.Style.PILL)
     }.apply {
         labels = sections().map { it.name }
         selected = (if (symbols) symbolSection else emojiSection).coerceIn(0, (labels.size - 1).coerceAtLeast(0))
@@ -305,6 +308,45 @@ class CatalogPanel(
         ink.text(canvas, "返回", 16f, palette.text, back.centerX(), back.centerY())
     }
 
+    /**
+     * Emoji 分类标签显式绘制在底部栏，避免无标题工作区的 Tabs 在面板高度/动画切换时被裁掉。
+     * 标签宽度与 Tabs.arrange 一致，触摸命中仍由 categories.indexAt 负责。
+     */
+    private fun drawEmojiCategoryLabels(canvas: Canvas, keyLeft: Float) {
+        val labels = categories.labels
+        val textSize = 15f
+        val boundsLeft = bottom.left
+        val boundsRight = keyLeft
+        val availableWidth = (boundsRight - boundsLeft).coerceAtLeast(1f)
+        val padding = ink.dp(14f)
+        val widths = labels.map { ink.measure(it, textSize, bold = true) + padding * 2f }
+        emojiCategoryScroll.max = (widths.sum() + ink.dp(12f) - availableWidth).coerceAtLeast(0f)
+        var x = boundsLeft + ink.dp(6f) - emojiCategoryScroll.offset
+        labels.forEachIndexed { index, label ->
+            val itemWidth = widths.getOrElse(index) { ink.measure(label, textSize, bold = true) + padding * 2f }
+            val itemLeft = x
+            val itemRight = x + itemWidth
+            if (itemRight >= boundsLeft && itemLeft <= boundsRight) {
+                val centerX = (itemLeft + itemRight) / 2f
+                val centerY = bottom.centerY()
+                val selected = index == categories.selected
+                if (selected) {
+                    val pill = RectF(
+                        itemLeft + ink.dp(3f), centerY - ink.dp(16f),
+                        itemRight - ink.dp(3f), centerY + ink.dp(16f),
+                    )
+                    ink.round(canvas, pill, 9f, palette.accent)
+                }
+                ink.text(
+                    canvas, label, textSize,
+                    if (selected) palette.text else palette.gloss,
+                    centerX, centerY, bold = selected,
+                )
+            }
+            x += itemWidth
+        }
+    }
+
     private fun drawBottom(canvas: Canvas) {
         if (leftColumn) return drawLeftColumn(canvas)
         // 底部分类栏不再遮住视频/流光背景。
@@ -312,7 +354,7 @@ class CatalogPanel(
         canvas.drawRect(bottom, ink.fill)
         val keyLeft = bottom.right - ink.dp(BOTTOM_KEY_DP)
         categories.setBounds(bottom.left, bottom.top, keyLeft, bottom.bottom)
-        categories.draw(canvas)
+        if (emojiWorkspace) drawEmojiCategoryLabels(canvas, keyLeft) else categories.draw(canvas)
         ink.line(canvas, keyLeft, bottom.top + ink.dp(12f), keyLeft, bottom.bottom - ink.dp(12f), palette.faint)
         val cx = (keyLeft + bottom.right) / 2
         if (symbols) {
