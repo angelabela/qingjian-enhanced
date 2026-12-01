@@ -1039,9 +1039,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
 
             val attachedWindow = previewWindow
             previewWindow = null
+            val activeWindowManager = windowManager
+            windowManager = null
+            val activePreviewContext = previewWindowContext
+            previewWindowContext = null
             runCatching {
                 if (attachedWindow?.isAttachedToWindow == true) {
-                    windowManager?.removeView(attachedWindow)
+                    activeWindowManager?.removeView(attachedWindow)
                 }
             }.onFailure { android.util.Log.w(TAG, "Unable to remove V2 camera overlay window", it) }
 
@@ -1062,7 +1066,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             resultCard = null
             barcodeModeButton = null
             ocrModeButton = null
-            previewWindowContext = null
+            // Drop the display-specific context only after the WindowManager removal attempt.
+            @Suppress("UNUSED_VARIABLE")
+            val releasedPreviewContext = activePreviewContext
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 .onFailure { android.util.Log.w(TAG, "Unable to remove V2 camera foreground notification", it) }
         } finally {
