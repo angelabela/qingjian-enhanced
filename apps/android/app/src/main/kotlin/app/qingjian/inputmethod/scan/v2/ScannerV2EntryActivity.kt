@@ -34,7 +34,7 @@ class ScannerV2EntryActivity : Activity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "本阶段只验证悬浮入口、拖动边界和展开/收起动画。不会启动相机，不会读取屏幕内容，也不会修改旧版扫码设置。"
+            text = "当前预览包含可移动悬浮入口、智能取景框、双指缩放和形状切换。不会启动相机，不会读取屏幕内容，也不会修改旧版扫码设置。"
             textSize = 14f
             setTextColor(colors.secondary)
             setPadding(0, dp(12), 0, dp(24))
