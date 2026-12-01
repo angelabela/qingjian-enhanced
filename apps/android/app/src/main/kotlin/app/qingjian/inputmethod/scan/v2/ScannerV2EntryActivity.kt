@@ -38,7 +38,7 @@ class ScannerV2EntryActivity : Activity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "V2 悬浮入口与取景框可独立使用。获得相机权限后，点击“开始真实预览”才会启动独立 CameraX 服务；当前只显示实时画面，不进行 OCR 或条码识别，也不修改旧版扫码设置。"
+            text = "V2 悬浮入口与取景框可独立使用。获得相机权限后，点击“开始真实相机预览”才会启动独立 CameraX 服务；可在预览中切换二维码/条码识别与中文文字 OCR，识别范围仅限取景框内。不会自动启动相机，也不修改旧版扫码设置。"
             textSize = 14f
             setTextColor(colors.secondary)
             setPadding(0, dp(12), 0, dp(24))
