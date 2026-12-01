@@ -5,6 +5,7 @@ on:
     branches: [feature/floating-scanner-v2]
     paths:
       - "apps/android/app/src/main/kotlin/app/qingjian/inputmethod/scan/v2/**"
+      - "apps/android/app/src/main/kotlin/app/qingjian/inputmethod/scan/ScannerV2EntryActivity.kt"
       - "apps/android/app/src/test/kotlin/app/qingjian/inputmethod/scan/v2/**"
       - "apps/android/app/build.gradle.kts"
       - ".github/workflows/scanner-v2-compile-tests.yml"
