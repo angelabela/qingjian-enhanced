@@ -86,6 +86,21 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LocalDailyAppender {
         LocalDailyWriter { state }
     }
 }
+
+/// Cloneable writer handle: tracing owns this wrapper while the same appender is
+/// retained in APPENDER for the settings-page clear action.
+#[cfg(target_os = "android")]
+#[derive(Clone)]
+struct SharedLocalDailyAppender(std::sync::Arc<LocalDailyAppender>);
+
+#[cfg(target_os = "android")]
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for SharedLocalDailyAppender {
+    type Writer = LocalDailyWriter<'a>;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.0.make_writer()
+    }
+}
 #[cfg(target_os = "android")]
 impl std::io::Write for LocalDailyWriter<'_> {
     fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> { std::io::Write::write(&mut self.state.file, buffer) }
@@ -133,7 +148,7 @@ pub fn init(log_dir: Option<&std::path::Path>) {
             Some(
                 tracing_subscriber::fmt::layer()
                     .with_ansi(false)
-                    .with_writer(appender)
+                    .with_writer(SharedLocalDailyAppender(appender))
                     .with_filter(filter),
             )
         });
