@@ -1072,12 +1072,15 @@ class ScanOverlayService : Service(), LifecycleOwner {
                         // 原生解码未命中时才调用 ML Kit 补充识别，保留额外格式兼容能力。
                         scanner.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
                             .addOnSuccessListener { codes ->
+                                // Task 可能在 Service 销毁后才完成；先检查生命周期，禁止销毁后的诊断/UI访问。
+                                if (shuttingDown || lifecycle.currentState == Lifecycle.State.DESTROYED) {
+                                    return@addOnSuccessListener
+                                }
                                 if (codes.isNotEmpty()) {
                                     val hits = barcodeResultFrameCount.incrementAndGet()
                                     scanDiag("ML Kit fallback returned ${codes.size} barcode candidates; hitFrames=$hits")
                                 }
-                                if (lifecycle.currentState == Lifecycle.State.DESTROYED ||
-                                    !::preview.isInitialized || !::scanArea.isInitialized) return@addOnSuccessListener
+                                if (!::preview.isInitialized || !::scanArea.isInitialized) return@addOnSuccessListener
                                 runCatching {
                                     if (android.os.SystemClock.elapsedRealtime() < cameraWarmupUntil) return@runCatching
                                     val transform = preview.outputTransform?.let { output ->
@@ -1101,6 +1104,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
                                 }.onFailure { android.util.Log.w(TAG, "Barcode result mapping failed", it) }
                             }
                             .addOnFailureListener { error ->
+                                if (shuttingDown || lifecycle.currentState == Lifecycle.State.DESTROYED) {
+                                    return@addOnFailureListener
+                                }
                                 scanDiag("ML Kit fallback frame analysis failed: ${error.javaClass.simpleName}: ${error.message}", warning = true)
                             }
                             .addOnCompleteListener {

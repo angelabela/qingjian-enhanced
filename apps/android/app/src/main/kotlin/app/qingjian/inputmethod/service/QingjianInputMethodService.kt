@@ -1160,11 +1160,16 @@ class QingjianInputMethodService :
         if (before.isBlank() && after.isBlank()) return
         val candidateTexts = candidates.map { it.text }
         if (candidateTexts.distinct().size != candidateTexts.size) return
+        // 上下文重排只处理当前候选前 12 项；尾部候选保持 Rust 原顺序。
+        // 避免把 60 项完整候选交给模型，降低请求体、输出截断和晚到重排的概率。
+        val rankableTexts = candidateTexts.take(12)
         val requestSequence = candidateRerankSequence
         val editorPackage = currentInputEditorInfo?.packageName
         val task = Runnable {
             val applyRanking: (List<String>?) -> Unit = { ranked ->
-                if (ranked != null && requestSequence == candidateRerankSequence &&
+                if (ranked != null && ranked.size == rankableTexts.size &&
+                    ranked.toSet() == rankableTexts.toSet() &&
+                    requestSequence == candidateRerankSequence &&
                     shownPreedit == preedit && shownCandidates.map { it.text } == candidateTexts &&
                     currentInputEditorInfo?.packageName == editorPackage
                 ) {
@@ -1172,11 +1177,14 @@ class QingjianInputMethodService :
                     val liveBefore = runCatching { liveInput?.getTextBeforeCursor(96, 0)?.toString().orEmpty() }.getOrDefault("")
                     val liveAfter = runCatching { liveInput?.getTextAfterCursor(48, 0)?.toString().orEmpty() }.getOrDefault("")
                     if (liveBefore == before && liveAfter == after) {
-                        val remaining = candidates.indices.toMutableList()
-                        val order = ranked.mapNotNull { value ->
-                            remaining.firstOrNull { candidateTexts[it] == value }?.also { remaining.remove(it) }
-                        } + remaining
-                        if (order.size == candidates.size && order != candidates.indices.toList()) {
+                        val remaining = rankableTexts.indices.toMutableList()
+                        val rankedPrefix = ranked.mapNotNull { value ->
+                            remaining.firstOrNull { rankableTexts[it] == value }?.also { remaining.remove(it) }
+                        }
+                        val order = rankedPrefix + candidates.indices.drop(rankableTexts.size)
+                        if (rankedPrefix.size == rankableTexts.size &&
+                            order.size == candidates.size && order != candidates.indices.toList()
+                        ) {
                             candidateIndexMap = order
                             shownCandidates = order.map(candidates::get)
                             renderShownComposition(preedit, shownCandidates, animateCandidates = false)
@@ -1185,9 +1193,11 @@ class QingjianInputMethodService :
                 }
             }
             // 本地模型优先；不可用或输出不合规时再回退原有云端重排。
-            LocalAiModelManager.rerankCandidates(this, before, after, preedit, candidateTexts) { localRanked ->
+            // 本地推理可能在用户继续输入后才返回；过期请求不再启动云端网络请求。
+            LocalAiModelManager.rerankCandidates(this, before, after, preedit, rankableTexts) { localRanked ->
+                if (requestSequence != candidateRerankSequence) return@rerankCandidates
                 if (localRanked != null) applyRanking(localRanked)
-                else candidateReranker.rerank(before, after, preedit, candidateTexts, applyRanking)
+                else candidateReranker.rerank(before, after, preedit, rankableTexts, applyRanking)
             }
         }
         candidateRerankRunnable = task
