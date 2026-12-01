@@ -480,7 +480,6 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             displayContext,
             onMove = { dx, dy ->
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
-                val currentMetrics = currentDisplayMetrics()
                 val currentSafe = currentDisplayBounds()
                 layout.x = currentSafe.clampX(layout.x + dx, layout.width)
                 layout.y = currentSafe.clampY(layout.y + dy, layout.height)
