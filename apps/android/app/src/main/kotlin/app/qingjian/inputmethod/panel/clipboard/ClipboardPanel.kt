@@ -785,7 +785,7 @@ class ClipboardPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
-        drawHeader(canvas, tabs, if (showingPhrases) Icon.PLUS else Icon.TRASH)
+        drawHeader(canvas, tabs, if (showingPhrases) Icon.PLUS else Icon.TRASH, immersive = true)
         val searchTop = headerHeight + ink.dp(SUMMARY_DP)
         if (!showingPhrases) {
             // 搜索框固定占面板宽度 30%，三个功能按钮均分剩余空间。
@@ -794,7 +794,7 @@ class ClipboardPanel(
             deleteBackwardRect.set(deleteBackwardBounds())
             pasteToggleRect.set(pasteToggleBounds())
             pasteNextCellRect.set(pasteNextCellBounds())
-            ink.round(canvas, searchRect, 10f, palette.surface)
+            ink.line(canvas, searchRect.left + ink.dp(8f), searchRect.bottom, searchRect.right - ink.dp(8f), searchRect.bottom, palette.faint)
             ink.icon(canvas, Icon.SEARCH, searchRect.left + ink.dp(14f), searchRect.centerY(), 15f, palette.gloss)
             val queryLabel = searchQuery.ifEmpty { if (searchEditing) "" else if (clearArmed) "确认清空" else "搜索" }
             ink.textStart(canvas, queryLabel, 11.5f,
@@ -820,11 +820,10 @@ class ClipboardPanel(
                 ink.text(canvas, resultLabel, 10.5f, palette.text,
                     counterRect.centerX(), counterRect.centerY() + ink.dp(1f))
             }
-            ink.round(canvas, deleteBackwardRect, 10f, palette.surface)
             ink.icon(canvas, Icon.BACKSPACE, deleteBackwardRect.centerX(), deleteBackwardRect.centerY(), 18f, palette.text)
-            ink.round(canvas, pasteToggleRect, 10f, if (pasteEnter) palette.brand else palette.surface)
+            if (pasteEnter) ink.round(canvas, pasteToggleRect, 18f, palette.brand)
             ink.icon(canvas, Icon.ENTER, pasteToggleRect.centerX(), pasteToggleRect.centerY(), 18f, if (pasteEnter) palette.onBrand else palette.text)
-            ink.round(canvas, pasteNextCellRect, 10f, if (pasteNextCell) palette.brand else palette.surface)
+            if (pasteNextCell) ink.round(canvas, pasteNextCellRect, 18f, palette.brand)
             ink.icon(canvas, Icon.NEXT_CELL, pasteNextCellRect.centerX(), pasteNextCellRect.centerY(), 18f, if (pasteNextCell) palette.onBrand else palette.text)
         } else {
             searchRect.setEmpty()
@@ -882,7 +881,12 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val fadeHeight = if (showingPhrases) {
+        val topFadeHeight = if (showingPhrases) {
+            minOf(ink.dp(68f), fadeBounds.height() * 0.25f).coerceAtLeast(1f)
+        } else {
+            minOf(ink.dp(54f), fadeBounds.height() * 0.21f).coerceAtLeast(1f)
+        }
+        val bottomFadeHeight = if (showingPhrases) {
             minOf(ink.dp(104f), fadeBounds.height() * 0.39f).coerceAtLeast(1f)
         } else {
             minOf(ink.dp(82f), fadeBounds.height() * 0.31f).coerceAtLeast(1f)
@@ -891,7 +895,7 @@ class ClipboardPanel(
         // 两个面板共用连续 DST_IN 遮罩。底部渐隐延伸到列表外 8dp，
         // 使卡片、阴影和文字一起淡出，而不是在渐隐层上沿留下透明缝。
         val topFadeStart = list.top
-        val topFadeEnd = list.top + fadeHeight
+        val topFadeEnd = list.top + topFadeHeight
         // 顶部渐隐始终启用：滚动偏移只改变卡片内容位置，不控制遮罩是否存在。
         // 透明起点紧贴列表边界，渐变范围完全位于列表裁剪区内，避免侵入表头/搜索栏。
         itemFadeMaskPaint.shader = LinearGradient(
@@ -904,12 +908,12 @@ class ClipboardPanel(
         )
         canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, itemFadeMaskPaint)
         itemFadeMaskPaint.shader = LinearGradient(
-            0f, fadeBounds.bottom - fadeHeight, 0f, fadeBounds.bottom,
+            0f, fadeBounds.bottom - bottomFadeHeight, 0f, fadeBounds.bottom,
             intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
             floatArrayOf(0f, 0.65f, 1f),
             Shader.TileMode.CLAMP,
         )
-        canvas.drawRect(fadeBounds.left, fadeBounds.bottom - fadeHeight, fadeBounds.right, fadeBounds.bottom, itemFadeMaskPaint)
+        canvas.drawRect(fadeBounds.left, fadeBounds.bottom - bottomFadeHeight, fadeBounds.right, fadeBounds.bottom, itemFadeMaskPaint)
         itemFadeMaskPaint.shader = null
         canvas.restoreToCount(listLayer)
         canvas.restore()
