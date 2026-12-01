@@ -77,4 +77,29 @@ class ScannerV2GeometryTest {
         assertEquals(ScannerV2IntRect(0, 0, 200, 100), mapped)
     }
 
+    @Test fun frameApertureMatchesExistingLandscapeAndSquareLayout() {
+        val landscape = ScannerV2Geometry.frameAperture(300f, 210f, 15f, 35f, 24f, false)
+        assertEquals(ScannerV2FloatRect(15f, 35f, 285f, 186f), landscape)
+        val square = ScannerV2Geometry.frameAperture(300f, 210f, 15f, 35f, 24f, true)
+        assertEquals(74.5f, square.left, 0.01f)
+        assertEquals(35f, square.top, 0.01f)
+        assertEquals(225.5f, square.right, 0.01f)
+        assertEquals(186f, square.bottom, 0.01f)
+    }
+
+    @Test fun rotationNinetyMapsDisplayedCropBackToSourcePixels() {
+        val mapped = ScannerV2Geometry.mapPreviewRectToImage(
+            ScannerV2FloatRect(0f, 0f, 100f, 200f), 100, 200, 200, 100,
+            ScannerV2PreviewScale.FIT_CENTER, rotationDegrees = 90,
+        )
+        assertEquals(ScannerV2IntRect(0, 0, 200, 100), mapped)
+    }
+
+    @Test fun mirroredPreviewMapsToOppositeSourceSide() {
+        val mapped = ScannerV2Geometry.mapPreviewRectToImage(
+            ScannerV2FloatRect(0f, 0f, 50f, 100f), 200, 100, 200, 100,
+            ScannerV2PreviewScale.FIT_CENTER, mirrorHorizontal = true,
+        )
+        assertEquals(ScannerV2IntRect(150, 0, 200, 100), mapped)
+    }
 }
