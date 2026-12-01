@@ -626,3 +626,10 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Found and corrected one remaining fixed-height exception: the Continue scanning button was still assigned a fixed 42dp layout height even after its text/padding had become scalable. It now uses wrap-content height with its 42dp minimum, matching the other result actions.
 - The overlay window remains NOT_FOCUSABLE by design so it does not steal normal input focus from the foreground app. The result card uses accessibility live-region announcement and focusable semantics, but physical TalkBack traversal/activation on TYPE_APPLICATION_OVERLAY must be verified on target Android/OEM builds; this code review does not claim device-level accessibility certification.
 - No APK was assembled and V1 remains untouched.
+
+### Stage 4.21 — Configuration-change remeasure and attached accessibility announcement
+
+- Audited the result-card lifecycle across display rotation/window-size changes. The card remains a child of the preview overlay root and is bottom-anchored; its custom ScrollView computes its body cap from the root's current height during measure. Explicitly request layout for both root and existing result card after the preview window bounds are updated, so the card is remeasured against the new height rather than retaining the previous orientation's measured dimensions.
+- Moved the generic accessibility announcement to a posted callback after the card has attached to the overlay window, and guard it by result-card identity plus `isAttachedToWindow`. This prevents a queued announcement from an old/replaced card after mode switch or teardown. The announcement never includes recognized payload text.
+- Removed the simultaneous live-region announcement to avoid duplicate speech. The overlay window intentionally remains non-focusable to preserve the foreground app's text input; real TalkBack traversal and speech behavior still require device verification.
+- No APK was assembled and V1 remains untouched.
