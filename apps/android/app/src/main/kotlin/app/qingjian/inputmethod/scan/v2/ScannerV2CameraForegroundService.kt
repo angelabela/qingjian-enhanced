@@ -417,7 +417,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 } else {
                                     stopCameraSession()
                                 }
-                            } catch (error: RuntimeException) {
+                            } catch (error: Exception) {
+                                // CameraX can report camera contention/unavailability through
+                                // checked exceptions as well as runtime binding failures. Both
+                                // must tear down this activation instead of leaving a live overlay.
                                 android.util.Log.e(TAG, "Unable to bind V2 CameraX use cases", error)
                                 failSession(epoch)
                             }
