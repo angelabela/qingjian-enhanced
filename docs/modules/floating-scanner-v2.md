@@ -771,3 +771,11 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - The two foreground services use distinct notification IDs and channel IDs, so their ongoing notifications do not overwrite one another.
 - APK-free workflow #128 (run ID 46689262740, code SHA 3c0bbcb93506c923518d7f0500d6aadd5308825c) is validating the permission-monitor change. Check its final Kotlin compile/JVM test and no-APK steps before marking this stage CI-verified.
 - Permission revocation and overlay removal still require physical-device/OEM validation. No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.37 — Roll back partially attached camera-free overlay views
+
+- Reviewed the camera-free entry and scan-frame attachment paths. Both paths call addView() and then start an entrance animation inside the same failure boundary; if attachment succeeded but animation startup threw, the old catch path cleared the stored View reference without removing the attached window.
+- Both failure paths now attempt removeView() while the local View reference is still available, then clear the service field. Removal failures are isolated and logged so the normal service teardown can continue.
+- Runtime code commit: 381bab8f8547be7e8123371c8b24b4841ce1ac65. APK-free workflow validation is pending; no APK was assembled and V1 remains untouched.
+- Failure injection and OEM WindowManager behavior still require physical-device validation.
