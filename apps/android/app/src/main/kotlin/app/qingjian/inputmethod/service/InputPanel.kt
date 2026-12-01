@@ -1227,7 +1227,7 @@ class InputPanel(
             ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
-        val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS
+        val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI
         bar.setAiMode(isAiWorkspace)
         bar.setActivePanel(kind)
         val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
