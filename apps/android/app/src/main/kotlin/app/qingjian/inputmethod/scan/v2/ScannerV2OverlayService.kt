@@ -133,6 +133,11 @@ class ScannerV2OverlayService : Service() {
                     view.animateEntrance()
                 } catch (error: RuntimeException) {
                     android.util.Log.e(TAG, "Unable to attach V2 overlay", error)
+                    // addView() may have succeeded before entrance animation failed.
+                    // Remove the actual View before dropping the only service reference.
+                    runCatching {
+                        if (view.isAttachedToWindow) windowManager.removeView(view)
+                    }.onFailure { android.util.Log.w(TAG, "Unable to roll back V2 entry overlay", it) }
                     overlay = null
                     stopSelf()
                 }
@@ -237,8 +242,12 @@ class ScannerV2OverlayService : Service() {
         runCatching {
             windowManager.addView(view, frameParams)
             view.animateEntrance()
-        }.onFailure {
-            android.util.Log.e(TAG, "Unable to attach V2 scan frame", it)
+        }.onFailure { error ->
+            android.util.Log.e(TAG, "Unable to attach V2 scan frame", error)
+            // Keep cleanup possible even if the failure happened after addView().
+            runCatching {
+                if (view.isAttachedToWindow) windowManager.removeView(view)
+            }.onFailure { android.util.Log.w(TAG, "Unable to roll back V2 scan frame", it) }
             frameOverlay = null
         }
     }
