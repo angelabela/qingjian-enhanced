@@ -738,3 +738,12 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - onDestroy() invokes the same best-effort stop path. Android may reclaim the process without delivering onDestroy(); app-level cleanup cannot be guaranteed in that case, and the OS is responsible for reclaiming process-owned resources. No claim of an application cleanup callback on process death is made.
 - No extra onTaskRemoved() stop hook was added: the camera preview is hosted by a foreground service and should not be implicitly coupled to the entry Activity/task lifetime. Process death and OEM-specific service behavior still require device validation.
 - This stage is a source/lifecycle audit only; no runtime code changed and no new CI run was triggered. No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.33 — Guard the camera-free preview launch and cover its Activity in CI
+
+- Reviewed the V2 entry Activity's camera-free floating-preview launch separately from the camera foreground-service launch.
+- The camera-free preview now refuses to start unless the entry Activity is resumed and not finishing. Service-start SecurityException and IllegalStateException are caught and reported to the user rather than escaping the click/result callback.
+- Found that the scanner-v2 compile/test workflow path filter covered the V2 package but not the V2 entry Activity, so edits to that Activity could bypass the dedicated CI. Added the exact entry Activity path to the workflow trigger.
+- APK-free workflow #124 (run ID 46687484164, code SHA 73700154c0b7be30404ff79a6fc1f00e162d6f12) is validating the Activity and workflow-trigger changes. Verify its final Kotlin compile/JVM test and no-APK steps before marking this stage CI-verified.
+- No APK was assembled and V1 remains untouched.
