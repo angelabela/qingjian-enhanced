@@ -50,13 +50,7 @@ internal class ScannerV2FrameView(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val d = density
-        val inset = 15f * d
-        val frame = RectF(inset, 35f*d, width-inset, height-24f*d)
-        if (square) {
-            val side = minOf(frame.width(), frame.height())
-            frame.left = (width - side) / 2f
-            frame.right = frame.left + side
-        }
+        val frame = scanApertureRect()
         paint.style = Paint.Style.FILL
         paint.color = 0xA8000000.toInt()
         canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), 22f*d, 22f*d, paint)
@@ -93,6 +87,19 @@ internal class ScannerV2FrameView(
         paint.typeface = android.graphics.Typeface.DEFAULT
         val hint = "拖动移动 · 双指缩放 · 轻触切换形状"
         canvas.drawText(hint, 16f*d, height-8f*d, paint)
+    }
+
+    /** Exact scan aperture in this view's local pixel coordinates, excluding labels and decoration. */
+    internal fun scanApertureRect(): RectF {
+        val aperture = ScannerV2Geometry.frameAperture(
+            containerWidth = width.toFloat().coerceAtLeast(1f),
+            containerHeight = height.toFloat().coerceAtLeast(1f),
+            horizontalInset = 15f * density,
+            topInset = 35f * density,
+            bottomInset = 24f * density,
+            square = square,
+        )
+        return RectF(aperture.left, aperture.top, aperture.right, aperture.bottom)
     }
 
     private fun drawCorner(canvas: Canvas, x: Float, y: Float, sx: Float, sy: Float, length: Float) {
