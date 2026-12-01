@@ -204,6 +204,8 @@ class FunctionPanel(
         selectedCandidateFontSize = prefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
         selectedCandidateSelectionEffect = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 4)
         selectedFontWeight = Settings.FontWeight.of(prefs.getString(Settings.KEY_FONT_WEIGHT, null))
+        selectedTextPreset = Settings.TextEffectPreset.of(prefs.getString(
+            if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, null))
         invalidate()
     }
 
@@ -1240,8 +1242,8 @@ class FunctionPanel(
                 else -> card.right - ink.dp(14f)
             }
             val nearTrack = slider >= 0 &&
-                kotlin.math.abs(event.y - (sliderTrackY - effectScroll.offset)) <= ink.dp(9f) &&
-                event.x in (trackLeft - ink.dp(4f))..(trackRight + ink.dp(4f))
+                kotlin.math.abs(event.y - (sliderTrackY - effectScroll.offset)) <= ink.dp(20f) &&
+                event.x in (trackLeft - ink.dp(16f))..(trackRight + ink.dp(16f))
             if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) && nearTrack) {
                 adjustingTextSlider = slider
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -1252,8 +1254,7 @@ class FunctionPanel(
                 when (event.actionMasked) {
                     MotionEvent.ACTION_MOVE -> updateTextSlider(event.x, adjustingTextSlider)
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        val completedSlider = adjustingTextSlider
-                        updateTextSlider(event.x, completedSlider)
+                        updateTextSlider(event.x, adjustingTextSlider)
                         adjustingTextSlider = -1
                         parent?.requestDisallowInterceptTouchEvent(false)
                         // 只结束本次拖动；文字样式已在每个 MOVE 中原位应用，保留当前页面和焦点。
@@ -1380,6 +1381,7 @@ class FunctionPanel(
                 if (restoreThemeRect.contains(x, contentY)) {
                     // 写入 0 表示不保存自定义色，绘制与输入时自动跟随当前主题色。
                     setTextInt(textColorKey(), 0)
+                    actions.refreshTextEffects()
                     if (selectedTextTarget == 0) Settings.preferences(context).edit()
                         .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
                     invalidate()
@@ -1391,6 +1393,7 @@ class FunctionPanel(
                     val index = ((x - (card.left + ink.dp(14f))) / swatchStep.coerceAtLeast(1f)).toInt()
                     if (index in TEXT_PRESET_COLORS.indices) {
                         setTextInt(textColorKey(), TEXT_PRESET_COLORS[index])
+                        actions.refreshTextEffects()
                         invalidate()
                     }
                     return
@@ -1467,6 +1470,7 @@ class FunctionPanel(
                 if (selectionRestoreRect.contains(x, contentY)) {
                     Settings.preferences(context).edit()
                         .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
+                    actions.refreshTextEffects()
                     // 恢复主题色只更新本页预览，不重建输入视图，焦点留在文字效果页。
                     restoreTextEffectPage = true
                     invalidate()
@@ -1495,7 +1499,7 @@ class FunctionPanel(
                             .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
                         restoreTextEffectPage = true
                         textEffectPage = true
-                        actions.refreshKeyboardSettings()
+                        actions.refreshTextEffects()
                         invalidate()
                     }
                     return
@@ -1549,7 +1553,7 @@ class FunctionPanel(
             else -> toggles.getOrNull(((y - card.top + toggleScroll.offset) / rowHeight()).toInt())?.let {
                 actions.setToggle(it.key, !it.on)
                 // Settings 是键盘创建时的快照；立即重建输入视图，确保开关状态与实际绘制同步。
-                actions.refreshKeyboardSettings()
+                actions.refreshTextEffects()
             }
         }
     }
@@ -1565,8 +1569,8 @@ class FunctionPanel(
             if (leavingTextEffects) {
                 restoreTextEffectPage = false
                 effectScroll.reset()
-                // 只刷新输入法绘制设置，不关闭整个功能面板。
-                actions.refreshKeyboardSettings()
+                // 原位刷新文字绘制设置，不关闭或重建当前功能面板。
+                actions.refreshTextEffects()
             }
             invalidate()
         } else {
