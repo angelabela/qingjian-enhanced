@@ -533,3 +533,20 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Proposed implementation direction: on API 26–29, attach the overlay root first, sample `getWindowVisibleDisplayFrame`, validate the returned rectangle against the active display dimensions and the root's screen location, then use the validated rectangle as display-space bounds for clamping. Re-sample after configuration/layout changes. If the result is empty, implausible, or cannot be shown to share the coordinate origin used by overlay `LayoutParams.x/y`, retain the conservative metrics fallback rather than applying guessed insets.
 - Before enabling that path in runtime code, add a small pure geometry adapter and tests for non-zero display-frame origins, invalid/empty frames, and oversized overlays; then verify the coordinate relationship on API 26–29 devices/emulators with status/navigation bars, gesture navigation, rotation, and API 28+ cutouts. OEM overlay behavior still needs physical-device validation.
 - No runtime code changed in this investigation. API 26–29 are still on the documented DisplayMetrics fallback until the coordinate contract is validated. V1 remains untouched; no APK was assembled.
+
+### Stage 4.8 — Periodic camera-session access monitoring
+
+- Added a main-looper access monitor to the V2 camera foreground service. While a camera session is active, it rechecks CAMERA runtime permission and overlay permission every 1,000 ms; loss of either permission routes the matching session epoch through the shared stop/cleanup path.
+- The monitor is bound to the active session epoch, removes its pending callback before cleanup, and does not reschedule after a stale epoch or stop transition. The analyzer retains its per-frame permission checks as an additional fast path when frames are arriving.
+- Added a pure Kotlin access policy and JVM coverage for all four combinations of camera/overlay permission state.
+- APK-free workflow #82 (run ID 46665477248, commit 779fb9fc1976630ec2dba080c7b5d69b7342f9f4) passed Kotlin compilation, JVM unit tests, and the no-APK assertion. Earlier superseded runs #79–#81 were cancelled; #82 is the authoritative successful run.
+- This reduces permission-revocation detection delay when camera frames stop arriving; it does not guarantee immediate cleanup after Android kills the process. The service remains START_NOT_STICKY and does not automatically resume scanning after process/service reclamation.
+- No APK was assembled and no physical-device permission-revocation test is claimed.
+
+### Stage 4.9 — Camera lifecycle and recovery boundary review
+
+- Reviewed the periodic access monitor, session epoch checks, lifecycle coordinator, analyzer ownership, CameraX binding, and shutdown ordering. The monitor runs on the main looper; stop removes its callback before coordinator cleanup. The coordinator invalidates the session epoch before releasing resources, then clears frame analysis, unbinds CameraX, closes recognition clients, and shuts down the analyzer executor. Each cleanup step is isolated so a failure does not skip later releases.
+- CameraX Preview and ImageAnalysis are placed in the same UseCaseGroup with the PreviewView ViewPort, keeping preview and analysis crop geometry aligned. CameraState errors and provider/bind failures route to the current session's failure/stop path; stale callbacks are rejected by the session epoch.
+- The camera selector is currently fixed to CameraSelector.DEFAULT_BACK_CAMERA. There is no user-facing front/rear camera switch. This is an explicit remaining capability gap, not a lifecycle defect; do not add a switch implicitly as part of the audit.
+- The access monitor, CameraX lifecycle and resource-release paths have automated source/JVM coverage where applicable, but this review is not a stress test of OEM camera drivers, permission revocation on a physical device, process death, or camera contention with other apps.
+- This stage was a source review and documentation update only; no runtime code changed, no APK was assembled, and V1 remains untouched.
