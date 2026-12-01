@@ -82,7 +82,6 @@ class ScannerV2OverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val metrics = currentDisplayMetrics()
             val safe = currentSafeBounds()
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             x = safe.clampX(prefs.getInt(KEY_X, safe.right - width - dp(18)), width)
@@ -158,7 +157,6 @@ class ScannerV2OverlayService : Service() {
         expanded = !expanded
         val view = overlay ?: return
         val oldRight = params.x + params.width
-        val metrics = currentDisplayMetrics()
         val safe = currentSafeBounds()
         params.width = if (expanded) expandedEntryWidth(safe.width) else dp(64).coerceAtMost(safe.width)
         params.height = entryHeight(safe.height)
@@ -224,7 +222,6 @@ class ScannerV2OverlayService : Service() {
     /** Keep the persisted frame valid after rotation, split-screen and entry movement. */
     private fun normalizeFrameParams(avoidEntry: Boolean) {
         if (!this::windowContext.isInitialized || !this::frameParams.isInitialized) return
-        val metrics = currentDisplayMetrics()
         val safe = currentSafeBounds()
         frameParams.width = frameParams.width.coerceAtLeast(1).coerceAtMost(safe.width)
         frameParams.height = frameParams.height.coerceAtLeast(1).coerceAtMost(safe.height)
