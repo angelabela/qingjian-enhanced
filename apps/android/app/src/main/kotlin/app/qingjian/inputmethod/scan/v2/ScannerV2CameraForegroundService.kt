@@ -142,7 +142,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         it.setSurfaceProvider(previewView?.surfaceProvider)
                     }
                     val view = previewView ?: error("PreviewView is unavailable")
-                    view.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    val layoutListener = object : View.OnLayoutChangeListener {
                         override fun onLayoutChange(
                             v: View, left: Int, top: Int, right: Int, bottom: Int,
                             oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
@@ -171,8 +171,18 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 failSession(epoch)
                             }
                         }
-                    })
-                    if (view.width > 0 && view.height > 0) view.requestLayout()
+                    }
+                    view.addOnLayoutChangeListener(layoutListener)
+                    // The PreviewView may already have completed its first layout before
+                    // the provider future resolves; explicitly retry on the next UI turn.
+                    view.post {
+                        if (view.width > 0 && view.height > 0) {
+                            layoutListener.onLayoutChange(
+                                view, view.left, view.top, view.right, view.bottom,
+                                view.left, view.top, view.right, view.bottom,
+                            )
+                        }
+                    }
                 } catch (error: Exception) {
                     android.util.Log.e(TAG, "Unable to obtain V2 CameraX provider", error)
                     failSession(epoch)
@@ -297,7 +307,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             .setContentText("相机预览正在运行；识别功能尚未启用")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "停止扫描", stopIntent).build())
+            .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "停止扫描", stopIntent).build())
             .build()
     }
 
