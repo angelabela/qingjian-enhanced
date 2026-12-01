@@ -571,6 +571,7 @@ class CandidateBarView(
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
             if (toolbarShown) return true // 顶部工具栏由 VelocityTracker 在 ACTION_UP 时统一提交速度。
+            scroller.setFriction(0.015f)
             scroller.fling(scrollX, 0, -vx.toInt(), 0, 0, maxScroll(), 0, 0)
             postInvalidateOnAnimation()
             return true
@@ -982,8 +983,10 @@ class CandidateBarView(
                 } else if (toolbarGestureMoved) {
                     toolbarVelocityTracker?.computeCurrentVelocity(1000)
                     val fingerVelocityX = toolbarVelocityTracker?.xVelocity ?: 0f
-                    if (kotlin.math.abs(fingerVelocityX) > 80f) {
+                    if (kotlin.math.abs(fingerVelocityX) > 55f) {
+                        // 工具栏使用更低摩擦的独立惯性参数，让快速轻扫后图标仍能自然滑行。
                         // 手指向左为负，内容 offset 向右增大，所以取 -xVelocity。
+                        scroller.setFriction(0.0055f)
                         scroller.fling(toolbar.offset.toInt(), 0, -fingerVelocityX.toInt(), 0, 0, max, 0, 0)
                         postInvalidateOnAnimation()
                     }
