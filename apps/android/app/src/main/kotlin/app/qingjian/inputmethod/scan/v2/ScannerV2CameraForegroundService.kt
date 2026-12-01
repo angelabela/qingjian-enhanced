@@ -57,6 +57,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @OptIn(TransformExperimental::class)
 class ScannerV2CameraForegroundService : LifecycleService() {
     private var windowManager: WindowManager? = null
+    private var previewWindowContext: Context? = null
     private var previewWindow: View? = null
     private var previewView: PreviewView? = null
     private var frameView: ScannerV2FrameView? = null
@@ -430,6 +431,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         val wm = displayContext.getSystemService(WindowManager::class.java)
             ?: error("WindowManager is unavailable")
         windowManager = wm
+        previewWindowContext = displayContext
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         recognitionMode = prefs.getString(KEY_RECOGNITION_MODE, ScannerV2Mode.BARCODE.name)
             ?.let { runCatching { ScannerV2Mode.valueOf(it) }.getOrNull() } ?: ScannerV2Mode.BARCODE
@@ -461,18 +463,26 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             displayContext,
             onMove = { dx, dy ->
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
-                layout.x = (layout.x + dx).coerceIn(0, (metrics.widthPixels - layout.width).coerceAtLeast(0))
-                layout.y = (layout.y + dy).coerceIn(0, (metrics.heightPixels - layout.height).coerceAtLeast(0))
+                val currentMetrics = displayContext.resources.displayMetrics
+                layout.x = (layout.x + dx).coerceIn(0, (currentMetrics.widthPixels - layout.width).coerceAtLeast(0))
+                layout.y = (layout.y + dy).coerceIn(0, (currentMetrics.heightPixels - layout.height).coerceAtLeast(0))
                 runCatching { wm.updateViewLayout(previewWindow, layout) }
             },
             onResize = { scale ->
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
                 val centerX = layout.x + layout.width / 2
                 val centerY = layout.y + layout.height / 2
-                layout.width = (layout.width * scale).toInt().coerceIn(minFrameWidth, maxFrameWidth)
-                layout.height = (layout.height * scale).toInt().coerceIn(minFrameHeight, maxFrameHeight)
-                layout.x = (centerX - layout.width / 2).coerceIn(0, (metrics.widthPixels - layout.width).coerceAtLeast(0))
-                layout.y = (centerY - layout.height / 2).coerceIn(0, (metrics.heightPixels - layout.height).coerceAtLeast(0))
+                val currentMetrics = displayContext.resources.displayMetrics
+                val currentWidth = currentMetrics.widthPixels.coerceAtLeast(1)
+                val currentHeight = currentMetrics.heightPixels.coerceAtLeast(1)
+                val currentMinWidth = (220 * currentMetrics.density).toInt().coerceAtMost(currentWidth).coerceAtLeast(1)
+                val currentMaxWidth = (360 * currentMetrics.density).toInt().coerceAtMost(currentWidth).coerceAtLeast(currentMinWidth)
+                val currentMinHeight = (150 * currentMetrics.density).toInt().coerceAtMost(currentHeight).coerceAtLeast(1)
+                val currentMaxHeight = (280 * currentMetrics.density).toInt().coerceAtMost(currentHeight).coerceAtLeast(currentMinHeight)
+                layout.width = (layout.width * scale).toInt().coerceIn(currentMinWidth, currentMaxWidth)
+                layout.height = (layout.height * scale).toInt().coerceIn(currentMinHeight, currentMaxHeight)
+                layout.x = (centerX - layout.width / 2).coerceIn(0, (currentWidth - layout.width).coerceAtLeast(0))
+                layout.y = (centerY - layout.height / 2).coerceIn(0, (currentHeight - layout.height).coerceAtLeast(0))
                 runCatching { wm.updateViewLayout(previewWindow, layout) }
             },
             initialSquare = prefs.getBoolean(KEY_FRAME_SQUARE, false),
@@ -511,6 +521,51 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         frame.animateEntrance()
     }
 
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val context = previewWindowContext ?: return
+        val wm = windowManager ?: return
+        val root = previewWindow ?: return
+        val layout = root.layoutParams as? WindowManager.LayoutParams ?: return
+        val metrics = context.resources.displayMetrics
+        val availableWidth = metrics.widthPixels.coerceAtLeast(1)
+        val availableHeight = metrics.heightPixels.coerceAtLeast(1)
+        val density = metrics.density
+        val minWidth = (220 * density).toInt().coerceAtMost(availableWidth).coerceAtLeast(1)
+        val maxWidth = (360 * density).toInt().coerceAtMost(availableWidth).coerceAtLeast(minWidth)
+        val minHeight = (150 * density).toInt().coerceAtMost(availableHeight).coerceAtLeast(1)
+        val maxHeight = (280 * density).toInt().coerceAtMost(availableHeight).coerceAtLeast(minHeight)
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val centerX = layout.x + layout.width / 2
+        val centerY = layout.y + layout.height / 2
+        layout.width = prefs.getInt(KEY_FRAME_W, layout.width).coerceIn(minWidth, maxWidth)
+        layout.height = prefs.getInt(KEY_FRAME_H, layout.height).coerceIn(minHeight, maxHeight)
+        layout.x = (centerX - layout.width / 2).coerceIn(0, (availableWidth - layout.width).coerceAtLeast(0))
+        layout.y = (centerY - layout.height / 2).coerceIn(0, (availableHeight - layout.height).coerceAtLeast(0))
+        runCatching { wm.updateViewLayout(root, layout) }
+            .onFailure { android.util.Log.w(TAG, "Unable to adapt camera preview window after configuration change", it) }
+        previewOutputTransform = null
+        previewAperture = null
+        previewView?.requestLayout()
+        frameView?.let { frame ->
+            frame.requestLayout()
+            frame.invalidate()
+            frame.post {
+                if (!stopping && frame === frameView) {
+                    previewAperture = frame.scanApertureRect()
+                    val view = previewView
+                    previewOutputTransform = if (view?.previewStreamState?.value == PreviewView.StreamState.STREAMING) {
+                        view.outputTransform
+                    } else null
+                }
+            }
+        }
+        prefs.edit()
+            .putInt(KEY_FRAME_X, layout.x).putInt(KEY_FRAME_Y, layout.y)
+            .putInt(KEY_FRAME_W, layout.width).putInt(KEY_FRAME_H, layout.height)
+            .apply()
+    }
 
     private fun attachRecognitionModeToolbar(root: FrameLayout, context: Context) {
         val density = context.resources.displayMetrics.density
@@ -809,6 +864,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         ocrModeButton = null
         previewWindow = null
         previewView = null
+        previewWindowContext = null
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
