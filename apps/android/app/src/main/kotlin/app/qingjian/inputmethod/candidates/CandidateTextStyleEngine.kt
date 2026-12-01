@@ -18,7 +18,7 @@ import app.qingjian.inputmethod.settings.Settings
  */
 class CandidateTextStyleEngine(
     private val density: Float,
-    private val baseTextSize: Float,
+    private var baseTextSize: Float,
     private val defaultColor: Int,
     private val defaultWeight: Settings.FontWeight,
     var config: Config = Config.defaults(defaultColor, defaultWeight)
@@ -107,8 +107,9 @@ class CandidateTextStyleEngine(
     }
 
     /** Replace all role paints in place so an open panel and candidate strip keep identity/focus. */
-    fun updateConfig(next: Config) {
+    fun updateConfig(next: Config, nextBaseTextSize: Float? = null) {
         config = next
+        if (nextBaseTextSize != null) baseTextSize = nextBaseTextSize.coerceAtLeast(1f)
         paints.forEach { (role, paint) -> applyStyle(role, paint, next.style(role)) }
     }
     private val paints = Role.entries.associateWith { role ->
