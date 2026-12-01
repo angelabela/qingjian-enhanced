@@ -275,6 +275,9 @@ class CandidateTextStyleEngine(
                 val stroke = TextPaint(paint).apply {
                     shader = null
                     color = strokeColor
+                    // Paint.color 同时写入颜色 alpha，会覆盖候选入场动画当前的透明度。
+                    // 描边必须显式继承正文 alpha，否则黑色反差描边会先于正文出现。
+                    alpha = paint.alpha
                     this.style = Paint.Style.STROKE
                     strokeWidth = when (config.preset) {
                         Settings.TextEffectPreset.NEON_OUTLINE -> 2.1f * density
