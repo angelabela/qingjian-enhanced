@@ -291,13 +291,21 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     val gateGeneration = resultGateEpoch.snapshot()
                     when (frameMode) {
                         ScannerV2Mode.BARCODE -> {
-                            val recognizer = barcodeScanner
-                            if (recognizer == null) {
+                            // Submit the ML Kit task while holding the teardown lock.
+                            // Otherwise stop could detach/close this client after it is read
+                            // but before process(input) is submitted.
+                            val task = synchronized(scannerCloseLock) {
+                                if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
+                                    null
+                                } else {
+                                    barcodeScanner?.process(input)
+                                }
+                            }
+                            if (task == null) {
                                 releaseRecognitionSlot()
                                 return@setAnalyzer
                             }
-                            recognizer.process(input)
-                                .addOnSuccessListener(mainExecutor) { results ->
+                            task.addOnSuccessListener(mainExecutor) { results ->
                                     if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
                                         return@addOnSuccessListener
                                     }
@@ -330,21 +338,23 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             // Stop invalidates the session before detaching recognizers.
                             // Check the epoch under the same lock used by teardown so a
                             // late analyzer frame cannot create an OCR client after cleanup.
-                            val recognizer = synchronized(scannerCloseLock) {
-                                if (!epochs.isCurrent(epoch) || stopping) {
+                            // Client creation and task submission are one teardown-locked
+                            // operation, so stop cannot close the recognizer in between.
+                            val task = synchronized(scannerCloseLock) {
+                                if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
                                     null
                                 } else {
-                                    textRecognizer ?: TextRecognition.getClient(
+                                    val recognizer = textRecognizer ?: TextRecognition.getClient(
                                         ChineseTextRecognizerOptions.Builder().build(),
                                     ).also { textRecognizer = it }
+                                    recognizer.process(input)
                                 }
                             }
-                            if (recognizer == null) {
+                            if (task == null) {
                                 releaseRecognitionSlot()
                                 return@setAnalyzer
                             }
-                            recognizer.process(input)
-                                .addOnSuccessListener(mainExecutor) { result ->
+                            task.addOnSuccessListener(mainExecutor) { result ->
                                     if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
                                         return@addOnSuccessListener
                                     }
