@@ -413,6 +413,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         }
     }
 
+    /** Resolve fresh logical bounds from the active display instead of a cached WindowContext snapshot. */
+    private fun currentDisplayMetrics(): android.util.DisplayMetrics {
+        val displayManager = getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+        val display = displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        return display?.let { createDisplayContext(it).resources.displayMetrics } ?: resources.displayMetrics
+    }
+
     /** Publish the aperture and CameraX transform as one coherent snapshot on the UI thread. */
     private fun publishPreviewGeometry() {
         val view = previewView
@@ -468,7 +475,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             displayContext,
             onMove = { dx, dy ->
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
-                val currentMetrics = displayContext.resources.displayMetrics
+                val currentMetrics = currentDisplayMetrics()
                 layout.x = (layout.x + dx).coerceIn(0, (currentMetrics.widthPixels - layout.width).coerceAtLeast(0))
                 layout.y = (layout.y + dy).coerceIn(0, (currentMetrics.heightPixels - layout.height).coerceAtLeast(0))
                 runCatching { wm.updateViewLayout(previewWindow, layout) }
@@ -477,7 +484,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
                 val centerX = layout.x + layout.width / 2
                 val centerY = layout.y + layout.height / 2
-                val currentMetrics = displayContext.resources.displayMetrics
+                val currentMetrics = currentDisplayMetrics()
                 val currentWidth = currentMetrics.widthPixels.coerceAtLeast(1)
                 val currentHeight = currentMetrics.heightPixels.coerceAtLeast(1)
                 val currentMinWidth = (220 * currentMetrics.density).toInt().coerceAtMost(currentWidth).coerceAtLeast(1)
@@ -531,11 +538,11 @@ class ScannerV2CameraForegroundService : LifecycleService() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        val context = previewWindowContext ?: return
+        if (previewWindowContext == null) return
         val wm = windowManager ?: return
         val root = previewWindow ?: return
         val layout = root.layoutParams as? WindowManager.LayoutParams ?: return
-        val metrics = context.resources.displayMetrics
+        val metrics = currentDisplayMetrics()
         val availableWidth = metrics.widthPixels.coerceAtLeast(1)
         val availableHeight = metrics.heightPixels.coerceAtLeast(1)
         val density = metrics.density
