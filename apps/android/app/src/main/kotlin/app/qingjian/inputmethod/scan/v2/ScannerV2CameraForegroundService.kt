@@ -70,6 +70,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     @Volatile private var previewAperture: RectF? = null
     @Volatile private var latestRoi: Rect? = null
     @Volatile private var roiTransformWarningLogged = false
+    @Volatile private var showingResult = false
     private var stopping = false
     private val epochs = ScannerV2SessionEpoch()
     private lateinit var lifecycleCoordinator: ScannerV2CameraLifecycleCoordinator
@@ -173,7 +174,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             analysis = analysisUseCase
             analysisUseCase.setAnalyzer(executor) { image ->
                 try {
-                    if (!epochs.isCurrent(epoch)) return@setAnalyzer
+                    if (!epochs.isCurrent(epoch) || showingResult) return@setAnalyzer
                     if (image.image == null) return@setAnalyzer
                     if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED ||
                         !Settings.canDrawOverlays(this@ScannerV2CameraForegroundService)
@@ -233,6 +234,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             )
                             if (stable != null) {
                                 // Never log or toast the decoded payload; it may contain OTPs or Wi-Fi secrets.
+                                showingResult = true
                                 showResultCard(ScannerV2ContentClassifier.classify(stable))
                             }
                         }
@@ -557,6 +559,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             setOnClickListener {
                 resultCard?.let(root::removeView)
                 resultCard = null
+                showingResult = false
                 barcodeResultGate.reset()
             }
         }
@@ -588,6 +591,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private fun stopCameraSession() {
         if (stopping) return
         stopping = true
+        showingResult = false
         previewOutputTransform = null
         previewAperture = null
         latestRoi = null
