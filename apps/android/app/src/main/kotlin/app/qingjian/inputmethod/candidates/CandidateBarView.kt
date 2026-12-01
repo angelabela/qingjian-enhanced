@@ -309,6 +309,13 @@ class CandidateBarView(
     /** 扩展候选面板直接复用候选栏的样式引擎，保证颜色、字重、字号和特效配置完全一致。 */
     val candidateTextStyleEngine: CandidateTextStyleEngine get() = strip.textStyles
 
+    /** 更新候选区角色样式，保留候选栏与其手势状态。 */
+    fun refreshTextEffects(next: Settings) {
+        val color = next.candidateTextColor.takeIf { it != 0 } ?: palette.text
+        strip.textStyles.updateConfig(CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset))
+        invalidate()
+    }
+
     private val toolbar = Toolbar(context, palette, density, barHeight, tools) { invalidate() }
     private var adaptiveToolbarBackgroundSampler: (() -> IntArray)? = null
 
