@@ -612,3 +612,10 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Added the pure Kotlin ScannerV2ResultCardSizing helper. The body scroll viewport now uses the current preview container height, keeps the configured 168dp cap on larger windows, and reserves space for the card title/actions/padding. A 24dp minimum body viewport is retained for very compact windows; the body itself remains vertically scrollable.
 - Added JVM tests for large previews, compact previews, very small previews, density scaling, and a not-yet-measured container fallback.
 - The sizing logic is compile/JVM-testable; actual split-screen, rotation, OEM overlay sizing, and TalkBack layout still require device validation. No APK was assembled and V1 remains untouched.
+
+### Stage 4.19 — Result-card accessibility and large-font action layout
+
+- The result card is now a focusable accessibility container with a polite live region and announces a generic completion message when shown. The announcement deliberately does not include OCR/QR payload text, avoiding an unsolicited spoken disclosure of a password, verification code, URL, or phone number.
+- Result action buttons now use wrap-content height with a 42dp minimum and vertical padding. The horizontal action viewport grows with scaled text metrics instead of remaining fixed at 48dp; body-height reservation accounts for the resulting action-row height.
+- Added JVM coverage for action-row growth and reserved chrome under larger font scale. Existing result body sizing tests continue to cover compact/large preview bounds.
+- TextViews and Buttons continue to use SP text sizes, allowing Android font scaling. Physical TalkBack focus order, speech behavior, font scale 1.5x/2x, rotation, and split-screen must still be checked on supported devices. No APK was assembled and V1 remains untouched.
