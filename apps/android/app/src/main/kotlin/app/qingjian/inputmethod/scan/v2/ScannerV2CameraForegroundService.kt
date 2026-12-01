@@ -245,7 +245,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         ScannerV2Mode.BARCODE -> {
                             val recognizer = barcodeScanner
                             if (recognizer == null) {
-                                finishRecognitionTask()
+                                releaseRecognitionSlot()
                                 return@setAnalyzer
                             }
                             recognizer.process(input)
