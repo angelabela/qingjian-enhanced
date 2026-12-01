@@ -54,6 +54,8 @@ class CatalogPanel(
 
     private val grid = RectF()
     private val bottom = RectF()
+    /** Emoji 分类悬浮条独立于底部操作键区，避开宿主面板的底边裁剪。 */
+    private val emojiFloatingTabs = RectF()
     private val side = RectF()
 
     /** 左手布局：左边一列的分类与左下角的返回。 */
@@ -85,7 +87,7 @@ class CatalogPanel(
     private val emojiAnimations by emojiAnimationsDelegate
 
     // Emoji 分类条使用可见的独立绘制路径；保留 Tabs 的命中/无障碍布局和同一滚动状态。
-    private val emojiCategoryScroll = scrollable(true) { x, y -> bottomTabsContain(x, y) }
+    private val emojiCategoryScroll = scrollable(true) { x, y -> emojiFloatingTabs.contains(x, y) }
 
     private val categories = if (leftColumn) {
         Tabs(ink, scrollable(false) { x, y -> categoryColumn.contains(x, y) }, Tabs.Style.COLUMN)
@@ -101,7 +103,7 @@ class CatalogPanel(
 
     private val section get() = sections().getOrNull(categories.selected)
 
-    private fun bottomTabsContain(x: Float, y: Float) = y > bottom.top && x < bottom.right - ink.dp(BOTTOM_KEY_DP)
+    private fun bottomTabsContain(x: Float, y: Float) = emojiFloatingTabs.contains(x, y)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val bottomHeight = ink.dp(if (emojiWorkspace) EMOJI_BOTTOM_DP else BOTTOM_DP)
@@ -119,9 +121,20 @@ class CatalogPanel(
             side.set(w - w / SIDE_FRACTION, 0f, w.toFloat(), h - bottomHeight)
             grid.set(0f, 0f, side.left, h - bottomHeight)
         } else {
-            grid.set(0f, 0f, w.toFloat(), h - bottomHeight)
-            // Emoji 工作区没有独立标题栏；分类条固定在面板底部并在布局阶段明确设置视口。
-            categories.setBounds(bottom.left, bottom.top, bottom.right - ink.dp(BOTTOM_KEY_DP), bottom.bottom)
+            // Emoji 分类条浮在底部操作区上方，独立占一行；网格不再延伸到标签后面。
+            val tabHeight = ink.dp(40f)
+            val tabGap = ink.dp(6f)
+            emojiFloatingTabs.set(
+                ink.dp(6f),
+                bottom.top - tabHeight - tabGap,
+                w - ink.dp(6f),
+                bottom.top - tabGap,
+            )
+            grid.set(0f, 0f, w.toFloat(), emojiFloatingTabs.top - ink.dp(4f))
+            categories.setBounds(
+                emojiFloatingTabs.left, emojiFloatingTabs.top,
+                emojiFloatingTabs.right, emojiFloatingTabs.bottom,
+            )
         }
         gridScroll.reset()
     }
@@ -238,6 +251,7 @@ class CatalogPanel(
         drawGrid(canvas)
         if (symbols) drawSide(canvas)
         drawBottom(canvas)
+        if (emojiWorkspace) drawEmojiFloatingCategories(canvas)
         drawPressed(canvas)
     }
 
@@ -309,37 +323,47 @@ class CatalogPanel(
     }
 
     /**
-     * Emoji 分类标签显式绘制在底部栏，避免无标题工作区的 Tabs 在面板高度/动画切换时被裁掉。
-     * 标签宽度与 Tabs.arrange 一致，触摸命中仍由 categories.indexAt 负责。
+     * 分类标签作为独立悬浮卡片绘制在表情网格下沿，和底部删除键区分层。
+     * 视口、滚动偏移和 Tabs 命中区域共用 emojiFloatingTabs。
      */
-    private fun drawEmojiCategoryLabels(canvas: Canvas, keyLeft: Float) {
+    private fun drawEmojiFloatingCategories(canvas: Canvas) {
         val labels = categories.labels
-        val textSize = 15f
-        val boundsLeft = bottom.left
-        val boundsRight = keyLeft
-        val availableWidth = (boundsRight - boundsLeft).coerceAtLeast(1f)
-        val padding = ink.dp(14f)
+        if (labels.isEmpty() || emojiFloatingTabs.isEmpty) return
+        val card = RectF(emojiFloatingTabs)
+        ink.fill.color = palette.surface
+        ink.fill.setShadowLayer(ink.dp(7f), 0f, ink.dp(2f), 0x55000000)
+        canvas.drawRoundRect(card, ink.dp(13f), ink.dp(13f), ink.fill)
+        ink.fill.clearShadowLayer()
+        ink.fill.style = Paint.Style.STROKE
+        ink.fill.strokeWidth = ink.dp(0.7f)
+        ink.fill.color = palette.faint
+        canvas.drawRoundRect(card, ink.dp(13f), ink.dp(13f), ink.fill)
+        ink.fill.style = Paint.Style.FILL
+
+        val textSize = 14f
+        val padding = ink.dp(13f)
         val widths = labels.map { ink.measure(it, textSize, bold = true) + padding * 2f }
-        emojiCategoryScroll.max = (widths.sum() + ink.dp(12f) - availableWidth).coerceAtLeast(0f)
-        var x = boundsLeft + ink.dp(6f) - emojiCategoryScroll.offset
+        val availableWidth = (emojiFloatingTabs.width() - ink.dp(8f)).coerceAtLeast(1f)
+        emojiCategoryScroll.max = (widths.sum() + ink.dp(8f) - availableWidth).coerceAtLeast(0f)
+        var x = emojiFloatingTabs.left + ink.dp(4f) - emojiCategoryScroll.offset
         labels.forEachIndexed { index, label ->
-            val itemWidth = widths.getOrElse(index) { ink.measure(label, textSize, bold = true) + padding * 2f }
+            val itemWidth = widths[index]
             val itemLeft = x
             val itemRight = x + itemWidth
-            if (itemRight >= boundsLeft && itemLeft <= boundsRight) {
+            if (itemRight >= emojiFloatingTabs.left && itemLeft <= emojiFloatingTabs.right) {
                 val centerX = (itemLeft + itemRight) / 2f
-                val centerY = bottom.centerY()
+                val centerY = emojiFloatingTabs.centerY()
                 val selected = index == categories.selected
                 if (selected) {
                     val pill = RectF(
-                        itemLeft + ink.dp(3f), centerY - ink.dp(16f),
-                        itemRight - ink.dp(3f), centerY + ink.dp(16f),
+                        itemLeft + ink.dp(2f), centerY - ink.dp(14f),
+                        itemRight - ink.dp(2f), centerY + ink.dp(14f),
                     )
                     ink.round(canvas, pill, 9f, palette.accent)
                 }
                 ink.text(
                     canvas, label, textSize,
-                    if (selected) palette.text else palette.gloss,
+                    if (selected) palette.onBrand else palette.text,
                     centerX, centerY, bold = selected,
                 )
             }
@@ -353,15 +377,14 @@ class CatalogPanel(
         ink.fill.color = if (animatedBackgroundEnabled) 0x66000000 else palette.functionalKey
         canvas.drawRect(bottom, ink.fill)
         val keyLeft = bottom.right - ink.dp(BOTTOM_KEY_DP)
-        categories.setBounds(bottom.left, bottom.top, keyLeft, bottom.bottom)
-        if (emojiWorkspace) drawEmojiCategoryLabels(canvas, keyLeft) else categories.draw(canvas)
-        ink.line(canvas, keyLeft, bottom.top + ink.dp(12f), keyLeft, bottom.bottom - ink.dp(12f), palette.faint)
-        val cx = (keyLeft + bottom.right) / 2
         if (symbols) {
-            ink.icon(canvas, Icon.KEYBOARD, cx, bottom.centerY(), 24f, palette.text)
+            categories.setBounds(bottom.left, bottom.top, keyLeft, bottom.bottom)
+            categories.draw(canvas)
+            ink.line(canvas, keyLeft, bottom.top + ink.dp(12f), keyLeft, bottom.bottom - ink.dp(12f), palette.faint)
+            ink.icon(canvas, Icon.KEYBOARD, (keyLeft + bottom.right) / 2f, bottom.centerY(), 24f, palette.text)
         } else {
             keyPaint.color = palette.text
-            KeyIcons.draw(canvas, Key.Backspace, cx, bottom.centerY(), ink.dp(24f), keyPaint)
+            KeyIcons.draw(canvas, Key.Backspace, (keyLeft + bottom.right) / 2f, bottom.centerY(), ink.dp(24f), keyPaint)
         }
     }
 
@@ -370,7 +393,8 @@ class CatalogPanel(
             y > bottom.top && x > bottom.right - ink.dp(BOTTOM_KEY_DP) ->
                 if (symbols) actions.closePanel() else actions.deleteBackward()
 
-            y > bottom.top || categoryColumn.contains(x, y) -> categories.indexAt(x, y)?.let {
+            emojiWorkspace && emojiFloatingTabs.contains(x, y) ||
+                y > bottom.top || categoryColumn.contains(x, y) -> categories.indexAt(x, y)?.let {
                 categories.selected = it
                 if (symbols) symbolSection = it else emojiSection = it
                 gridScroll.reset()
