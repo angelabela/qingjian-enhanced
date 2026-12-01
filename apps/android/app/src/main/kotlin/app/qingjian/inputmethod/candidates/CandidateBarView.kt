@@ -316,6 +316,7 @@ class CandidateBarView(
             next.candidateFontSize / 20f,
             next.candidateFontWeight,
             CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset),
+            Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 4),
         )
         invalidate()
     }
