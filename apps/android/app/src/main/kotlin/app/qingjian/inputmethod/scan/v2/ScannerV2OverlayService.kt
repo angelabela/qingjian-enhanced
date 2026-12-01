@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -39,7 +40,7 @@ class ScannerV2OverlayService : Service() {
     private var startY = 0
     private var dragging = false
     private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
-    private val density get() = resources.displayMetrics.density
+    private val density get() = (if (this::windowContext.isInitialized) windowContext else this).resources.displayMetrics.density
 
     override fun onCreate() {
         super.onCreate()
@@ -79,7 +80,7 @@ class ScannerV2OverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val metrics = resources.displayMetrics
+            val metrics = windowContext.resources.displayMetrics
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             x = prefs.getInt(KEY_X, (metrics.widthPixels - width - dp(18)).coerceAtLeast(0))
                 .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
@@ -101,6 +102,7 @@ class ScannerV2OverlayService : Service() {
             y = prefs.getInt(KEY_FRAME_Y, (metrics.heightPixels - height) / 2)
                 .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
         }
+        normalizeFrameParams(avoidEntry = false)
         overlay = ScannerV2OverlayView(windowContext).also { view ->
             view.setOnTouchListener { _, event -> handleTouch(event) }
             try {
@@ -129,11 +131,12 @@ class ScannerV2OverlayService : Service() {
                 val dy = event.rawY - downRawY
                 if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragging = true
                 if (dragging) {
-                    val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
-                    val maxY = (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
+                    val maxX = (windowContext.resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
+                    val maxY = (windowContext.resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
                     params.x = (startX + dx.toInt()).coerceIn(0, maxX)
                     params.y = (startY + dy.toInt()).coerceIn(0, maxY)
                     runCatching { windowManager.updateViewLayout(overlay, params) }
+                    if (expanded) normalizeFrameParams(avoidEntry = true)
                 }
                 return true
             }
@@ -171,13 +174,13 @@ class ScannerV2OverlayService : Service() {
 
     private fun showFrame() {
         if (frameOverlay?.isAttachedToWindow == true) return
+        normalizeFrameParams(avoidEntry = true)
         val view = ScannerV2FrameView(
             windowContext,
             onMove = { dx, dy ->
-                val metrics = resources.displayMetrics
-                frameParams.x = (frameParams.x + dx).coerceIn(0, (metrics.widthPixels - frameParams.width).coerceAtLeast(0))
-                frameParams.y = (frameParams.y + dy).coerceIn(0, (metrics.heightPixels - frameParams.height).coerceAtLeast(0))
-                frameOverlay?.let { frame -> runCatching { windowManager.updateViewLayout(frame, frameParams) } }
+                frameParams.x += dx
+                frameParams.y += dy
+                normalizeFrameParams(avoidEntry = true)
             },
             initialSquare = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_FRAME_SQUARE, false),
             onShapeChanged = { square ->
@@ -192,16 +195,13 @@ class ScannerV2OverlayService : Service() {
                     .apply()
             },
             onResize = { scale ->
-                val metrics = resources.displayMetrics
-                val nextWidth = (frameParams.width * scale).toInt().coerceIn(dp(220), dp(360))
-                val nextHeight = (frameParams.height * scale).toInt().coerceIn(dp(150), dp(280))
                 val centerX = frameParams.x + frameParams.width / 2
                 val centerY = frameParams.y + frameParams.height / 2
-                frameParams.width = nextWidth
-                frameParams.height = nextHeight
-                frameParams.x = (centerX - nextWidth / 2).coerceIn(0, (metrics.widthPixels - nextWidth).coerceAtLeast(0))
-                frameParams.y = (centerY - nextHeight / 2).coerceIn(0, (metrics.heightPixels - nextHeight).coerceAtLeast(0))
-                frameOverlay?.let { frame -> runCatching { windowManager.updateViewLayout(frame, frameParams) } }
+                frameParams.width = (frameParams.width * scale).toInt().coerceIn(dp(220), dp(360))
+                frameParams.height = (frameParams.height * scale).toInt().coerceIn(dp(150), dp(280))
+                frameParams.x = centerX - frameParams.width / 2
+                frameParams.y = centerY - frameParams.height / 2
+                normalizeFrameParams(avoidEntry = true)
             },
         )
         frameOverlay = view
@@ -219,6 +219,44 @@ class ScannerV2OverlayService : Service() {
             runCatching { if (view.isAttachedToWindow) windowManager.removeView(view) }
         }
         frameOverlay = null
+    }
+
+    /** Keep the persisted frame valid after rotation, split-screen and entry movement. */
+    private fun normalizeFrameParams(avoidEntry: Boolean) {
+        if (!this::windowContext.isInitialized || !this::frameParams.isInitialized) return
+        val metrics = windowContext.resources.displayMetrics
+        val bounds = ScannerV2FloatRect(0f, 0f, metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
+        val requested = ScannerV2FloatRect(
+            frameParams.x.toFloat(), frameParams.y.toFloat(),
+            (frameParams.x + frameParams.width).toFloat(), (frameParams.y + frameParams.height).toFloat(),
+        )
+        var normalized = ScannerV2Geometry.clampFrame(
+            requested, bounds, dp(220).toFloat(), dp(150).toFloat(), dp(360).toFloat(), dp(280).toFloat(),
+        )
+        if (avoidEntry && expanded && this::params.isInitialized) {
+            val entry = ScannerV2FloatRect(
+                params.x.toFloat(), params.y.toFloat(),
+                (params.x + params.width).toFloat(), (params.y + params.height).toFloat(),
+            )
+            normalized = ScannerV2Geometry.avoidOverlay(normalized, entry, bounds, dp(8).toFloat())
+        }
+        frameParams.x = normalized.left.toInt()
+        frameParams.y = normalized.top.toInt()
+        frameParams.width = normalized.width.toInt().coerceAtLeast(1)
+        frameParams.height = normalized.height.toInt().coerceAtLeast(1)
+        frameOverlay?.let { frame ->
+            if (frame.isAttachedToWindow) runCatching { windowManager.updateViewLayout(frame, frameParams) }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!this::windowContext.isInitialized || !this::params.isInitialized) return
+        val metrics = windowContext.resources.displayMetrics
+        params.x = params.x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
+        overlay?.let { view -> if (view.isAttachedToWindow) runCatching { windowManager.updateViewLayout(view, params) } }
+        normalizeFrameParams(avoidEntry = expanded)
     }
 
     private fun dp(value: Int) = (value * density).toInt()
