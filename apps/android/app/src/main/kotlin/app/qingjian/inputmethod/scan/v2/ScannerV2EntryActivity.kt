@@ -177,6 +177,9 @@ class ScannerV2EntryActivity : Activity() {
             return
         }
         try {
+            // The camera-free prototype and the CameraX service own separate overlay windows.
+            // Stop the other mode first so their entry/frame windows cannot stack.
+            stopService(Intent(this, ScannerV2OverlayService::class.java))
             val intent = Intent(this, ScannerV2CameraForegroundService::class.java)
                 .setAction(ScannerV2CameraForegroundService.ACTION_START)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
@@ -202,6 +205,9 @@ class ScannerV2EntryActivity : Activity() {
             return
         }
         try {
+            // The camera-free prototype and the CameraX service own separate overlay windows.
+            // Stop the other mode first so their entry/frame windows cannot stack.
+            stopService(Intent(this, ScannerV2CameraForegroundService::class.java))
             val intent = Intent(this, ScannerV2OverlayService::class.java)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
             Toast.makeText(this, "V2 悬浮预览已启动（无相机）", Toast.LENGTH_SHORT).show()
