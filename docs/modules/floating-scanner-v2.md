@@ -513,3 +513,14 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - A display/configuration change also clears the latest ROI and advances the result-gate generation. ML Kit callbacks submitted against the previous preview geometry are ignored instead of repopulating the new session's stability gate with a stale result.
 - The frame and entry views read scaled density dynamically so an updated font scale is used on subsequent drawing.
 - Automatic compilation/unit tests do not replace physical-device rotation, font-scale, and split-screen checks. No APK has been produced in this stage.
+
+### Stage 4.5 — Camera permission and service-shutdown audit
+
+- Audited the V2 camera entry path: the visible EntryActivity checks its resumed/visible state and CAMERA grant immediately before service launch; overlay permission is checked separately before creating the camera foreground service.
+- The camera service checks CAMERA and overlay permission again before opening CameraX, and the analyzer rechecks both while frames are arriving. A revoked permission or overlay grant routes the active epoch through the shared failure/stop path.
+- CameraState runtime errors, CameraProvider acquisition/bind failures, explicit stop actions, and service destruction converge on the same idempotent cleanup path.
+- The lifecycle coordinator invalidates the active session epoch before releasing resources, then clears the analyzer, unbinds CameraX, closes recognition clients (deferring client closure until an in-flight ML Kit task completes), and shuts down the analyzer executor. Cleanup steps are isolated so one exception does not skip later releases.
+- Existing JVM lifecycle tests cover stale bind rejection, stop ordering, repeated stop, matching-epoch bind failure, and cleanup continuation after an injected release failure. Launch-policy tests cover invisible-activity and missing-camera-permission denial.
+- API 26–29 still use display-metrics fallback and do not yet subtract system-bar/display-cutout insets. This remains a documented compatibility limitation; do not infer API 26–29 cutout-safe positioning from API 30+ WindowMetrics tests.
+- Android documentation confirms that WindowMetrics bounds are not inset-adjusted, and that ignoring-visibility insets remain stable while system bars are transiently hidden. WindowContext is the supported context for TYPE_APPLICATION_OVERLAY windows. These API contracts support the current API 30+ approach, but do not prove OEM-specific overlay coordinate behavior.
+- No runtime code was changed in this audit. V1 remains untouched. No APK was assembled and no physical-device permission-revocation, OEM overlay, or TalkBack test is claimed.
