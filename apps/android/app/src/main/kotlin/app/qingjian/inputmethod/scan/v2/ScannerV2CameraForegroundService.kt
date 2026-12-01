@@ -1013,41 +1013,63 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private fun stopCameraSession() {
         if (stopping) return
         stopping = true
-        stopAccessMonitor()
-        // A Service can host several scan activations; detach each activation's
-        // LiveData observers before dropping its PreviewView / Camera references.
-        previewStreamState?.removeObservers(this)
-        previewStreamState = null
-        cameraState?.removeObservers(this)
-        cameraState = null
-        showingResult = false
-        previewGeometry = null
-        latestRoi = null
-        roiTransformWarningLogged = false
-        runCatching { lifecycleCoordinator.stop() }
-            .onFailure { android.util.Log.w(TAG, "V2 camera cleanup reported an error", it) }
-        sessionEpoch = null
-        previewWindow?.let { view ->
-            runCatching { if (view.isAttachedToWindow) windowManager?.removeView(view) }
+        try {
+            runCatching { stopAccessMonitor() }
+                .onFailure { android.util.Log.w(TAG, "Unable to stop V2 access monitor", it) }
+
+            // Detach observer references before unregistering. Each teardown step
+            // is isolated so one platform callback failure cannot strand the
+            // remaining camera, overlay, or foreground-service resources.
+            val streamState = previewStreamState
+            previewStreamState = null
+            runCatching { streamState?.removeObservers(this) }
+                .onFailure { android.util.Log.w(TAG, "Unable to remove V2 preview observers", it) }
+            val activeCameraState = cameraState
+            cameraState = null
+            runCatching { activeCameraState?.removeObservers(this) }
+                .onFailure { android.util.Log.w(TAG, "Unable to remove V2 camera observers", it) }
+
+            showingResult = false
+            previewGeometry = null
+            latestRoi = null
+            roiTransformWarningLogged = false
+            runCatching { lifecycleCoordinator.stop() }
+                .onFailure { android.util.Log.w(TAG, "V2 camera cleanup reported an error", it) }
+            sessionEpoch = null
+
+            val attachedWindow = previewWindow
+            previewWindow = null
+            runCatching {
+                if (attachedWindow?.isAttachedToWindow == true) {
+                    windowManager?.removeView(attachedWindow)
+                }
+            }.onFailure { android.util.Log.w(TAG, "Unable to remove V2 camera overlay window", it) }
+
+            val cameraPreview = previewView
+            previewView = null
+            val bindListener = previewBindLayoutListener
+            previewBindLayoutListener = null
+            val transformListener = previewTransformLayoutListener
+            previewTransformLayoutListener = null
+            if (cameraPreview != null) {
+                runCatching { bindListener?.let(cameraPreview::removeOnLayoutChangeListener) }
+                    .onFailure { android.util.Log.w(TAG, "Unable to remove V2 preview bind listener", it) }
+                runCatching { transformListener?.let(cameraPreview::removeOnLayoutChangeListener) }
+                    .onFailure { android.util.Log.w(TAG, "Unable to remove V2 preview transform listener", it) }
+            }
+
+            frameView = null
+            resultCard = null
+            barcodeModeButton = null
+            ocrModeButton = null
+            previewWindowContext = null
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                .onFailure { android.util.Log.w(TAG, "Unable to remove V2 camera foreground notification", it) }
+        } finally {
+            // Never leave this Service instance permanently marked as stopping:
+            // Android may deliver a later ACTION_START before onDestroy completes.
+            stopping = false
         }
-        previewView?.let { view ->
-            previewBindLayoutListener?.let(view::removeOnLayoutChangeListener)
-            previewTransformLayoutListener?.let(view::removeOnLayoutChangeListener)
-        }
-        previewBindLayoutListener = null
-        previewTransformLayoutListener = null
-        frameView = null
-        resultCard = null
-        barcodeModeButton = null
-        ocrModeButton = null
-        previewWindow = null
-        previewView = null
-        previewWindowContext = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        // Cleanup is complete and the lifecycle coordinator is IDLE again.
-        // Allow a newer ACTION_START delivered to this same Service instance
-        // to create a fresh epoch instead of being ignored forever.
-        stopping = false
     }
 
     override fun onDestroy() {
