@@ -87,14 +87,19 @@ class ScannerV2OverlayService : Service() {
                 .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
         }
         frameParams = WindowManager.LayoutParams(
-            dp(300), dp(210), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_FRAME_W, dp(300)),
+            getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_FRAME_H, dp(210)),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val metrics = resources.displayMetrics
-            x = ((metrics.widthPixels - width) / 2).coerceAtLeast(0)
-            y = ((metrics.heightPixels - height) / 2).coerceAtLeast(0)
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            x = prefs.getInt(KEY_FRAME_X, (metrics.widthPixels - width) / 2)
+                .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
+            y = prefs.getInt(KEY_FRAME_Y, (metrics.heightPixels - height) / 2)
+                .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
         }
         overlay = ScannerV2OverlayView(windowContext).also { view ->
             view.setOnTouchListener { _, event -> handleTouch(event) }
@@ -173,6 +178,18 @@ class ScannerV2OverlayService : Service() {
                 frameParams.x = (frameParams.x + dx).coerceIn(0, (metrics.widthPixels - frameParams.width).coerceAtLeast(0))
                 frameParams.y = (frameParams.y + dy).coerceIn(0, (metrics.heightPixels - frameParams.height).coerceAtLeast(0))
                 frameOverlay?.let { frame -> runCatching { windowManager.updateViewLayout(frame, frameParams) } }
+            },
+            initialSquare = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_FRAME_SQUARE, false),
+            onShapeChanged = { square ->
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_FRAME_SQUARE, square).apply()
+            },
+            onInteractionFinished = {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putInt(KEY_FRAME_X, frameParams.x)
+                    .putInt(KEY_FRAME_Y, frameParams.y)
+                    .putInt(KEY_FRAME_W, frameParams.width)
+                    .putInt(KEY_FRAME_H, frameParams.height)
+                    .apply()
             },
             onResize = { scale ->
                 val metrics = resources.displayMetrics
@@ -307,5 +324,10 @@ class ScannerV2OverlayService : Service() {
         private const val PREFS = "scanner_v2_overlay"
         private const val KEY_X = "x"
         private const val KEY_Y = "y"
+        private const val KEY_FRAME_X = "frame_x"
+        private const val KEY_FRAME_Y = "frame_y"
+        private const val KEY_FRAME_W = "frame_width"
+        private const val KEY_FRAME_H = "frame_height"
+        private const val KEY_FRAME_SQUARE = "frame_square"
     }
 }
