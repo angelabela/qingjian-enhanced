@@ -39,7 +39,7 @@ import kotlin.math.hypot
 class KeyboardView(
     context: Context,
     private val palette: Palette,
-    private val settings: Settings,
+    private var settings: Settings,
     private val listener: Listener,
     private var transparentBackground: Boolean = settings.keyboardBackgroundEffect,
     keyBackgroundAlpha: Float = 1f,
@@ -686,6 +686,13 @@ class KeyboardView(
         // toolbarIconBackgroundColor() 已按 KeyPainter 的合成规则处理主题底色、自定义色与透明度。
         val background = toolbarIconBackgroundColor()
         return IntArray(sampleXs.size) { background }
+    }
+
+    /** 只更新文字样式设置，保留键盘视图、触摸焦点和按键状态。 */
+    fun refreshTextEffects(next: Settings) {
+        settings = next
+        painter.updateTextStyle(next)
+        invalidate()
     }
 
     /** 设置面板广播变更后立即读取颜色/开关并更新同一个 Painter，不需要重建输入法面板。 */
