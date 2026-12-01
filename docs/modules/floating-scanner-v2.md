@@ -170,7 +170,7 @@ The overall project is not accepted until V2 meets the agreed feature scope, V1 
 - 新增纯 Kotlin `ScannerV2Geometry`，提供屏幕边界夹紧、悬浮入口避让、预览坐标到源图像像素 ROI 的映射。
 - ROI 映射显式要求 preview 与 image 的宽高，并区分 `FIT_CENTER`（留黑边/letterbox）和 `FILL_CENTER`（中心裁切）；输出像素矩形会裁剪到真实图像边界，不猜测图像尺寸。
 - 悬浮入口展开时，取景框自动寻找最近的不重叠位置；拖动悬浮入口或取景框、缩放取景框时重新约束位置。
-- 取景框宽高和坐标在屏幕配置变化后重新夹紧，并保存调整后的 V2 独立状态。布局尺寸读取关联的 WindowContext display metrics，不触碰 V1 设置。
+- 取景框宽高和坐标在屏幕配置变化后重新夹紧；悬浮入口本身也会按当前显示区域限制最大宽高，避免窄屏/分屏窗口下入口越界，并保存调整后的 V2 独立状态。布局尺寸读取关联的 WindowContext display metrics，不触碰 V1 设置。
 - 新增 JUnit 几何测试：边界夹紧、入口避让、FIT_CENTER letterbox、FILL_CENTER center-crop、ROI 越界裁剪。
 
 验证边界与后续事项：
