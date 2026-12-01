@@ -67,6 +67,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var frameView: ScannerV2FrameView? = null
     private var resultCard: LinearLayout? = null
     private var previewTransformLayoutListener: View.OnLayoutChangeListener? = null
+    // Removed explicitly if a session stops before PreviewView exposes its ViewPort.
+    private var previewBindLayoutListener: View.OnLayoutChangeListener? = null
     // LiveData observers belong to a camera activation, not to the lifetime of this Service.
     private var previewStreamState: LiveData<PreviewView.StreamState>? = null
     private var cameraState: LiveData<CameraState>? = null
@@ -383,6 +385,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         ) {
                             if (!epochs.isCurrent(epoch) || stopping) {
                                 view.removeOnLayoutChangeListener(this)
+                                if (previewBindLayoutListener === this) previewBindLayoutListener = null
                                 return
                             }
                             previewGeometry = null
@@ -390,6 +393,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             // Keep this listener attached so a later layout can retry the CameraX bind.
                             val viewport = view.viewPort ?: return
                             view.removeOnLayoutChangeListener(this)
+                            if (previewBindLayoutListener === this) previewBindLayoutListener = null
                             try {
                                 val group = UseCaseGroup.Builder()
                                     .setViewPort(viewport)
@@ -444,6 +448,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             }
                         }
                     }
+                    previewBindLayoutListener = layoutListener
                     view.addOnLayoutChangeListener(layoutListener)
                     // The PreviewView may already have completed its first layout before
                     // the provider future resolves; explicitly retry on the next UI turn.
@@ -941,8 +946,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             runCatching { if (view.isAttachedToWindow) windowManager?.removeView(view) }
         }
         previewView?.let { view ->
+            previewBindLayoutListener?.let(view::removeOnLayoutChangeListener)
             previewTransformLayoutListener?.let(view::removeOnLayoutChangeListener)
         }
+        previewBindLayoutListener = null
         previewTransformLayoutListener = null
         frameView = null
         resultCard = null
