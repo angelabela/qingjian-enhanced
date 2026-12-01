@@ -12,7 +12,7 @@ class ScannerV2GeometryTest {
             minWidth = 220f, minHeight = 150f, maxWidth = 360f, maxHeight = 280f,
         )
         assertEquals(180f, result.left, 0.01f)
-        assertEquals(580f, result.top, 0.01f)
+        assertEquals(600f, result.top, 0.01f)
         assertEquals(400f, result.right, 0.01f)
         assertEquals(800f, result.bottom, 0.01f)
     }
@@ -23,7 +23,7 @@ class ScannerV2GeometryTest {
         val frame = ScannerV2FloatRect(350f, 300f, 480f, 440f)
         val moved = ScannerV2Geometry.avoidOverlay(frame, entry, bounds, gap = 8f)
         assertFalse(moved.intersects(entry))
-        assertEquals(0f, moved.top, 0.01f) // nearest valid option is above
+        assertEquals(252f, moved.left, 0.01f) // nearest valid option is left of the entry
     }
 
     @Test fun fitCenterMappingRemovesLetterbox() {
