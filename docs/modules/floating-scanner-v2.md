@@ -124,3 +124,25 @@ A stage is not complete merely because it compiles. Each stage requires:
 - No unresolved critical/high-severity defect.
 
 The overall project is not accepted until V2 meets the agreed feature scope, V1 remains available for comparison, and the user confirms acceptance. APK generation/delivery is deferred until then.
+
+## 实施记录
+
+### Stage 1（悬浮入口与基础交互）— 已提交，待 CI 编译验证
+
+本阶段已新增独立的 `ScannerV2OverlayService` 与 `ScannerV2EntryActivity`，并在「设置 → 扫码设置」增加独立的 V2 预览入口。
+
+已实现：
+- 单独的 V2 悬浮服务和预览 Activity，不复用 V1 的窗口、CameraX 生命周期或设置开关。
+- 申请悬浮窗权限后可启动；入口为可拖动胶囊/悬浮球，点击展开或收起。
+- 拖动坐标限制在当前显示区域，保存并恢复位置。
+- 轻量入场和展开反馈动画；系统关闭动画时跳过动画。
+- 使用当前青简主题 Palette 的品牌色、表面色和文字色。
+- 提供独立关闭入口；V1 设置、默认值和扫码服务未被替换或删除。
+- V2 当前没有启动相机、没有请求 CAMERA 运行时权限、没有采集屏幕或图像。
+
+尚未完成：
+- 本阶段代码尚未通过 Android CI 编译/测试；当前分支没有触发构建工作流。
+- 尚未在真实设备验证悬浮窗权限返回、Android 16 显示边界、横竖屏变化和系统回收。
+- 展开面板目前只是阶段占位提示，扫码框、相机预览、条码/OCR 均未接入。
+
+下一阶段：完成 V2 扫描框视觉与触摸交互、尺寸/形状切换和屏幕边界适配；在此之前不接相机 pipeline。
