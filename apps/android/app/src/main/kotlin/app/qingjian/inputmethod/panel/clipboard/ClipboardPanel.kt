@@ -883,9 +883,9 @@ class ClipboardPanel(
         }
         val fadeBounds = listClipBounds
         val fadeHeight = if (showingPhrases) {
-            minOf(ink.dp(112f), fadeBounds.height() * 0.42f).coerceAtLeast(1f)
+            minOf(ink.dp(104f), fadeBounds.height() * 0.39f).coerceAtLeast(1f)
         } else {
-            minOf(ink.dp(88f), fadeBounds.height() * 0.34f).coerceAtLeast(1f)
+            minOf(ink.dp(82f), fadeBounds.height() * 0.31f).coerceAtLeast(1f)
         }
         itemFadeMaskPaint.maskFilter = null
         // 两个面板共用连续 DST_IN 遮罩。底部渐隐延伸到列表外 8dp，
@@ -898,8 +898,8 @@ class ClipboardPanel(
             0f, topFadeStart, 0f, topFadeEnd,
             // 顶边保留少量可见 alpha，避免列表起始处形成一条完全透明的空缝；
             // 随后快速过渡到完整不透明，滚动与静止状态都保持连续渐隐。
-            intArrayOf(Color.TRANSPARENT, 0x30FFFFFF, 0xB8FFFFFF.toInt(), Color.WHITE),
-            floatArrayOf(0f, 0.34f, 0.78f, 1f),
+            intArrayOf(Color.TRANSPARENT, 0x28FFFFFF, 0xA8FFFFFF.toInt(), Color.WHITE),
+            floatArrayOf(0f, 0.36f, 0.80f, 1f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, itemFadeMaskPaint)
