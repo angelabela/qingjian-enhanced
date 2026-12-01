@@ -747,3 +747,18 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Found that the scanner-v2 compile/test workflow path filter covered the V2 package but not the V2 entry Activity, so edits to that Activity could bypass the dedicated CI. Added the exact entry Activity path to the workflow trigger.
 - APK-free workflow #124 (run ID 46687484164, code SHA 73700154c0b7be30404ff79a6fc1f00e162d6f12) is validating the Activity and workflow-trigger changes. Verify its final Kotlin compile/JVM test and no-APK steps before marking this stage CI-verified.
 - No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.34 — Roll back partial camera-free overlay initialization
+
+- Audited the camera-free preview service independently from the CameraX service. Display-context creation, WindowManager acquisition, safe-bounds/layout initialization, and overlay attachment can fail after the foreground notification has already been promoted.
+- Wrapped display/window initialization in a rollback path. On failure it detaches and independently attempts to remove any attached frame/entry windows, removes the foreground notification, logs the failure without scan content, and stops the service.
+- Normal service destruction now uses the same best-effort view/notification cleanup, so a failed frame removal does not prevent entry-window removal or foreground-notification removal.
+- This is automated source/compile validation only; OEM overlay failure injection still requires device testing. No APK was assembled and V1 remains untouched.
+
+### Stage 4.35 — Keep camera-free and CameraX preview modes mutually exclusive
+
+- The camera-free prototype and CameraX service each own their own floating entry/frame windows. Starting one mode from the V2 entry Activity now requests the other service to stop first, preventing both sets of windows from intentionally stacking.
+- The camera-free service also has guarded startup rollback and explicit foreground-notification removal. The CameraX service retains its separate permission checks and ordered CameraX/ML Kit cleanup.
+- APK-free workflow #127 (run ID 46688489623, code SHA 58676406c1cac0d23f1359164615e89c7e438c51) is validating these runtime changes. Verify its final Kotlin compile/JVM test and no-APK steps before marking this stage CI-verified.
+- Service stop/start ordering, overlay handoff, and notification behavior still require physical-device testing. No APK was assembled and V1 remains untouched.
