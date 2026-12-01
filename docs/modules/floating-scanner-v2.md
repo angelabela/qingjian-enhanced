@@ -161,3 +161,23 @@ The overall project is not accepted until V2 meets the agreed feature scope, V1 
 - 仍然不启动 CameraX、不采集屏幕、不执行 OCR/条码识别；本阶段只实现交互与绘制层。
 
 验证边界：源码已推送到功能分支，但没有触发 APK 工作流，因此尚无 Gradle/Android 编译结果，也未在 Android 16 真机验证多指事件、系统手势冲突、旋转/分屏后的窗口边界。下一步先补足尺寸/位置状态与显示配置变化处理，再进入相机适配前的测试。
+
+
+### Stage 2.5（响应式几何与 ROI 映射基础）— 源码已提交，待 CI 验证
+
+本阶段继续保持相机关闭，只完善取景框与后续相机适配之间的几何契约：
+
+- 新增纯 Kotlin `ScannerV2Geometry`，提供屏幕边界夹紧、悬浮入口避让、预览坐标到源图像像素 ROI 的映射。
+- ROI 映射显式要求 preview 与 image 的宽高，并区分 `FIT_CENTER`（留黑边/letterbox）和 `FILL_CENTER`（中心裁切）；输出像素矩形会裁剪到真实图像边界，不猜测图像尺寸。
+- 悬浮入口展开时，取景框自动寻找最近的不重叠位置；拖动悬浮入口或取景框、缩放取景框时重新约束位置。
+- 取景框宽高和坐标在屏幕配置变化后重新夹紧，并保存调整后的 V2 独立状态。布局尺寸读取关联的 WindowContext display metrics，不触碰 V1 设置。
+- 新增 JUnit 几何测试：边界夹紧、入口避让、FIT_CENTER letterbox、FILL_CENTER center-crop、ROI 越界裁剪。
+
+验证边界与后续事项：
+- 本阶段尚未运行 Gradle/JUnit/Android 编译，测试结果待 CI；没有生成 APK。
+- 尚未在 Android 16 真机验证旋转、分屏、外接显示器、系统栏/刘海安全区以及悬浮窗拖动手感。
+- 当前 bounds 使用 overlay 所关联 Display 的 display metrics；后续接入真实 CameraX PreviewView 时，必须以 PreviewView 实际布局尺寸、实际 image proxy 尺寸、旋转角度和 PreviewView 的 scale type 建立变换，不能直接把当前屏幕坐标当作图像坐标。
+- 如果窗口空间不足以放下两个悬浮元素，避让算法会优先保证取景框在边界内；无法同时满足不重叠时保留边界内位置，后续需在真机交互阶段评估是否改为自动收起入口或允许用户手动移动。
+- 仍未启动 CameraX、未请求 V2 相机权限、未捕获图像、未运行条码/OCR。V1 `ScanOverlayService` 未修改。
+
+下一步：先让无 APK 的 Android 编译/单元测试 CI 验证本阶段代码，再根据测试结果修正；通过后再做取景框视觉裁切区域与真实 PreviewView 的坐标对齐设计。
