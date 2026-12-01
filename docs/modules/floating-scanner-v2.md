@@ -181,3 +181,15 @@ The overall project is not accepted until V2 meets the agreed feature scope, V1 
 - 仍未启动 CameraX、未请求 V2 相机权限、未捕获图像、未运行条码/OCR。V1 `ScanOverlayService` 未修改。
 
 下一步：先让无 APK 的 Android 编译/单元测试 CI 验证本阶段代码，再根据测试结果修正；通过后再做取景框视觉裁切区域与真实 PreviewView 的坐标对齐设计。
+
+
+### Stage 3（取景孔径与图像坐标变换协议）— 源码已提交，待 CI 验证
+
+- 取景框实际可扫描孔径已抽为共享几何计算，绘制与后续图像裁剪使用同一组内边距；方形样式保持原有视觉位置，不改变现有外观布局。
+- ROI 转换现在显式支持 ImageProxy 的 0/90/180/270 度顺时针旋转，以及预览水平镜像；转换时先在显示方向坐标中处理 FIT_CENTER 留边或 FILL_CENTER 中心裁切，再逆变换回源图像像素，最后夹紧到图像边界。
+- 新增测试覆盖扫描孔径、四种旋转方向、水平镜像和既有裁切映射。
+
+重要边界：
+- 这是可复用的纯几何层，不代表 CameraX 已接入。真正接入时仍须使用 PreviewView 实际尺寸、实际 scaleType、ImageProxy.imageInfo.rotationDegrees、图像真实宽高和相机前摄镜像配置，并验证 CameraX 的 ViewPort/cropRect 关系。
+- 当前未申请相机权限、未打开相机、未处理 ImageProxy，也未进行真实识别。
+- 尚未运行 Gradle 编译和 JUnit；项目 app 的 preBuild 当前挂有 Rust NDK、词库及在线 Emoji 数据准备任务，不能把普通 Android build/test 命令误当成无副作用的纯单元测试。后续需设计明确隔离这些打包前置任务的 CI 路径，且不得生成 APK。
