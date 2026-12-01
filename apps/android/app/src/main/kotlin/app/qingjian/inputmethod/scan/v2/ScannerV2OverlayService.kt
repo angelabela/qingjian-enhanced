@@ -29,6 +29,8 @@ class ScannerV2OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var windowContext: Context
     private var overlay: ScannerV2OverlayView? = null
+    private var frameOverlay: ScannerV2FrameView? = null
+    private lateinit var frameParams: WindowManager.LayoutParams
     private lateinit var params: WindowManager.LayoutParams
     private var expanded = false
     private var downRawX = 0f
@@ -83,6 +85,16 @@ class ScannerV2OverlayService : Service() {
                 .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
             y = prefs.getInt(KEY_Y, (metrics.heightPixels * 0.36f).toInt())
                 .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+        }
+        frameParams = WindowManager.LayoutParams(
+            dp(300), dp(210), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val metrics = resources.displayMetrics
+            x = ((metrics.widthPixels - width) / 2).coerceAtLeast(0)
+            y = ((metrics.heightPixels - height) / 2).coerceAtLeast(0)
         }
         overlay = ScannerV2OverlayView(windowContext).also { view ->
             view.setOnTouchListener { _, event -> handleTouch(event) }
@@ -148,7 +160,48 @@ class ScannerV2OverlayService : Service() {
         view.expanded = expanded
         runCatching { windowManager.updateViewLayout(view, params) }
             .onFailure { android.util.Log.w(TAG, "Unable to resize V2 overlay", it) }
+        if (expanded) showFrame() else hideFrame()
         view.animateStateChange()
+    }
+
+    private fun showFrame() {
+        if (frameOverlay?.isAttachedToWindow == true) return
+        val view = ScannerV2FrameView(
+            windowContext,
+            onMove = { dx, dy ->
+                val metrics = resources.displayMetrics
+                frameParams.x = (frameParams.x + dx).coerceIn(0, (metrics.widthPixels - frameParams.width).coerceAtLeast(0))
+                frameParams.y = (frameParams.y + dy).coerceIn(0, (metrics.heightPixels - frameParams.height).coerceAtLeast(0))
+                runCatching { windowManager.updateViewLayout(frameOverlay, frameParams) }
+            },
+            onResize = { scale ->
+                val metrics = resources.displayMetrics
+                val nextWidth = (frameParams.width * scale).toInt().coerceIn(dp(220), dp(360))
+                val nextHeight = (frameParams.height * scale).toInt().coerceIn(dp(150), dp(280))
+                val centerX = frameParams.x + frameParams.width / 2
+                val centerY = frameParams.y + frameParams.height / 2
+                frameParams.width = nextWidth
+                frameParams.height = nextHeight
+                frameParams.x = (centerX - nextWidth / 2).coerceIn(0, (metrics.widthPixels - nextWidth).coerceAtLeast(0))
+                frameParams.y = (centerY - nextHeight / 2).coerceIn(0, (metrics.heightPixels - nextHeight).coerceAtLeast(0))
+                runCatching { windowManager.updateViewLayout(frameOverlay, frameParams) }
+            },
+        )
+        frameOverlay = view
+        runCatching {
+            windowManager.addView(view, frameParams)
+            view.animateEntrance()
+        }.onFailure {
+            android.util.Log.e(TAG, "Unable to attach V2 scan frame", it)
+            frameOverlay = null
+        }
+    }
+
+    private fun hideFrame() {
+        frameOverlay?.let { view ->
+            runCatching { if (view.isAttachedToWindow) windowManager.removeView(view) }
+        }
+        frameOverlay = null
     }
 
     private fun dp(value: Int) = (value * density).toInt()
@@ -162,6 +215,7 @@ class ScannerV2OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        hideFrame()
         overlay?.let { view -> runCatching { if (view.isAttachedToWindow) windowManager.removeView(view) } }
         overlay = null
         super.onDestroy()
