@@ -72,8 +72,9 @@ class ScannerV2OverlayService : Service() {
             createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         } else this
         windowManager = windowContext.getSystemService(WindowManager::class.java)
-        val width = dp(if (expanded) 276 else 64)
-        val height = dp(64)
+        val displayMetrics = windowContext.resources.displayMetrics
+        val width = dp(if (expanded) 276 else 64).coerceAtMost(displayMetrics.widthPixels.coerceAtLeast(1))
+        val height = dp(64).coerceAtMost(displayMetrics.heightPixels.coerceAtLeast(1))
         params = WindowManager.LayoutParams(
             width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -160,8 +161,9 @@ class ScannerV2OverlayService : Service() {
         expanded = !expanded
         val view = overlay ?: return
         val oldRight = params.x + params.width
-        params.width = dp(if (expanded) 276 else 64)
-        params.height = dp(64)
+        val metrics = windowContext.resources.displayMetrics
+        params.width = dp(if (expanded) 276 else 64).coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
+        params.height = dp(64).coerceAtMost(metrics.heightPixels.coerceAtLeast(1))
         if (expanded) params.x = (oldRight - params.width).coerceAtLeast(0)
         params.x = params.x.coerceIn(0, (windowContext.resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
         params.y = params.y.coerceIn(0, (windowContext.resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0))
@@ -255,6 +257,8 @@ class ScannerV2OverlayService : Service() {
         super.onConfigurationChanged(newConfig)
         if (!this::windowContext.isInitialized || !this::params.isInitialized) return
         val metrics = windowContext.resources.displayMetrics
+        params.width = params.width.coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
+        params.height = params.height.coerceAtMost(metrics.heightPixels.coerceAtLeast(1))
         params.x = params.x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
         params.y = params.y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
         overlay?.let { view -> if (view.isAttachedToWindow) runCatching { windowManager.updateViewLayout(view, params) } }
