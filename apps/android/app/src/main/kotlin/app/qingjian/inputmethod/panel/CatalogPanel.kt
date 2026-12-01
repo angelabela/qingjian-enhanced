@@ -101,7 +101,7 @@ class CatalogPanel(
     private fun bottomTabsContain(x: Float, y: Float) = y > bottom.top && x < bottom.right - ink.dp(BOTTOM_KEY_DP)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val bottomHeight = ink.dp(BOTTOM_DP)
+        val bottomHeight = ink.dp(if (emojiWorkspace) EMOJI_BOTTOM_DP else BOTTOM_DP)
         bottom.set(0f, h - bottomHeight, w.toFloat(), h.toFloat())
         if (leftColumn) {
             // 没有底排：左列分类 + 左下返回，中间网格，右列删除 / 锁定，都占满整高
@@ -117,6 +117,8 @@ class CatalogPanel(
             grid.set(0f, 0f, side.left, h - bottomHeight)
         } else {
             grid.set(0f, 0f, w.toFloat(), h - bottomHeight)
+            // Emoji 工作区没有独立标题栏；分类条固定在面板底部并在布局阶段明确设置视口。
+            categories.setBounds(bottom.left, bottom.top, bottom.right - ink.dp(BOTTOM_KEY_DP), bottom.bottom)
         }
         gridScroll.reset()
     }
@@ -489,6 +491,7 @@ class CatalogPanel(
 
     private companion object {
         const val BOTTOM_DP = 52f
+        const val EMOJI_BOTTOM_DP = 58f
         const val BOTTOM_KEY_DP = 60f
 
         /** 手指移出这么远就算拖动，收起放大的格子。 */
