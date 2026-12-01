@@ -66,6 +66,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var previewView: PreviewView? = null
     private var frameView: ScannerV2FrameView? = null
     private var resultCard: LinearLayout? = null
+    // Keep the pending accessibility announcement cancellable when a card is dismissed.
+    private var resultAnnouncement: Runnable? = null
     private var previewTransformLayoutListener: View.OnLayoutChangeListener? = null
     // Removed explicitly if a session stops before PreviewView exposes its ViewPort.
     private var previewBindLayoutListener: View.OnLayoutChangeListener? = null
@@ -808,8 +810,14 @@ class ScannerV2CameraForegroundService : LifecycleService() {
      */
     private fun clearResultCard(resetGates: Boolean) {
         val card = resultCard
+        val announcement = resultAnnouncement
         resultCard = null
+        resultAnnouncement = null
         showingResult = false
+        // View.post() callbacks are not guaranteed to disappear when a child is removed.
+        // Cancel the queued announcement explicitly before detaching the card.
+        runCatching { if (card != null && announcement != null) card.removeCallbacks(announcement) }
+            .onFailure { android.util.Log.w(TAG, "Unable to cancel V2 result announcement", it) }
         val root = previewWindow as? FrameLayout
         runCatching {
             if (card != null && card.parent === root) root?.removeView(card)
@@ -1018,11 +1026,18 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         resultCard = card
         // Announce only after the overlay child is attached; do not speak the
         // decoded payload, which may contain a password or verification code.
-        card.post {
-            if (resultCard === card && card.isAttachedToWindow) {
-                card.announceForAccessibility("识别完成，结果已显示")
+        lateinit var announcement: Runnable
+        announcement = Runnable {
+            try {
+                if (resultCard === card && card.isAttachedToWindow) {
+                    card.announceForAccessibility("识别完成，结果已显示")
+                }
+            } finally {
+                if (resultAnnouncement === announcement) resultAnnouncement = null
             }
         }
+        resultAnnouncement = announcement
+        if (!card.post(announcement)) resultAnnouncement = null
         return true
     }
 
@@ -1051,7 +1066,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             runCatching { activeCameraState?.removeObservers(this) }
                 .onFailure { android.util.Log.w(TAG, "Unable to remove V2 camera observers", it) }
 
-            showingResult = false
+            // Remove the result child and cancel its posted TalkBack announcement
+            // while the preview root is still available for a targeted detach.
+            clearResultCard(resetGates = false)
             previewGeometry = null
             latestRoi = null
             roiTransformWarningLogged = false
@@ -1085,6 +1102,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
 
             frameView = null
             resultCard = null
+            resultAnnouncement = null
             barcodeModeButton = null
             ocrModeButton = null
             // Drop the display-specific context after detaching the window manager reference.
