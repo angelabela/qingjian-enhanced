@@ -304,15 +304,18 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     val value = results.firstNotNullOfOrNull { code ->
                                         (code.rawValue ?: code.displayValue)?.trim()?.takeIf { it.isNotEmpty() }
                                     }
-                                    val stable = resultGateEpoch.runIfCurrent(gateGeneration) {
-                                        barcodeResultGate.accept(
+                                    // Keep acceptance and presentation in the same epoch critical section.
+                                    // A concurrent Continue/Mode/ROI reset must happen either before
+                                    // this block (rejecting the callback) or after the card is shown.
+                                    resultGateEpoch.runIfCurrent(gateGeneration) {
+                                        val stable = barcodeResultGate.accept(
                                             value, android.os.SystemClock.elapsedRealtime(),
                                         )
-                                    }
-                                    if (stable != null) {
-                                        // Payloads can contain OTPs or Wi-Fi secrets; never log them.
-                                        showingResult = true
-                                        showResultCard(ScannerV2ContentClassifier.classify(stable))
+                                        if (stable != null && !showingResult) {
+                                            // Payloads can contain OTPs or Wi-Fi secrets; never log them.
+                                            showingResult = true
+                                            showResultCard(ScannerV2ContentClassifier.classify(stable))
+                                        }
                                     }
                                 }
                                 .addOnFailureListener(mainExecutor) { error ->
@@ -335,15 +338,18 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
                                         return@addOnSuccessListener
                                     }
-                                    val stable = resultGateEpoch.runIfCurrent(gateGeneration) {
-                                        ocrResultGate.accept(
+                                    // Keep acceptance and presentation in the same epoch critical section.
+                                    // A concurrent Continue/Mode/ROI reset must happen either before
+                                    // this block (rejecting the callback) or after the card is shown.
+                                    resultGateEpoch.runIfCurrent(gateGeneration) {
+                                        val stable = ocrResultGate.accept(
                                             result.text, android.os.SystemClock.elapsedRealtime(),
                                         )
-                                    }
-                                    if (stable != null) {
-                                        // OCR text stays on-device; the result card exposes copy only on user action.
-                                        showingResult = true
-                                        showResultCard(ScannerV2ContentClassifier.classify(stable))
+                                        if (stable != null && !showingResult) {
+                                            // OCR text stays on-device; the result card exposes copy only on user action.
+                                            showingResult = true
+                                            showResultCard(ScannerV2ContentClassifier.classify(stable))
+                                        }
                                     }
                                 }
                                 .addOnFailureListener(mainExecutor) { error ->
