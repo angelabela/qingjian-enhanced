@@ -1,7 +1,9 @@
 package app.qingjian.inputmethod.scan.v2
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -17,6 +19,8 @@ import app.qingjian.inputmethod.theme.AppColors
 class ScannerV2EntryActivity : Activity() {
     private val density get() = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).toInt()
+    private var activityResumed = false
+    private var cameraPermissionStatus: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +43,15 @@ class ScannerV2EntryActivity : Activity() {
             setTextColor(colors.secondary)
             setPadding(0, dp(12), 0, dp(24))
         })
+        root.addView(action("申请相机权限", colors.surface, colors.text) { requestCameraPermissionFromVisibleActivity() })
+        cameraPermissionStatus = TextView(this).apply {
+            textSize = 12f
+            setTextColor(colors.secondary)
+            setPadding(0, 0, 0, dp(16))
+        }
+        root.addView(cameraPermissionStatus)
+        updateCameraPermissionStatus()
+
         root.addView(action("启动 V2 悬浮预览", colors.brand, colors.onBrand) { startPreview() })
         root.addView(action("关闭 V2 悬浮预览", colors.surface, colors.text) {
             stopService(Intent(this, ScannerV2OverlayService::class.java).setAction(ScannerV2OverlayService.ACTION_STOP))
@@ -68,6 +81,69 @@ class ScannerV2EntryActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
+    override fun onResume() {
+        super.onResume()
+        activityResumed = true
+        updateCameraPermissionStatus()
+    }
+
+    override fun onPause() {
+        activityResumed = false
+        super.onPause()
+    }
+
+    private fun hasCameraPermission(): Boolean =
+        checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun updateCameraPermissionStatus() {
+        cameraPermissionStatus?.text = if (hasCameraPermission()) {
+            "相机权限：已授权。当前阶段只完成授权流程，不会启动相机；CameraX 接入后才会启动独立相机服务。"
+        } else {
+            "相机权限：尚未授权。只有点击上方按钮时才会向系统申请。"
+        }
+    }
+
+    private fun requestCameraPermissionFromVisibleActivity() {
+        val decision = ScannerV2CameraLaunchPolicy.evaluate(
+            ScannerV2CameraLaunchConditions(
+                activityVisible = activityResumed && !isFinishing,
+                cameraPermissionGranted = hasCameraPermission(),
+            )
+        )
+        if (!activityResumed || isFinishing) {
+            Toast.makeText(this, "请先回到青简扫码页面，再申请相机权限", Toast.LENGTH_SHORT).show()
+            return
+        }
+        when (decision) {
+            ScannerV2CameraLaunchDecision.Allowed -> {
+                Toast.makeText(this, "相机权限已授权；当前不会启动相机", Toast.LENGTH_SHORT).show()
+            }
+            is ScannerV2CameraLaunchDecision.Blocked -> {
+                if (decision.reason == ScannerV2CameraLaunchBlock.CAMERA_PERMISSION_MISSING) {
+                    requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+                }
+            }
+        }
+    }
+
+    @Deprecated("Legacy permission result callback for API 26+")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_CAMERA) return
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        updateCameraPermissionStatus()
+        Toast.makeText(
+            this,
+            if (granted) "相机权限已授权；暂未启动相机" else "未获得相机权限，V2 预览仍可使用",
+            Toast.LENGTH_LONG,
+        ).show()
+    }
+
     private fun startPreview() {
         if (!Settings.canDrawOverlays(this)) {
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
@@ -86,5 +162,8 @@ class ScannerV2EntryActivity : Activity() {
         if (requestCode == REQUEST_OVERLAY && Settings.canDrawOverlays(this)) startPreview()
     }
 
-    companion object { private const val REQUEST_OVERLAY = 2418 }
+    companion object {
+        private const val REQUEST_OVERLAY = 2418
+        private const val REQUEST_CAMERA = 2419
+    }
 }
