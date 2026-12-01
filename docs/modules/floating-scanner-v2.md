@@ -590,3 +590,11 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Session teardown explicitly removes any still-pending bind listener from the old PreviewView before dropping the view references. This prevents a never-laid-out old PreviewView from retaining the listener closure and its Preview/ImageAnalysis/provider references after stop or rapid restart.
 - APK-free workflow #92 (run ID 46672070070, commit d5bbc5794f86e3eca6648404cb373a5d371cfa98) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion.
 - This is compile/JVM validation only. No CameraX OEM-device behavior or physical-device stop/restart test is claimed; no APK was assembled and V1 remains untouched.
+
+### Stage 4.16 — ROI-only YUV plane access
+
+- Removed the intermediate full-plane ByteArray copies from the camera analyzer path. ScannerV2YuvRoi.plane() now creates a sliced ByteBuffer view and the ROI converter reads only the required Y/U/V sample positions while producing the owned, tightly packed NV21 ROI buffer.
+- The slice preserves the source buffer's current position/limit semantics without mutating the CameraX-provided buffer state. Pixel-stride and row-stride indexing remain validated against the sliced buffer limit; malformed/short planes still reject the frame rather than reading outside the available bytes.
+- Added JVM coverage for a non-zero source buffer position and bounded limit, checking the converted ROI bytes and confirming the original buffer position/limit are unchanged. Existing interleaved chroma pixel-stride and odd-edge ROI tests remain in place.
+- APK-free workflow #96 (run ID 46673667137, commit eebe34145ce2c11e94995b65373beb36509dd8ac) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion. Runs #94 and #95 were superseded/cancelled; #96 is authoritative.
+- This reduces per-frame temporary allocation for full camera planes, but does not establish a measured FPS or memory improvement on a physical device. Camera throughput, device-specific YUV plane layouts, and thermal behavior still require target-device testing. No APK was assembled and V1 remains untouched.
