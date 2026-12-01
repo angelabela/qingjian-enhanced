@@ -24,6 +24,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.camera.view.TransformExperimental
 import androidx.camera.view.transform.OutputTransform
 import androidx.lifecycle.LifecycleService
 import java.util.concurrent.ExecutorService
@@ -33,6 +34,7 @@ import java.util.concurrent.Executors
  * V2-only camera foreground service. It owns a real CameraX preview and a
  * frame overlay in one window. Recognition is deliberately not enabled yet.
  */
+@OptIn(TransformExperimental::class)
 class ScannerV2CameraForegroundService : LifecycleService() {
     private var windowManager: WindowManager? = null
     private var previewWindow: View? = null
