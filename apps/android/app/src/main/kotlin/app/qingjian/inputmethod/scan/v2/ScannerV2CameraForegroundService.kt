@@ -50,7 +50,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * V2-only camera foreground service. It owns a real CameraX preview and a
- * frame overlay in one window, performs ROI-only barcode recognition, and presents typed results.
+ * frame overlay in one window, performs ROI-only barcode or Chinese OCR recognition, and presents typed results.
  */
 @OptIn(TransformExperimental::class)
 class ScannerV2CameraForegroundService : LifecycleService() {
@@ -181,6 +181,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 .build()
             analysis = analysisUseCase
             analysisUseCase.setAnalyzer(executor) { image ->
+                var ownsRecognitionSlot = false
+                fun releaseRecognitionSlot() {
+                    if (ownsRecognitionSlot) {
+                        ownsRecognitionSlot = false
+                        finishRecognitionTask()
+                    }
+                }
                 try {
                     if (!epochs.isCurrent(epoch) || showingResult) return@setAnalyzer
                     if (image.image == null) return@setAnalyzer
@@ -209,6 +216,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     }
                     latestRoi = roi
                     if (!recognitionInFlight.compareAndSet(false, true)) return@setAnalyzer
+                    ownsRecognitionSlot = true
                     val planes = image.planes
                     if (planes.size < 3) {
                         finishRecognitionTask()
@@ -762,7 +770,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("青简 · 新版扫码")
-            .setContentText("正在识别取景框内的二维码和条码")
+            .setContentText("正在识别取景框内的二维码、条码或文字")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "停止扫描", stopIntent).build())
