@@ -26,6 +26,41 @@ class ScannerV2GeometryTest {
         assertEquals(252f, moved.left, 0.01f) // nearest valid option is left of the entry
     }
 
+    @Test fun narrowSplitWindowReducesMinimumWithoutClippingFrame() {
+        val bounds = ScannerV2FloatRect(0f, 0f, 240f, 420f)
+        val result = ScannerV2Geometry.clampFrame(
+            ScannerV2FloatRect(18f, 120f, 378f, 400f), bounds,
+            minWidth = 220f, minHeight = 150f, maxWidth = 360f, maxHeight = 280f,
+        )
+        assertEquals(0f, result.left, 0.01f)
+        assertEquals(240f, result.right, 0.01f)
+        assertEquals(420f, result.bottom, 0.01f)
+        assertEquals(240f, result.width, 0.01f)
+        assertEquals(280f, result.height, 0.01f)
+    }
+
+    @Test fun landscapeShortWindowClampsFrameHeightToAvailableSpace() {
+        val bounds = ScannerV2FloatRect(0f, 0f, 800f, 190f)
+        val result = ScannerV2Geometry.clampFrame(
+            ScannerV2FloatRect(220f, -40f, 580f, 240f), bounds,
+            minWidth = 220f, minHeight = 150f, maxWidth = 360f, maxHeight = 280f,
+        )
+        assertEquals(0f, result.top, 0.01f)
+        assertEquals(190f, result.bottom, 0.01f)
+        assertEquals(190f, result.height, 0.01f)
+    }
+
+    @Test fun enlargedFontInsetsKeepFrameApertureInsideShortWindow() {
+        val aperture = ScannerV2Geometry.frameAperture(
+            containerWidth = 240f, containerHeight = 180f,
+            horizontalInset = 30f, topInset = 60f, bottomInset = 50f, square = false,
+        )
+        assertEquals(30f, aperture.left, 0.01f)
+        assertEquals(60f, aperture.top, 0.01f)
+        assertEquals(210f, aperture.right, 0.01f)
+        assertEquals(130f, aperture.bottom, 0.01f)
+    }
+
     @Test fun fitCenterMappingRemovesLetterbox() {
         val mapped = ScannerV2Geometry.mapPreviewRectToImage(
             ScannerV2FloatRect(0f, 0f, 200f, 200f),
