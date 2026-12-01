@@ -262,7 +262,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         return@setAnalyzer
                     }
                     latestRoi = roi
-                    if (!recognitionInFlight.compareAndSet(false, true)) return@setAnalyzer
+                    if (!tryAcquireRecognitionSlot(epoch)) return@setAnalyzer
                     ownsRecognitionSlot = true
                     val planes = image.planes
                     if (planes.size < 3) {
@@ -748,6 +748,17 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             ocrResultGate.reset()
         }
     }
+
+    /**
+     * Serialize slot acquisition with completion and teardown. In particular,
+     * an old task's completion must not clear the occupied flag of a task that
+     * a newly-started session has just acquired.
+     */
+    private fun tryAcquireRecognitionSlot(epoch: Long): Boolean =
+        synchronized(scannerCloseLock) {
+            epochs.isCurrent(epoch) && !stopping &&
+                recognitionInFlight.compareAndSet(false, true)
+        }
 
     private fun finishRecognitionTask() {
         synchronized(scannerCloseLock) {
