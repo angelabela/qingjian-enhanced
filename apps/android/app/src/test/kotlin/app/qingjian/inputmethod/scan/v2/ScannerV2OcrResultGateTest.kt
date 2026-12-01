@@ -54,6 +54,15 @@ class ScannerV2OcrResultGateTest {
     }
 
     @Test
+    fun resetBreaksConfirmationSequenceAfterInterruptedRecognition() {
+        val gate = ScannerV2OcrResultGate()
+        assertNull(gate.accept("连续帧文本", 100))
+        gate.reset()
+        assertNull(gate.accept("连续帧文本", 200))
+        assertEquals("连续帧文本", gate.accept("连续帧文本", 300))
+    }
+
+    @Test
     fun emittedTextIsNotRepeatedUntilCandidateChanges() {
         val gate = ScannerV2OcrResultGate()
         assertNull(gate.accept("同一内容", 100))
