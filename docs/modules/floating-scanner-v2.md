@@ -633,3 +633,10 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Moved the generic accessibility announcement to a posted callback after the card has attached to the overlay window, and guard it by result-card identity plus `isAttachedToWindow`. This prevents a queued announcement from an old/replaced card after mode switch or teardown. The announcement never includes recognized payload text.
 - Removed the simultaneous live-region announcement to avoid duplicate speech. The overlay window intentionally remains non-focusable to preserve the foreground app's text input; real TalkBack traversal and speech behavior still require device verification.
 - No APK was assembled and V1 remains untouched.
+### Stage 4.22 — Atomic stable-result presentation across scan resets
+
+- Audited the race between ML Kit success callbacks and user-driven Continue scanning / recognition-mode changes, as well as ROI-triggered gate resets. Previously, a callback could pass the generation check and return a stable payload, then a concurrent reset could occur before the callback set `showingResult` and attached the result card.
+- Barcode and OCR success handlers now perform stable-gate acceptance, the `showingResult` transition, and result-card presentation inside the same synchronized result-gate epoch action. A reset therefore serializes either before the callback (making the old generation stale) or after its presentation; it cannot slip between acceptance and presentation.
+- Added a JVM concurrency regression test proving generation invalidation waits for an in-progress current-generation presentation action and that the old generation is rejected afterward.
+- APK-free workflow #111 (run ID 46679398596, code/test commit 0546116ca6a94cd52675a077834c05513720c416) was still running when this documentation entry was added. Its final compile/test and no-APK result must be checked before treating Stage 4.22 as CI-verified.
+- This is automated compile/JVM concurrency coverage only. Continue-scan timing, CameraX/ML Kit behavior under real camera load, and UI interaction on the target device still require physical-device validation. No APK was assembled and V1 remains untouched.
