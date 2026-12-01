@@ -628,7 +628,17 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         }
         // Keep long OCR captures readable without allowing the card to cover the whole preview.
-        val bodyScroll = ScrollView(root.context).apply {
+        // Short captures should keep a compact card; long OCR text grows only to the
+        // configured cap and then scrolls inside the result card.
+        val bodyScroll = object : ScrollView(root.context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val cappedHeightSpec = View.MeasureSpec.makeMeasureSpec(
+                    dp(MAX_RESULT_BODY_HEIGHT_DP),
+                    View.MeasureSpec.AT_MOST,
+                )
+                super.onMeasure(widthMeasureSpec, cappedHeightSpec)
+            }
+        }.apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
             addView(body, android.view.ViewGroup.LayoutParams(
@@ -731,7 +741,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         ).apply { marginStart = dp(6) })
         card.addView(title)
         card.addView(bodyScroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(168),
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         ))
         card.addView(actionsScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(48),
@@ -827,5 +837,6 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         private const val KEY_FRAME_H = "frame_height"
         private const val KEY_FRAME_SQUARE = "frame_square"
         private const val KEY_RECOGNITION_MODE = "recognition_mode"
+        private const val MAX_RESULT_BODY_HEIGHT_DP = 168
     }
 }
