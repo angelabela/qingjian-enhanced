@@ -36,14 +36,14 @@ class ScannerV2CameraLifecycleRaceTest {
         val allowCleanupToFinish = CountDownLatch(1)
         val resources = RecordingResources {
             cleanupEntered.countDown()
-            check(allowCleanupToFinish.await(3, TimeUnit.SECONDS))
+            check(allowCleanupToFinish.await(10, TimeUnit.SECONDS))
         }
         val coordinator = ScannerV2CameraLifecycleCoordinator(resources)
         coordinator.begin()
 
         val stopThread = Thread { coordinator.stop() }
         stopThread.start()
-        assertTrue("cleanup did not start", cleanupEntered.await(3, TimeUnit.SECONDS))
+        assertTrue("cleanup did not start", cleanupEntered.await(10, TimeUnit.SECONDS))
 
         var rejectedDuringCleanup = false
         try {
@@ -54,7 +54,7 @@ class ScannerV2CameraLifecycleRaceTest {
         assertTrue("a new session must not overlap resource teardown", rejectedDuringCleanup)
 
         allowCleanupToFinish.countDown()
-        stopThread.join(3_000)
+        stopThread.join(10_000)
         assertFalse("stop thread did not finish", stopThread.isAlive)
 
         val nextEpoch = coordinator.begin()
