@@ -62,6 +62,28 @@ class ScannerV2ContentClassifierTest {
         )
     }
 
+
+    @Test fun rejectsInvalidDomainLabelBoundaries() {
+        listOf(
+            "https://-bad.example",
+            "https://bad-.example",
+            "https://good..example",
+            "https://bad_label.example",
+        ).forEach { raw ->
+            assertTrue(
+                "Expected ordinary text for $raw",
+                ScannerV2ContentClassifier.classify(raw) is ScannerV2ClassifiedContent.Text,
+            )
+        }
+    }
+
+    @Test fun acceptsValidSubdomainsAndExplicitPorts() {
+        assertEquals(
+            ScannerV2ClassifiedContent.Url("https://shop.example.com:8443/item"),
+            ScannerV2ContentClassifier.classify("https://shop.example.com:8443/item"),
+        )
+    }
+
     @Test fun keepsOrdinaryTextAndEmptyPayloadSafe() {
         assertEquals(
             ScannerV2ClassifiedContent.Text("hello scanner"),
