@@ -719,6 +719,17 @@ class CandidateBarView(
         invalidate()
     }
 
+    /** 删除键清空组句后，让剩余候选按闲置动画淡出并同步显露工具栏。 */
+    fun fadeCandidatesForBackspace(): Boolean {
+        if (strip.isEmpty) return false
+        idleHandler.removeCallbacks(hideIdleCandidates)
+        idleFadeStartedAt = android.os.SystemClock.uptimeMillis()
+        Log.i("QJ_BAR_FADE", "reason=backspace_candidates durationMs=$idleFadeDurationMs toolbarReveal=true")
+        invalidate()
+        postInvalidateOnAnimation()
+        return true
+    }
+
     /** 删除键关闭剪贴板/验证码提示时，复用与候选栏闲置相同的 1.1 秒淡出节奏。 */
     fun fadeNoticeForBackspace(): Boolean {
         if (notice == null) return false
