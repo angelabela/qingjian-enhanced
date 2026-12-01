@@ -384,3 +384,14 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 本阶段尚待 APK-free CI 验证。CameraX 的 ROI 映射代码已经接入 analyzer，但目前仅计算并缓存 ROI，不裁剪/解码图像，也不表示已在 Android 16 真机验证。若 CameraX transform 尚未就绪或 ROI 与 cropRect 无交集，该帧不会提交 ROI。V1 未修改；没有生成 APK。
 
 下一步：先完成本阶段 Kotlin 编译和 JVM 测试，再补充可验证的 ROI 边界测试/错误恢复策略；通过后才开始条码/二维码识别。
+
+
+### Stage 3.6B 补充：ROI 裁切边界测试与布局变化同步（代码已提交，待 CI）
+
+- 将 CameraX transform 得到的浮点 ROI 与 `ImageProxy.cropRect` 的相交、向外取整和边界夹紧抽为纯 Kotlin `ScannerV2Geometry.clipRoiToCrop`。
+- 新增 4 项 JVM 测试：部分相交时向外取整、完全在 crop 外时拒绝、空 crop 拒绝、四边越界时全部夹紧。
+- 增加持续的 PreviewView layout listener；相机窗口缩放、设备布局变化后刷新 `outputTransform` 与取景孔径快照，不再只依赖首次 CameraX bind 时的布局。
+- 服务停止时移除持续 layout listener 并清空 FrameView 引用，避免旧窗口回调在 session 结束后更新 ROI。
+- CameraX 真实 transform 本身仍需设备运行验证；当前 JVM 测试验证的是 transform 输出后的裁切边界算法，不模拟 CameraX 硬件映射。
+
+本补充未启用条码/OCR，也没有生成 APK；V1 未修改。
