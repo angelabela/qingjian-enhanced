@@ -339,6 +339,7 @@ class CandidateBarView(
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleFadeStartedAt = 0L
+    private var backspaceCandidateFadeRequested = false
     private val idleFadeDurationMs = 1_100L
     private var repaintPosted = false
     private val deferredRepaint = Runnable {
@@ -589,10 +590,12 @@ class CandidateBarView(
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
         val previousPreedit = lastShownPreedit.orEmpty()
         val previousCandidates = lastShownCandidates.orEmpty()
-        // 从有候选切换到空帧时先保留最后一帧候选，走与闲置一致的渐隐，
-        // 避免 strip 立即清空后工具栏突然出现。
-        val fadeOutToToolbar = preedit.isEmpty() && candidates.isEmpty() &&
+        // 只有删除键明确请求、且候选栏原本没有拼音时，空帧才走候选渐隐。
+        // 正常输入过程中候选自然消失必须立即清空，不能触发工具栏渐显动画。
+        val fadeOutToToolbar = backspaceCandidateFadeRequested &&
+            previousPreedit.isEmpty() && preedit.isEmpty() && candidates.isEmpty() &&
             previousCandidates.isNotEmpty() && !strip.isEmpty
+        backspaceCandidateFadeRequested = false
         val preeditChanged = lastShownPreedit != preedit
         if (preedit.isEmpty()) visibleCaretIndex = -1
         else if (preeditChanged || visibleCaretIndex < 0) visibleCaretIndex = preedit.length
@@ -733,15 +736,15 @@ class CandidateBarView(
         invalidate()
     }
 
-    /** 删除键清空组句后，让剩余候选按闲置动画淡出并同步显露工具栏。 */
-    fun fadeCandidatesForBackspace(): Boolean {
-        if (strip.isEmpty) return false
-        idleHandler.removeCallbacks(hideIdleCandidates)
-        idleFadeStartedAt = android.os.SystemClock.uptimeMillis()
-        Log.i("QJ_BAR_FADE", "reason=backspace_candidates durationMs=$idleFadeDurationMs toolbarReveal=true")
-        invalidate()
-        postInvalidateOnAnimation()
-        return true
+    /** 在执行删除前登记一次候选渐隐请求；只允许无拼音、已有字词的候选栏消费它。 */
+    fun requestBackspaceCandidateFade(): Boolean {
+        val eligible = strip.candidates.isNotEmpty() && lastShownPreedit.isNullOrEmpty()
+        backspaceCandidateFadeRequested = eligible
+        if (eligible) {
+            idleHandler.removeCallbacks(hideIdleCandidates)
+            Log.i("QJ_BAR_FADE", "reason=backspace_request preeditEmpty=true candidateCount=${strip.candidates.size} durationMs=$idleFadeDurationMs")
+        }
+        return eligible
     }
 
     /** 删除键关闭剪贴板/验证码提示时，复用与候选栏闲置相同的 1.1 秒淡出节奏。 */
