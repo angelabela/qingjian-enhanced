@@ -53,26 +53,28 @@ class ScannerV2CameraLifecycleCoordinator(
      * Stops the current activation. The epoch is invalidated before any
      * potentially slow resource cleanup, so all racing callbacks are stale.
      */
-    fun stop(): Boolean {
+    fun stop(): Boolean = stopMatchingEpoch(expectedEpoch = null)
+
+    /** A bind failure tears down only its own still-starting activation. */
+    fun onCameraFailure(callbackEpoch: Long): Boolean =
+        stopMatchingEpoch(expectedEpoch = callbackEpoch, requireStarting = true)
+
+    private fun stopMatchingEpoch(
+        expectedEpoch: Long?,
+        requireStarting: Boolean = false,
+    ): Boolean {
         synchronized(this) {
             if (phase == Phase.IDLE || phase == Phase.STOPPING) return false
+            val current = epoch ?: return false
+            if (expectedEpoch != null && current != expectedEpoch) return false
+            if (requireStarting && phase != Phase.STARTING) return false
             phase = Phase.STOPPING
-            epoch?.let { epochs.endSession(it) }
+            epochs.endSession(current)
             epoch = null
         }
         releaseResources()
         synchronized(this) { phase = Phase.IDLE }
         return true
-    }
-
-    /** A bind failure uses the same deterministic teardown path as a user stop. */
-    fun onCameraFailure(callbackEpoch: Long): Boolean {
-        synchronized(this) {
-            if (phase != Phase.STARTING || epoch != callbackEpoch || !epochs.isCurrent(callbackEpoch)) {
-                return false
-            }
-        }
-        return stop()
     }
 
     private fun releaseResources() {
