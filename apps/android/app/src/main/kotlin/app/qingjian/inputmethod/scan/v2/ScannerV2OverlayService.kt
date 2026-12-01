@@ -73,8 +73,9 @@ class ScannerV2OverlayService : Service() {
         } else this
         windowManager = windowContext.getSystemService(WindowManager::class.java)
         val displayMetrics = currentDisplayMetrics()
-        val width = dp(if (expanded) 276 else 64).coerceAtMost(displayMetrics.widthPixels.coerceAtLeast(1))
-        val height = dp(64).coerceAtMost(displayMetrics.heightPixels.coerceAtLeast(1))
+        val safeBounds = currentSafeBounds()
+        val width = dp(if (expanded) 276 else 64).coerceAtMost(safeBounds.width)
+        val height = dp(64).coerceAtMost(safeBounds.height)
         params = WindowManager.LayoutParams(
             width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -82,11 +83,10 @@ class ScannerV2OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val metrics = currentDisplayMetrics()
+            val safe = currentSafeBounds()
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            x = prefs.getInt(KEY_X, (metrics.widthPixels - width - dp(18)).coerceAtLeast(0))
-                .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
-            y = prefs.getInt(KEY_Y, (metrics.heightPixels * 0.36f).toInt())
-                .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+            x = safe.clampX(prefs.getInt(KEY_X, safe.right - width - dp(18)), width)
+            y = safe.clampY(prefs.getInt(KEY_Y, safe.top + (safe.height * 0.36f).toInt()), height)
         }
         frameParams = WindowManager.LayoutParams(
             getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_FRAME_W, dp(300)),
@@ -96,12 +96,10 @@ class ScannerV2OverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val metrics = currentDisplayMetrics()
+            val safe = currentSafeBounds()
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            x = prefs.getInt(KEY_FRAME_X, (metrics.widthPixels - width) / 2)
-                .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
-            y = prefs.getInt(KEY_FRAME_Y, (metrics.heightPixels - height) / 2)
-                .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+            x = safe.clampX(prefs.getInt(KEY_FRAME_X, safe.left + (safe.width - width) / 2), width)
+            y = safe.clampY(prefs.getInt(KEY_FRAME_Y, safe.top + (safe.height - height) / 2), height)
         }
         normalizeFrameParams(avoidEntry = false)
         overlay = ScannerV2OverlayView(windowContext).also { view ->
@@ -132,10 +130,9 @@ class ScannerV2OverlayService : Service() {
                 val dy = event.rawY - downRawY
                 if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragging = true
                 if (dragging) {
-                    val maxX = (currentDisplayMetrics().widthPixels - params.width).coerceAtLeast(0)
-                    val maxY = (currentDisplayMetrics().heightPixels - params.height).coerceAtLeast(0)
-                    params.x = (startX + dx.toInt()).coerceIn(0, maxX)
-                    params.y = (startY + dy.toInt()).coerceIn(0, maxY)
+                    val safe = currentSafeBounds()
+                    params.x = safe.clampX(startX + dx.toInt(), params.width)
+                    params.y = safe.clampY(startY + dy.toInt(), params.height)
                     runCatching { windowManager.updateViewLayout(overlay, params) }
                     if (expanded) normalizeFrameParams(avoidEntry = true)
                 }
@@ -162,11 +159,12 @@ class ScannerV2OverlayService : Service() {
         val view = overlay ?: return
         val oldRight = params.x + params.width
         val metrics = currentDisplayMetrics()
-        params.width = if (expanded) expandedEntryWidth(metrics.widthPixels) else dp(64).coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
-        params.height = entryHeight(metrics.heightPixels)
-        if (expanded) params.x = (oldRight - params.width).coerceAtLeast(0)
-        params.x = params.x.coerceIn(0, (currentDisplayMetrics().widthPixels - params.width).coerceAtLeast(0))
-        params.y = params.y.coerceIn(0, (currentDisplayMetrics().heightPixels - params.height).coerceAtLeast(0))
+        val safe = currentSafeBounds()
+        params.width = if (expanded) expandedEntryWidth(safe.width) else dp(64).coerceAtMost(safe.width)
+        params.height = entryHeight(safe.height)
+        if (expanded) params.x = oldRight - params.width
+        params.x = safe.clampX(params.x, params.width)
+        params.y = safe.clampY(params.y, params.height)
         view.expanded = expanded
         runCatching { windowManager.updateViewLayout(view, params) }
             .onFailure { android.util.Log.w(TAG, "Unable to resize V2 overlay", it) }
@@ -227,9 +225,10 @@ class ScannerV2OverlayService : Service() {
     private fun normalizeFrameParams(avoidEntry: Boolean) {
         if (!this::windowContext.isInitialized || !this::frameParams.isInitialized) return
         val metrics = currentDisplayMetrics()
-        frameParams.width = frameParams.width.coerceAtLeast(1)
-        frameParams.height = frameParams.height.coerceAtLeast(1)
-        val bounds = ScannerV2FloatRect(0f, 0f, metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
+        val safe = currentSafeBounds()
+        frameParams.width = frameParams.width.coerceAtLeast(1).coerceAtMost(safe.width)
+        frameParams.height = frameParams.height.coerceAtLeast(1).coerceAtMost(safe.height)
+        val bounds = ScannerV2FloatRect(safe.left.toFloat(), safe.top.toFloat(), safe.right.toFloat(), safe.bottom.toFloat())
         val requested = ScannerV2FloatRect(
             frameParams.x.toFloat(), frameParams.y.toFloat(),
             (frameParams.x + frameParams.width).toFloat(), (frameParams.y + frameParams.height).toFloat(),
@@ -253,6 +252,9 @@ class ScannerV2OverlayService : Service() {
         }
     }
 
+    private fun currentSafeBounds(): ScannerV2DisplayBounds =
+        ScannerV2DisplayBounds.from(if (this::windowManager.isInitialized) windowManager else null, currentDisplayMetrics())
+
     /** Refresh display bounds instead of retaining dimensions from the original WindowContext configuration. */
     private fun currentDisplayMetrics(): android.util.DisplayMetrics {
         val displayManager = getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
@@ -264,14 +266,13 @@ class ScannerV2OverlayService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!this::windowContext.isInitialized || !this::params.isInitialized) return
-        val metrics = currentDisplayMetrics()
+        val safe = currentSafeBounds()
         val previousRight = params.x + params.width
-        params.width = if (expanded) expandedEntryWidth(metrics.widthPixels)
-            else dp(64).coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
-        params.height = entryHeight(metrics.heightPixels)
-        if (expanded) params.x = (previousRight - params.width).coerceAtLeast(0)
-        params.x = params.x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
-        params.y = params.y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
+        params.width = if (expanded) expandedEntryWidth(safe.width) else dp(64).coerceAtMost(safe.width)
+        params.height = entryHeight(safe.height)
+        if (expanded) params.x = previousRight - params.width
+        params.x = safe.clampX(params.x, params.width)
+        params.y = safe.clampY(params.y, params.height)
         overlay?.let { view -> if (view.isAttachedToWindow) runCatching { windowManager.updateViewLayout(view, params) } }
         normalizeFrameParams(avoidEntry = expanded)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
