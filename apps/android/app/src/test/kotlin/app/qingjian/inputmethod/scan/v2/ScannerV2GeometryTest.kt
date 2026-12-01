@@ -29,7 +29,7 @@ class ScannerV2GeometryTest {
     @Test fun narrowSplitWindowReducesMinimumWithoutClippingFrame() {
         val bounds = ScannerV2FloatRect(0f, 0f, 240f, 420f)
         val result = ScannerV2Geometry.clampFrame(
-            ScannerV2FloatRect(18f, 120f, 378f, 400f), bounds,
+            ScannerV2FloatRect(18f, 300f, 378f, 580f), bounds,
             minWidth = 220f, minHeight = 150f, maxWidth = 360f, maxHeight = 280f,
         )
         assertEquals(0f, result.left, 0.01f)
@@ -42,7 +42,7 @@ class ScannerV2GeometryTest {
     @Test fun landscapeShortWindowClampsFrameHeightToAvailableSpace() {
         val bounds = ScannerV2FloatRect(0f, 0f, 800f, 190f)
         val result = ScannerV2Geometry.clampFrame(
-            ScannerV2FloatRect(220f, -40f, 580f, 240f), bounds,
+            ScannerV2FloatRect(220f, -100f, 580f, 180f), bounds,
             minWidth = 220f, minHeight = 150f, maxWidth = 360f, maxHeight = 280f,
         )
         assertEquals(0f, result.top, 0.01f)
