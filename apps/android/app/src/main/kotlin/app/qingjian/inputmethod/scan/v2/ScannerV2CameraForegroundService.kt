@@ -78,8 +78,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var closeRecognizersWhenIdle = false
     private var barcodeModeButton: Button? = null
     private var ocrModeButton: Button? = null
-    @Volatile private var previewOutputTransform: OutputTransform? = null
-    @Volatile private var previewAperture: RectF? = null
+    private data class PreviewGeometrySnapshot(val aperture: RectF, val outputTransform: OutputTransform)
+    @Volatile private var previewGeometry: PreviewGeometrySnapshot? = null
     @Volatile private var latestRoi: Rect? = null
     @Volatile private var roiTransformWarningLogged = false
     @Volatile private var showingResult = false
@@ -203,10 +203,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         return@setAnalyzer
                     }
                     val frameMode = recognitionMode
-                    val aperture = previewAperture?.let(::RectF) ?: return@setAnalyzer
-                    val previewTransform = previewOutputTransform ?: return@setAnalyzer
+                    // One atomic snapshot prevents mixing coordinates from different layout passes.
+                    val geometry = previewGeometry ?: return@setAnalyzer
                     val roi = ScannerV2CameraRoiMapper.mapPreviewApertureToImage(
-                        aperture, previewTransform, image,
+                        RectF(geometry.aperture), geometry.outputTransform, image,
                     )
                     if (roi == null) {
                         if (!roiTransformWarningLogged) {
@@ -330,10 +330,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     }
                     val view = previewView ?: error("PreviewView is unavailable")
                     view.previewStreamState.observe(this@ScannerV2CameraForegroundService) { state ->
-                        previewOutputTransform = if (state == PreviewView.StreamState.STREAMING) {
-                            view.outputTransform
-                        } else null
-                        frameView?.let { previewAperture = it.scanApertureRect() }
+                        publishPreviewGeometry()
                     }
                     val layoutListener = object : View.OnLayoutChangeListener {
                         override fun onLayoutChange(
@@ -344,7 +341,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 view.removeOnLayoutChangeListener(this)
                                 return
                             }
-                            previewOutputTransform = view.outputTransform
+                            previewGeometry = null
                             val viewport = view.viewPort ?: return
                             view.removeOnLayoutChangeListener(this)
                             try {
@@ -373,21 +370,16 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                             oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
                                         ) {
                                             if (!epochs.isCurrent(epoch) || stopping) return
-                                            previewOutputTransform =
-                                                if (view.previewStreamState.value == PreviewView.StreamState.STREAMING) {
-                                                    view.outputTransform
-                                                } else null
-                                            frameView?.let { previewAperture = it.scanApertureRect() }
+                                            // Invalidate now; republish only after the layout pass completes.
+                                            previewGeometry = null
+                                            view.post { publishPreviewGeometry() }
                                         }
                                     }
                                     previewTransformLayoutListener = transformListener
                                     view.addOnLayoutChangeListener(transformListener)
                                     view.post {
                                         if (epochs.isCurrent(epoch) && !stopping) {
-                                            previewOutputTransform =
-                                                if (view.previewStreamState.value == PreviewView.StreamState.STREAMING) {
-                                                    view.outputTransform
-                                                } else null
+                                            publishPreviewGeometry()
                                         }
                                     }
                                 } else {
@@ -419,6 +411,19 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             android.util.Log.e(TAG, "Unable to initialize V2 camera preview", error)
             failSession(epoch)
         }
+    }
+
+    /** Publish the aperture and CameraX transform as one coherent snapshot on the UI thread. */
+    private fun publishPreviewGeometry() {
+        val view = previewView
+        val frame = frameView
+        val transform = if (view?.previewStreamState?.value == PreviewView.StreamState.STREAMING) {
+            view.outputTransform
+        } else null
+        val aperture = frame?.scanApertureRect()
+        previewGeometry = if (transform != null && aperture != null) {
+            PreviewGeometrySnapshot(RectF(aperture), transform)
+        } else null
     }
 
     private fun attachPreviewWindow() {
@@ -488,7 +493,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             initialSquare = prefs.getBoolean(KEY_FRAME_SQUARE, false),
             onShapeChanged = { square ->
                 prefs.edit().putBoolean(KEY_FRAME_SQUARE, square).apply()
-                previewAperture = frame.scanApertureRect()
+                previewGeometry = null
+                frame.post { publishPreviewGeometry() }
             },
             onInteractionFinished = {
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams
@@ -502,9 +508,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         root.addView(frame, FrameLayout.LayoutParams(-1, -1))
         attachRecognitionModeToolbar(root, displayContext)
         frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            previewAperture = frame.scanApertureRect()
+            previewGeometry = null
+            frame.post { publishPreviewGeometry() }
         }
-        previewAperture = frame.scanApertureRect()
+        previewGeometry = null
         val params = WindowManager.LayoutParams(
             width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -545,20 +552,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         layout.y = (centerY - layout.height / 2).coerceIn(0, (availableHeight - layout.height).coerceAtLeast(0))
         runCatching { wm.updateViewLayout(root, layout) }
             .onFailure { android.util.Log.w(TAG, "Unable to adapt camera preview window after configuration change", it) }
-        previewOutputTransform = null
-        previewAperture = null
+        previewGeometry = null
         previewView?.requestLayout()
         frameView?.let { frame ->
             frame.requestLayout()
             frame.invalidate()
             frame.post {
-                if (!stopping && frame === frameView) {
-                    previewAperture = frame.scanApertureRect()
-                    val view = previewView
-                    previewOutputTransform = if (view?.previewStreamState?.value == PreviewView.StreamState.STREAMING) {
-                        view.outputTransform
-                    } else null
-                }
+                if (!stopping && frame === frameView) publishPreviewGeometry()
             }
         }
         prefs.edit()
@@ -844,8 +844,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         if (stopping) return
         stopping = true
         showingResult = false
-        previewOutputTransform = null
-        previewAperture = null
+        previewGeometry = null
         latestRoi = null
         roiTransformWarningLogged = false
         runCatching { lifecycleCoordinator.stop() }
