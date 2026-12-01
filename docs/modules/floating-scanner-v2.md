@@ -204,3 +204,25 @@ The overall project is not accepted until V2 meets the agreed feature scope, V1 
 - 不执行 `assembleDebug`、`assembleRelease`、签名、APK 上传；末尾检查 APK 输出目录没有 APK 文件。
 
 此 CI 的目的仅为编译与 JVM 单元测试，不是可安装构建，也不替代完整发布前构建或真机验收。
+
+### Stage 3 自动化验证结果（2026-12-01）
+
+专用工作流 `scanner-v2-compile-tests` 的 Run #1（ID `46637902437`，提交 `85413fafc914edc34f9e334cc8bdebd235154fb7`）已完成，结论为 success：
+- `compileDebugKotlin` + `testDebugUnitTest` 步骤成功。
+- `Assert no APK was assembled` 步骤成功。
+- 该工作流没有生成 APK；不代表 Release 构建或真机验收通过。
+
+### Stage 3.1（状态机生命周期回归测试）— 已提交，等待 CI
+
+新增 `ScannerV2ContractTest.kt`，为纯 Kotlin reducer 增加状态转换测试，覆盖：
+- 打开后先请求相机权限，权限授予后进入启动态，CameraX 就绪后进入预览态。
+- 权限拒绝、重新尝试、错误码规范化。
+- 开始识别、结果展示、关闭结果后继续预览。
+- 连续扫描继续、模式切换时清除旧结果。
+- 闪光灯仅在相机活动状态允许开启，关闭时复位。
+- 关闭过程拒绝迟到的 CameraReady/ResultFound 事件，Closed 后清理临时状态并保留用户选项。
+- 形状和连续扫描选项可在未启动相机时保存。
+
+本阶段只新增 JVM 单元测试，没有改变 V1/V2 运行时行为，没有请求相机权限、启动相机或生成 APK。等待专用 CI 报告真实测试结果。
+
+下一阶段先以 reducer 测试和 CameraX 生命周期设计为基础，再接入相机权限与预览；相机服务类型、Android 14+ while-in-use 限制、Android 16 目标行为和悬浮窗口生命周期必须单独审查，不能直接把 V1 的实现复制到 V2。
