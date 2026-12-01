@@ -631,8 +631,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         val bodyScroll = ScrollView(root.context).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = true
-            addView(body, ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT,
+            addView(body, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
             ))
         }
         val actions = LinearLayout(root.context).apply {
@@ -642,8 +642,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         val actionsScroll = HorizontalScrollView(root.context).apply {
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
-            addView(actions, HorizontalScrollView.LayoutParams(
-                HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.WRAP_CONTENT,
+            addView(actions, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
             ))
         }
         fun addAction(label: String, action: () -> Unit) {
