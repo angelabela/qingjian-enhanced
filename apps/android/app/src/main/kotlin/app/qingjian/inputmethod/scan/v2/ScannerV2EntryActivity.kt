@@ -102,7 +102,7 @@ class ScannerV2EntryActivity : Activity() {
 
     private fun updateCameraPermissionStatus() {
         cameraPermissionStatus?.text = if (hasCameraPermission()) {
-            "相机权限：已授权。当前阶段只完成授权流程，不会启动相机；CameraX 接入后才会启动独立相机服务。"
+            "相机权限：已授权。点击“开始真实相机预览”后才会启动独立 CameraX 服务；当前不会自动启动相机。"
         } else {
             "相机权限：尚未授权。只有点击上方按钮时才会向系统申请。"
         }
