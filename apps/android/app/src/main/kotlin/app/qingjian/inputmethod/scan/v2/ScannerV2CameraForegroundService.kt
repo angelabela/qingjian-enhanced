@@ -793,8 +793,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         // configured cap and then scrolls inside the result card.
         val bodyScroll = object : ScrollView(root.context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val bodyMaxHeight = ScannerV2ResultCardSizing.bodyMaxHeightPx(
+                    containerHeightPx = root.height,
+                    density = density,
+                    maxBodyHeightDp = MAX_RESULT_BODY_HEIGHT_DP,
+                )
                 val cappedHeightSpec = View.MeasureSpec.makeMeasureSpec(
-                    dp(MAX_RESULT_BODY_HEIGHT_DP),
+                    bodyMaxHeight,
                     View.MeasureSpec.AT_MOST,
                 )
                 super.onMeasure(widthMeasureSpec, cappedHeightSpec)
