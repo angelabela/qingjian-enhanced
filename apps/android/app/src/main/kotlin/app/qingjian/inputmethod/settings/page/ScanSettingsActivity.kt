@@ -50,7 +50,7 @@ class ScanSettingsActivity : PageActivity() {
             ) { prefs.edit().putBoolean(ScanPreferences.KEY_VIBRATE, it).apply() },
         )
         val v2Preview = ui.entry(
-            app.qingjian.inputmethod.panel.base.PanelIcons.Icon.SCAN,
+            app.qingjian.inputmethod.panel.base.PanelIcons.Icon.QR_SCAN,
             "新版悬浮扫码 · V2 预览",
             "独立测试",
             muted = true,
