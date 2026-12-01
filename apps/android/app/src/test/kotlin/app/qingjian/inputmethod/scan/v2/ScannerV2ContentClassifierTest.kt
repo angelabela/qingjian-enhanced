@@ -41,6 +41,27 @@ class ScannerV2ContentClassifierTest {
         )
     }
 
+
+    @Test fun rejectsNonWebSchemesAndCredentialBearingUrls() {
+        assertEquals(
+            ScannerV2ClassifiedContent.Text("javascript:alert(1)"),
+            ScannerV2ContentClassifier.classify("javascript:alert(1)"),
+        )
+        assertEquals(
+            ScannerV2ClassifiedContent.Text("https://user:secret@example.com"),
+            ScannerV2ContentClassifier.classify("https://user:secret@example.com"),
+        )
+    }
+
+    @Test fun rejectsInvalidWebPortsAndMalformedHosts() {
+        assertTrue(
+            ScannerV2ContentClassifier.classify("https://example.com:99999") is ScannerV2ClassifiedContent.Text
+        )
+        assertTrue(
+            ScannerV2ContentClassifier.classify("https://-bad.example") is ScannerV2ClassifiedContent.Text
+        )
+    }
+
     @Test fun keepsOrdinaryTextAndEmptyPayloadSafe() {
         assertEquals(
             ScannerV2ClassifiedContent.Text("hello scanner"),
