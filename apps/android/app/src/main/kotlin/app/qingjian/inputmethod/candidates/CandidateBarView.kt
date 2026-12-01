@@ -508,8 +508,8 @@ class CandidateBarView(
         this,
         maxScroll = { toolbar.maxOffset(width) },
         overscrollLimit = { (height * 0.50f).coerceAtLeast(1f) },
-        onChange = {
-            toolbar.scrollToElastic(toolbarInertia.offset, width, (height * 0.50f).coerceAtLeast(1f))
+        onChange = { offset ->
+            toolbar.scrollToElastic(offset, width, (height * 0.50f).coerceAtLeast(1f))
             invalidate()
         },
     )
