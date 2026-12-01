@@ -21,8 +21,7 @@ class CandidateTextStyleEngine(
     private var baseTextSize: Float,
     private val defaultColor: Int,
     private var defaultWeight: Settings.FontWeight,
-    var config: Config = Config.defaults(defaultColor, defaultWeight)
-        private set,
+    var config: Config = Config.defaults(defaultColor, defaultWeight),
     /** 拼音字号独立于候选字号；候选字号滑块和输入长度变化都不能改变它。 */
     private val preeditBaseTextSize: Float = baseTextSize,
 ) {
