@@ -21,7 +21,7 @@ internal class InertiaScroller(
     private val view: View,
     private val maxScroll: () -> Float,
     private val overscrollLimit: () -> Float,
-    private val onChange: () -> Unit,
+    private val onChange: (Float) -> Unit,
 ) {
     var offset = 0f
         private set
@@ -47,7 +47,7 @@ internal class InertiaScroller(
         addUpdateListener { _, value, _ ->
             if (!isDragging) {
                 offset = value
-                onChange()
+                onChange(offset)
             }
         }
         addEndListener { _, canceled, value, velocity ->
