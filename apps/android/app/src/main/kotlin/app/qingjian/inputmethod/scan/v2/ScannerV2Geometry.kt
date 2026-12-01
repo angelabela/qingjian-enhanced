@@ -77,6 +77,25 @@ object ScannerV2Geometry {
         } ?: base
     }
 
+    /**
+     * Intersects a transformed floating-point ROI with the ImageProxy crop and
+     * rounds outward so edge pixels are not accidentally discarded.
+     */
+    fun clipRoiToCrop(mapped: ScannerV2FloatRect, crop: ScannerV2IntRect): ScannerV2IntRect? {
+        if (crop.right <= crop.left || crop.bottom <= crop.top) return null
+        val leftF = max(mapped.left, crop.left.toFloat())
+        val topF = max(mapped.top, crop.top.toFloat())
+        val rightF = min(mapped.right, crop.right.toFloat())
+        val bottomF = min(mapped.bottom, crop.bottom.toFloat())
+        if (rightF <= leftF || bottomF <= topF) return null
+        val left = floor(leftF).toInt().coerceIn(crop.left, crop.right)
+        val top = floor(topF).toInt().coerceIn(crop.top, crop.bottom)
+        val right = ceil(rightF).toInt().coerceIn(left, crop.right)
+        val bottom = ceil(bottomF).toInt().coerceIn(top, crop.bottom)
+        return if (right <= left || bottom <= top) null
+        else ScannerV2IntRect(left, top, right, bottom)
+    }
+
     /** Returns the visible scan aperture inside the decorative frame window. */
     fun frameAperture(
         containerWidth: Float, containerHeight: Float,
