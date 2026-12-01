@@ -598,3 +598,17 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Added JVM coverage for a non-zero source buffer position and bounded limit, checking the converted ROI bytes and confirming the original buffer position/limit are unchanged. Existing interleaved chroma pixel-stride and odd-edge ROI tests remain in place.
 - APK-free workflow #96 (run ID 46673667137, commit eebe34145ce2c11e94995b65373beb36509dd8ac) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion. Runs #94 and #95 were superseded/cancelled; #96 is authoritative.
 - This reduces per-frame temporary allocation for full camera planes, but does not establish a measured FPS or memory improvement on a physical device. Camera throughput, device-specific YUV plane layouts, and thermal behavior still require target-device testing. No APK was assembled and V1 remains untouched.
+### Stage 4.17 — Scan payload handling and URL action boundary
+
+- Reviewed the barcode/OCR success paths and result-card actions. Decoded payloads are not written to logs; Wi-Fi passwords remain hidden in the result body and can only be copied through an explicit action. URL opening, phone dialing, and all copy actions are explicit user actions; recognition itself does not launch external activities or populate the clipboard.
+- Hardened URL classification: only HTTP/HTTPS URLs are eligible for the open action; credential-bearing URLs, invalid ports, and malformed host labels are rejected as ordinary text. Host validation checks label boundaries/length and accepts valid subdomains and bracketed IPv6 literals.
+- Added classifier tests for unsafe schemes, embedded credentials, invalid ports, malformed host labels, and valid subdomains/ports. No OCR content is persisted or transmitted by this classification layer.
+- This review does not establish that arbitrary OCR text is inherently non-sensitive; OCR text remains visible in the result card and selectable/copyable only through user interaction. No automatic redaction is applied to general text.
+- URL opening remains delegated to Android's ACTION_VIEW after an explicit tap. This is not a sandboxed web preview; the user should only open links they trust.
+
+### Stage 4.18 — Result-card sizing in compact preview windows
+
+- The OCR result body previously used a fixed 168dp maximum height regardless of the camera preview window height. In a compact or split-screen layout, the body plus title/actions/padding could exceed the preview window and clip the action row.
+- Added the pure Kotlin ScannerV2ResultCardSizing helper. The body scroll viewport now uses the current preview container height, keeps the configured 168dp cap on larger windows, and reserves space for the card title/actions/padding. A 24dp minimum body viewport is retained for very compact windows; the body itself remains vertically scrollable.
+- Added JVM tests for large previews, compact previews, very small previews, density scaling, and a not-yet-measured container fallback.
+- The sizing logic is compile/JVM-testable; actual split-screen, rotation, OEM overlay sizing, and TalkBack layout still require device validation. No APK was assembled and V1 remains untouched.
