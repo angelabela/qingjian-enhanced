@@ -49,6 +49,7 @@ import androidx.lifecycle.LifecycleService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * V2-only camera foreground service. It owns a real CameraX preview and a
@@ -70,6 +71,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var textRecognizer: TextRecognizer? = null
     @Volatile private var recognitionMode = ScannerV2Mode.BARCODE
     private val recognitionInFlight = AtomicBoolean(false)
+    private val resultGateGeneration = AtomicLong(0L)
+    private val resultGateLock = Any()
     private val barcodeResultGate = ScannerV2BarcodeResultGate()
     private val ocrResultGate = ScannerV2OcrResultGate()
     private val scannerCloseLock = Any()
@@ -110,8 +113,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             closeRecognitionClientsNow()
                         }
                     }
-                    barcodeResultGate.reset()
-                    ocrResultGate.reset()
+                    resetResultGates()
                 }
                 override fun shutdownAnalyzerExecutor() {
                     analyzerExecutor?.shutdownNow()
@@ -212,8 +214,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             roiTransformWarningLogged = true
                             android.util.Log.w(TAG, "V2 preview-to-image ROI transform is not ready or outside the camera crop")
                         }
-                        barcodeResultGate.reset()
-                        ocrResultGate.reset()
+                        resetResultGates()
                         return@setAnalyzer
                     }
                     latestRoi = roi
@@ -243,6 +244,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         releaseRecognitionSlot()
                         return@setAnalyzer
                     }
+                    val gateGeneration = resultGateGeneration.get()
                     when (frameMode) {
                         ScannerV2Mode.BARCODE -> {
                             val recognizer = barcodeScanner
@@ -258,9 +260,12 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     val value = results.firstNotNullOfOrNull { code ->
                                         (code.rawValue ?: code.displayValue)?.trim()?.takeIf { it.isNotEmpty() }
                                     }
-                                    val stable = barcodeResultGate.accept(
-                                        value, android.os.SystemClock.elapsedRealtime(),
-                                    )
+                                    val stable = synchronized(resultGateLock) {
+                                        if (resultGateGeneration.get() != gateGeneration) null
+                                        else barcodeResultGate.accept(
+                                            value, android.os.SystemClock.elapsedRealtime(),
+                                        )
+                                    }
                                     if (stable != null) {
                                         // Payloads can contain OTPs or Wi-Fi secrets; never log them.
                                         showingResult = true
@@ -270,7 +275,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 .addOnFailureListener(mainExecutor) { error ->
                                     if (epochs.isCurrent(epoch) && !stopping && recognitionMode == frameMode) {
                                         // A failed frame breaks the consecutive-hit confirmation sequence.
-                                        barcodeResultGate.reset()
+                                        resetResultGatesIfCurrent(gateGeneration)
                                         android.util.Log.w(TAG, "V2 ROI barcode recognition failed", error)
                                     }
                                 }
@@ -287,9 +292,12 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
                                         return@addOnSuccessListener
                                     }
-                                    val stable = ocrResultGate.accept(
-                                        result.text, android.os.SystemClock.elapsedRealtime(),
-                                    )
+                                    val stable = synchronized(resultGateLock) {
+                                        if (resultGateGeneration.get() != gateGeneration) null
+                                        else ocrResultGate.accept(
+                                            result.text, android.os.SystemClock.elapsedRealtime(),
+                                        )
+                                    }
                                     if (stable != null) {
                                         // OCR text stays on-device; the result card exposes copy only on user action.
                                         showingResult = true
@@ -299,7 +307,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 .addOnFailureListener(mainExecutor) { error ->
                                     if (epochs.isCurrent(epoch) && !stopping && recognitionMode == frameMode) {
                                         // Do not confirm text across an OCR frame that failed to process.
-                                        ocrResultGate.reset()
+                                        resetResultGatesIfCurrent(gateGeneration)
                                         android.util.Log.w(TAG, "V2 ROI OCR recognition failed", error)
                                     }
                                 }
@@ -557,8 +565,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putString(KEY_RECOGNITION_MODE, mode.name)
             .apply()
-        barcodeResultGate.reset()
-        ocrResultGate.reset()
+        resetResultGates()
         resultCard?.let { card ->
             (previewWindow as? FrameLayout)?.removeView(card)
         }
@@ -581,6 +588,23 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         }
         style(barcodeModeButton, recognitionMode == ScannerV2Mode.BARCODE)
         style(ocrModeButton, recognitionMode == ScannerV2Mode.OCR)
+    }
+
+    private fun resetResultGates() {
+        synchronized(resultGateLock) {
+            resultGateGeneration.incrementAndGet()
+            barcodeResultGate.reset()
+            ocrResultGate.reset()
+        }
+    }
+
+    private fun resetResultGatesIfCurrent(expectedGeneration: Long) {
+        synchronized(resultGateLock) {
+            if (resultGateGeneration.get() != expectedGeneration) return
+            resultGateGeneration.incrementAndGet()
+            barcodeResultGate.reset()
+            ocrResultGate.reset()
+        }
     }
 
     private fun finishRecognitionTask() {
@@ -736,8 +760,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 resultCard?.let(root::removeView)
                 resultCard = null
                 showingResult = false
-                barcodeResultGate.reset()
-                ocrResultGate.reset()
+                resetResultGates()
             }
         }
         actions.addView(continueButton, LinearLayout.LayoutParams(
