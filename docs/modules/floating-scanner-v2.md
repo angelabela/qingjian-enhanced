@@ -484,3 +484,13 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - 放大/缩小沿用现有 `onResize` 与边界归一化路径，完成后持久化位置和尺寸；形状切换沿用现有设置持久化回调。
 - 无障碍节点在 Android 11（API 30）及以上提供状态描述；较低版本不访问该 API，避免旧系统运行时崩溃。
 - 本阶段只补充可访问性动作，不改相机、识别和 V1；待 APK-free CI 验证，尚未进行 TalkBack 真机验收，也没有生成 APK。
+
+
+### Stage 4.2 — Compact windows, landscape and large-font adaptation
+
+- Floating entry width is recalculated from the active font scale when expanded; the width remains capped by the current display width.
+- Entry height grows at larger font scales, and its custom-drawn title/subtitle use scaled density with end ellipsizing so text cannot draw outside the overlay.
+- Frame labels and gesture hints use scaled density and end ellipsizing. The scan aperture reserves additional top/bottom space for enlarged labels.
+- Configuration changes recalculate expanded-entry dimensions, preserve its right edge where possible, clamp it to the current display bounds, and re-normalize the scan frame.
+- Geometry tests cover a narrow split-style window, a short landscape window, and enlarged-font aperture insets.
+- System application-overlay windows are display-scoped; these changes validate compact display bounds and rotation behavior, not confinement to an individual split-screen app pane. Real-device split-screen and large-font checks remain required.
