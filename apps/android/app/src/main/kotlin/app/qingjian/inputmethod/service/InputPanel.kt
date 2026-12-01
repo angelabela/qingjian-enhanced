@@ -763,7 +763,7 @@ private class FlowingKeyboardBackgroundDrawable(
  */
 class InputPanel(
     private val context: Context,
-    val settings: Settings,
+    var settings: Settings,
     barListener: CandidateBarView.Listener,
     stripSource: StripSource,
     keyboardListener: KeyboardView.Listener,
@@ -1514,6 +1514,14 @@ class InputPanel(
     }
 
     fun refreshFunctions() {
+        (panelView as? FunctionPanel)?.refreshState()
+    }
+
+    /** 文字效果面板实时改色/字号/字重：更新现有绘制器，不重建面板或候选栏。 */
+    fun refreshTextEffects(next: Settings) {
+        settings = next
+        keyboard.refreshTextEffects(next)
+        bar.refreshTextEffects(next)
         (panelView as? FunctionPanel)?.refreshState()
     }
 
