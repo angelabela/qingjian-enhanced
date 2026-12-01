@@ -1,0 +1,166 @@
+package app.qingjian.inputmethod.scan.v2
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import app.qingjian.inputmethod.theme.Palette
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * Camera-free Stage 2 targeting frame. Drag moves the frame; a two-finger pinch
+ * resizes it; a short tap switches between landscape and square framing.
+ */
+internal class ScannerV2FrameView(
+    context: Context,
+    private val onMove: (Int, Int) -> Unit,
+    private val onResize: (Float) -> Unit,
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val palette = runCatching { Palette.of(context) }.getOrNull()
+    private val accent = palette?.brand ?: 0xFF62D6A8.toInt()
+    private val label = palette?.text ?: 0xFFF5F5F5.toInt()
+    private val muted = palette?.faint ?: 0xFFADB4C0.toInt()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var initialSpan = 0f
+    private var moved = false
+    private var pinching = false
+    private var square = false
+
+    init {
+        contentDescription = "扫描取景框。单指拖动移动，双指捏合调整大小，轻触切换方形或横向取景框"
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        isClickable = true
+        isFocusable = true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val d = density
+        val inset = 15f * d
+        val frame = RectF(inset, 35f*d, width-inset, height-24f*d)
+        if (square) {
+            val side = minOf(frame.width(), frame.height())
+            frame.left = (width - side) / 2f
+            frame.right = frame.left + side
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = 0xA8000000.toInt()
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), 22f*d, 22f*d, paint)
+        paint.color = 0xFF111820.toInt()
+        paint.alpha = 38
+        canvas.drawRoundRect(frame, 14f*d, 14f*d, paint)
+        paint.alpha = 255
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.2f*d
+        paint.color = 0x99FFFFFF.toInt()
+        canvas.drawRoundRect(frame, 14f*d, 14f*d, paint)
+        paint.color = accent
+        paint.strokeWidth = 3.2f*d
+        val corner = 22f*d
+        drawCorner(canvas, frame.left, frame.top, 1f, 1f, corner)
+        drawCorner(canvas, frame.right, frame.top, -1f, 1f, corner)
+        drawCorner(canvas, frame.left, frame.bottom, 1f, -1f, corner)
+        drawCorner(canvas, frame.right, frame.bottom, -1f, -1f, corner)
+        paint.style = Paint.Style.FILL
+        paint.color = accent
+        canvas.drawCircle(frame.centerX(), frame.centerY(), 2.2f*d, paint)
+        paint.color = 0x88FFFFFF.toInt()
+        paint.strokeWidth = 1f*d
+        paint.style = Paint.Style.STROKE
+        canvas.drawLine(frame.centerX()-9f*d, frame.centerY(), frame.centerX()+9f*d, frame.centerY(), paint)
+        canvas.drawLine(frame.centerX(), frame.centerY()-9f*d, frame.centerX(), frame.centerY()+9f*d, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = label
+        paint.textSize = 11f*d
+        paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        canvas.drawText(if (square) "方形取景框" else "智能取景区域", 16f*d, 21f*d, paint)
+        paint.color = muted
+        paint.textSize = 9f*d
+        paint.typeface = android.graphics.Typeface.DEFAULT
+        val hint = "拖动移动 · 双指缩放 · 轻触切换形状"
+        canvas.drawText(hint, 16f*d, height-8f*d, paint)
+    }
+
+    private fun drawCorner(canvas: Canvas, x: Float, y: Float, sx: Float, sy: Float, length: Float) {
+        canvas.drawLine(x, y, x + sx*length, y, paint)
+        canvas.drawLine(x, y, x, y + sy*length, paint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX
+                downY = event.rawY
+                lastX = downX
+                lastY = downY
+                moved = false
+                pinching = false
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) {
+                    initialSpan = span(event)
+                    pinching = initialSpan > 0f
+                    moved = true
+                }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (pinching && event.pointerCount >= 2) {
+                    val current = span(event)
+                    if (initialSpan > 0f && current > 0f) {
+                        onResize((current / initialSpan).coerceIn(0.92f, 1.08f))
+                        initialSpan = current
+                    }
+                } else if (event.pointerCount == 1) {
+                    val dx = event.rawX - lastX
+                    val dy = event.rawY - lastY
+                    if (!moved && (abs(event.rawX-downX) > touchSlop || abs(event.rawY-downY) > touchSlop)) moved = true
+                    if (moved) onMove(dx.toInt(), dy.toInt())
+                    lastX = event.rawX
+                    lastY = event.rawY
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved) {
+                    square = !square
+                    announceForAccessibility(if (square) "已切换为方形取景框" else "已切换为横向取景框")
+                    invalidate()
+                }
+                pinching = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                pinching = false
+                moved = true
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun span(event: MotionEvent): Float {
+        if (event.pointerCount < 2) return 0f
+        return hypot(event.getX(0)-event.getX(1), event.getY(0)-event.getY(1))
+    }
+
+    fun animateEntrance() {
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            alpha = 0f
+            scaleX = 0.96f
+            scaleY = 0.96f
+            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180L).start()
+        }
+    }
+}
