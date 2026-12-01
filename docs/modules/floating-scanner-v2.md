@@ -550,3 +550,35 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - The camera selector is currently fixed to CameraSelector.DEFAULT_BACK_CAMERA. There is no user-facing front/rear camera switch. This is an explicit remaining capability gap, not a lifecycle defect; do not add a switch implicitly as part of the audit.
 - The access monitor, CameraX lifecycle and resource-release paths have automated source/JVM coverage where applicable, but this review is not a stress test of OEM camera drivers, permission revocation on a physical device, process death, or camera contention with other apps.
 - This stage was a source review and documentation update only; no runtime code changed, no APK was assembled, and V1 remains untouched.
+
+### Stage 4.10 — CameraX bind exception recovery
+
+- Expanded the local CameraX bind failure boundary from `RuntimeException` to `Exception`. Camera contention and provider/device unavailability must enter the matching session's shared failure/cleanup path even when the thrown exception is not a runtime subtype.
+- APK-free workflow #83 (run ID 46666767235, commit 2fb72efc42f50f19b06c9c97b76f89e9c16fdc22) passed Kotlin compilation, JVM unit tests, and the no-APK assertion.
+
+### Stage 4.11 — PreviewView ViewPort readiness
+
+- The initial PreviewView layout callback no longer removes itself when `viewPort` is temporarily null. It remains available for a later layout pass and only proceeds to bind CameraX after a valid ViewPort is available.
+- If the current activation cannot transition to the coordinator's BOUND phase, the service now stops the camera session and itself instead of retaining an idle foreground service/access monitor.
+- APK-free workflow #84 (run ID 46667555962, commit cef8cf2f662462197b65ab1643351d3fdccd14a0) passed Kotlin compilation, JVM unit tests, and the no-APK assertion.
+
+### Stage 4.12 — Restart after completed cleanup
+
+- Fixed a same-Service-instance restart deadlock: `stopping` is reset only after coordinator cleanup, overlay/resource teardown, and foreground-notification removal have completed.
+- During cleanup the flag remains set and the session epoch is invalidated as before; after cleanup the service can accept a newer ACTION_START and begin a fresh epoch.
+- Existing lifecycle coverage verifies that a late bind from the previous epoch cannot bind the newly started session.
+- APK-free workflow #85 (run ID 46668348644, commit 09df91e8bfcf40ac50b53acba5282151291b3a7c) passed Kotlin compilation, JVM unit tests, and the no-APK assertion.
+
+### Stage 4.13 — Per-session LiveData observer cleanup
+
+- Preview stream-state and CameraX camera-state observers are now retained as per-activation references, epoch-guarded, and explicitly removed when that activation stops.
+- This prevents observers registered by a previous scan activation from remaining attached to the Service lifecycle and reacting during a later activation.
+- APK-free workflow #86 (run ID 46669952391, commit 4fcb22aa4a90aa4298d3a82e8875c26a4f5f063e) passed Kotlin compilation, JVM unit tests, and the no-APK assertion.
+
+### Stage 4.14 — Session-isolated deferred ML Kit client cleanup
+
+- Replaced the shared deferred-close boolean with a queue of detached recognizer-client pairs. Every stopped activation contributes only its own detached BarcodeScanner/TextRecognizer instances when an ML Kit task is still in flight.
+- Task completion drains and closes the queued old instances; it never looks up the live recognizer fields, which may already belong to a restarted session. Barcode and text client closure remain independently guarded so one close failure cannot block the other.
+- Added the pure Kotlin `ScannerV2DeferredCleanupQueue` helper and JVM tests covering drain/clear behavior, multiple stopped sessions, and a subsequent batch after draining.
+- APK-free workflow #91 (run ID 46670871531, commit 525bf704e8f8e0afea41b626fe9070c9f2a05121) passed Kotlin compilation, JVM unit tests, and the no-APK assertion. Superseded runs #87–#90 were cancelled; #91 is the authoritative successful run.
+- This remains automated lifecycle coverage; rapid stop/restart behavior, CameraX device contention, and ML Kit task completion under real device load still require physical-device validation. No APK was assembled and V1 remains untouched.
