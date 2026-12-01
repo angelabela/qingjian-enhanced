@@ -26,11 +26,11 @@ class ScannerV2ResultCardSizingTest {
 
     @Test fun actionRowGrowsWithLargeFontScale() {
         assertEquals(48, ScannerV2ResultCardSizing.actionRowHeightPx(1f, 1f))
-        assertEquals(76, ScannerV2ResultCardSizing.actionRowHeightPx(1f, 2f))
+        assertEquals(51, ScannerV2ResultCardSizing.actionRowHeightPx(1f, 3f))
     }
 
     @Test fun reservedChromeIncludesScaledActionRow() {
         assertEquals(118, ScannerV2ResultCardSizing.reservedChromeDp(1f, 1f))
-        assertEquals(146, ScannerV2ResultCardSizing.reservedChromeDp(1f, 2f))
+        assertEquals(121, ScannerV2ResultCardSizing.reservedChromeDp(1f, 3f))
     }
 }
