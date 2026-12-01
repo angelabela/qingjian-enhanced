@@ -961,6 +961,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         private const val TAG = "QingjianScannerV2Cam"
         private const val CHANNEL_ID = "scanner_v2_camera"
         private const val NOTIFICATION_ID = 2420
+        private const val ACCESS_CHECK_INTERVAL_MS = 1_000L
         private const val REQUEST_STOP = 2421
         private const val PREFS = "scanner_v2_overlay"
         private const val KEY_FRAME_X = "frame_x"
