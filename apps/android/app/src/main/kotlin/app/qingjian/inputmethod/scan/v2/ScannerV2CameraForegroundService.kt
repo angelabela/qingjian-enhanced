@@ -595,7 +595,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     }
 
     private fun showResultCard(content: ScannerV2ClassifiedContent) {
-        val root = previewWindow as? FrameLayout ?: return
+        val root = previewWindow as? FrameLayout ?: run {
+            showingResult = false
+            return
+        }
         resultCard?.let { root.removeView(it) }
         val density = root.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
@@ -620,10 +623,26 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             setTextColor(0xFFE4E8F0.toInt())
             setPadding(0, dp(6), 0, dp(10))
             setTextIsSelectable(true)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        }
+        // Keep long OCR captures readable without allowing the card to cover the whole preview.
+        val bodyScroll = ScrollView(root.context).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            addView(body, ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT,
+            ))
         }
         val actions = LinearLayout(root.context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
+        }
+        val actionsScroll = HorizontalScrollView(root.context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            addView(actions, HorizontalScrollView.LayoutParams(
+                HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.WRAP_CONTENT,
+            ))
         }
         fun addAction(label: String, action: () -> Unit) {
             val button = Button(root.context).apply {
@@ -702,14 +721,19 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 resultCard = null
                 showingResult = false
                 barcodeResultGate.reset()
+                ocrResultGate.reset()
             }
         }
         actions.addView(continueButton, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, dp(42),
         ).apply { marginStart = dp(6) })
         card.addView(title)
-        card.addView(body)
-        card.addView(actions)
+        card.addView(bodyScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(168),
+        ))
+        card.addView(actionsScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48),
+        ))
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
