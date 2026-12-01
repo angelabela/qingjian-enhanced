@@ -494,3 +494,12 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Configuration changes recalculate expanded-entry dimensions, preserve its right edge where possible, clamp it to the current display bounds, and re-normalize the scan frame.
 - Geometry tests cover a narrow split-style window, a short landscape window, and enlarged-font aperture insets.
 - System application-overlay windows are display-scoped; these changes validate compact display bounds and rotation behavior, not confinement to an individual split-screen app pane. Real-device split-screen and large-font checks remain required.
+
+
+### Stage 4.3 — Camera preview configuration synchronization
+
+- The camera foreground service now handles display/configuration changes while its preview window is attached: it clamps the saved frame size and position to the refreshed display bounds, updates the existing overlay window, and persists the normalized geometry.
+- Preview-to-image transform and aperture caches are invalidated during the resize. The PreviewView is requested to lay out again; after layout, the aperture and streaming output transform are refreshed rather than allowing analysis to reuse the previous transform.
+- Drag and pinch callbacks now read current display metrics instead of retaining the metrics captured when the camera window was first created.
+- The frame and entry views read scaled density dynamically so an updated font scale is used on subsequent drawing.
+- Automatic compilation/unit tests do not replace physical-device rotation, font-scale, and split-screen checks. No APK has been produced in this stage.
