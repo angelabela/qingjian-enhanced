@@ -27,7 +27,7 @@ class CandidateStrip(
     private val fallbackBackgroundColor: Int = markColor,
     private val scaledDensity: Float = density,
     /** 候选文字入场效果：0 淡入滑入、1 上浮、2 缩放、3 左滑、4 轻柔缩放。 */
-    private val entryEffect: Int = 0) {
+    private var entryEffect: Int = 0) {
     private val emojiAnimations = NotoEmojiAnimations(context, animationCallback)
     private val customTextColor = styleConfig.firstCandidate.color.takeIf { it != candidateTextColor }
     val textStyles = CandidateTextStyleEngine(
@@ -35,7 +35,8 @@ class CandidateStrip(
         preeditBaseTextSize = 16f * scaledDensity,
     )
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
-    fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config) {
+    fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
+        entryEffect = nextEntryEffect.coerceIn(0, 4)
         textStyles.updateConfig(styleConfig, 20f * scaledDensity * textScale, fontWeight)
         candidateText.textSize = 20f * scaledDensity * textScale
         candidateText.typeface = fontWeight.typeface
