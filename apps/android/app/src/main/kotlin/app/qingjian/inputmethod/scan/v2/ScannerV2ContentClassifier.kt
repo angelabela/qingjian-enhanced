@@ -44,10 +44,26 @@ object ScannerV2ContentClassifier {
         }
         return runCatching { URI(candidate) }.getOrNull()?.takeIf {
             (it.scheme.equals("http", true) || it.scheme.equals("https", true)) &&
-                !it.host.isNullOrBlank() &&
+                isValidHost(it.host) &&
                 it.rawUserInfo == null &&
                 (it.port == -1 || it.port in 1..65535)
         }?.toASCIIString()
+    }
+
+    private fun isValidHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        // URI exposes IPv6 literals in brackets on the supported JDK/Android implementations.
+        if (host.startsWith("[") && host.endsWith("]")) {
+            return host.substring(1, host.length - 1).contains(':')
+        }
+        val normalized = host.removeSuffix(".")
+        if (normalized.length !in 1..253) return false
+        return normalized.split('.').all { label ->
+            label.length in 1..63 &&
+                label.first().isLetterOrDigit() &&
+                label.last().isLetterOrDigit() &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
     }
 
     private val DOMAIN = Regex(
