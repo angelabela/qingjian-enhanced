@@ -395,3 +395,15 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - CameraX 真实 transform 本身仍需设备运行验证；当前 JVM 测试验证的是 transform 输出后的裁切边界算法，不模拟 CameraX 硬件映射。
 
 本补充未启用条码/OCR，也没有生成 APK；V1 未修改。
+
+
+### Stage 3.7：取景框 ROI 条码/二维码识别（已接入，待 CI）
+
+- 新增 ScannerV2YuvRoi：从 ImageProxy 的 YUV_420_888 三个 plane 中，只复制 CameraX transform 映射出的 ROI，按偶数边界对齐并打包成紧凑 NV21；不会把整帧图像交给 ML Kit。
+- V2 独立创建 ML Kit BarcodeScanner，支持 QR、Code 128/39/93、Codabar、EAN、ITF、UPC、PDF417、Aztec、Data Matrix；没有新增重复识别依赖。
+- 识别输入使用裁切后 ROI 的宽高和原帧 rotationDegrees。复制 ROI 后立即在 analyzer finally 中 close ImageProxy；ML Kit 异步任务只持有独立 NV21 字节，不再引用已关闭的 ImageProxy。
+- 使用单个 in-flight 门闩避免 ML Kit 任务堆积；每次识别只在同一内容连续两帧确认后产生稳定命中，空结果/ROI 失效会重置确认窗口。
+- CameraLifecycleCoordinator 停止顺序仍先 clearAnalyzer、unbind，再关闭识别客户端和 executor；若 ML Kit Task 仍在执行，则延迟 close 客户端直到 Task complete，避免任务与客户端关闭竞争。
+- 新增 JVM 测试覆盖 ROI NV21 像素/色度平面布局、无效小 ROI、连续命中确认、内容变化和超时重置。
+
+当前阶段只把稳定识别成功作为 V2 识别事件提示；结果详情卡片、复制/粘贴、网址/电话/Wi-Fi/验证码分类与 OCR 仍是后续阶段。CameraX 硬件 transform、不同设备 YUV plane stride 和实际扫码性能仍需 Android 设备验证；不能以 JVM 测试代替真机验收。V1 扫码实现未修改，也没有生成 APK。
