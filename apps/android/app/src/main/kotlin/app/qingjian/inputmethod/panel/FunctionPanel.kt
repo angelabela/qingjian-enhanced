@@ -34,6 +34,10 @@ class FunctionPanel(
     headerHeight: Float,
     private val settings: Settings,
 ) : PanelView(context, palette, actions, headerHeight) {
+    // 动效子页自己处理返回热区，避免通用表头手势误吞设置区触摸。
+    override val hasHeader: Boolean
+        get() = !(voiceEffectPage || textEffectPage || aiLoadingEffectPage)
+
     /** 一格功能；[on] 是开关类功能开着（品牌色加对勾，同键盘选择）。 */
     private class Feature(
         val icon: Icon,
@@ -1347,6 +1351,8 @@ class FunctionPanel(
 
     override fun onTap(x: Float, y: Float) {
         when {
+            (voiceEffectPage || textEffectPage || aiLoadingEffectPage) &&
+                y < headerHeight && x < ink.dp(48f) -> onBack()
             isRightIcon(x, y) -> actions.openSettings()
             y < headerHeight -> if (!voiceEffectPage && !textEffectPage && !aiLoadingEffectPage) tabs.indexAt(x)?.let {
                 tabs.selected = it
