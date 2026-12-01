@@ -370,3 +370,17 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - V1 扫码服务与 V1 入口未修改；本次没有生成 APK。
 
 下一步先修复 CI 反馈并补充服务启动/停止与 ROI transform 的可测适配层，再接入条码识别。
+
+
+### Stage 3.6B：CameraX ROI 映射与紧凑窗口边界修正（代码已提交，待 CI）
+
+- 新增 `ScannerV2CameraRoiMapper`：使用 `PreviewView.outputTransform`、`ImageProxyTransformFactory` 与 `CoordinateTransform`，将取景框实际 aperture 从 PreviewView 坐标映射到同一 `UseCaseGroup/ViewPort` 的 ImageProxy 原始缓冲区坐标。
+- ImageProxy transform 明确保留原始 buffer 方向；最终 ROI 再与 `ImageProxy.cropRect` 求交并夹紧，避免把旋转后的显示坐标误当作原始像素坐标。
+- 预览流进入 STREAMING 后缓存 PreviewView transform；取景框尺寸/形状变化时更新 aperture 快照。Analyzer 仅在两者都有效时计算 ROI，并将最新矩形留给后续识别阶段使用；当前仍未执行条码/OCR。
+- analyzer 每帧继续在 finally 中 close ImageProxy；若运行期间 CAMERA 或悬浮窗权限失效，则切回主线程走统一失败/停止路径。
+- 绑定 CameraX 后观察 CameraState；出现运行时相机错误时终止当前 session，沿用 epoch 防止旧回调影响后续会话。
+- 修正窄屏/分屏尺寸边界：取景框最小宽高会按当前显示区域收缩，所有 `coerceIn(min,max)` 区间保证有效，避免小窗口下 min 大于 max 崩溃。
+
+本阶段尚待 APK-free CI 验证。CameraX 的 ROI 映射代码已经接入 analyzer，但目前仅计算并缓存 ROI，不裁剪/解码图像，也不表示已在 Android 16 真机验证。若 CameraX transform 尚未就绪或 ROI 与 cropRect 无交集，该帧不会提交 ROI。V1 未修改；没有生成 APK。
+
+下一步：先完成本阶段 Kotlin 编译和 JVM 测试，再补充可验证的 ROI 边界测试/错误恢复策略；通过后才开始条码/二维码识别。
