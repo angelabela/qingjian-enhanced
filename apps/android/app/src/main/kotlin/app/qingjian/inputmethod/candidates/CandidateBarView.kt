@@ -780,14 +780,9 @@ class CandidateBarView(
     }
 
     override fun computeScroll() {
-        val more = scroller.computeScrollOffset()
-        if (more) {
-            if (toolbarShown) {
-                val limit = (height * 0.42f).coerceAtLeast(1f)
-                toolbar.scrollToElastic(scroller.currX.toFloat(), width, limit)
-            } else {
-                scrollTo(scroller.currX, 0)
-            }
+        // OverScroller 只服务候选条；工具栏的惯性与弹簧由 InertiaScroller 自己驱动。
+        if (scroller.computeScrollOffset()) {
+            scrollTo(scroller.currX, 0)
             postInvalidateOnAnimation()
         }
     }
