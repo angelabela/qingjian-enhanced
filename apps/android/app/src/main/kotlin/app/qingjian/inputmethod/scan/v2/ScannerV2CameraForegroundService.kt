@@ -33,6 +33,9 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
@@ -62,10 +65,15 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var analyzerExecutor: ExecutorService? = null
     private var cameraBound = false
     private var barcodeScanner: BarcodeScanner? = null
+    private var textRecognizer: TextRecognizer? = null
+    @Volatile private var recognitionMode = ScannerV2Mode.BARCODE
     private val recognitionInFlight = AtomicBoolean(false)
     private val barcodeResultGate = ScannerV2BarcodeResultGate()
+    private val ocrResultGate = ScannerV2OcrResultGate()
     private val scannerCloseLock = Any()
-    private var closeScannerWhenIdle = false
+    private var closeRecognizersWhenIdle = false
+    private var barcodeModeButton: Button? = null
+    private var ocrModeButton: Button? = null
     @Volatile private var previewOutputTransform: OutputTransform? = null
     @Volatile private var previewAperture: RectF? = null
     @Volatile private var latestRoi: Rect? = null
@@ -95,13 +103,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 override fun closeRecognitionClients() {
                     synchronized(scannerCloseLock) {
                         if (recognitionInFlight.get()) {
-                            closeScannerWhenIdle = true
+                            closeRecognizersWhenIdle = true
                         } else {
-                            barcodeScanner?.close()
-                            barcodeScanner = null
+                            closeRecognitionClientsNow()
                         }
                     }
                     barcodeResultGate.reset()
+                    ocrResultGate.reset()
                 }
                 override fun shutdownAnalyzerExecutor() {
                     analyzerExecutor?.shutdownNow()
@@ -184,6 +192,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         }
                         return@setAnalyzer
                     }
+                    val frameMode = recognitionMode
                     val aperture = previewAperture?.let(::RectF) ?: return@setAnalyzer
                     val previewTransform = previewOutputTransform ?: return@setAnalyzer
                     val roi = ScannerV2CameraRoiMapper.mapPreviewApertureToImage(
@@ -195,13 +204,14 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             android.util.Log.w(TAG, "V2 preview-to-image ROI transform is not ready or outside the camera crop")
                         }
                         barcodeResultGate.reset()
+                        ocrResultGate.reset()
                         return@setAnalyzer
                     }
                     latestRoi = roi
                     if (!recognitionInFlight.compareAndSet(false, true)) return@setAnalyzer
                     val planes = image.planes
                     if (planes.size < 3) {
-                        recognitionInFlight.set(false)
+                        finishRecognitionTask()
                         return@setAnalyzer
                     }
                     val nv21 = ScannerV2YuvRoi.copyToNv21(
@@ -212,53 +222,81 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         ScannerV2IntRect(roi.left, roi.top, roi.right, roi.bottom),
                     )
                     if (nv21 == null) {
-                        recognitionInFlight.set(false)
+                        finishRecognitionTask()
                         return@setAnalyzer
                     }
                     val input = InputImage.fromByteArray(
                         nv21.bytes, nv21.width, nv21.height,
                         image.imageInfo.rotationDegrees, InputImage.IMAGE_FORMAT_NV21,
                     )
-                    val recognizer = barcodeScanner ?: run {
-                        recognitionInFlight.set(false)
+                    if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
+                        finishRecognitionTask()
                         return@setAnalyzer
                     }
-                    recognizer.process(input)
-                        .addOnSuccessListener(mainExecutor) { results ->
-                            if (!epochs.isCurrent(epoch) || stopping) return@addOnSuccessListener
-                            val value = results.firstNotNullOfOrNull { code ->
-                                (code.rawValue ?: code.displayValue)?.trim()?.takeIf { it.isNotEmpty() }
+                    when (frameMode) {
+                        ScannerV2Mode.BARCODE -> {
+                            val recognizer = barcodeScanner
+                            if (recognizer == null) {
+                                finishRecognitionTask()
+                                return@setAnalyzer
                             }
-                            val stable = barcodeResultGate.accept(
-                                value, android.os.SystemClock.elapsedRealtime(),
-                            )
-                            if (stable != null) {
-                                // Never log or toast the decoded payload; it may contain OTPs or Wi-Fi secrets.
-                                showingResult = true
-                                showResultCard(ScannerV2ContentClassifier.classify(stable))
-                            }
-                        }
-                        .addOnFailureListener(mainExecutor) { error ->
-                            if (epochs.isCurrent(epoch) && !stopping) {
-                                android.util.Log.w(TAG, "V2 ROI barcode recognition failed", error)
-                            }
-                        }
-                        .addOnCompleteListener(mainExecutor) {
-                            synchronized(scannerCloseLock) {
-                                recognitionInFlight.set(false)
-                                if (closeScannerWhenIdle) {
-                                    barcodeScanner?.close()
-                                    barcodeScanner = null
-                                    closeScannerWhenIdle = false
+                            recognizer.process(input)
+                                .addOnSuccessListener(mainExecutor) { results ->
+                                    if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
+                                        return@addOnSuccessListener
+                                    }
+                                    val value = results.firstNotNullOfOrNull { code ->
+                                        (code.rawValue ?: code.displayValue)?.trim()?.takeIf { it.isNotEmpty() }
+                                    }
+                                    val stable = barcodeResultGate.accept(
+                                        value, android.os.SystemClock.elapsedRealtime(),
+                                    )
+                                    if (stable != null) {
+                                        // Payloads can contain OTPs or Wi-Fi secrets; never log them.
+                                        showingResult = true
+                                        showResultCard(ScannerV2ContentClassifier.classify(stable))
+                                    }
                                 }
-                            }
+                                .addOnFailureListener(mainExecutor) { error ->
+                                    if (epochs.isCurrent(epoch) && !stopping) {
+                                        android.util.Log.w(TAG, "V2 ROI barcode recognition failed", error)
+                                    }
+                                }
+                                .addOnCompleteListener(mainExecutor) { finishRecognitionTask() }
                         }
+                        ScannerV2Mode.OCR -> {
+                            val recognizer = synchronized(scannerCloseLock) {
+                                textRecognizer ?: TextRecognition.getClient(
+                                    ChineseTextRecognizerOptions.Builder().build(),
+                                ).also { textRecognizer = it }
+                            }
+                            recognizer.process(input)
+                                .addOnSuccessListener(mainExecutor) { result ->
+                                    if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
+                                        return@addOnSuccessListener
+                                    }
+                                    val stable = ocrResultGate.accept(
+                                        result.text, android.os.SystemClock.elapsedRealtime(),
+                                    )
+                                    if (stable != null) {
+                                        // OCR text stays on-device; the result card exposes copy only on user action.
+                                        showingResult = true
+                                        showResultCard(ScannerV2ContentClassifier.classify(stable))
+                                    }
+                                }
+                                .addOnFailureListener(mainExecutor) { error ->
+                                    if (epochs.isCurrent(epoch) && !stopping) {
+                                        android.util.Log.w(TAG, "V2 ROI OCR recognition failed", error)
+                                    }
+                                }
+                                .addOnCompleteListener(mainExecutor) { finishRecognitionTask() }
+                        }
+                    }
                 } catch (error: RuntimeException) {
-                    recognitionInFlight.set(false)
+                    finishRecognitionTask()
                     android.util.Log.w(TAG, "V2 ROI analysis frame rejected", error)
                 } finally {
-                    // The YUV ROI is copied before submitting ML Kit, so CameraX may
-                    // release this frame immediately; the asynchronous task owns bytes only.
+                    // ML Kit receives an owned NV21 copy of the ROI, never the ImageProxy itself.
                     image.close()
                 }
             }
@@ -375,6 +413,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             ?: error("WindowManager is unavailable")
         windowManager = wm
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        recognitionMode = prefs.getString(KEY_RECOGNITION_MODE, ScannerV2Mode.BARCODE.name)
+            ?.let { runCatching { ScannerV2Mode.valueOf(it) }.getOrNull() } ?: ScannerV2Mode.BARCODE
         val density = displayContext.resources.displayMetrics.density
         val metrics = displayContext.resources.displayMetrics
         val availableWidth = metrics.widthPixels.coerceAtLeast(1)
@@ -432,6 +472,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         )
         frameView = frame
         root.addView(frame, FrameLayout.LayoutParams(-1, -1))
+        attachRecognitionModeToolbar(root, displayContext)
         frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             previewAperture = frame.scanApertureRect()
         }
@@ -452,6 +493,98 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         frame.animateEntrance()
     }
 
+
+    private fun attachRecognitionModeToolbar(root: FrameLayout, context: Context) {
+        val density = context.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val toolbar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            background = GradientDrawable().apply {
+                setColor(0xE6222630.toInt())
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), 0x665F8FE8)
+            }
+            elevation = dp(8).toFloat()
+            contentDescription = "识别模式切换"
+        }
+        fun createModeButton(label: String, mode: ScannerV2Mode): Button {
+            return Button(context).apply {
+                text = label
+                isAllCaps = false
+                textSize = 13f
+                minHeight = dp(40)
+                minimumHeight = dp(40)
+                minWidth = dp(76)
+                minimumWidth = dp(76)
+                setPadding(dp(10), 0, dp(10), 0)
+                setOnClickListener { setRecognitionMode(mode) }
+            }
+        }
+        barcodeModeButton = createModeButton("二维码 / 条码", ScannerV2Mode.BARCODE)
+        ocrModeButton = createModeButton("文字 OCR", ScannerV2Mode.OCR)
+        toolbar.addView(barcodeModeButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42),
+        ))
+        toolbar.addView(ocrModeButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42),
+        ).apply { marginStart = dp(4) })
+        root.addView(toolbar, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+        ).apply { topMargin = dp(8) })
+        updateRecognitionModeToolbar()
+    }
+
+    private fun setRecognitionMode(mode: ScannerV2Mode) {
+        if (recognitionMode == mode) return
+        recognitionMode = mode
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString(KEY_RECOGNITION_MODE, mode.name)
+            .apply()
+        barcodeResultGate.reset()
+        ocrResultGate.reset()
+        resultCard?.let { card ->
+            (previewWindow as? FrameLayout)?.removeView(card)
+        }
+        resultCard = null
+        showingResult = false
+        updateRecognitionModeToolbar()
+    }
+
+    private fun updateRecognitionModeToolbar() {
+        fun style(button: Button?, selected: Boolean) {
+            button ?: return
+            val density = button.resources.displayMetrics.density
+            button.background = GradientDrawable().apply {
+                setColor(if (selected) 0xFF456FC2.toInt() else 0xFF343B49.toInt())
+                cornerRadius = 18f * density
+            }
+            button.setTextColor(Color.WHITE)
+            button.isSelected = selected
+            button.alpha = if (selected) 1f else 0.78f
+        }
+        style(barcodeModeButton, recognitionMode == ScannerV2Mode.BARCODE)
+        style(ocrModeButton, recognitionMode == ScannerV2Mode.OCR)
+    }
+
+    private fun finishRecognitionTask() {
+        synchronized(scannerCloseLock) {
+            recognitionInFlight.set(false)
+            if (closeRecognizersWhenIdle) {
+                closeRecognitionClientsNow()
+                closeRecognizersWhenIdle = false
+            }
+        }
+    }
+
+    private fun closeRecognitionClientsNow() {
+        barcodeScanner?.close()
+        barcodeScanner = null
+        textRecognizer?.close()
+        textRecognizer = null
+    }
 
     private fun showResultCard(content: ScannerV2ClassifiedContent) {
         val root = previewWindow as? FrameLayout ?: return
@@ -608,6 +741,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         previewTransformLayoutListener = null
         frameView = null
         resultCard = null
+        barcodeModeButton = null
+        ocrModeButton = null
         previewWindow = null
         previewView = null
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -657,5 +792,6 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         private const val KEY_FRAME_W = "frame_width"
         private const val KEY_FRAME_H = "frame_height"
         private const val KEY_FRAME_SQUARE = "frame_square"
+        private const val KEY_RECOGNITION_MODE = "recognition_mode"
     }
 }
