@@ -27,6 +27,38 @@ class ScannerV2YuvRoiTest {
         )
     }
 
+    @Test fun honorsInterleavedChromaPixelStrideAndOddRoiEdges() {
+        val y = ScannerV2YuvRoi.Plane(ByteArray(4 * 4) { it.toByte() }, 4, 1)
+        // Model the common interleaved chroma layout where each plane advances by 2 bytes.
+        val u = ScannerV2YuvRoi.Plane(byteArrayOf(10, 0, 11, 0, 12, 0, 13, 0), 4, 2)
+        val v = ScannerV2YuvRoi.Plane(byteArrayOf(20, 0, 21, 0, 22, 0, 23, 0), 4, 2)
+
+        val result = ScannerV2YuvRoi.copyToNv21(
+            y, u, v, 4, 4, ScannerV2IntRect(1, 1, 3, 3),
+        )
+
+        assertNotNull(result)
+        // The odd ROI is expanded to even chroma boundaries before conversion.
+        assertEquals(4, result!!.width)
+        assertEquals(4, result.height)
+        assertArrayEquals(
+            byteArrayOf(
+                0, 1, 2, 3, 4, 5, 6, 7,
+                8, 9, 10, 11, 12, 13, 14, 15,
+                20, 10, 21, 11, 22, 12, 23, 13,
+            ),
+            result.bytes,
+        )
+    }
+
+    @Test fun rejectsPlaneBuffersTooShortForRequestedStride() {
+        val y = ScannerV2YuvRoi.Plane(ByteArray(3), 4, 1)
+        val chroma = ScannerV2YuvRoi.Plane(ByteArray(4), 2, 1)
+        assertNull(ScannerV2YuvRoi.copyToNv21(
+            y, chroma, chroma, 4, 4, ScannerV2IntRect(0, 0, 4, 4),
+        ))
+    }
+
     @Test fun rejectsTooSmallOrInvalidRegion() {
         val plane = ScannerV2YuvRoi.Plane(ByteArray(16), 4, 1)
         assertNull(ScannerV2YuvRoi.copyToNv21(
