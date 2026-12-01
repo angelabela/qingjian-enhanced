@@ -22,6 +22,7 @@ internal class ScannerV2FrameView(
     initialSquare: Boolean = false,
     private val onShapeChanged: (Boolean) -> Unit = {},
     private val onInteractionFinished: () -> Unit = {},
+    private val previewOverlay: Boolean = false,
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val palette = runCatching { Palette.of(context) }.getOrNull()
@@ -52,12 +53,22 @@ internal class ScannerV2FrameView(
         val d = density
         val frame = scanApertureRect()
         paint.style = Paint.Style.FILL
-        paint.color = 0xA8000000.toInt()
-        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), 22f*d, 22f*d, paint)
-        paint.color = 0xFF111820.toInt()
-        paint.alpha = 38
-        canvas.drawRoundRect(frame, 14f*d, 14f*d, paint)
-        paint.alpha = 255
+        if (previewOverlay) {
+            val mask = android.graphics.Path().apply {
+                fillType = android.graphics.Path.FillType.EVEN_ODD
+                addRect(0f, 0f, width.toFloat(), height.toFloat(), android.graphics.Path.Direction.CW)
+                addRoundRect(frame, 14f*d, 14f*d, android.graphics.Path.Direction.CW)
+            }
+            paint.color = 0x99000000.toInt()
+            canvas.drawPath(mask, paint)
+        } else {
+            paint.color = 0xA8000000.toInt()
+            canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), 22f*d, 22f*d, paint)
+            paint.color = 0xFF111820.toInt()
+            paint.alpha = 38
+            canvas.drawRoundRect(frame, 14f*d, 14f*d, paint)
+            paint.alpha = 255
+        }
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.2f*d
         paint.color = 0x99FFFFFF.toInt()
