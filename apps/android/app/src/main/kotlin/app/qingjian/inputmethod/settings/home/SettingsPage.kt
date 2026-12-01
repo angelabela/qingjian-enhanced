@@ -109,12 +109,14 @@ class SettingsPage(private val activity: Activity, private val ui: SettingsWidge
             ))
             addView(ui.group(
                 "本地 AI",
-                ui.entry(Icon.TUNE, R.string.page_local_ai, activity.getString(if (LocalAiModelManager.isInstalled(activity)) R.string.local_ai_installed else R.string.local_ai_not_installed)) {
-                    open(LocalAiSettingsActivity::class.java)
-                },
-                ui.entry(Icon.TUNE, R.string.zhiyi_transformer_title, "独立模型开关") {
-                    open(ZhiyiModelActivity::class.java)
-                },
+                listOf(
+                    ui.entry(Icon.TUNE, R.string.page_local_ai, activity.getString(if (LocalAiModelManager.isInstalled(activity)) R.string.local_ai_installed else R.string.local_ai_not_installed)) {
+                        open(LocalAiSettingsActivity::class.java)
+                    },
+                    ui.entry(Icon.TUNE, R.string.zhiyi_transformer_title, "独立模型开关") {
+                        open(ZhiyiModelActivity::class.java)
+                    },
+                ),
                 footer = activity.getString(R.string.local_ai_settings_summary),
             ))
             addView(ui.group(
