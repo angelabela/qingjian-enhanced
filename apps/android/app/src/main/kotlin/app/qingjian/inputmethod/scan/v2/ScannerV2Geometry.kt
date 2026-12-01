@@ -28,6 +28,8 @@ data class ScannerV2IntRect(val left: Int, val top: Int, val right: Int, val bot
 
 enum class ScannerV2PreviewScale { FIT_CENTER, FILL_CENTER }
 
+data class ScannerV2NormalizedRect(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
 /** Pure geometry shared by the overlay and the future CameraX image adapter. */
 object ScannerV2Geometry {
     fun clampFrame(
@@ -77,11 +79,28 @@ object ScannerV2Geometry {
         } ?: base
     }
 
-    /**
-     * Maps a crop rectangle expressed in preview-view coordinates to source image
-     * pixels. FIT_CENTER models letterboxing; FILL_CENTER models a center-cropped
-     * preview. Dimensions are explicit: no camera/image size is guessed.
-     */
+    /** Returns the visible scan aperture inside the decorative frame window. */
+    fun frameAperture(
+        containerWidth: Float, containerHeight: Float,
+        horizontalInset: Float, topInset: Float, bottomInset: Float, square: Boolean,
+    ): ScannerV2FloatRect {
+        require(containerWidth > 0f && containerHeight > 0f)
+        require(horizontalInset >= 0f && topInset >= 0f && bottomInset >= 0f)
+        var left = horizontalInset
+        var top = topInset
+        var right = (containerWidth - horizontalInset).coerceAtLeast(left)
+        var bottom = (containerHeight - bottomInset).coerceAtLeast(top)
+        if (square) {
+            val side = min(right - left, bottom - top)
+            left = (containerWidth - side) / 2f
+            right = left + side
+            top = (containerHeight - side) / 2f
+            bottom = top + side
+        }
+        return ScannerV2FloatRect(left, top, right, bottom)
+    }
+
+    /** Maps preview coordinates to image pixels, accounting for scale, rotation and optional mirroring. */
     fun mapPreviewRectToImage(
         cropInPreview: ScannerV2FloatRect,
         previewWidth: Int,
@@ -89,26 +108,46 @@ object ScannerV2Geometry {
         imageWidth: Int,
         imageHeight: Int,
         scale: ScannerV2PreviewScale,
+        rotationDegrees: Int = 0,
+        mirrorHorizontal: Boolean = false,
     ): ScannerV2IntRect {
         require(previewWidth > 0 && previewHeight > 0 && imageWidth > 0 && imageHeight > 0)
-        val sx = previewWidth.toFloat() / imageWidth
-        val sy = previewHeight.toFloat() / imageHeight
+        require(rotationDegrees == 0 || rotationDegrees == 90 || rotationDegrees == 180 || rotationDegrees == 270)
+        val rotated = rotationDegrees == 90 || rotationDegrees == 270
+        val orientedWidth = if (rotated) imageHeight else imageWidth
+        val orientedHeight = if (rotated) imageWidth else imageHeight
+        val sx = previewWidth.toFloat() / orientedWidth
+        val sy = previewHeight.toFloat() / orientedHeight
         val factor = when (scale) {
             ScannerV2PreviewScale.FIT_CENTER -> min(sx, sy)
             ScannerV2PreviewScale.FILL_CENTER -> max(sx, sy)
         }
-        val renderedWidth = imageWidth * factor
-        val renderedHeight = imageHeight * factor
+        val renderedWidth = orientedWidth * factor
+        val renderedHeight = orientedHeight * factor
         val offsetX = (previewWidth - renderedWidth) / 2f
         val offsetY = (previewHeight - renderedHeight) / 2f
-        val l = ((cropInPreview.left - offsetX) / factor).coerceIn(0f, imageWidth.toFloat())
-        val t = ((cropInPreview.top - offsetY) / factor).coerceIn(0f, imageHeight.toFloat())
-        val r = ((cropInPreview.right - offsetX) / factor).coerceIn(0f, imageWidth.toFloat())
-        val b = ((cropInPreview.bottom - offsetY) / factor).coerceIn(0f, imageHeight.toFloat())
-        val left = floor(min(l, r)).toInt().coerceIn(0, imageWidth)
-        val top = floor(min(t, b)).toInt().coerceIn(0, imageHeight)
-        val right = ceil(max(l, r)).toInt().coerceIn(left, imageWidth)
-        val bottom = ceil(max(t, b)).toInt().coerceIn(top, imageHeight)
+        var l = ((cropInPreview.left - offsetX) / factor).coerceIn(0f, orientedWidth.toFloat())
+        var t = ((cropInPreview.top - offsetY) / factor).coerceIn(0f, orientedHeight.toFloat())
+        var r = ((cropInPreview.right - offsetX) / factor).coerceIn(0f, orientedWidth.toFloat())
+        var b = ((cropInPreview.bottom - offsetY) / factor).coerceIn(0f, orientedHeight.toFloat())
+        if (mirrorHorizontal) {
+            val previousLeft = l
+            l = orientedWidth - r
+            r = orientedWidth - previousLeft
+        }
+        val corners = listOf(Pair(l, t), Pair(r, t), Pair(l, b), Pair(r, b)).map { (x, y) ->
+            when (rotationDegrees) {
+                0 -> Pair(x, y)
+                90 -> Pair(y, imageHeight - x)
+                180 -> Pair(imageWidth - x, imageHeight - y)
+                270 -> Pair(imageWidth - y, x)
+                else -> error("Rotation was validated")
+            }
+        }
+        val left = floor(corners.minOf { it.first }).toInt().coerceIn(0, imageWidth)
+        val top = floor(corners.minOf { it.second }).toInt().coerceIn(0, imageHeight)
+        val right = ceil(corners.maxOf { it.first }).toInt().coerceIn(left, imageWidth)
+        val bottom = ceil(corners.maxOf { it.second }).toInt().coerceIn(top, imageHeight)
         return ScannerV2IntRect(left, top, right, bottom)
     }
 }
