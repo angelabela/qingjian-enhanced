@@ -1,0 +1,108 @@
+# Floating Scanner V2 — Design and Implementation Plan
+
+> Status: In progress  
+> Project standard: QDES 1.0  
+> Compatibility baseline: Android API 21+; verify current target SDK and device behavior before implementation.
+
+## Non-negotiable constraints
+
+1. Keep the existing scanner implementation (currently known as `ScanOverlayService`) intact and usable throughout this project.
+2. Build V2 alongside V1. Do not delete, rename destructively, replace, or silently route the existing entry point to V2 before acceptance.
+3. Provide an explicit, reversible way to launch V2 for development/testing. V1 remains the default/fallback until the user accepts V2.
+4. Do not remove or regress existing scanner behavior, including continuous scanning, verification-code monitoring, vibration preferences, theme integration, and current permission/lifecycle handling. Confirm the actual current implementation before changing any of these.
+5. Do not produce or deliver a release/install APK during intermediate stages. Build the final APK only after all agreed V2 capabilities, automated checks, regression checks, and acceptance criteria have passed.
+6. Never claim real-device validation unless a test on the user's device is explicitly confirmed.
+
+## Product goal
+
+Create a modern, independently implemented floating visual-recognition tool for Qingjian. It should support:
+- A draggable floating entry point with clear idle, scanning, success, and error states.
+- A bounded selection/scan frame with magnified preview where practical.
+- QR and common barcode recognition, with continuous and batch scan support.
+- OCR for Chinese and English, with selectable/copyable recognized text.
+- Local-first content classification for URLs, phone numbers, Wi-Fi payloads, verification codes, addresses, and general text.
+- Contextual result actions, such as copy, open, translate, call, or save, with confirmation for potentially risky actions.
+- Optional translation and scan history as later stages, not prerequisites for the first scanner foundation.
+- Accessible labels, TalkBack support, and reduced-motion behavior.
+
+## Architecture boundaries
+
+Keep the new implementation isolated from V1 and from the input engine:
+- Floating UI: presentation, drag gestures, state transitions, and result-sheet presentation only.
+- Capture/input adapter: obtains only images/content permitted by Android APIs and explicit user consent. Never bypass secure-window or platform capture restrictions.
+- Image pipeline: crop, rotate, scale, and bounded preprocessing.
+- Recognition adapters: barcode and OCR engines behind interfaces; no engine-specific types leak into UI.
+- Classifier: deterministic local classification with typed results.
+- Action layer: validates and executes user-selected actions; never auto-open untrusted links or auto-connect to networks.
+- Persistence: opt-in, minimal metadata/history; do not persist raw screenshots by default.
+- Lifecycle coordinator: cancellation, resource release, permission revocation, and configuration changes.
+
+Use explicit typed models and one source of truth for scanner state. Recognition must run off the main thread. Do not couple scanner work to Rust candidate prediction/rendering.
+
+## Visual and motion rules
+
+- Reuse Qingjian theme tokens; do not hard-code theme colors in feature components.
+- Respect existing typography, spacing, corner-radius, and icon conventions after auditing the repository's actual design system.
+- Use consistent touch targets (normally at least 48dp), contrast, and responsive bounds.
+- Define named motion tokens for duration and easing; avoid arbitrary per-view timings.
+- Dragging must remain finger-tracked. Cancel conflicting animations when a new gesture begins.
+- State transitions must be reversible and must not leave stale overlays.
+- Stop nonessential animation and release camera/image resources when hidden or stopped.
+- Respect Android reduced-motion/accessibility settings; never rely on animation alone to communicate state.
+- Blur, translucency, glow, and continuous effects must have a low-cost fallback.
+
+## Privacy, permissions, and safety
+
+- Use Android-supported APIs and request permissions only when the user invokes the corresponding capability.
+- Explain screen capture/camera use at the point of need.
+- Prefer on-device recognition. No screenshot or OCR text upload without explicit user consent.
+- Do not persist source images by default.
+- Treat OTPs, passwords, payment data, and other sensitive strings as sensitive; avoid logging their contents.
+- Show the destination/domain before opening a URL. Require explicit user action for links, calls, Wi-Fi connections, and other external actions.
+- Respect secure-window restrictions and app privacy boundaries.
+
+## Staged delivery
+
+### Stage 0 — Audit and isolation
+- Inspect current branch, scanner entry points, `ScanOverlayService`, permissions, lifecycle, settings, theme tokens, dependencies, and relevant tests.
+- Record V1 behavior and create a regression checklist.
+- Identify the current capture mechanism and Android 16 compatibility risks.
+- Create a V2 package/module boundary and a reversible developer/test entry point.
+- No destructive edits to V1.
+
+### Stage 1 — V2 foundation and floating interaction
+- Implement V2 state machine, floating entry point, drag bounds, gesture cancellation, overlay lifecycle, and accessible state descriptions.
+- Add unit tests for state transitions, bounds, and cancellation.
+- Validate V1 still launches and behaves as before.
+
+### Stage 2 — Capture and barcode recognition
+- Add the capture adapter using supported Android APIs.
+- Add QR/common barcode formats, duplicate suppression, continuous scanning, batch results, and vibration preference integration.
+- Add malformed/low-light/rotated/partial-code test coverage.
+
+### Stage 3 — OCR and result classification
+- Add Chinese/English OCR adapter, selection/copy, typed local classifier, and contextual result panel.
+- Cover URL, phone, Wi-Fi, OTP, address, and plain text; sensitive data must not be written to logs.
+- Verify no main-thread recognition and correct cleanup after cancellation.
+
+### Stage 4 — Polish and advanced capabilities
+- Add magnified preview, optional translation, optional history, and refined motion/visual states.
+- Verify accessibility, large font, landscape, split-screen, theme changes, and reduced motion.
+- Translation/history must remain independently switchable if they add weight or privacy cost.
+
+### Stage 5 — Acceptance and release
+- Run build, unit/integration tests, lint/static checks, and the full V1 regression suite.
+- Verify API compatibility and install/signature/version metadata.
+- Complete user acceptance on the target device; distinguish automated validation from real-device validation.
+- Only after all capabilities and acceptance criteria pass, create the final signed release APK and report versionName/versionCode separately from workflow number.
+
+## Acceptance gates
+
+A stage is not complete merely because it compiles. Each stage requires:
+- A concise change list and affected-file list.
+- Tests added/updated and their actual results.
+- Explicit V1 regression status.
+- Performance/lifecycle/privacy review relevant to that stage.
+- No unresolved critical/high-severity defect.
+
+The overall project is not accepted until V2 meets the agreed feature scope, V1 remains available for comparison, and the user confirms acceptance. APK generation/delivery is deferred until then.
