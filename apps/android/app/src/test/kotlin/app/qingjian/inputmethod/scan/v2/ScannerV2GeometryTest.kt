@@ -55,4 +55,26 @@ class ScannerV2GeometryTest {
         )
         assertEquals(ScannerV2IntRect(60, 0, 360, 200), mapped)
     }
+    @Test fun rotationOneEightyMapsSourceRectangleWithoutInversion() {
+        val mapped = ScannerV2Geometry.mapPreviewRectToImage(
+            ScannerV2FloatRect(0f, 0f, 50f, 100f),
+            previewWidth = 200, previewHeight = 100,
+            imageWidth = 200, imageHeight = 100,
+            scale = ScannerV2PreviewScale.FIT_CENTER,
+            rotationDegrees = 180,
+        )
+        assertEquals(ScannerV2IntRect(150, 0, 200, 100), mapped)
+    }
+
+    @Test fun rotationTwoSeventyMapsDisplayedCropBackToSourcePixels() {
+        val mapped = ScannerV2Geometry.mapPreviewRectToImage(
+            ScannerV2FloatRect(0f, 0f, 100f, 200f),
+            previewWidth = 100, previewHeight = 200,
+            imageWidth = 200, imageHeight = 100,
+            scale = ScannerV2PreviewScale.FIT_CENTER,
+            rotationDegrees = 270,
+        )
+        assertEquals(ScannerV2IntRect(0, 0, 200, 100), mapped)
+    }
+
 }
