@@ -24,6 +24,11 @@ class Engine(context: Context, private val onReady: () -> Unit) {
     private var closed = false
     private val density = context.resources.displayMetrics.density
 
+    /** 持续联想诊断：只记录上下文摘要，不写入用户实际输入内容。 */
+    private var lastPredictionContextSignature: Int? = null
+    private var lastPredictionResultSignature: Int? = null
+    private var lastPredictionEmptyLogAt = 0L
+
     /** 交给 Rust 的云端配置的摘要；0 是没接（新装配的引擎也是没接）。 */
     private var cloudSignature = 0
 
@@ -292,12 +297,46 @@ class Engine(context: Context, private val onReady: () -> Unit) {
 
     /** 这段组句的光标前后文，云联想用。 */
     fun setSurrounding(before: String, after: String) {
-        if (predicting) Native.setSurrounding(handle, before, after)
+        if (!predicting) return
+        val signature = 31 * before.hashCode() + after.hashCode()
+        if (lastPredictionContextSignature != signature) {
+            lastPredictionContextSignature = signature
+            android.util.Log.i(
+                "QJ_CONTINUOUS_PREDICTION",
+                "context_update beforeLength=${before.length} afterLength=${after.length} contextHash=${signature.toUInt().toString(16)} cloudConnected=$cloudConnected",
+            )
+        }
+        Native.setSurrounding(handle, before, after)
     }
 
     /** 云联想的结果插进候选后的一帧；没有新结果为 null。 */
-    fun pollPrediction(): Frame? =
-        if (predicting) Native.pollPrediction(handle)?.let(Frame::parse) else null
+    fun pollPrediction(): Frame? {
+        if (!predicting) return null
+        val encoded = Native.pollPrediction(handle)
+        if (encoded == null) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastPredictionEmptyLogAt >= 2_000L) {
+                lastPredictionEmptyLogAt = now
+                android.util.Log.i(
+                    "QJ_CONTINUOUS_PREDICTION",
+                    "poll_empty cloudConnected=$cloudConnected predicting=$predicting contextSeen=${lastPredictionContextSignature != null}",
+                )
+            }
+            return null
+        }
+        val frame = Frame.parse(encoded)
+        val signature = frame.candidates.fold(1) { acc, candidate ->
+            31 * acc + candidate.text.hashCode() + if (candidate.cloud) 1 else 0
+        }
+        if (lastPredictionResultSignature != signature) {
+            lastPredictionResultSignature = signature
+            android.util.Log.i(
+                "QJ_CONTINUOUS_PREDICTION",
+                "poll_result candidateCount=${frame.candidates.size} cloudCount=${frame.candidates.count { it.cloud }} resultHash=${signature.toUInt().toString(16)}",
+            )
+        }
+        return frame
+    }
 
     /**
      * 释义兜底开或关（[config] 为 null 是关）。同一份配置不重交：每交一次 Rust 侧都另起一条后台线程。
