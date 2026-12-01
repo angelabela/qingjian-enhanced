@@ -7,11 +7,27 @@ import java.nio.ByteBuffer
  * The returned dimensions are even, as required by 4:2:0 chroma sampling.
  */
 object ScannerV2YuvRoi {
-    data class Plane(
-        val bytes: ByteArray,
+    /**
+     * A zero-copy view of one image plane. The buffer is sliced at its current
+     * position so ROI coordinates remain relative to the first available byte.
+     * ByteArray-backed construction is retained for deterministic JVM tests.
+     */
+    class Plane private constructor(
+        private val buffer: ByteBuffer,
         val rowStride: Int,
         val pixelStride: Int,
-    )
+    ) {
+        constructor(bytes: ByteArray, rowStride: Int, pixelStride: Int) :
+            this(ByteBuffer.wrap(bytes), rowStride, pixelStride)
+
+        internal fun byteAt(index: Int): Byte? =
+            if (index in 0 until buffer.limit()) buffer.get(index) else null
+
+        companion object {
+            fun fromBuffer(buffer: ByteBuffer, rowStride: Int, pixelStride: Int): Plane =
+                Plane(buffer.slice(), rowStride, pixelStride)
+        }
+    }
 
     data class Nv21(val bytes: ByteArray, val width: Int, val height: Int)
 
@@ -44,8 +60,7 @@ object ScannerV2YuvRoi {
             val sourceRow = (top + row) * y.rowStride
             for (column in 0 until width) {
                 val index = sourceRow + (left + column) * y.pixelStride
-                if (index !in y.bytes.indices) return null
-                output[out++] = y.bytes[index]
+                output[out++] = y.byteAt(index) ?: return null
             }
         }
 
@@ -58,19 +73,15 @@ object ScannerV2YuvRoi {
                 val x = chromaLeft + column
                 val ui = sourceU + x * u.pixelStride
                 val vi = sourceV + x * v.pixelStride
-                if (ui !in u.bytes.indices || vi !in v.bytes.indices) return null
-                output[out++] = v.bytes[vi]
-                output[out++] = u.bytes[ui]
+                output[out++] = v.byteAt(vi) ?: return null
+                output[out++] = u.byteAt(ui) ?: return null
             }
         }
         return Nv21(output, width, height)
     }
 
     fun plane(buffer: ByteBuffer, rowStride: Int, pixelStride: Int): Plane {
-        val copy = buffer.duplicate()
-        val bytes = ByteArray(copy.remaining())
-        copy.get(bytes)
-        return Plane(bytes, rowStride, pixelStride)
+        return Plane.fromBuffer(buffer, rowStride, pixelStride)
     }
 }
 
