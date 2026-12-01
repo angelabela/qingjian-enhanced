@@ -311,10 +311,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                         val stable = barcodeResultGate.accept(
                                             value, android.os.SystemClock.elapsedRealtime(),
                                         )
-                                        if (stable != null && !showingResult) {
+                                        if (stable != null) {
                                             // Payloads can contain OTPs or Wi-Fi secrets; never log them.
-                                            showingResult = true
-                                            showResultCard(ScannerV2ContentClassifier.classify(stable))
+                                            presentStableResult(ScannerV2ContentClassifier.classify(stable))
                                         }
                                     }
                                 }
@@ -345,10 +344,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                         val stable = ocrResultGate.accept(
                                             result.text, android.os.SystemClock.elapsedRealtime(),
                                         )
-                                        if (stable != null && !showingResult) {
+                                        if (stable != null) {
                                             // OCR text stays on-device; the result card exposes copy only on user action.
-                                            showingResult = true
-                                            showResultCard(ScannerV2ContentClassifier.classify(stable))
+                                            presentStableResult(ScannerV2ContentClassifier.classify(stable))
                                         }
                                     }
                                 }
@@ -766,11 +764,26 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             .onFailure { android.util.Log.w(TAG, "Unable to close V2 text recognizer", it) }
     }
 
-    private fun showResultCard(content: ScannerV2ClassifiedContent) {
-        val root = previewWindow as? FrameLayout ?: run {
-            showingResult = false
-            return
+    /**
+     * A stable payload is considered presented only after its card is attached.
+     * If the overlay root disappeared during teardown/layout changes, clear the
+     * emitted gate so the same still-visible content can be recognized again.
+     * Called from inside resultGateEpoch.runIfCurrent().
+     */
+    private fun presentStableResult(content: ScannerV2ClassifiedContent) {
+        if (showingResult) return
+        val shown = runCatching { showResultCard(content) }
+            .onFailure { android.util.Log.w(TAG, "Unable to attach V2 scan result card", it) }
+            .getOrDefault(false)
+        if (shown) {
+            showingResult = true
+        } else {
+            resetResultGates()
         }
+    }
+
+    private fun showResultCard(content: ScannerV2ClassifiedContent): Boolean {
+        val root = previewWindow as? FrameLayout ?: return false
         resultCard?.let { root.removeView(it) }
         val density = root.resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
@@ -953,6 +966,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 card.announceForAccessibility("识别完成，结果已显示")
             }
         }
+        return true
     }
 
     private fun failSession(epoch: Long) {
