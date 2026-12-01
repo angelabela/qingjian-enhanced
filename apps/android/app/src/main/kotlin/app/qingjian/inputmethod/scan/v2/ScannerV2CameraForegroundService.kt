@@ -630,6 +630,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         // Invalidate in-flight ML Kit callbacks captured against the previous geometry.
         resetResultGates()
         previewView?.requestLayout()
+        // Re-measure the existing result card against the new preview-window height.
+        root.requestLayout()
+        resultCard?.requestLayout()
         frameView?.let { frame ->
             frame.requestLayout()
             frame.invalidate()
@@ -776,7 +779,6 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             elevation = dp(12).toFloat()
             contentDescription = "扫码识别结果"
             isFocusable = true
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val title = TextView(root.context).apply {
             textSize = 15f
@@ -938,7 +940,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         }
         root.addView(card, params)
         resultCard = card
-        card.announceForAccessibility("识别完成，结果已显示")
+        // Announce only after the overlay child is attached; do not speak the
+        // decoded payload, which may contain a password or verification code.
+        card.post {
+            if (resultCard === card && card.isAttachedToWindow) {
+                card.announceForAccessibility("识别完成，结果已显示")
+            }
+        }
     }
 
     private fun failSession(epoch: Long) {
