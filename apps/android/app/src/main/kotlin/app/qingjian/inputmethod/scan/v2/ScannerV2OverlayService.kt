@@ -322,7 +322,7 @@ class ScannerV2OverlayService : Service() {
         private val textColor = palette?.text ?: 0xFFF5F5F5.toInt()
         private val muted = palette?.faint ?: 0xFFADB4C0.toInt()
         private val density = resources.displayMetrics.density
-        private val textScale = resources.displayMetrics.scaledDensity
+        private val textScale get() = resources.displayMetrics.scaledDensity
         private val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
         var expanded = false
             set(value) { field = value; invalidate() }
