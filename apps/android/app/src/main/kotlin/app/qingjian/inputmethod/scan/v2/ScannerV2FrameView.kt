@@ -30,7 +30,7 @@ internal class ScannerV2FrameView(
     private val accent = palette?.brand ?: 0xFF62D6A8.toInt()
     private val label = palette?.text ?: 0xFFF5F5F5.toInt()
     private val muted = palette?.faint ?: 0xFFADB4C0.toInt()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
