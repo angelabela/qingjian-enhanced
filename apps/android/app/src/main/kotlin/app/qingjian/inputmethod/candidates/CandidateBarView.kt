@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.GestureDetector
 import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
@@ -20,9 +19,6 @@ import android.view.accessibility.AccessibilityNodeProvider
 import kotlin.math.roundToInt
 import android.view.View
 import android.widget.OverScroller
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
 import kotlin.math.sin
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.core.frame.Candidate
@@ -506,25 +502,17 @@ class CandidateBarView(
     private var forgetOnly = false
 
     private val scroller = OverScroller(context)
-    private val toolbarSpringHolder = FloatValueHolder()
-    private val toolbarSpring = SpringAnimation(toolbarSpringHolder).apply {
-        spring = SpringForce(0f).apply {
-            stiffness = SpringForce.STIFFNESS_MEDIUM
-            dampingRatio = 0.62f
-        }
-        addUpdateListener { _, value, _ ->
-            if (!toolbarDragging) {
-                toolbar.scrollToElastic(value, width, (height * 0.50f).coerceAtLeast(1f))
-                invalidate()
-            }
-        }
-    }
-    private var toolbarVelocityTracker: VelocityTracker? = null
-    private var toolbarDragging = false
-    private var toolbarDownRawX = 0f
-    private var toolbarDownRawOffset = 0f
-    private var toolbarRawDragOffset = 0f
-    private var toolbarGestureMoved = false
+    /** 工具栏专用物理滚动器；候选文字继续使用独立的 OverScroller。 */
+    private val toolbarInertia = InertiaScroller(
+        context,
+        this,
+        maxScroll = { toolbar.maxOffset(width) },
+        overscrollLimit = { (height * 0.50f).coerceAtLeast(1f) },
+        onChange = {
+            toolbar.scrollToElastic(toolbarInertia.offset, width, (height * 0.50f).coerceAtLeast(1f))
+            invalidate()
+        },
+    )
 
     /** 这一下按在拼音行上：左右拖是挪光标，不滚候选、不弹译词。 */
     private var onPreedit = false
@@ -537,40 +525,17 @@ class CandidateBarView(
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             scroller.forceFinished(true)
-            if (toolbarSpring.isRunning) toolbarSpring.cancel()
-            toolbarDragging = true
-            toolbarDownRawX = e.rawX
-            toolbarDownRawOffset = rawToolbarOffset(toolbar.offset, toolbar.maxOffset(width), (height * 0.42f).coerceAtLeast(1f))
-            toolbarRawDragOffset = toolbarDownRawOffset
-            toolbarGestureMoved = false
             return true
         }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-            if (toolbarShown) {
-                val max = toolbar.maxOffset(width)
-                val limit = (height * 0.50f).coerceAtLeast(1f)
-                toolbarGestureMoved = true
-                // 先累计未阻尼的总位移，再对“总越界量”做 iOS 式映射；避免逐帧阻尼造成边缘抖动。
-                // 绝对坐标映射：拖动期间只有手指能写 offset，禁止增量累积误差。
-                toolbarRawDragOffset = toolbarDownRawOffset + (toolbarDownRawX - e2.rawX)
-                val displayed = when {
-                    toolbarRawDragOffset < 0f ->
-                        -rubberBand(toolbarRawDragOffset * -1f, limit)
-                    toolbarRawDragOffset > max ->
-                        max + rubberBand(toolbarRawDragOffset - max, limit)
-                    else -> toolbarRawDragOffset
-                }
-                toolbar.scrollToElastic(displayed, width, limit)
-                invalidate()
-                return true
-            }
+            if (toolbarShown) return true // 工具栏拖动由 InertiaScroller 独立处理。
             scrollTo((scrollX + dx).toInt().coerceIn(0, maxScroll()), 0)
             return true
         }
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-            if (toolbarShown) return true // 顶部工具栏由 VelocityTracker 在 ACTION_UP 时统一提交速度。
+            if (toolbarShown) return true // InertiaScroller 在 ACTION_UP 时提交惯性速度。
             scroller.setFriction(0.015f)
             scroller.fling(scrollX, 0, -vx.toInt(), 0, 0, maxScroll(), 0, 0)
             postInvalidateOnAnimation()
@@ -814,33 +779,6 @@ class CandidateBarView(
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), barHeight.toInt())
     }
 
-    private fun rubberBand(over: Float, limit: Float): Float =
-        limit * (1f - 1f / (over * 0.55f / limit + 1f))
-
-    /** Convert the displayed rubber-band displacement back to its uncompressed drag coordinate. */
-    private fun rawToolbarOffset(displayed: Float, max: Float, limit: Float): Float {
-        val edgeDistance = when {
-            displayed < 0f -> -displayed
-            displayed > max -> displayed - max
-            else -> return displayed
-        }.coerceAtMost(limit * 0.94f)
-        val rawOver = edgeDistance / (0.55f * (1f - edgeDistance / limit)).coerceAtLeast(0.001f)
-        return if (displayed < 0f) -rawOver else max + rawOver
-    }
-
-    private fun settleToolbar(velocity: Float = 0f) {
-        val target = toolbar.offset.coerceIn(0f, toolbar.maxOffset(width))
-        if (kotlin.math.abs(toolbar.offset - target) < 0.5f) {
-            toolbar.scrollTo(target, width)
-            invalidate()
-            return
-        }
-        scroller.forceFinished(true)
-        if (toolbarSpring.isRunning) toolbarSpring.cancel()
-        toolbarSpring.spring.finalPosition = target
-        toolbarSpring.setStartValue(toolbar.offset).setStartVelocity(velocity).start()
-    }
-
     override fun computeScroll() {
         val more = scroller.computeScrollOffset()
         if (more) {
@@ -851,9 +789,6 @@ class CandidateBarView(
                 scrollTo(scroller.currX, 0)
             }
             postInvalidateOnAnimation()
-        } else if (toolbarShown && !toolbarDragging && !toolbarSpring.isRunning) {
-            val max = toolbar.maxOffset(width)
-            if (toolbar.offset < 0f || toolbar.offset > max) settleToolbar()
         }
     }
 
@@ -951,16 +886,9 @@ class CandidateBarView(
                 idleHandler.postDelayed(hideIdleCandidates, 5_000L)
             }
         }
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && toolbarShown) {
-            scroller.forceFinished(true)
-            toolbarVelocityTracker?.recycle()
-            toolbarVelocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
-            if (toolbarSpring.isRunning) toolbarSpring.cancel()
-            toolbarRawDragOffset = rawToolbarOffset(toolbar.offset, toolbar.maxOffset(width), (height * 0.42f).coerceAtLeast(1f))
-            toolbarGestureMoved = false
-        }
-        if (toolbarShown && event.actionMasked in setOf(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
-            toolbarVelocityTracker?.addMovement(event)
+        if (toolbarShown && !resizing && !popup.showing) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) toolbarInertia.scrollTo(toolbar.offset)
+            toolbarInertia.onTouchEvent(event)
         }
         return when {
         resizing -> resizeHandle.onTouch(event, width)
@@ -973,34 +901,7 @@ class CandidateBarView(
                 gestures.setIsLongpressEnabled(!onPreedit)
             }
             val handled = gestures.onTouchEvent(event)
-            if (toolbarShown && event.actionMasked == MotionEvent.ACTION_UP) {
-                toolbarDragging = false
-                val max = toolbar.maxOffset(width).toInt()
-                val limit = (height * 0.42f).toInt().coerceAtLeast(1)
-                if (toolbar.offset < 0f || toolbar.offset > max) {
-                    toolbarVelocityTracker?.computeCurrentVelocity(1000)
-                    settleToolbar(-(toolbarVelocityTracker?.xVelocity ?: 0f) * 0.18f)
-                } else if (toolbarGestureMoved) {
-                    toolbarVelocityTracker?.computeCurrentVelocity(1000)
-                    val fingerVelocityX = toolbarVelocityTracker?.xVelocity ?: 0f
-                    if (kotlin.math.abs(fingerVelocityX) > 55f) {
-                        // 工具栏使用更低摩擦的独立惯性参数，让快速轻扫后图标仍能自然滑行。
-                        // 手指向左为负，内容 offset 向右增大，所以取 -xVelocity。
-                        scroller.setFriction(0.0055f)
-                        scroller.fling(toolbar.offset.toInt(), 0, -fingerVelocityX.toInt(), 0, 0, max, 0, 0)
-                        postInvalidateOnAnimation()
-                    }
-                }
-            } else if (toolbarShown && event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                toolbarDragging = false
-                val max = toolbar.maxOffset(width).toInt()
-                if (toolbar.offset < 0f || toolbar.offset > max) settleToolbar()
-            }
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-                toolbarVelocityTracker?.recycle()
-                toolbarVelocityTracker = null
-                toolbarGestureMoved = false
-                toolbarDragging = false
                 strip.pauseEmojiAfterLongPress()
             }
             if (onPreedit && (event.actionMasked == MotionEvent.ACTION_UP ||
@@ -1363,6 +1264,7 @@ class CandidateBarView(
         }
         closePopup()
         strip.pauseAll()
+        toolbarInertia.stop()
         super.onDetachedFromWindow()
     }
 
