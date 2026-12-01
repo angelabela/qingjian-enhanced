@@ -44,7 +44,9 @@ object ScannerV2ContentClassifier {
         }
         return runCatching { URI(candidate) }.getOrNull()?.takeIf {
             (it.scheme.equals("http", true) || it.scheme.equals("https", true)) &&
-                !it.host.isNullOrBlank()
+                !it.host.isNullOrBlank() &&
+                it.rawUserInfo == null &&
+                (it.port == -1 || it.port in 1..65535)
         }?.toASCIIString()
     }
 
