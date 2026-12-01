@@ -640,3 +640,10 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Added a JVM concurrency regression test proving generation invalidation waits for an in-progress current-generation presentation action and that the old generation is rejected afterward.
 - APK-free workflow #111 (run ID 46679398596, code/test commit 0546116ca6a94cd52675a077834c05513720c416) was still running when this documentation entry was added. Its final compile/test and no-APK result must be checked before treating Stage 4.22 as CI-verified.
 - This is automated compile/JVM concurrency coverage only. Continue-scan timing, CameraX/ML Kit behavior under real camera load, and UI interaction on the target device still require physical-device validation. No APK was assembled and V1 remains untouched.
+### Stage 4.23 — Retry recognition when the result card cannot attach
+
+- Reviewed the full result-card transition and asynchronous task completion paths. Found an edge case: the OCR/barcode stability gate marks a payload as emitted before the result card is attached. If the preview overlay root is no longer available (or card attachment throws during a window transition), the UI could remain without a result card while the gate suppresses the same unchanged content on subsequent frames.
+- Added a single `presentStableResult` path for OCR and barcode. The result is now considered visible only after card creation/attachment succeeds. If the overlay root is unavailable or attachment fails, the error is logged without payload data and both stability gates are reset so the same content can be recognized again on a later frame.
+- Added JVM coverage that resets an emitted OCR candidate after a simulated presentation failure and confirms the same text can pass the two-frame stability gate again.
+- APK-free workflows #112/#113 are validating the runtime and test commits; the final authoritative run must be checked before calling this stage CI-verified.
+- This is automated compile/JVM coverage only. Overlay teardown timing and recognition recovery under actual CameraX/ML Kit load still require physical-device testing. No APK was assembled and V1 remains untouched.
