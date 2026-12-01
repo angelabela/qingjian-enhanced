@@ -1002,7 +1002,19 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             rightMargin = dp(10)
             bottomMargin = dp(10)
         }
-        root.addView(card, params)
+        try {
+            root.addView(card, params)
+        } catch (error: Exception) {
+            // A failed attach can occur while WindowManager is tearing down the
+            // parent. Roll back a partially attached child before allowing the
+            // stable-result gate to retry this payload.
+            runCatching {
+                if (card.parent === root) root.removeView(card)
+            }.onFailure {
+                android.util.Log.w(TAG, "Unable to roll back partially attached V2 result card", it)
+            }
+            throw error
+        }
         resultCard = card
         // Announce only after the overlay child is attached; do not speak the
         // decoded payload, which may contain a password or verification code.
