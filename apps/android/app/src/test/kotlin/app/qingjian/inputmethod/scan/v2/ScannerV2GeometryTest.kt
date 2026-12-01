@@ -1,0 +1,58 @@
+package app.qingjian.inputmethod.scan.v2
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+class ScannerV2GeometryTest {
+    @Test fun clampKeepsFrameInsideAndRespectsAvailableMinimum() {
+        val bounds = ScannerV2FloatRect(0f, 0f, 400f, 800f)
+        val result = ScannerV2Geometry.clampFrame(
+            ScannerV2FloatRect(360f, 760f, 560f, 960f), bounds,
+            minWidth = 220f, minHeight = 150f, maxWidth = 360f, maxHeight = 280f,
+        )
+        assertEquals(180f, result.left, 0.01f)
+        assertEquals(580f, result.top, 0.01f)
+        assertEquals(400f, result.right, 0.01f)
+        assertEquals(800f, result.bottom, 0.01f)
+    }
+
+    @Test fun overlayAvoidanceFindsNonOverlappingPlacement() {
+        val bounds = ScannerV2FloatRect(0f, 0f, 500f, 800f)
+        val entry = ScannerV2FloatRect(390f, 340f, 490f, 420f)
+        val frame = ScannerV2FloatRect(350f, 300f, 480f, 440f)
+        val moved = ScannerV2Geometry.avoidOverlay(frame, entry, bounds, gap = 8f)
+        assertFalse(moved.intersects(entry))
+        assertEquals(0f, moved.top, 0.01f) // nearest valid option is above
+    }
+
+    @Test fun fitCenterMappingRemovesLetterbox() {
+        val mapped = ScannerV2Geometry.mapPreviewRectToImage(
+            ScannerV2FloatRect(0f, 0f, 200f, 200f),
+            previewWidth = 200, previewHeight = 200,
+            imageWidth = 400, imageHeight = 200,
+            scale = ScannerV2PreviewScale.FIT_CENTER,
+        )
+        assertEquals(ScannerV2IntRect(0, 0, 400, 200), mapped)
+    }
+
+    @Test fun fillCenterMappingAccountsForCenterCrop() {
+        val mapped = ScannerV2Geometry.mapPreviewRectToImage(
+            ScannerV2FloatRect(0f, 0f, 200f, 200f),
+            previewWidth = 200, previewHeight = 200,
+            imageWidth = 400, imageHeight = 200,
+            scale = ScannerV2PreviewScale.FILL_CENTER,
+        )
+        assertEquals(ScannerV2IntRect(100, 0, 300, 200), mapped)
+    }
+
+    @Test fun mappedRoiIsClampedToImageBounds() {
+        val mapped = ScannerV2Geometry.mapPreviewRectToImage(
+            ScannerV2FloatRect(-40f, -20f, 260f, 220f),
+            previewWidth = 200, previewHeight = 200,
+            imageWidth = 400, imageHeight = 200,
+            scale = ScannerV2PreviewScale.FILL_CENTER,
+        )
+        assertEquals(ScannerV2IntRect(60, 0, 360, 200), mapped)
+    }
+}
