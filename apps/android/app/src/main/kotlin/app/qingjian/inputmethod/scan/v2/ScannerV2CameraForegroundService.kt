@@ -39,6 +39,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var windowManager: WindowManager? = null
     private var previewWindow: View? = null
     private var previewView: PreviewView? = null
+    private var frameView: ScannerV2FrameView? = null
+    private var previewTransformLayoutListener: View.OnLayoutChangeListener? = null
     private var provider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
     private var analyzerExecutor: ExecutorService? = null
@@ -176,6 +178,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         previewOutputTransform = if (state == PreviewView.StreamState.STREAMING) {
                             view.outputTransform
                         } else null
+                        frameView?.let { previewAperture = it.scanApertureRect() }
                     }
                     val layoutListener = object : View.OnLayoutChangeListener {
                         override fun onLayoutChange(
@@ -207,7 +210,31 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 }
                                 if (lifecycleCoordinator.onCameraBound(epoch)) {
                                     cameraBound = true
-                                    view.post { previewOutputTransform = view.outputTransform }
+                                    // Keep transforms in sync when the overlay is resized or the
+                                    // display configuration changes after the initial bind.
+                                    val transformListener = object : View.OnLayoutChangeListener {
+                                        override fun onLayoutChange(
+                                            v: View, left: Int, top: Int, right: Int, bottom: Int,
+                                            oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+                                        ) {
+                                            if (!epochs.isCurrent(epoch) || stopping) return
+                                            previewOutputTransform =
+                                                if (view.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+                                                    view.outputTransform
+                                                } else null
+                                            frameView?.let { previewAperture = it.scanApertureRect() }
+                                        }
+                                    }
+                                    previewTransformLayoutListener = transformListener
+                                    view.addOnLayoutChangeListener(transformListener)
+                                    view.post {
+                                        if (epochs.isCurrent(epoch) && !stopping) {
+                                            previewOutputTransform =
+                                                if (view.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+                                                    view.outputTransform
+                                                } else null
+                                        }
+                                    }
                                 } else {
                                     stopCameraSession()
                                 }
@@ -305,6 +332,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             },
             previewOverlay = true,
         )
+        frameView = frame
         root.addView(frame, FrameLayout.LayoutParams(-1, -1))
         frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             previewAperture = frame.scanApertureRect()
@@ -345,6 +373,11 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         previewWindow?.let { view ->
             runCatching { if (view.isAttachedToWindow) windowManager?.removeView(view) }
         }
+        previewView?.let { view ->
+            previewTransformLayoutListener?.let(view::removeOnLayoutChangeListener)
+        }
+        previewTransformLayoutListener = null
+        frameView = null
         previewWindow = null
         previewView = null
         stopForeground(STOP_FOREGROUND_REMOVE)
