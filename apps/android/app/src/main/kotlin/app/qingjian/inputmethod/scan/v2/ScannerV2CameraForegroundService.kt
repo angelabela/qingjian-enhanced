@@ -5,20 +5,28 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.camera.core.CameraSelector
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -39,7 +47,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * V2-only camera foreground service. It owns a real CameraX preview and a
- * frame overlay in one window. Recognition is deliberately not enabled yet.
+ * frame overlay in one window, performs ROI-only barcode recognition, and presents typed results.
  */
 @OptIn(TransformExperimental::class)
 class ScannerV2CameraForegroundService : LifecycleService() {
@@ -47,6 +55,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var previewWindow: View? = null
     private var previewView: PreviewView? = null
     private var frameView: ScannerV2FrameView? = null
+    private var resultCard: LinearLayout? = null
     private var previewTransformLayoutListener: View.OnLayoutChangeListener? = null
     private var provider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
@@ -223,12 +232,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 value, android.os.SystemClock.elapsedRealtime(),
                             )
                             if (stable != null) {
-                                android.util.Log.i(TAG, "V2 stable ROI barcode detected length=${stable.length}")
-                                Toast.makeText(
-                                    this@ScannerV2CameraForegroundService,
-                                    "新版扫码识别成功",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
+                                // Never log or toast the decoded payload; it may contain OTPs or Wi-Fi secrets.
+                                showResultCard(ScannerV2ContentClassifier.classify(stable))
                             }
                         }
                         .addOnFailureListener(mainExecutor) { error ->
@@ -445,6 +450,135 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         frame.animateEntrance()
     }
 
+
+    private fun showResultCard(content: ScannerV2ClassifiedContent) {
+        val root = previewWindow as? FrameLayout ?: return
+        resultCard?.let { root.removeView(it) }
+        val density = root.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val card = LinearLayout(root.context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                setColor(0xF2222630.toInt())
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0x665F8FE8)
+            }
+            elevation = dp(12).toFloat()
+            contentDescription = "扫码识别结果"
+        }
+        val title = TextView(root.context).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val body = TextView(root.context).apply {
+            textSize = 14f
+            setTextColor(0xFFE4E8F0.toInt())
+            setPadding(0, dp(6), 0, dp(10))
+            setTextIsSelectable(true)
+        }
+        val actions = LinearLayout(root.context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        fun addAction(label: String, action: () -> Unit) {
+            val button = Button(root.context).apply {
+                text = label
+                isAllCaps = false
+                textSize = 13f
+                setOnClickListener { action() }
+            }
+            actions.addView(button, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(42),
+            ).apply { marginStart = dp(6) })
+        }
+        fun copy(label: String, value: String) {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
+            Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
+        }
+
+        when (content) {
+            is ScannerV2ClassifiedContent.Wifi -> {
+                title.text = "Wi-Fi 网络"
+                body.text = "名称：${content.credentials.ssid}\n安全性：${content.credentials.security}\n密码：已隐藏"
+                if (content.credentials.password.isNotEmpty()) {
+                    addAction("复制密码") { copy("Wi-Fi 密码", content.credentials.password) }
+                }
+                addAction("复制名称") { copy("Wi-Fi 名称", content.credentials.ssid) }
+            }
+            is ScannerV2ClassifiedContent.Url -> {
+                title.text = "网址"
+                body.text = content.value
+                addAction("打开") {
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(content.value))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure {
+                        Toast.makeText(this, "无法打开此网址", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                addAction("复制") { copy("网址", content.value) }
+            }
+            is ScannerV2ClassifiedContent.VerificationCode -> {
+                title.text = "短信验证码"
+                body.text = content.value
+                addAction("复制验证码") { copy("验证码", content.value) }
+            }
+            is ScannerV2ClassifiedContent.Phone -> {
+                title.text = "电话号码"
+                body.text = content.value
+                addAction("拨号") {
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(content.value)}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure {
+                        Toast.makeText(this, "无法打开拨号界面", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                addAction("复制") { copy("电话号码", content.value) }
+            }
+            is ScannerV2ClassifiedContent.MultiplePhones -> {
+                title.text = "发现多个电话号码"
+                body.text = content.values.joinToString("\n")
+                addAction("复制全部") { copy("电话号码", content.values.joinToString("\n")) }
+            }
+            is ScannerV2ClassifiedContent.Text -> {
+                title.text = "识别文本"
+                body.text = content.value
+                addAction("复制文本") { copy("扫码文本", content.value) }
+            }
+        }
+        val continueButton = Button(root.context).apply {
+            text = "继续扫描"
+            isAllCaps = false
+            textSize = 13f
+            setOnClickListener {
+                resultCard?.let(root::removeView)
+                resultCard = null
+                barcodeResultGate.reset()
+            }
+        }
+        actions.addView(continueButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42),
+        ).apply { marginStart = dp(6) })
+        card.addView(title)
+        card.addView(body)
+        card.addView(actions)
+        val params = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM,
+        ).apply {
+            leftMargin = dp(10)
+            rightMargin = dp(10)
+            bottomMargin = dp(10)
+        }
+        root.addView(card, params)
+        resultCard = card
+    }
+
     private fun failSession(epoch: Long) {
         if (!epochs.isCurrent(epoch)) return
         stopCameraSession()
@@ -469,6 +603,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         }
         previewTransformLayoutListener = null
         frameView = null
+        resultCard = null
         previewWindow = null
         previewView = null
         stopForeground(STOP_FOREGROUND_REMOVE)
