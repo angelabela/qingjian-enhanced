@@ -21,7 +21,8 @@ class CandidateTextStyleEngine(
     private val baseTextSize: Float,
     private val defaultColor: Int,
     private val defaultWeight: Settings.FontWeight,
-    val config: Config = Config.defaults(defaultColor, defaultWeight),
+    var config: Config = Config.defaults(defaultColor, defaultWeight)
+        private set,
     /** 拼音字号独立于候选字号；候选字号滑块和输入长度变化都不能改变它。 */
     private val preeditBaseTextSize: Float = baseTextSize,
 ) {
@@ -103,6 +104,12 @@ class CandidateTextStyleEngine(
     /** 候选文字淡入透明度；不影响候选格背景与分隔线。 */
     fun setTransitionAlpha(alpha: Int) {
         transitionAlpha = alpha.coerceIn(0, 255)
+    }
+
+    /** Replace all role paints in place so an open panel and candidate strip keep identity/focus. */
+    fun updateConfig(next: Config) {
+        config = next
+        paints.forEach { (role, paint) -> applyStyle(role, paint, next.style(role)) }
     }
     private val paints = Role.entries.associateWith { role ->
         TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { applyStyle(role, this, config.style(role)) }
