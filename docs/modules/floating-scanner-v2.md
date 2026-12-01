@@ -712,3 +712,13 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Cleanup now detaches each field first, then performs the potentially failing release call. This preserves the coordinator's continue-on-error behavior without retaining the released resource in the live service fields.
 - The latest combined code head is being validated by the scanner-v2 compile/test workflow; verify the run matching the final code SHA before marking this stage CI-verified.
 - No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.30 — Isolate service teardown failures
+
+- Reviewed the camera service stop path used by explicit stop, permission loss, CameraX startup/bind failure, and service destruction.
+- Previously, observer removal, overlay removal, layout-listener removal, or foreground-notification removal could throw before later cleanup ran. The service could also remain marked as stopping, preventing a later activation in the same service instance.
+- Teardown now detaches observer/view/listener references before attempting their platform release operations. Each operation is independently guarded and logged without scan payload data; the final state reset is protected by `finally`.
+- The lifecycle coordinator still invalidates the session epoch before releasing analyzer, CameraX use cases, ML Kit clients, and executor. Individual resource cleanup remains best-effort and ordered.
+- APK-free workflow #121 (run ID 46685465299, code SHA 38992604987d8d6a8ac10d60af8fe45c6ebfb224) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion.
+- This is automated compile/JVM validation and static lifecycle review only. Permission revocation, process death, overlay removal, and same-process restart still require physical-device testing. No APK was assembled and V1 remains untouched.
