@@ -2004,6 +2004,10 @@ class QingjianInputMethodService :
         setInputView(onCreateInputView())
     }
 
+    override fun refreshTextEffects() {
+        panel?.refreshTextEffects(Settings.load(this))
+    }
+
     /** 面板开着时系统返回键先关面板。 */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0 && panel?.openPanel != null) {
