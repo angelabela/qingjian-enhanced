@@ -288,3 +288,18 @@ Android 官方依据：
 - camera 类型要求 CAMERA runtime permission 与 `FOREGROUND_SERVICE_CAMERA`，并受 while-in-use 限制。
 - Android 14+ 对需要 while-in-use 权限的 FGS 在创建时进行检查；必须从可见 Activity 发起，不能仅凭后台 `checkSelfPermission` 返回 granted 推断可以启动。
 - 前台服务需先 `startForegroundService()`，再由 Service 调用 `startForeground()`，并处理权限/启动异常。
+
+
+### Stage 3.5（可见 Activity 相机权限申请）— 已提交，等待 CI
+
+更新 `ScannerV2EntryActivity`，增加独立的「申请相机权限」操作：
+
+- 只有用户主动点击按钮时才调用 Android CAMERA runtime permission 请求；进入 V2 预览或启动悬浮入口不会自动弹权限框。
+- 申请前检查 Activity 处于 resumed 且未 finishing；后台/不可见状态不会触发权限请求。
+- 已授权、用户拒绝、尚未授权均显示明确状态；拒绝权限不影响 camera-free 悬浮预览。
+- 本阶段获得权限后不会启动相机，也不会启动 camera foreground service；页面明确提示当前只完成授权流程。
+- 沿用已测试的纯 Kotlin launch policy；V1 权限流程和扫码实现未修改。
+
+**为什么暂不启动 camera FGS：** Android 官方要求 CAMERA 权限在启动 camera 类型前台服务前已经授予，而且 Android 14+ 会在服务创建/提升时检查 while-in-use 状态。当前 V2 尚无 CameraX use case；单独启动一个不执行相机工作的 camera FGS 不符合实际功能边界。因此将 camera FGS 的注册、通知、start/stop 与 CameraX provider/use cases 放在同一阶段实现，确保服务启动后立即开始真实预览，并在关闭时一并释放资源。
+
+本阶段没有创建 CameraX provider、没有打开摄像头、没有采集图像、没有 OCR/条码识别，也没有生成 APK。自动化 CI 结果待本次提交触发后确认；尚未在 Android 16 真机验证系统权限弹窗与拒绝/永久拒绝路径。
