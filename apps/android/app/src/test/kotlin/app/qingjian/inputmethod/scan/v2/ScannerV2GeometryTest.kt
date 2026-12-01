@@ -102,4 +102,36 @@ class ScannerV2GeometryTest {
         )
         assertEquals(ScannerV2IntRect(150, 0, 200, 100), mapped)
     }
+    @Test fun roiClipperIntersectsCropAndRoundsOutward() {
+        val clipped = ScannerV2Geometry.clipRoiToCrop(
+            ScannerV2FloatRect(9.2f, 19.8f, 80.1f, 90.01f),
+            ScannerV2IntRect(10, 20, 100, 100),
+        )
+        assertEquals(ScannerV2IntRect(10, 20, 81, 91), clipped)
+    }
+
+    @Test fun roiClipperRejectsCompletelyOutsideCrop() {
+        val clipped = ScannerV2Geometry.clipRoiToCrop(
+            ScannerV2FloatRect(-80f, -60f, 0f, 10f),
+            ScannerV2IntRect(10, 20, 100, 100),
+        )
+        assertEquals(null, clipped)
+    }
+
+    @Test fun roiClipperRejectsEmptyCrop() {
+        val clipped = ScannerV2Geometry.clipRoiToCrop(
+            ScannerV2FloatRect(10f, 10f, 20f, 20f),
+            ScannerV2IntRect(30, 30, 30, 80),
+        )
+        assertEquals(null, clipped)
+    }
+
+    @Test fun roiClipperClampsAllEdgesToCrop() {
+        val clipped = ScannerV2Geometry.clipRoiToCrop(
+            ScannerV2FloatRect(-10.5f, 15.2f, 120.4f, 140.8f),
+            ScannerV2IntRect(10, 20, 100, 100),
+        )
+        assertEquals(ScannerV2IntRect(10, 20, 100, 100), clipped)
+    }
+
 }
