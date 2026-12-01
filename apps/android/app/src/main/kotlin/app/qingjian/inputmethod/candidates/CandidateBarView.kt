@@ -719,6 +719,19 @@ class CandidateBarView(
         invalidate()
     }
 
+    /** 删除键关闭剪贴板/验证码提示时，复用与候选栏闲置相同的 1.1 秒淡出节奏。 */
+    fun fadeNoticeForBackspace(): Boolean {
+        if (notice == null) return false
+        removeCallbacks(startNoticeFade)
+        removeCallbacks(finishNoticeFade)
+        noticeFadeStartedAt = android.os.SystemClock.uptimeMillis()
+        postDelayed(finishNoticeFade, noticeFadeDurationMs)
+        invalidate()
+        postInvalidateOnAnimation()
+        Log.i("QJ_BAR_FADE", "reason=backspace_notice durationMs=$noticeFadeDurationMs toolbarReveal=true")
+        return true
+    }
+
     /** 没有可用剪贴板内容时立即收起旧提示，避免展示过期验证码/文本。 */
     fun clearNotice(): Boolean {
         removeCallbacks(startNoticeFade)
