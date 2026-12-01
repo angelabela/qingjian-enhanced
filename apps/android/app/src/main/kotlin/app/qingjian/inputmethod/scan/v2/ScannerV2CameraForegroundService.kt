@@ -775,6 +775,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             }
             elevation = dp(12).toFloat()
             contentDescription = "扫码识别结果"
+            isFocusable = true
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val title = TextView(root.context).apply {
             textSize = 15f
@@ -797,6 +799,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     containerHeightPx = root.height,
                     density = density,
                     maxBodyHeightDp = MAX_RESULT_BODY_HEIGHT_DP,
+                    reservedChromeDp = ScannerV2ResultCardSizing.reservedChromeDp(
+                        density = density,
+                        scaledDensity = root.resources.displayMetrics.scaledDensity,
+                    ),
                 )
                 val cappedHeightSpec = View.MeasureSpec.makeMeasureSpec(
                     bodyMaxHeight,
@@ -827,10 +833,13 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 text = label
                 isAllCaps = false
                 textSize = 13f
+                minHeight = dp(42)
+                minimumHeight = dp(42)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
                 setOnClickListener { action() }
             }
             actions.addView(button, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(42),
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { marginStart = dp(6) })
         }
         fun copy(label: String, value: String) {
@@ -894,6 +903,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             text = "继续扫描"
             isAllCaps = false
             textSize = 13f
+            minHeight = dp(42)
+            minimumHeight = dp(42)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener {
                 resultCard?.let(root::removeView)
                 resultCard = null
@@ -909,7 +921,11 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         ))
         card.addView(actionsScroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(48),
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            ScannerV2ResultCardSizing.actionRowHeightPx(
+                density = density,
+                scaledDensity = root.resources.displayMetrics.scaledDensity,
+            ),
         ))
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -922,6 +938,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         }
         root.addView(card, params)
         resultCard = card
+        card.announceForAccessibility("识别完成，结果已显示")
     }
 
     private fun failSession(epoch: Long) {
