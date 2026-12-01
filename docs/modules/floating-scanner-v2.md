@@ -193,3 +193,14 @@ The overall project is not accepted until V2 meets the agreed feature scope, V1 
 - 这是可复用的纯几何层，不代表 CameraX 已接入。真正接入时仍须使用 PreviewView 实际尺寸、实际 scaleType、ImageProxy.imageInfo.rotationDegrees、图像真实宽高和相机前摄镜像配置，并验证 CameraX 的 ViewPort/cropRect 关系。
 - 当前未申请相机权限、未打开相机、未处理 ImageProxy，也未进行真实识别。
 - 尚未运行 Gradle 编译和 JUnit；项目 app 的 preBuild 当前挂有 Rust NDK、词库及在线 Emoji 数据准备任务，不能把普通 Android build/test 命令误当成无副作用的纯单元测试。后续需设计明确隔离这些打包前置任务的 CI 路径，且不得生成 APK。
+
+
+### APK-free CI 验证通道
+
+新增 `.github/workflows/scanner-v2-compile-tests.yml`：
+- 仅在 V2 源码、V2 单元测试、相关 Gradle 配置或该 workflow 改动时运行，也可手动触发。
+- 只执行 `compileDebugKotlin` 与 `testDebugUnitTest`。
+- 显式排除 `cargoNdk`、`stageData`、`downloadNotoEmojiLottie`，避免调用完整打包前置下载任务。
+- 不执行 `assembleDebug`、`assembleRelease`、签名、APK 上传；末尾检查 APK 输出目录没有 APK 文件。
+
+此 CI 的目的仅为编译与 JVM 单元测试，不是可安装构建，也不替代完整发布前构建或真机验收。
