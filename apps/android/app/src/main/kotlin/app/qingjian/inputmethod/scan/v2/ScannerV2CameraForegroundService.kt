@@ -1,0 +1,328 @@
+package app.qingjian.inputmethod.scan.v2
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.lifecycle.LifecycleService
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/**
+ * V2-only camera foreground service. It owns a real CameraX preview and a
+ * frame overlay in one window. Recognition is deliberately not enabled yet.
+ */
+class ScannerV2CameraForegroundService : LifecycleService() {
+    private var windowManager: WindowManager? = null
+    private var previewWindow: View? = null
+    private var previewView: PreviewView? = null
+    private var provider: ProcessCameraProvider? = null
+    private var analysis: ImageAnalysis? = null
+    private var analyzerExecutor: ExecutorService? = null
+    private var cameraBound = false
+    private var stopping = false
+    private val epochs = ScannerV2SessionEpoch()
+    private lateinit var lifecycleCoordinator: ScannerV2CameraLifecycleCoordinator
+    private var sessionEpoch: Long? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        lifecycleCoordinator = ScannerV2CameraLifecycleCoordinator(
+            resources = object : ScannerV2CameraLifecycleCoordinator.Resources {
+                override fun clearAnalyzer() {
+                    analysis?.clearAnalyzer()
+                    analysis = null
+                }
+                override fun unbindCamera() {
+                    val currentProvider = provider
+                    if (currentProvider != null) {
+                        runCatching { currentProvider.unbindAll() }
+                    }
+                    provider = null
+                    cameraBound = false
+                }
+                override fun closeRecognitionClients() = Unit
+                override fun shutdownAnalyzerExecutor() {
+                    analyzerExecutor?.shutdownNow()
+                    analyzerExecutor = null
+                }
+            },
+            epochs = epochs,
+        )
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopCameraSession()
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            ACTION_START, null -> startCameraSession()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startCameraSession() {
+        if (sessionEpoch != null || stopping) return
+        if (!Settings.canDrawOverlays(this) ||
+            checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+        ) {
+            stopSelf()
+            return
+        }
+        try {
+            createNotificationChannel()
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (error: RuntimeException) {
+            android.util.Log.e(TAG, "Unable to promote V2 camera service", error)
+            stopSelf()
+            return
+        }
+
+        val epoch = runCatching { lifecycleCoordinator.begin() }.getOrElse {
+            android.util.Log.e(TAG, "Unable to begin V2 camera session", it)
+            stopSelf()
+            return
+        }
+        sessionEpoch = epoch
+        try {
+            attachPreviewWindow()
+            val executor = Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "scanner-v2-analysis").apply { isDaemon = true }
+            }
+            analyzerExecutor = executor
+            val analysisUseCase = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            analysis = analysisUseCase
+            analysisUseCase.setAnalyzer(executor) { image ->
+                try {
+                    // Stage 3.6 validates a stable real-time camera stream only.
+                    // ROI filtering and recognition are added in later stages.
+                    if (!epochs.isCurrent(epoch)) return@setAnalyzer
+                    if (image.image == null) return@setAnalyzer
+                } catch (error: RuntimeException) {
+                    android.util.Log.w(TAG, "V2 analysis frame rejected", error)
+                } finally {
+                    image.close()
+                }
+            }
+            val future = ProcessCameraProvider.getInstance(this)
+            future.addListener({
+                if (!epochs.isCurrent(epoch) || stopping) return@addListener
+                try {
+                    val cameraProvider = future.get()
+                    provider = cameraProvider
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(previewView?.surfaceProvider)
+                    }
+                    val view = previewView ?: error("PreviewView is unavailable")
+                    view.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                        override fun onLayoutChange(
+                            v: View, left: Int, top: Int, right: Int, bottom: Int,
+                            oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int,
+                        ) {
+                            if (!epochs.isCurrent(epoch) || stopping) {
+                                view.removeOnLayoutChangeListener(this)
+                                return
+                            }
+                            val viewport = view.viewPort ?: return
+                            view.removeOnLayoutChangeListener(this)
+                            try {
+                                val group = UseCaseGroup.Builder()
+                                    .setViewPort(viewport)
+                                    .addUseCase(preview)
+                                    .addUseCase(analysisUseCase)
+                                    .build()
+                                cameraProvider.bindToLifecycle(this@ScannerV2CameraForegroundService,
+                                    CameraSelector.DEFAULT_BACK_CAMERA, group)
+                                if (lifecycleCoordinator.onCameraBound(epoch)) {
+                                    cameraBound = true
+                                } else {
+                                    stopCameraSession()
+                                }
+                            } catch (error: RuntimeException) {
+                                android.util.Log.e(TAG, "Unable to bind V2 CameraX use cases", error)
+                                failSession(epoch)
+                            }
+                        }
+                    })
+                    if (view.width > 0 && view.height > 0) view.requestLayout()
+                } catch (error: Exception) {
+                    android.util.Log.e(TAG, "Unable to obtain V2 CameraX provider", error)
+                    failSession(epoch)
+                }
+            }, mainExecutor)
+        } catch (error: Exception) {
+            android.util.Log.e(TAG, "Unable to initialize V2 camera preview", error)
+            failSession(epoch)
+        }
+    }
+
+    private fun attachPreviewWindow() {
+        if (!Settings.canDrawOverlays(this)) error("Overlay permission is missing")
+        val displayContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val display = getSystemService(android.hardware.display.DisplayManager::class.java)
+                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: error("Default display is unavailable")
+            createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+        } else this
+        val wm = displayContext.getSystemService(WindowManager::class.java)
+            ?: error("WindowManager is unavailable")
+        windowManager = wm
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val density = displayContext.resources.displayMetrics.density
+        val metrics = displayContext.resources.displayMetrics
+        val width = prefs.getInt(KEY_FRAME_W, (300 * density).toInt())
+            .coerceIn((220 * density).toInt(), (metrics.widthPixels).coerceAtLeast(1))
+        val height = prefs.getInt(KEY_FRAME_H, (210 * density).toInt())
+            .coerceIn((150 * density).toInt(), (metrics.heightPixels).coerceAtLeast(1))
+        val x = prefs.getInt(KEY_FRAME_X, (metrics.widthPixels - width) / 2)
+            .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
+        val y = prefs.getInt(KEY_FRAME_Y, (metrics.heightPixels - height) / 2)
+            .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+        val root = FrameLayout(displayContext)
+        val cameraPreview = PreviewView(displayContext).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            contentDescription = "青简新版扫码相机实时预览"
+        }
+        previewView = cameraPreview
+        root.addView(cameraPreview, FrameLayout.LayoutParams(-1, -1))
+        val frame = ScannerV2FrameView(
+            displayContext,
+            onMove = { dx, dy ->
+                val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
+                layout.x = (layout.x + dx).coerceIn(0, (metrics.widthPixels - layout.width).coerceAtLeast(0))
+                layout.y = (layout.y + dy).coerceIn(0, (metrics.heightPixels - layout.height).coerceAtLeast(0))
+                runCatching { wm.updateViewLayout(previewWindow, layout) }
+            },
+            onResize = { scale ->
+                val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
+                val centerX = layout.x + layout.width / 2
+                val centerY = layout.y + layout.height / 2
+                layout.width = (layout.width * scale).toInt().coerceIn((220 * density).toInt(), (360 * density).toInt())
+                layout.height = (layout.height * scale).toInt().coerceIn((150 * density).toInt(), (280 * density).toInt())
+                layout.x = (centerX - layout.width / 2).coerceIn(0, (metrics.widthPixels - layout.width).coerceAtLeast(0))
+                layout.y = (centerY - layout.height / 2).coerceIn(0, (metrics.heightPixels - layout.height).coerceAtLeast(0))
+                runCatching { wm.updateViewLayout(previewWindow, layout) }
+            },
+            initialSquare = prefs.getBoolean(KEY_FRAME_SQUARE, false),
+            onShapeChanged = { square ->
+                prefs.edit().putBoolean(KEY_FRAME_SQUARE, square).apply()
+            },
+            onInteractionFinished = {
+                val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams
+                if (layout != null) prefs.edit()
+                    .putInt(KEY_FRAME_X, layout.x).putInt(KEY_FRAME_Y, layout.y)
+                    .putInt(KEY_FRAME_W, layout.width).putInt(KEY_FRAME_H, layout.height).apply()
+            },
+            previewOverlay = true,
+        )
+        root.addView(frame, FrameLayout.LayoutParams(-1, -1))
+        val params = WindowManager.LayoutParams(
+            width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+        }
+        previewWindow = root
+        wm.addView(root, params)
+        frame.animateEntrance()
+    }
+
+    private fun failSession(epoch: Long) {
+        if (!epochs.isCurrent(epoch)) return
+        stopCameraSession()
+        stopSelf()
+    }
+
+    private fun stopCameraSession() {
+        if (stopping) return
+        stopping = true
+        runCatching { lifecycleCoordinator.stop() }
+            .onFailure { android.util.Log.w(TAG, "V2 camera cleanup reported an error", it) }
+        sessionEpoch = null
+        previewWindow?.let { view ->
+            runCatching { if (view.isAttachedToWindow) windowManager?.removeView(view) }
+        }
+        previewWindow = null
+        previewView = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    override fun onDestroy() {
+        stopCameraSession()
+        super.onDestroy()
+    }
+
+    private fun buildNotification(): Notification {
+        val stopIntent = PendingIntent.getService(
+            this, REQUEST_STOP,
+            Intent(this, ScannerV2CameraForegroundService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("青简 · 新版扫码")
+            .setContentText("相机预览正在运行；识别功能尚未启用")
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "停止扫描", stopIntent).build())
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "新版扫码相机", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
+
+    companion object {
+        const val ACTION_START = "app.qingjian.inputmethod.scan.v2.CAMERA_START"
+        const val ACTION_STOP = "app.qingjian.inputmethod.scan.v2.CAMERA_STOP"
+        private const val TAG = "QingjianScannerV2Cam"
+        private const val CHANNEL_ID = "scanner_v2_camera"
+        private const val NOTIFICATION_ID = 2420
+        private const val REQUEST_STOP = 2421
+        private const val PREFS = "scanner_v2_overlay"
+        private const val KEY_FRAME_X = "frame_x"
+        private const val KEY_FRAME_Y = "frame_y"
+        private const val KEY_FRAME_W = "frame_width"
+        private const val KEY_FRAME_H = "frame_height"
+        private const val KEY_FRAME_SQUARE = "frame_square"
+    }
+}
