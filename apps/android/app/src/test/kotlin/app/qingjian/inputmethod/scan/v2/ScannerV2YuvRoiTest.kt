@@ -59,6 +59,27 @@ class ScannerV2YuvRoiTest {
         ))
     }
 
+
+    @Test fun planeBufferViewUsesCurrentPositionWithoutCopyingOrMutatingSource() {
+        val source = java.nio.ByteBuffer.wrap(byteArrayOf(99, 1, 2, 3, 4, 88))
+        source.position(1)
+        source.limit(5)
+
+        val plane = ScannerV2YuvRoi.plane(source, rowStride = 2, pixelStride = 1)
+        val result = ScannerV2YuvRoi.copyToNv21(
+            plane,
+            ScannerV2YuvRoi.Plane(ByteArray(2), 2, 1),
+            ScannerV2YuvRoi.Plane(ByteArray(2), 2, 1),
+            imageWidth = 2,
+            imageHeight = 2,
+            requested = ScannerV2IntRect(0, 0, 2, 2),
+        )
+
+        assertEquals(1, source.position())
+        assertEquals(5, source.limit())
+        assertNull(result)
+    }
+
     @Test fun rejectsTooSmallOrInvalidRegion() {
         val plane = ScannerV2YuvRoi.Plane(ByteArray(16), 4, 1)
         assertNull(ScannerV2YuvRoi.copyToNv21(
