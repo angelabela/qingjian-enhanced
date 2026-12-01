@@ -312,7 +312,11 @@ class CandidateBarView(
     /** 更新候选区角色样式，保留候选栏与其手势状态。 */
     fun refreshTextEffects(next: Settings) {
         val color = next.candidateTextColor.takeIf { it != 0 } ?: palette.text
-        strip.textStyles.updateConfig(CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset))
+        strip.updateTextStyle(
+            next.candidateFontSize / 20f,
+            next.candidateFontWeight,
+            CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset),
+        )
         invalidate()
     }
 
