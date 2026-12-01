@@ -23,4 +23,14 @@ class ScannerV2ResultCardSizingTest {
     @Test fun unknownContainerSizeUsesSafeMaximum() {
         assertEquals(168, ScannerV2ResultCardSizing.bodyMaxHeightPx(0, 1f))
     }
+
+    @Test fun actionRowGrowsWithLargeFontScale() {
+        assertEquals(48, ScannerV2ResultCardSizing.actionRowHeightPx(1f, 1f))
+        assertEquals(76, ScannerV2ResultCardSizing.actionRowHeightPx(1f, 2f))
+    }
+
+    @Test fun reservedChromeIncludesScaledActionRow() {
+        assertEquals(118, ScannerV2ResultCardSizing.reservedChromeDp(1f, 1f))
+        assertEquals(146, ScannerV2ResultCardSizing.reservedChromeDp(1f, 2f))
+    }
 }
