@@ -201,7 +201,7 @@ class ScannerV2OverlayService : Service() {
                 frameParams.height = nextHeight
                 frameParams.x = (centerX - nextWidth / 2).coerceIn(0, (metrics.widthPixels - nextWidth).coerceAtLeast(0))
                 frameParams.y = (centerY - nextHeight / 2).coerceIn(0, (metrics.heightPixels - nextHeight).coerceAtLeast(0))
-                runCatching { windowManager.updateViewLayout(frameOverlay, frameParams) }
+                frameOverlay?.let { frame -> runCatching { windowManager.updateViewLayout(frame, frameParams) } }
             },
         )
         frameOverlay = view
