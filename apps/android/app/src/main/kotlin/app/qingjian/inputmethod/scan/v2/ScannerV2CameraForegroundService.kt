@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -22,6 +24,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.camera.view.transform.OutputTransform
 import androidx.lifecycle.LifecycleService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -38,6 +41,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var analysis: ImageAnalysis? = null
     private var analyzerExecutor: ExecutorService? = null
     private var cameraBound = false
+    @Volatile private var previewOutputTransform: OutputTransform? = null
+    @Volatile private var previewAperture: RectF? = null
+    @Volatile private var latestRoi: Rect? = null
+    @Volatile private var roiTransformWarningLogged = false
     private var stopping = false
     private val epochs = ScannerV2SessionEpoch()
     private lateinit var lifecycleCoordinator: ScannerV2CameraLifecycleCoordinator
@@ -126,6 +133,27 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     // ROI filtering and recognition are added in later stages.
                     if (!epochs.isCurrent(epoch)) return@setAnalyzer
                     if (image.image == null) return@setAnalyzer
+                    if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED ||
+                        !Settings.canDrawOverlays(this@ScannerV2CameraForegroundService)
+                    ) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            if (epochs.isCurrent(epoch)) failSession(epoch)
+                        }
+                        return@setAnalyzer
+                    }
+                    val aperture = previewAperture?.let(::RectF) ?: return@setAnalyzer
+                    val previewTransform = previewOutputTransform ?: return@setAnalyzer
+                    val roi = ScannerV2CameraRoiMapper.mapPreviewApertureToImage(
+                        aperture, previewTransform, image,
+                    )
+                    if (roi == null) {
+                        if (!roiTransformWarningLogged) {
+                            roiTransformWarningLogged = true
+                            android.util.Log.w(TAG, "V2 preview-to-image ROI transform is not ready or outside the camera crop")
+                        }
+                        return@setAnalyzer
+                    }
+                    latestRoi = roi
                 } catch (error: RuntimeException) {
                     android.util.Log.w(TAG, "V2 analysis frame rejected", error)
                 } finally {
@@ -142,6 +170,11 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         it.setSurfaceProvider(previewView?.surfaceProvider)
                     }
                     val view = previewView ?: error("PreviewView is unavailable")
+                    view.previewStreamState.observe(this@ScannerV2CameraForegroundService) { state ->
+                        previewOutputTransform = if (state == PreviewView.StreamState.STREAMING) {
+                            view.outputTransform
+                        } else null
+                    }
                     val layoutListener = object : View.OnLayoutChangeListener {
                         override fun onLayoutChange(
                             v: View, left: Int, top: Int, right: Int, bottom: Int,
@@ -151,6 +184,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                 view.removeOnLayoutChangeListener(this)
                                 return
                             }
+                            previewOutputTransform = view.outputTransform
                             val viewport = view.viewPort ?: return
                             view.removeOnLayoutChangeListener(this)
                             try {
@@ -159,10 +193,19 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     .addUseCase(preview)
                                     .addUseCase(analysisUseCase)
                                     .build()
-                                cameraProvider.bindToLifecycle(this@ScannerV2CameraForegroundService,
-                                    CameraSelector.DEFAULT_BACK_CAMERA, group)
+                                val boundCamera = cameraProvider.bindToLifecycle(
+                                    this@ScannerV2CameraForegroundService,
+                                    CameraSelector.DEFAULT_BACK_CAMERA, group,
+                                )
+                                boundCamera.cameraInfo.cameraState.observe(this@ScannerV2CameraForegroundService) { state ->
+                                    if (state.error != null && epochs.isCurrent(epoch) && !stopping) {
+                                        android.util.Log.e(TAG, "V2 camera entered error state: " + state.error)
+                                        failSession(epoch)
+                                    }
+                                }
                                 if (lifecycleCoordinator.onCameraBound(epoch)) {
                                     cameraBound = true
+                                    view.post { previewOutputTransform = view.outputTransform }
                                 } else {
                                     stopCameraSession()
                                 }
@@ -207,10 +250,15 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val density = displayContext.resources.displayMetrics.density
         val metrics = displayContext.resources.displayMetrics
-        val width = prefs.getInt(KEY_FRAME_W, (300 * density).toInt())
-            .coerceIn((220 * density).toInt(), (metrics.widthPixels).coerceAtLeast(1))
-        val height = prefs.getInt(KEY_FRAME_H, (210 * density).toInt())
-            .coerceIn((150 * density).toInt(), (metrics.heightPixels).coerceAtLeast(1))
+        val availableWidth = metrics.widthPixels.coerceAtLeast(1)
+        val availableHeight = metrics.heightPixels.coerceAtLeast(1)
+        // Split-screen and compact displays can be smaller than nominal minimums.
+        val minFrameWidth = (220 * density).toInt().coerceAtMost(availableWidth).coerceAtLeast(1)
+        val maxFrameWidth = (360 * density).toInt().coerceAtMost(availableWidth).coerceAtLeast(minFrameWidth)
+        val minFrameHeight = (150 * density).toInt().coerceAtMost(availableHeight).coerceAtLeast(1)
+        val maxFrameHeight = (280 * density).toInt().coerceAtMost(availableHeight).coerceAtLeast(minFrameHeight)
+        val width = prefs.getInt(KEY_FRAME_W, (300 * density).toInt()).coerceIn(minFrameWidth, maxFrameWidth)
+        val height = prefs.getInt(KEY_FRAME_H, (210 * density).toInt()).coerceIn(minFrameHeight, maxFrameHeight)
         val x = prefs.getInt(KEY_FRAME_X, (metrics.widthPixels - width) / 2)
             .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
         val y = prefs.getInt(KEY_FRAME_Y, (metrics.heightPixels - height) / 2)
@@ -223,7 +271,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         }
         previewView = cameraPreview
         root.addView(cameraPreview, FrameLayout.LayoutParams(-1, -1))
-        val frame = ScannerV2FrameView(
+        lateinit var frame: ScannerV2FrameView
+        frame = ScannerV2FrameView(
             displayContext,
             onMove = { dx, dy ->
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
@@ -235,8 +284,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
                 val centerX = layout.x + layout.width / 2
                 val centerY = layout.y + layout.height / 2
-                layout.width = (layout.width * scale).toInt().coerceIn((220 * density).toInt(), (360 * density).toInt())
-                layout.height = (layout.height * scale).toInt().coerceIn((150 * density).toInt(), (280 * density).toInt())
+                layout.width = (layout.width * scale).toInt().coerceIn(minFrameWidth, maxFrameWidth)
+                layout.height = (layout.height * scale).toInt().coerceIn(minFrameHeight, maxFrameHeight)
                 layout.x = (centerX - layout.width / 2).coerceIn(0, (metrics.widthPixels - layout.width).coerceAtLeast(0))
                 layout.y = (centerY - layout.height / 2).coerceIn(0, (metrics.heightPixels - layout.height).coerceAtLeast(0))
                 runCatching { wm.updateViewLayout(previewWindow, layout) }
@@ -244,6 +293,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             initialSquare = prefs.getBoolean(KEY_FRAME_SQUARE, false),
             onShapeChanged = { square ->
                 prefs.edit().putBoolean(KEY_FRAME_SQUARE, square).apply()
+                previewAperture = frame.scanApertureRect()
             },
             onInteractionFinished = {
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams
@@ -254,6 +304,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             previewOverlay = true,
         )
         root.addView(frame, FrameLayout.LayoutParams(-1, -1))
+        frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            previewAperture = frame.scanApertureRect()
+        }
+        previewAperture = frame.scanApertureRect()
         val params = WindowManager.LayoutParams(
             width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -279,6 +333,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private fun stopCameraSession() {
         if (stopping) return
         stopping = true
+        previewOutputTransform = null
+        previewAperture = null
+        latestRoi = null
+        roiTransformWarningLogged = false
         runCatching { lifecycleCoordinator.stop() }
             .onFailure { android.util.Log.w(TAG, "V2 camera cleanup reported an error", it) }
         sessionEpoch = null
