@@ -1256,11 +1256,7 @@ class FunctionPanel(
                         updateTextSlider(event.x, completedSlider)
                         adjustingTextSlider = -1
                         parent?.requestDisallowInterceptTouchEvent(false)
-                        // 字色、字号、字重在松手时一次性刷新绘制层，避免拖动过程中反复重建输入视图。
-                        if (completedSlider in 0..2) {
-                            restoreTextEffectPage = true
-                            actions.refreshKeyboardSettings()
-                        }
+                        // 只结束本次拖动；文字样式已在每个 MOVE 中原位应用，保留当前页面和焦点。
                     }
                 }
                 return true
@@ -1311,6 +1307,7 @@ class FunctionPanel(
                 android.graphics.Color.HSVToColor(floatArrayOf(fraction * 360f, 0.86f, 1f)),
             ).apply()
         }
+        actions.refreshTextEffects()
         invalidate()
     }
 
@@ -1443,7 +1440,7 @@ class FunctionPanel(
                     // 候选栏样式引擎在输入视图创建时读取预设；立即重建并恢复文字工具面板，
                     // 否则界面显示已选中，但当前候选绘制层仍持有旧的 STANDARD 配置。
                     restoreTextEffectPage = true
-                    actions.refreshKeyboardSettings()
+                    actions.refreshTextEffects()
                     invalidate()
                     return
                 }
@@ -1460,7 +1457,7 @@ class FunctionPanel(
                             .putInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, index).apply()
                         restoreTextEffectPage = true
                         textEffectPage = true
-                        actions.refreshKeyboardSettings()
+                        actions.refreshTextEffects()
                         invalidate()
                     }
                     return
