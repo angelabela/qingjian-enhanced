@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class ScannerV2ResultGateEpochTest {
     @Test
@@ -31,6 +33,41 @@ class ScannerV2ResultGateEpochTest {
         assertEquals("current", epoch.runIfCurrent(taskGeneration) { "current" })
         epoch.invalidate { }
         assertNull(epoch.runIfCurrent(taskGeneration) { "stale" })
+    }
+
+    @Test
+    fun invalidationCannotInterleaveWithCurrentResultPresentationAction() {
+        val epoch = ScannerV2ResultGateEpoch()
+        val generation = epoch.snapshot()
+        val actionEntered = CountDownLatch(1)
+        val releaseAction = CountDownLatch(1)
+        val invalidationFinished = CountDownLatch(1)
+
+        val resultThread = Thread {
+            epoch.runIfCurrent(generation) {
+                actionEntered.countDown()
+                check(releaseAction.await(2, TimeUnit.SECONDS))
+                "presented"
+            }
+        }
+        resultThread.start()
+        assertTrue(actionEntered.await(2, TimeUnit.SECONDS))
+
+        val invalidationThread = Thread {
+            epoch.invalidate { }
+            invalidationFinished.countDown()
+        }
+        invalidationThread.start()
+        try {
+            assertFalse(invalidationFinished.await(100, TimeUnit.MILLISECONDS))
+        } finally {
+            releaseAction.countDown()
+        }
+
+        resultThread.join(2_000)
+        invalidationThread.join(2_000)
+        assertTrue(invalidationFinished.await(2, TimeUnit.SECONDS))
+        assertNull(epoch.runIfCurrent(generation) { "stale" })
     }
 
     @Test
