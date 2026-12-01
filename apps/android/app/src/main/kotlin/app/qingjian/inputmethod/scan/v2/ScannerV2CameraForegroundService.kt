@@ -134,8 +134,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         lifecycleCoordinator = ScannerV2CameraLifecycleCoordinator(
             resources = object : ScannerV2CameraLifecycleCoordinator.Resources {
                 override fun clearAnalyzer() {
-                    analysis?.clearAnalyzer()
+                    // Detach the service reference even if CameraX cleanup throws.
+                    val currentAnalysis = analysis
                     analysis = null
+                    currentAnalysis?.clearAnalyzer()
                 }
                 override fun unbindCamera() {
                     val currentProvider = provider
@@ -159,8 +161,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     resetResultGates()
                 }
                 override fun shutdownAnalyzerExecutor() {
-                    analyzerExecutor?.shutdownNow()
+                    // Do not retain a terminated executor if shutdown reports an error.
+                    val currentExecutor = analyzerExecutor
                     analyzerExecutor = null
+                    currentExecutor?.shutdownNow()
                 }
             },
             epochs = epochs,
