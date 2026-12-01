@@ -34,6 +34,7 @@ internal class ScannerV2FrameView(
     private var initialSpan = 0f
     private var moved = false
     private var pinching = false
+    private var ignoreRemainder = false
     private var square = false
 
     init {
@@ -105,6 +106,7 @@ internal class ScannerV2FrameView(
                 lastY = downY
                 moved = false
                 pinching = false
+                ignoreRemainder = false
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -115,7 +117,15 @@ internal class ScannerV2FrameView(
                 }
                 return true
             }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (pinching) {
+                    pinching = false
+                    ignoreRemainder = true
+                }
+                return true
+            }
             MotionEvent.ACTION_MOVE -> {
+                if (ignoreRemainder) return true
                 if (pinching && event.pointerCount >= 2) {
                     val current = span(event)
                     if (initialSpan > 0f && current > 0f) {
@@ -139,10 +149,12 @@ internal class ScannerV2FrameView(
                     invalidate()
                 }
                 pinching = false
+                ignoreRemainder = false
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 pinching = false
+                ignoreRemainder = false
                 moved = true
                 return true
             }
