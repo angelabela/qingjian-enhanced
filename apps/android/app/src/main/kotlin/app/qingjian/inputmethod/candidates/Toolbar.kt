@@ -8,6 +8,9 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.FloatValueHolder
 import androidx.dynamicanimation.animation.SpringAnimation
@@ -152,6 +155,7 @@ class Toolbar(
     private val hideSlot = 62f * density
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint().apply { color = palette.faint }
+    private val edgeFadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val noticeText = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private var adaptiveTargetColors: IntArray? = null
     private var adaptiveStartColors: IntArray? = null
@@ -519,6 +523,7 @@ class Toolbar(
         }
         canvas.save()
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
+        val contentLayer = canvas.saveLayer(logoSlot, 0f, divider, barHeight, null)
         // 胶囊与图标处于同一内容坐标系，横向拖动时一起移动。
         canvas.translate(-offset, 0f)
         pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
@@ -538,6 +543,23 @@ class Toolbar(
             }
             canvas.restore()
         }
+        // 工具栏可横向滚动，左右边缘用连续 alpha 遮罩收口，避免图标突然被硬裁切。
+        canvas.translate(offset, 0f)
+        edgeFadePaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        val fadeWidth = minOf(24f * density, (divider - logoSlot) / 3f).coerceAtLeast(1f)
+        edgeFadePaint.shader = LinearGradient(
+            logoSlot, 0f, logoSlot + fadeWidth, 0f,
+            intArrayOf(Color.TRANSPARENT, Color.WHITE), null, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(logoSlot, 0f, logoSlot + fadeWidth, barHeight, edgeFadePaint)
+        edgeFadePaint.shader = LinearGradient(
+            divider - fadeWidth, 0f, divider, 0f,
+            intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(divider - fadeWidth, 0f, divider, barHeight, edgeFadePaint)
+        edgeFadePaint.shader = null
+        edgeFadePaint.xfermode = null
+        canvas.restoreToCount(contentLayer)
         canvas.restore()
         val hideColor = iconColors.getOrElse(tools.size) { adaptiveIconColor(palette.surface) }
         if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, backdrop, viewWidth, hideColor)
