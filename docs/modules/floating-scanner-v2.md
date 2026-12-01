@@ -805,3 +805,10 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Added one clearResultCard(resetGates) path. It detaches resultCard and clears showingResult before attempting hierarchy removal, isolates removeView failure with runCatching, and resets result gates when the caller requests a fresh scan. All three paths now use it.
 - Runtime commit: 64b8008a8470bca9b2e5e30e043297d03b0cfcea. APK-free CI validation pending. No APK was assembled; V1 unchanged.
 - UI/window teardown failure injection and repeated Continue/mode-switch behavior still require Android device validation.
+
+
+### Stage 4.41 — Roll back partially attached result cards
+
+- Follow-up review of result-card presentation found that FrameLayout.addView(card) could theoretically throw during concurrent WindowManager teardown after the child had been partially attached. The presentation wrapper would reset the stable-result gate, but an attached child without a service reference could remain in the parent until the entire preview window was removed.
+- Wrapped the card attachment with rollback: if addView throws, check whether the card acquired the expected parent and attempt removeView before rethrowing. Rollback failure is isolated and logged without including decoded content; the existing presentation failure path resets the gate so a later frame can retry.
+- Runtime commit: 51de6d2ef26b150b8ed545f2b67a4a398908f458. APK-free CI validation pending. No APK assembled; V1 unchanged.
