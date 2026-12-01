@@ -36,7 +36,7 @@ class CandidateStrip(
     )
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config) {
-        textStyles.updateConfig(styleConfig, 20f * scaledDensity * textScale)
+        textStyles.updateConfig(styleConfig, 20f * scaledDensity * textScale, fontWeight)
         candidateText.textSize = 20f * scaledDensity * textScale
         candidateText.typeface = fontWeight.typeface
         candidateText.isFakeBoldText = fontWeight.weight >= 600
