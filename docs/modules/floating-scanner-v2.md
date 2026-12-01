@@ -722,3 +722,19 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - The lifecycle coordinator still invalidates the session epoch before releasing analyzer, CameraX use cases, ML Kit clients, and executor. Individual resource cleanup remains best-effort and ordered.
 - APK-free workflow #121 (run ID 46685465299, code SHA 38992604987d8d6a8ac10d60af8fe45c6ebfb224) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion.
 - This is automated compile/JVM validation and static lifecycle review only. Permission revocation, process death, overlay removal, and same-process restart still require physical-device testing. No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.31 — Release display-specific window references during camera teardown
+
+- Reviewed the overlay teardown path after the camera session has stopped.
+- The service now detaches its WindowManager and display-specific preview Context references together with the preview root before attempting removeView(). The removal uses the detached manager reference, while the live service no longer retains an old display window environment after teardown.
+- APK-free workflow #123 (run ID 46686504367, code SHA d230cb1f2968c783987811a46e2750ebec0290ac) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion.
+- This verifies compile/JVM behavior, not OEM overlay teardown or rotation behavior on a physical device. No APK was assembled and V1 remains untouched.
+
+### Stage 4.32 — Audit startup rollback, permission monitoring, and process reclamation
+
+- Rechecked foreground promotion, lifecycle coordinator begin, access-monitor startup, overlay attachment, ML Kit client creation, analyzer/executor setup, CameraX provider acquisition, and PreviewView layout/bind callbacks.
+- Synchronous initialization failures route through the current session's failure path; provider/bind callbacks check their captured session epoch, so a stale callback cannot tear down a newer activation. The one-second access monitor checks both CAMERA and overlay permissions and stops the matching session when either is revoked.
+- onDestroy() invokes the same best-effort stop path. Android may reclaim the process without delivering onDestroy(); app-level cleanup cannot be guaranteed in that case, and the OS is responsible for reclaiming process-owned resources. No claim of an application cleanup callback on process death is made.
+- No extra onTaskRemoved() stop hook was added: the camera preview is hosted by a foreground service and should not be implicitly coupled to the entry Activity/task lifetime. Process death and OEM-specific service behavior still require device validation.
+- This stage is a source/lifecycle audit only; no runtime code changed and no new CI run was triggered. No APK was assembled and V1 remains untouched.
