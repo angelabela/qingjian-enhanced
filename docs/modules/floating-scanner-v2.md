@@ -760,5 +760,14 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 
 - The camera-free prototype and CameraX service each own their own floating entry/frame windows. Starting one mode from the V2 entry Activity now requests the other service to stop first, preventing both sets of windows from intentionally stacking.
 - The camera-free service also has guarded startup rollback and explicit foreground-notification removal. The CameraX service retains its separate permission checks and ordered CameraX/ML Kit cleanup.
-- APK-free workflow #127 (run ID 46688489623, code SHA 58676406c1cac0d23f1359164615e89c7e438c51) is validating these runtime changes. Verify its final Kotlin compile/JVM test and no-APK steps before marking this stage CI-verified.
+- APK-free workflow #127 (run ID 46688489623, code SHA 58676406c1cac0d23f1359164615e89c7e438c51) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion.
 - Service stop/start ordering, overlay handoff, and notification behavior still require physical-device testing. No APK was assembled and V1 remains untouched.
+
+### Stage 4.36 — Monitor overlay permission in camera-free preview mode
+
+- Compared the camera-free preview service with the CameraX service's one-second access monitor. The CameraX service already stops when overlay permission is revoked, but the camera-free service previously checked permission only during startup.
+- Added a main-thread one-second monitor after the entry overlay is successfully attached. It stops the service if Settings.canDrawOverlays() becomes false or if the entry window is no longer attached, allowing the common best-effort teardown path to remove any remaining frame/entry windows and the foreground notification.
+- The monitor callback is removed before teardown begins, preventing a queued callback from outliving the service's cleanup.
+- The two foreground services use distinct notification IDs and channel IDs, so their ongoing notifications do not overwrite one another.
+- APK-free workflow #128 (run ID 46689262740, code SHA 3c0bbcb93506c923518d7f0500d6aadd5308825c) is validating the permission-monitor change. Check its final Kotlin compile/JVM test and no-APK steps before marking this stage CI-verified.
+- Permission revocation and overlay removal still require physical-device/OEM validation. No APK was assembled and V1 remains untouched.
