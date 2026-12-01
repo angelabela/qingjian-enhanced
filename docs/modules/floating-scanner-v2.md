@@ -779,3 +779,12 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Both failure paths now attempt removeView() while the local View reference is still available, then clear the service field. Removal failures are isolated and logged so the normal service teardown can continue.
 - Runtime code commit: 381bab8f8547be7e8123371c8b24b4841ce1ac65. APK-free workflow validation is pending; no APK was assembled and V1 remains untouched.
 - Failure injection and OEM WindowManager behavior still require physical-device validation.
+
+
+### Stage 4.38 — Audit rapid preview-mode handoff and foreground-service declarations
+
+- Re-read both V2 service command paths and the entry Activity's mode-switch actions. The CameraX service rejects duplicate starts while a session is active or teardown is in progress; explicit stop invalidates the lifecycle epoch before CameraX/ML Kit resources are released, then removes its preview window and foreground notification. Its start/stop commands are serialized on the service main thread.
+- The camera-free service uses START_NOT_STICKY, handles explicit stop through stopSelf(startId), and centralizes access-monitor, frame/entry window, and foreground-notification release in onDestroy(). Its permission monitor stops the service when overlay permission is revoked or the entry window detaches.
+- Confirmed manifest declarations: CAMERA service uses foregroundServiceType="camera" and FOREGROUND_SERVICE_CAMERA; camera-free preview uses foregroundServiceType="specialUse", the matching special-use subtype property, and FOREGROUND_SERVICE_SPECIAL_USE. Both services have distinct notification/channel IDs.
+- The Activity requests the other service to stop before starting the selected mode. Because stopService() is a stop request rather than an application-level teardown-completion callback, strict zero-overlap handoff under OEM scheduling is not claimed from source inspection alone. Verify rapid repeated mode switching and notification/window handoff on physical devices; no additional runtime change was made in this audit.
+- This is a source/manifest audit only; no APK was assembled and V1 remains untouched.
