@@ -647,3 +647,17 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Added JVM coverage that resets an emitted OCR candidate after a simulated presentation failure and confirms the same text can pass the two-frame stability gate again.
 - APK-free workflows #112/#113 are validating the runtime and test commits; the final authoritative run must be checked before calling this stage CI-verified.
 - This is automated compile/JVM coverage only. Overlay teardown timing and recognition recovery under actual CameraX/ML Kit load still require physical-device testing. No APK was assembled and V1 remains untouched.
+
+### Stage 4.24 — Prevent stale analyzer frames from recreating OCR clients
+
+- Reviewed rapid stop/restart and deferred ML Kit client cleanup. Found that an analyzer frame could acquire the recognition slot, then continue into OCR client acquisition after its session had already been invalidated and the previous session's resources detached.
+- OCR client acquisition now checks the captured session epoch and stopping state while holding the same resource lock used by teardown. A stale frame releases its recognition slot and exits instead of creating a recognizer after cleanup.
+- APK-free workflow #114 (run ID 46681745787, code SHA 43d38f076b2047f944127f7b6d2acb17e0343bd7) passed Android Kotlin compilation, JVM unit tests, and the no-APK assertion.
+- This does not constitute real-device CameraX/ML Kit stress validation. No APK was assembled and V1 remains untouched.
+
+### Stage 4.25 — Serialize recognition-slot acquisition with completion
+
+- A further concurrency review found that analyzer threads acquired the global recognition slot with an atomic compare-and-set outside the resource lock, while ML Kit completion released the slot under that lock. An old task's completion could therefore race a new session's acquisition and clear the new task's occupied state.
+- Recognition-slot acquisition now uses the same resource lock as completion and deferred recognizer cleanup, and also checks the session epoch/stopping state within that critical section. This makes acquisition, release, and detached-client draining mutually ordered.
+- APK-free workflow #115 (run ID 46682387045, code SHA d605b89aa926ab1f8892a0be8feb4736958e2382) is the authoritative compile/test validation for this change; verify its final result before marking this stage CI-verified.
+- No APK was assembled and V1 remains untouched.
