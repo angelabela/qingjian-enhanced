@@ -262,3 +262,29 @@ The overall project is not accepted until V2 meets the agreed feature scope, V1 
 新增 5 项 JVM 测试覆盖绑定有效性、清理顺序、旧会话迟到回调、绑定失败和清理异常。
 
 本阶段仅实现平台无关的生命周期协议，没有创建 CameraX provider/use case，没有申请 CAMERA 运行时权限，没有启动相机或生成 APK；V1 未修改。下一阶段再设计 Activity 前台授权流程和 Android 14+/target 36 camera foreground-service 启动约束，不能从当前 specialUse camera-free 服务直接切换为 camera FGS。
+
+
+### Stage 3.4（相机前台服务启动门禁）— 纯 Kotlin 策略与测试已提交
+
+依据 Android 官方前台服务规则，增加纯 Kotlin `ScannerV2CameraLaunchPolicy`，为下一阶段真正创建 Camera FGS 前提供可测试的启动门禁：
+
+- 必须同时满足 Activity 当前可见、CAMERA 运行时权限已授予，策略才返回 Allowed。
+- Activity 不可见时优先拒绝，即使系统权限查询曾返回已授予，也不能据此从后台创建 camera FGS。
+- 缺少 CAMERA 权限时拒绝启动。
+- 此策略是调用方的必要保护，不替代 Android 系统权限检查；实际启动仍需在可见 Activity 生命周期内执行，并处理 `SecurityException` 与 `ForegroundServiceStartNotAllowedException`。
+- 新增 4 项 JVM 测试，覆盖允许启动、后台拒绝、权限缺失和双重条件均失败时的拒绝优先级。
+
+本阶段没有修改 Manifest、EntryActivity 或悬浮服务；没有请求 CAMERA 权限、没有创建 camera FGS、没有启动 CameraX，也没有生成 APK。V1 未修改。
+
+#### 下一阶段的实际接入约束
+
+1. 在用户可见的 V2 EntryActivity 中请求 CAMERA 运行时权限；拒绝时保留 camera-free 悬浮预览，并给出可理解的原因。
+2. 只有用户在可见 Activity 中明确点击“开始扫描”，且权限仍有效，才启动独立的 camera foreground service；不能让当前 specialUse 悬浮预览服务自行升级或从后台启动 camera FGS。
+3. 独立 camera service 在创建后立即按 Android 要求调用 `startForeground`，Manifest 声明 `camera` 类型和 `FOREGROUND_SERVICE_CAMERA`；通知明确显示正在使用相机并提供停止入口。
+4. 相机停止、权限撤销、Activity/overlay 关闭、服务销毁和启动异常均汇入已测试的生命周期协调器，确保 epoch 失效和资源按序释放。
+5. 只有 camera FGS 骨架和权限流程验证通过后，才接入 CameraX Preview/Analysis。
+
+Android 官方依据：
+- camera 类型要求 CAMERA runtime permission 与 `FOREGROUND_SERVICE_CAMERA`，并受 while-in-use 限制。
+- Android 14+ 对需要 while-in-use 权限的 FGS 在创建时进行检查；必须从可见 Activity 发起，不能仅凭后台 `checkSelfPermission` 返回 granted 推断可以启动。
+- 前台服务需先 `startForegroundService()`，再由 Service 调用 `startForeground()`，并处理权限/启动异常。
