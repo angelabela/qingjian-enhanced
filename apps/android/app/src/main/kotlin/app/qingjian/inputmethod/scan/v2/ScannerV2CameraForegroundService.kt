@@ -553,6 +553,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         runCatching { wm.updateViewLayout(root, layout) }
             .onFailure { android.util.Log.w(TAG, "Unable to adapt camera preview window after configuration change", it) }
         previewGeometry = null
+        latestRoi = null
+        roiTransformWarningLogged = false
+        // Invalidate in-flight ML Kit callbacks captured against the previous geometry.
+        resetResultGates()
         previewView?.requestLayout()
         frameView?.let { frame ->
             frame.requestLayout()
