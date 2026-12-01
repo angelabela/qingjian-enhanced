@@ -28,8 +28,6 @@ data class ScannerV2IntRect(val left: Int, val top: Int, val right: Int, val bot
 
 enum class ScannerV2PreviewScale { FIT_CENTER, FILL_CENTER }
 
-data class ScannerV2NormalizedRect(val left: Float, val top: Float, val right: Float, val bottom: Float)
-
 /** Pure geometry shared by the overlay and the future CameraX image adapter. */
 object ScannerV2Geometry {
     fun clampFrame(
@@ -94,7 +92,6 @@ object ScannerV2Geometry {
             val side = min(right - left, bottom - top)
             left = (containerWidth - side) / 2f
             right = left + side
-            top = (containerHeight - side) / 2f
             bottom = top + side
         }
         return ScannerV2FloatRect(left, top, right, bottom)
