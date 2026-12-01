@@ -413,6 +413,12 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         }
     }
 
+    private fun currentDisplayBounds(): ScannerV2DisplayBounds {
+        val context = previewWindowContext
+        val wm = context?.getSystemService(WindowManager::class.java)
+        return ScannerV2DisplayBounds.from(wm, currentDisplayMetrics())
+    }
+
     /** Resolve fresh logical bounds from the active display instead of a cached WindowContext snapshot. */
     private fun currentDisplayMetrics(): android.util.DisplayMetrics {
         val displayManager = getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
@@ -449,8 +455,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             ?.let { runCatching { ScannerV2Mode.valueOf(it) }.getOrNull() } ?: ScannerV2Mode.BARCODE
         val density = displayContext.resources.displayMetrics.density
         val metrics = displayContext.resources.displayMetrics
-        val availableWidth = metrics.widthPixels.coerceAtLeast(1)
-        val availableHeight = metrics.heightPixels.coerceAtLeast(1)
+        val safe = ScannerV2DisplayBounds.from(wm, metrics)
+        val availableWidth = safe.width
+        val availableHeight = safe.height
         // Split-screen and compact displays can be smaller than nominal minimums.
         val minFrameWidth = (220 * density).toInt().coerceAtMost(availableWidth).coerceAtLeast(1)
         val maxFrameWidth = (360 * density).toInt().coerceAtMost(availableWidth).coerceAtLeast(minFrameWidth)
@@ -458,10 +465,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         val maxFrameHeight = (280 * density).toInt().coerceAtMost(availableHeight).coerceAtLeast(minFrameHeight)
         val width = prefs.getInt(KEY_FRAME_W, (300 * density).toInt()).coerceIn(minFrameWidth, maxFrameWidth)
         val height = prefs.getInt(KEY_FRAME_H, (210 * density).toInt()).coerceIn(minFrameHeight, maxFrameHeight)
-        val x = prefs.getInt(KEY_FRAME_X, (metrics.widthPixels - width) / 2)
-            .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
-        val y = prefs.getInt(KEY_FRAME_Y, (metrics.heightPixels - height) / 2)
-            .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+        val x = safe.clampX(prefs.getInt(KEY_FRAME_X, safe.left + (safe.width - width) / 2), width)
+        val y = safe.clampY(prefs.getInt(KEY_FRAME_Y, safe.top + (safe.height - height) / 2), height)
         val root = FrameLayout(displayContext)
         val cameraPreview = PreviewView(displayContext).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -476,8 +481,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             onMove = { dx, dy ->
                 val layout = previewWindow?.layoutParams as? WindowManager.LayoutParams ?: return@ScannerV2FrameView
                 val currentMetrics = currentDisplayMetrics()
-                layout.x = (layout.x + dx).coerceIn(0, (currentMetrics.widthPixels - layout.width).coerceAtLeast(0))
-                layout.y = (layout.y + dy).coerceIn(0, (currentMetrics.heightPixels - layout.height).coerceAtLeast(0))
+                val currentSafe = currentDisplayBounds()
+                layout.x = currentSafe.clampX(layout.x + dx, layout.width)
+                layout.y = currentSafe.clampY(layout.y + dy, layout.height)
                 runCatching { wm.updateViewLayout(previewWindow, layout) }
             },
             onResize = { scale ->
@@ -485,16 +491,17 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 val centerX = layout.x + layout.width / 2
                 val centerY = layout.y + layout.height / 2
                 val currentMetrics = currentDisplayMetrics()
-                val currentWidth = currentMetrics.widthPixels.coerceAtLeast(1)
-                val currentHeight = currentMetrics.heightPixels.coerceAtLeast(1)
+                val currentSafe = currentDisplayBounds()
+                val currentWidth = currentSafe.width
+                val currentHeight = currentSafe.height
                 val currentMinWidth = (220 * currentMetrics.density).toInt().coerceAtMost(currentWidth).coerceAtLeast(1)
                 val currentMaxWidth = (360 * currentMetrics.density).toInt().coerceAtMost(currentWidth).coerceAtLeast(currentMinWidth)
                 val currentMinHeight = (150 * currentMetrics.density).toInt().coerceAtMost(currentHeight).coerceAtLeast(1)
                 val currentMaxHeight = (280 * currentMetrics.density).toInt().coerceAtMost(currentHeight).coerceAtLeast(currentMinHeight)
                 layout.width = (layout.width * scale).toInt().coerceIn(currentMinWidth, currentMaxWidth)
                 layout.height = (layout.height * scale).toInt().coerceIn(currentMinHeight, currentMaxHeight)
-                layout.x = (centerX - layout.width / 2).coerceIn(0, (currentWidth - layout.width).coerceAtLeast(0))
-                layout.y = (centerY - layout.height / 2).coerceIn(0, (currentHeight - layout.height).coerceAtLeast(0))
+                layout.x = currentSafe.clampX(centerX - layout.width / 2, layout.width)
+                layout.y = currentSafe.clampY(centerY - layout.height / 2, layout.height)
                 runCatching { wm.updateViewLayout(previewWindow, layout) }
             },
             initialSquare = prefs.getBoolean(KEY_FRAME_SQUARE, false),
@@ -543,8 +550,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         val root = previewWindow ?: return
         val layout = root.layoutParams as? WindowManager.LayoutParams ?: return
         val metrics = currentDisplayMetrics()
-        val availableWidth = metrics.widthPixels.coerceAtLeast(1)
-        val availableHeight = metrics.heightPixels.coerceAtLeast(1)
+        val safe = currentDisplayBounds()
+        val availableWidth = safe.width
+        val availableHeight = safe.height
         val density = metrics.density
         val minWidth = (220 * density).toInt().coerceAtMost(availableWidth).coerceAtLeast(1)
         val maxWidth = (360 * density).toInt().coerceAtMost(availableWidth).coerceAtLeast(minWidth)
@@ -555,8 +563,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         val centerY = layout.y + layout.height / 2
         layout.width = prefs.getInt(KEY_FRAME_W, layout.width).coerceIn(minWidth, maxWidth)
         layout.height = prefs.getInt(KEY_FRAME_H, layout.height).coerceIn(minHeight, maxHeight)
-        layout.x = (centerX - layout.width / 2).coerceIn(0, (availableWidth - layout.width).coerceAtLeast(0))
-        layout.y = (centerY - layout.height / 2).coerceIn(0, (availableHeight - layout.height).coerceAtLeast(0))
+        layout.x = safe.clampX(centerX - layout.width / 2, layout.width)
+        layout.y = safe.clampY(centerY - layout.height / 2, layout.height)
         runCatching { wm.updateViewLayout(root, layout) }
             .onFailure { android.util.Log.w(TAG, "Unable to adapt camera preview window after configuration change", it) }
         previewGeometry = null
