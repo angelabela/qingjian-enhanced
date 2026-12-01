@@ -72,6 +72,9 @@ interface PanelActions {
     /** 设置面板里的实时滑块结束后，按新设置重建键盘并恢复当前面板。 */
     fun refreshKeyboardSettings()
 
+    /** 就地更新文字效果，不重建输入视图或当前面板。 */
+    fun refreshTextEffects()
+
     /** 剪贴板里点了一张图（图片文件路径）：发进输入框，输入框不收图片就放回系统剪贴板。 */
     fun commitImage(path: String)
 
