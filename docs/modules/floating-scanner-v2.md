@@ -821,3 +821,12 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Camera session teardown now calls `clearResultCard(resetGates = false)` while the preview root is still available, before invalidating/removing the root window. This releases the child and cancels the announcement at the earliest controlled teardown point; later cleanup remains best-effort.
 - Runtime commit: 227407fc1d9f9c2ccadfed0de9a12f30b9af2221. The dedicated APK-free compile/JVM-test workflow should validate this runtime change. No APK was assembled; V1 remains untouched.
 - Android TalkBack behavior, WindowManager teardown timing, and callback cancellation under OEM-specific view queues still require physical-device validation.
+
+
+### Stage 4.43 — Isolate unexpected analyzer frame exceptions
+
+- Audited the per-frame ImageAnalysis callback from ROI mapping through YUV-to-NV21 conversion, ML Kit task submission, listener registration, and ImageProxy release.
+- Confirmed ImageProxy.close() remains in the callback's finally block, so all ordinary early returns and caught frame-processing failures release the camera frame; ML Kit receives an owned NV21 ROI copy rather than retaining the ImageProxy.
+- The frame callback previously caught only RuntimeException. Broadened this boundary to Exception so an unexpected checked/platform exception during frame processing is logged and contained rather than escaping the single-thread analyzer executor. Recognition-slot release remains guarded by the per-frame ownership flag, and ImageProxy.close() still runs in finally.
+- Runtime commit: 56af9c20d2ce9389a2cb43b3222acbc468cb9686. APK-free Kotlin/JVM CI validation pending. No APK was assembled; V1 remains untouched.
+- CameraX ImageProxy close behavior and ML Kit task/listener exception behavior still need device-level validation; this change does not claim physical-device testing.
