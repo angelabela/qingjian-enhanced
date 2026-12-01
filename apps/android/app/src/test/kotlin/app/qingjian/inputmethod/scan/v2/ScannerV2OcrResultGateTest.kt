@@ -63,6 +63,19 @@ class ScannerV2OcrResultGateTest {
     }
 
     @Test
+    fun sameTextCanBePresentedAgainAfterPresentationFailureResetsGate() {
+        val gate = ScannerV2OcrResultGate()
+        assertNull(gate.accept("相同识别内容", 100))
+        assertEquals("相同识别内容", gate.accept("相同识别内容", 200))
+
+        // If the overlay root/card could not be attached, the presentation
+        // coordinator resets the gate so a later frame can retry the same text.
+        gate.reset()
+        assertNull(gate.accept("相同识别内容", 300))
+        assertEquals("相同识别内容", gate.accept("相同识别内容", 400))
+    }
+
+    @Test
     fun emittedTextIsNotRepeatedUntilCandidateChanges() {
         val gate = ScannerV2OcrResultGate()
         assertNull(gate.accept("同一内容", 100))
