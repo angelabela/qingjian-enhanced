@@ -7,8 +7,6 @@ import androidx.camera.view.transform.CoordinateTransform
 import androidx.camera.view.TransformExperimental
 import androidx.camera.view.transform.ImageProxyTransformFactory
 import androidx.camera.view.transform.OutputTransform
-import kotlin.math.ceil
-import kotlin.math.floor
 
 /**
  * Maps the visible PreviewView aperture into the original ImageProxy buffer.
@@ -32,16 +30,11 @@ internal object ScannerV2CameraRoiMapper {
             val mapped = RectF(apertureInPreview)
             CoordinateTransform(previewOutputTransform, imageOutputTransform).mapRect(mapped)
             val crop = imageProxy.cropRect
-            if (!mapped.intersect(
-                    crop.left.toFloat(), crop.top.toFloat(),
-                    crop.right.toFloat(), crop.bottom.toFloat(),
-                )
-            ) return null
-            val left = floor(mapped.left).toInt().coerceIn(crop.left, crop.right)
-            val top = floor(mapped.top).toInt().coerceIn(crop.top, crop.bottom)
-            val right = ceil(mapped.right).toInt().coerceIn(left, crop.right)
-            val bottom = ceil(mapped.bottom).toInt().coerceIn(top, crop.bottom)
-            if (right <= left || bottom <= top) null else Rect(left, top, right, bottom)
+            val clipped = ScannerV2Geometry.clipRoiToCrop(
+                ScannerV2FloatRect(mapped.left, mapped.top, mapped.right, mapped.bottom),
+                ScannerV2IntRect(crop.left, crop.top, crop.right, crop.bottom),
+            ) ?: return null
+            Rect(clipped.left, clipped.top, clipped.right, clipped.bottom)
         }.getOrNull()
     }
 }
