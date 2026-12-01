@@ -78,8 +78,11 @@ class ScannerV2OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val metrics = resources.displayMetrics
-            x = (metrics.widthPixels - width - dp(18)).coerceAtLeast(0)
-            y = (metrics.heightPixels * 0.36f).toInt().coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+            x = prefs.getInt(KEY_X, (metrics.widthPixels - width - dp(18)).coerceAtLeast(0))
+                .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
+            y = prefs.getInt(KEY_Y, (metrics.heightPixels * 0.36f).toInt())
+                .coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
         }
         overlay = ScannerV2OverlayView(windowContext).also { view ->
             view.setOnTouchListener { _, event -> handleTouch(event) }
