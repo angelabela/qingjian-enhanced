@@ -40,7 +40,7 @@ class ScannerV2OverlayService : Service() {
     private var startY = 0
     private var dragging = false
     private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
-    private val density get() = (if (this::windowContext.isInitialized) windowContext else this).resources.displayMetrics.density
+    private val density get() = currentDisplayMetrics().density
 
     override fun onCreate() {
         super.onCreate()
@@ -72,7 +72,7 @@ class ScannerV2OverlayService : Service() {
             createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         } else this
         windowManager = windowContext.getSystemService(WindowManager::class.java)
-        val displayMetrics = windowContext.resources.displayMetrics
+        val displayMetrics = currentDisplayMetrics()
         val width = dp(if (expanded) 276 else 64).coerceAtMost(displayMetrics.widthPixels.coerceAtLeast(1))
         val height = dp(64).coerceAtMost(displayMetrics.heightPixels.coerceAtLeast(1))
         params = WindowManager.LayoutParams(
@@ -81,7 +81,7 @@ class ScannerV2OverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val metrics = windowContext.resources.displayMetrics
+            val metrics = currentDisplayMetrics()
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             x = prefs.getInt(KEY_X, (metrics.widthPixels - width - dp(18)).coerceAtLeast(0))
                 .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
@@ -96,7 +96,7 @@ class ScannerV2OverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val metrics = windowContext.resources.displayMetrics
+            val metrics = currentDisplayMetrics()
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             x = prefs.getInt(KEY_FRAME_X, (metrics.widthPixels - width) / 2)
                 .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
@@ -132,8 +132,8 @@ class ScannerV2OverlayService : Service() {
                 val dy = event.rawY - downRawY
                 if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragging = true
                 if (dragging) {
-                    val maxX = (windowContext.resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
-                    val maxY = (windowContext.resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
+                    val maxX = (currentDisplayMetrics().widthPixels - params.width).coerceAtLeast(0)
+                    val maxY = (currentDisplayMetrics().heightPixels - params.height).coerceAtLeast(0)
                     params.x = (startX + dx.toInt()).coerceIn(0, maxX)
                     params.y = (startY + dy.toInt()).coerceIn(0, maxY)
                     runCatching { windowManager.updateViewLayout(overlay, params) }
@@ -161,12 +161,12 @@ class ScannerV2OverlayService : Service() {
         expanded = !expanded
         val view = overlay ?: return
         val oldRight = params.x + params.width
-        val metrics = windowContext.resources.displayMetrics
+        val metrics = currentDisplayMetrics()
         params.width = if (expanded) expandedEntryWidth(metrics.widthPixels) else dp(64).coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
         params.height = entryHeight(metrics.heightPixels)
         if (expanded) params.x = (oldRight - params.width).coerceAtLeast(0)
-        params.x = params.x.coerceIn(0, (windowContext.resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
-        params.y = params.y.coerceIn(0, (windowContext.resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0))
+        params.x = params.x.coerceIn(0, (currentDisplayMetrics().widthPixels - params.width).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (currentDisplayMetrics().heightPixels - params.height).coerceAtLeast(0))
         view.expanded = expanded
         runCatching { windowManager.updateViewLayout(view, params) }
             .onFailure { android.util.Log.w(TAG, "Unable to resize V2 overlay", it) }
@@ -226,7 +226,7 @@ class ScannerV2OverlayService : Service() {
     /** Keep the persisted frame valid after rotation, split-screen and entry movement. */
     private fun normalizeFrameParams(avoidEntry: Boolean) {
         if (!this::windowContext.isInitialized || !this::frameParams.isInitialized) return
-        val metrics = windowContext.resources.displayMetrics
+        val metrics = currentDisplayMetrics()
         frameParams.width = frameParams.width.coerceAtLeast(1)
         frameParams.height = frameParams.height.coerceAtLeast(1)
         val bounds = ScannerV2FloatRect(0f, 0f, metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
@@ -253,10 +253,18 @@ class ScannerV2OverlayService : Service() {
         }
     }
 
+    /** Refresh display bounds instead of retaining dimensions from the original WindowContext configuration. */
+    private fun currentDisplayMetrics(): android.util.DisplayMetrics {
+        val displayManager = getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+        val display = displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        if (display != null) return createDisplayContext(display).resources.displayMetrics
+        return if (this::windowContext.isInitialized) windowContext.resources.displayMetrics else resources.displayMetrics
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (!this::windowContext.isInitialized || !this::params.isInitialized) return
-        val metrics = windowContext.resources.displayMetrics
+        val metrics = currentDisplayMetrics()
         val previousRight = params.x + params.width
         params.width = if (expanded) expandedEntryWidth(metrics.widthPixels)
             else dp(64).coerceAtMost(metrics.widthPixels.coerceAtLeast(1))
