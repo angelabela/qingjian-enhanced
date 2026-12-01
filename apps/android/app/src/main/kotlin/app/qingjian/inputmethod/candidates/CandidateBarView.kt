@@ -587,6 +587,12 @@ class CandidateBarView(
     /** 拼音行右侧的提示（删候选的结果）由渲染器从 Rust 那边的帧里取，这里只要拼音和候选。 */
     fun show(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
+        val previousPreedit = lastShownPreedit.orEmpty()
+        val previousCandidates = lastShownCandidates.orEmpty()
+        // 从有候选切换到空帧时先保留最后一帧候选，走与闲置一致的渐隐，
+        // 避免 strip 立即清空后工具栏突然出现。
+        val fadeOutToToolbar = preedit.isEmpty() && candidates.isEmpty() &&
+            previousCandidates.isNotEmpty() && !strip.isEmpty
         val preeditChanged = lastShownPreedit != preedit
         if (preedit.isEmpty()) visibleCaretIndex = -1
         else if (preeditChanged || visibleCaretIndex < 0) visibleCaretIndex = preedit.length
@@ -604,9 +610,17 @@ class CandidateBarView(
         if (preedit.isNotEmpty()) clearNotice()
         // Clear focus/hover before replacing position-based virtual IDs with different candidates.
         clearReplacedAccessibilityTargets(candidates)
-        strip.show(preedit, candidates, animateCandidates)
+        strip.show(
+            if (fadeOutToToolbar) previousPreedit else preedit,
+            if (fadeOutToToolbar) previousCandidates else candidates,
+            animateCandidates && !fadeOutToToolbar,
+        )
         strip.onCandidatesChanged()
-        idleFadeStartedAt = 0L
+        idleFadeStartedAt = if (fadeOutToToolbar) android.os.SystemClock.uptimeMillis() else 0L
+        if (fadeOutToToolbar) {
+            Log.i("QJ_BAR_FADE", "reason=candidate_frame_empty durationMs=$idleFadeDurationMs toolbarReveal=true")
+            postInvalidateOnAnimation()
+        }
         idleHandler.removeCallbacks(hideIdleCandidates)
         if (preedit.isEmpty() && candidates.isNotEmpty()) {
             idleHandler.postDelayed(hideIdleCandidates, 5_000L)
