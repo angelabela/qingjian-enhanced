@@ -24,6 +24,7 @@ object ScannerV2YuvRoi {
         requested: ScannerV2IntRect,
     ): Nv21? {
         if (imageWidth < 2 || imageHeight < 2) return null
+        if (requested.right - requested.left < 2 || requested.bottom - requested.top < 2) return null
         if (y.rowStride <= 0 || u.rowStride <= 0 || v.rowStride <= 0 ||
             y.pixelStride <= 0 || u.pixelStride <= 0 || v.pixelStride <= 0
         ) return null
