@@ -4,7 +4,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.camera.core.ImageProxy
 import androidx.camera.view.transform.CoordinateTransform
-import androidx.camera.view.transform.ExperimentalTransform
+import androidx.camera.view.TransformExperimental
 import androidx.camera.view.transform.ImageProxyTransformFactory
 import androidx.camera.view.transform.OutputTransform
 import kotlin.math.ceil
@@ -14,7 +14,7 @@ import kotlin.math.floor
  * Maps the visible PreviewView aperture into the original ImageProxy buffer.
  * Both use cases must belong to the same CameraX UseCaseGroup/ViewPort.
  */
-@OptIn(ExperimentalTransform::class)
+@OptIn(TransformExperimental::class)
 internal object ScannerV2CameraRoiMapper {
     private val imageTransformFactory = ImageProxyTransformFactory().apply {
         setUsingCropRect(false)
