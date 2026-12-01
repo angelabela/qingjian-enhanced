@@ -513,9 +513,9 @@ class Toolbar(
             val targetCx = logoSlot + slot * (selectedIndex + 0.5f)
             if (lastPillIndex < 0 && !pill.hasPreviousPosition) {
                 // 首次进入面板也要有可见的弹簧位移；已有上次位置时则直接从旧图标滑来。
-                pill.moveTo(targetCx + 18f * density, 44f * density, animate = false)
+                pill.moveTo(targetCx + 18f * density, 50f * density, animate = false)
             }
-            pill.moveTo(targetCx, 44f * density, animate = true)
+            pill.moveTo(targetCx, 50f * density, animate = true)
             lastPillIndex = selectedIndex
         } else if (lastPillIndex >= 0) {
             pill.hide()
