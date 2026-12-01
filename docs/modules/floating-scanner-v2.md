@@ -348,3 +348,25 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - V1 ScanOverlayService、BarcodeScannerActivity、V1 偏好和旧入口保持不变。
 
 本次审查未修改任何 V1 文件或 Manifest/运行时代码；没有请求相机、没有创建 camera FGS、没有打开摄像头、没有采集图像、没有执行 OCR/条码识别，也没有生成 APK。
+
+### Stage 3.6A：独立 CameraX 实时预览接入（代码已提交，待 CI）
+
+新增 `ScannerV2CameraForegroundService.kt`，并注册独立 camera FGS。入口页增加「开始真实相机预览」和「停止真实相机预览」：
+
+- 只有用户在可见的 V2 EntryActivity 点击开始，且 CAMERA 与悬浮窗权限均满足，才启动服务。
+- Camera service 立即创建低重要性 ongoing 通知，并提供「停止扫描」action；Android Q+ 显式声明 camera FGS 类型。
+- 相机预览与取景框绘制放在同一个悬浮窗口根容器：PreviewView 在底层，取景框交互 View 在上层；预览模式下遮罩只压暗 aperture 以外区域。
+- PreviewView 使用 COMPATIBLE implementation mode 与 FILL_CENTER；Preview 和 ImageAnalysis 放入同一个 UseCaseGroup，使用 PreviewView 的实际 ViewPort 绑定。
+- ImageAnalysis 使用 KEEP_ONLY_LATEST 和单线程 executor；每一帧均在 finally 中 close，当前阶段只验证帧流，不做识别。
+- 使用 session epoch 与 CameraLifecycleCoordinator 拦截过期 provider listener/analyzer callback；停止时按既定顺序释放 analyzer、CameraX use cases 和 executor。
+- 服务启动、窗口附着或 CameraX bind 失败走统一停止路径；通知 action 和页面按钮均可停止相机。
+- 未添加重复 CameraX SDK；新增 lifecycle-service 2.8.7 以便 Service 作为 CameraX LifecycleOwner。
+
+#### 本阶段明确尚未完成
+
+- 尚未将 aperture 通过 PreviewView.outputTransform / ImageProxyTransformFactory / CoordinateTransform 映射成 ImageProxy ROI；本次暂不裁切图像或做自动对焦。
+- 尚未接入条码/OCR识别、结果分类、翻译、历史记录和自动打开链接。
+- 还没有真机运行验证；CI 只验证 Kotlin 编译和 JVM 单元测试。
+- V1 扫码服务与 V1 入口未修改；本次没有生成 APK。
+
+下一步先修复 CI 反馈并补充服务启动/停止与 ROI transform 的可测适配层，再接入条码识别。
