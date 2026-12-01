@@ -85,7 +85,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private data class RecognitionClients(val barcode: BarcodeScanner?, val text: TextRecognizer?)
     // Old ML Kit tasks may outlive a scan activation. Keep their clients detached
     // from the fields used by a subsequently started activation.
-    private var pendingRecognitionClients: RecognitionClients? = null
+    private val pendingRecognitionClients = mutableListOf<RecognitionClients>()
     private var barcodeModeButton: Button? = null
     private var ocrModeButton: Button? = null
     private data class PreviewGeometrySnapshot(val aperture: RectF, val outputTransform: OutputTransform)
@@ -149,7 +149,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         if (recognitionInFlight.get()) {
                             // Defer only these detached instances; a rapid restart may
                             // already have installed a different pair in the live fields.
-                            pendingRecognitionClients = clients
+                            pendingRecognitionClients += clients
                         } else {
                             closeRecognitionClientsNow(clients)
                         }
@@ -732,9 +732,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             // Close only the clients detached by the session that requested
             // teardown. Never read the live fields here: they may belong to a
             // newer session after a stop/restart race.
-            val pending = pendingRecognitionClients
-            pendingRecognitionClients = null
-            if (pending != null) closeRecognitionClientsNow(pending)
+            val pending = pendingRecognitionClients.toList()
+            pendingRecognitionClients.clear()
+            pending.forEach(::closeRecognitionClientsNow)
         }
     }
 
