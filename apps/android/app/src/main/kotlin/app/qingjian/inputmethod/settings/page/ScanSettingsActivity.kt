@@ -49,5 +49,16 @@ class ScanSettingsActivity : PageActivity() {
                 prefs.getBoolean(ScanPreferences.KEY_VIBRATE, true),
             ) { prefs.edit().putBoolean(ScanPreferences.KEY_VIBRATE, it).apply() },
         )
-        return listOf(ui.group(null, rows, getString(R.string.scan_settings_note)))
+        val v2Preview = ui.entry(
+            app.qingjian.inputmethod.panel.base.PanelIcons.Icon.SCAN,
+            "新版悬浮扫码 · V2 预览",
+            "独立测试",
+            muted = true,
+        ) {
+            startActivity(android.content.Intent(this, app.qingjian.inputmethod.scan.v2.ScannerV2EntryActivity::class.java))
+        }
+        return listOf(
+            ui.group(null, rows, getString(R.string.scan_settings_note)),
+            ui.group("新版功能预览", listOf(v2Preview), "仅测试新版悬浮入口；不会启动相机，也不会影响旧版扫码功能。"),
+        )
     }}
