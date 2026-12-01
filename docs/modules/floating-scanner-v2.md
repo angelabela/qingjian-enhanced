@@ -619,3 +619,10 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Result action buttons now use wrap-content height with a 42dp minimum and vertical padding. The horizontal action viewport grows with scaled text metrics instead of remaining fixed at 48dp; body-height reservation accounts for the resulting action-row height.
 - Added JVM coverage for action-row growth and reserved chrome under larger font scale. Existing result body sizing tests continue to cover compact/large preview bounds.
 - TextViews and Buttons continue to use SP text sizes, allowing Android font scaling. Physical TalkBack focus order, speech behavior, font scale 1.5x/2x, rotation, and split-screen must still be checked on supported devices. No APK was assembled and V1 remains untouched.
+
+### Stage 4.20 — Result-card touch routing and final large-font action sizing
+
+- Reviewed the overlay view hierarchy and touch ownership. The full-window frame view remains beneath the result card; the result card is added as the topmost child, so its buttons and horizontal action scroller receive touches instead of the frame's drag/pinch/tap gesture handler while the card is visible. The frame gesture handler does not intercept the result card's child events.
+- Found and corrected one remaining fixed-height exception: the Continue scanning button was still assigned a fixed 42dp layout height even after its text/padding had become scalable. It now uses wrap-content height with its 42dp minimum, matching the other result actions.
+- The overlay window remains NOT_FOCUSABLE by design so it does not steal normal input focus from the foreground app. The result card uses accessibility live-region announcement and focusable semantics, but physical TalkBack traversal/activation on TYPE_APPLICATION_OVERLAY must be verified on target Android/OEM builds; this code review does not claim device-level accessibility certification.
+- No APK was assembled and V1 remains untouched.
