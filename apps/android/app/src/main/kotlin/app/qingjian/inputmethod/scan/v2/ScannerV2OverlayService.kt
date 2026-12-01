@@ -95,7 +95,7 @@ class ScannerV2OverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val metrics = resources.displayMetrics
+            val metrics = windowContext.resources.displayMetrics
             val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
             x = prefs.getInt(KEY_FRAME_X, (metrics.widthPixels - width) / 2)
                 .coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
@@ -163,8 +163,8 @@ class ScannerV2OverlayService : Service() {
         params.width = dp(if (expanded) 276 else 64)
         params.height = dp(64)
         if (expanded) params.x = (oldRight - params.width).coerceAtLeast(0)
-        params.x = params.x.coerceIn(0, (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
-        params.y = params.y.coerceIn(0, (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0))
+        params.x = params.x.coerceIn(0, (windowContext.resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (windowContext.resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0))
         view.expanded = expanded
         runCatching { windowManager.updateViewLayout(view, params) }
             .onFailure { android.util.Log.w(TAG, "Unable to resize V2 overlay", it) }
