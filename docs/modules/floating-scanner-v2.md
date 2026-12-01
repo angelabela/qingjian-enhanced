@@ -797,3 +797,11 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Reviewed OCR lazy initialization and ML Kit task completion against teardown: recognizer acquisition/submission is serialized with detach/close through scannerCloseLock; detached clients with in-flight tasks are deferred; completion drains only the detached cleanup queue. Stale generations cannot publish results into a newer ROI/session.
 - Lifecycle coordinator tests already cover ordered cleanup, exactly-once stop, stale bind rejection, matching bind failure, and continuing later cleanup steps when an earlier release operation throws. Camera lifecycle race tests cover rejecting a new activation while prior cleanup is blocked.
 - No new runtime change was justified by this source audit. Remaining platform-specific risks are actual CameraX hardware contention, ML Kit device behavior, and WindowManager/OEM exception timing; these require device testing. No APK was assembled; V1 remains untouched.
+
+
+### Stage 4.40 — Make result-card dismissal resilient to Window/View teardown
+
+- Found three result-card detach paths (recognition-mode switch, replacement by a new result, and Continue scanning) that called FrameLayout.removeView() before clearing service state. If Window/View teardown caused removal to throw, Continue scanning could leave showingResult=true and keep analysis paused; a mode switch could leave stale result state.
+- Added one clearResultCard(resetGates) path. It detaches resultCard and clears showingResult before attempting hierarchy removal, isolates removeView failure with runCatching, and resets result gates when the caller requests a fresh scan. All three paths now use it.
+- Runtime commit: 64b8008a8470bca9b2e5e30e043297d03b0cfcea. APK-free CI validation pending. No APK was assembled; V1 unchanged.
+- UI/window teardown failure injection and repeated Continue/mode-switch behavior still require Android device validation.
