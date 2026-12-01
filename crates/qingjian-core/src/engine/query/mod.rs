@@ -116,9 +116,21 @@ impl Engine {
         });
         query.spelled = result::spelling_for(&query.segmentations, query.candidates.items.first());
 
-        // 详细日志：在最终过滤、重排、整句裁剪之后逐条记录真实候选来源。
+        // 候选来源诊断只覆盖候选栏可见的前 60 项；完整词图可能有数百项，
+        // 逐项查学习权重/个人词库并写日志会放大主线程查询开销和日志体积。
+        // 保留总数摘要，便于判断词图是否过大；详细来源只记录实际可能展示的候选。
+        const CANDIDATE_SOURCE_DIAGNOSTIC_LIMIT: usize = 60;
         let source_input: String = self.composition.scope().replace('\'', "");
-        for (index, candidate) in query.candidates.items.iter().enumerate() {
+        let candidate_count = query.candidates.items.len();
+        let logged_count = candidate_count.min(CANDIDATE_SOURCE_DIAGNOSTIC_LIMIT);
+        tracing::debug!(
+            target: "qingjian::candidate_source",
+            candidate_count,
+            logged_count,
+            scope = %self.composition.scope(),
+            "候选来源摘要"
+        );
+        for (index, candidate) in query.candidates.items.iter().take(logged_count).enumerate() {
             let choice_weight = self.learner.choice_weight(&source_input, &candidate.text);
             let user_word = candidate.kind == CandidateKind::Chinese
                 && self.learner.user_words().is_some_and(|dictionary| {
