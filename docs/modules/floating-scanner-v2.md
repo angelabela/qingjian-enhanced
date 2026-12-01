@@ -13,6 +13,24 @@
 5. Do not produce or deliver a release/install APK during intermediate stages. Build the final APK only after all agreed V2 capabilities, automated checks, regression checks, and acceptance criteria have passed.
 6. Never claim real-device validation unless a test on the user's device is explicitly confirmed.
 
+## Current V1 audit (baseline branch: `test/1130-raw-token-candidate-regression`)
+
+- Existing floating implementation: `scan/ScanOverlayService.kt` (about 1,667 lines). It currently combines foreground-service and WindowContext lifecycle, overlay construction, drag/resize gestures, CameraX preview/analysis/capture, ZXing-C++ decoding, ML Kit barcode fallback, OCR capture, torch, scan-area geometry, deduplication/stability checks, prefix filtering, and result delivery.
+- Existing full-screen scanner: `scan/BarcodeScannerActivity.kt`; it contains a separate CameraX/ML Kit scanning path and can also start the floating service based on the existing preference.
+- Existing content helpers: `scan/ScanContent.kt` already parses Wi-Fi QR payloads, URLs, OTP-like codes, and phone numbers. V2 should reuse or extract this behavior behind a typed classifier rather than create divergent parsing rules.
+- Existing settings: `scan/ScanPreferences.kt` and `settings/page/ScanSettingsActivity.kt` persist full/floating mode, auto-enter, vibration, and prefix filtering. These settings and their semantics must remain compatible.
+- Existing Android dependencies already include CameraX, ML Kit barcode scanning, ML Kit Chinese text recognition, ZXing core, and ZXing-C++ Android bindings. Do not add another recognition dependency until a concrete capability gap is demonstrated.
+- Current app module configuration is minSdk 26 / targetSdk 36, arm64-v8a only. The scanner V2 compatibility baseline follows the app module, not API 21.
+- Repository design is native Android Views/Canvas, theme colors come from Rust Palette, and current theme/effect customization must remain intact.
+
+### V1 risks to avoid repeating in V2
+
+- The V1 service is a large mixed-responsibility class; V2 must separate overlay UI, camera lifecycle, frame processing, recognition adapters, classification, and actions.
+- Avoid a second independent camera pipeline implementation hidden inside a screen Activity; use a shared camera/capture abstraction for V2 entry points.
+- Keep CameraX lifecycle, image-proxy closure, cancellation, ML Kit client closure, and executor shutdown explicit and testable.
+- Preserve the Android 11+ display-associated WindowContext behavior that protects the current Android 16 floating-window path.
+- Do not change V1 settings defaults, permission flow, prefix filtering, auto-enter, continuous scanning, vibration, or existing scan-result broadcast while V2 is under development.
+
 ## Product goal
 
 Create a modern, independently implemented floating visual-recognition tool for Qingjian. It should support:
