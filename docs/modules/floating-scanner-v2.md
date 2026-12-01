@@ -226,3 +226,25 @@ The overall project is not accepted until V2 meets the agreed feature scope, V1 
 本阶段只新增 JVM 单元测试，没有改变 V1/V2 运行时行为，没有请求相机权限、启动相机或生成 APK。等待专用 CI 报告真实测试结果。
 
 下一阶段先以 reducer 测试和 CameraX 生命周期设计为基础，再接入相机权限与预览；相机服务类型、Android 14+ while-in-use 限制、Android 16 目标行为和悬浮窗口生命周期必须单独审查，不能直接把 V1 的实现复制到 V2。
+
+
+### Stage 3.1（状态机生命周期回归测试）— CI 已通过
+
+专用工作流 `scanner-v2-compile-tests` Run #4（ID `46640354903`，head SHA `b60c194c002ac3c677bb01c6798bb85b1fbb9b00`）已完成，结论为 success：
+- Android Kotlin 编译成功。
+- `testDebugUnitTest` 成功。
+- `Assert no APK was assembled` 成功。
+- 该次 CI 未生成 APK；未执行 Release 构建、签名或真机验收。
+
+### Stage 3.2（异步会话代际保护）— 源码已提交，等待 CI
+
+新增纯 Kotlin `ScannerV2SessionEpoch`，为每次扫描激活分配单调递增的 session epoch。CameraProvider Future、ImageAnalysis 帧和 ML Kit Task 可能在用户关闭扫描后才完成；后续 CameraX adapter 必须在回调提交状态/结果前核对 epoch，旧会话回调不得污染重新打开的新会话。
+
+新增 JVM 测试覆盖：
+- 每次重新打开获得不同 epoch。
+- 关闭后重开，旧 epoch 回调被拒绝。
+- 旧会话的迟到 end 操作不能结束新会话。
+- 重复结束与空闲失效操作安全。
+- 同一时间不允许启动两个活动会话。
+
+本阶段只增加会话代际协议与测试，没有接入 CameraX、没有申请相机权限、没有启动相机、没有修改 V1，也没有生成 APK。后续实现 CameraX adapter 时，必须将 epoch 检查落实到 provider listener、analyzer、recognition completion 和主线程 UI 回调，并保证每个 ImageProxy 在所有路径恰好释放一次。
