@@ -219,7 +219,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     ownsRecognitionSlot = true
                     val planes = image.planes
                     if (planes.size < 3) {
-                        finishRecognitionTask()
+                        releaseRecognitionSlot()
                         return@setAnalyzer
                     }
                     val nv21 = ScannerV2YuvRoi.copyToNv21(
@@ -230,7 +230,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         ScannerV2IntRect(roi.left, roi.top, roi.right, roi.bottom),
                     )
                     if (nv21 == null) {
-                        finishRecognitionTask()
+                        releaseRecognitionSlot()
                         return@setAnalyzer
                     }
                     val input = InputImage.fromByteArray(
@@ -238,7 +238,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         image.imageInfo.rotationDegrees, InputImage.IMAGE_FORMAT_NV21,
                     )
                     if (!epochs.isCurrent(epoch) || stopping || recognitionMode != frameMode) {
-                        finishRecognitionTask()
+                        releaseRecognitionSlot()
                         return@setAnalyzer
                     }
                     when (frameMode) {
@@ -301,7 +301,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         }
                     }
                 } catch (error: RuntimeException) {
-                    finishRecognitionTask()
+                    releaseRecognitionSlot()
                     android.util.Log.w(TAG, "V2 ROI analysis frame rejected", error)
                 } finally {
                     // ML Kit receives an owned NV21 copy of the ROI, never the ImageProxy itself.
