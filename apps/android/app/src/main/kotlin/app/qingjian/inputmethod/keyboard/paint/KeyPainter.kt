@@ -22,20 +22,20 @@ class KeyPainter(
     private val palette: Palette,
     private val metrics: KeyboardMetrics,
     /** 键面字号档的倍数（键盘设置「键面字号」），键上的主字与气泡一起缩放。 */
-    private val textScale: Float,
+    private var textScale: Float,
     private val keySkin: Settings.KeySkin = Settings.KeySkin.ORIGINAL,
-    private val fontWeight: Settings.FontWeight = Settings.FontWeight.NORMAL,
+    private var fontWeight: Settings.FontWeight = Settings.FontWeight.NORMAL,
     private var keyBackgroundAlpha: Float = 1f,
     private var keyBackgroundFrosted: Boolean = false,
-    private val textEffectPreset: Settings.TextEffectPreset = Settings.TextEffectPreset.STANDARD,
+    private var textEffectPreset: Settings.TextEffectPreset = Settings.TextEffectPreset.STANDARD,
     private var customBorderColor: Int = 0,
     private var customBackgroundColor: Int = 0,
-    private val customTextColor: Int = 0,
+    private var customTextColor: Int = 0,
     private val scaledDensity: Float = metrics.density,
 ) {
     private val density = metrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val fontTypeface = fontWeight.typeface
+    private var fontTypeface = fontWeight.typeface
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = fontTypeface
@@ -53,6 +53,17 @@ class KeyPainter(
         strokeWidth = 1.5f * density
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
+    }
+
+    /** 更新键盘文字样式；只重配当前 Painter，不重建 KeyboardView。 */
+    fun updateTextStyle(settings: Settings) {
+        textScale = settings.keyFontSize / 20f
+        fontWeight = settings.keyboardFontWeight
+        fontTypeface = fontWeight.typeface
+        textEffectPreset = settings.keyboardTextPreset
+        customTextColor = settings.keyboardTextColor
+        ink.typeface = fontTypeface
+        ink.isFakeBoldText = fontWeight.weight >= 600
     }
 
     fun setKeySurface(alpha: Float, frosted: Boolean) {
