@@ -17,8 +17,14 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.Toast
 import android.widget.FrameLayout
 import androidx.camera.core.CameraSelector
+import com.google.mlkit.vision.barcode.BarcodeScanner
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
@@ -29,6 +35,7 @@ import androidx.camera.view.transform.OutputTransform
 import androidx.lifecycle.LifecycleService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * V2-only camera foreground service. It owns a real CameraX preview and a
@@ -45,6 +52,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var analysis: ImageAnalysis? = null
     private var analyzerExecutor: ExecutorService? = null
     private var cameraBound = false
+    private var barcodeScanner: BarcodeScanner? = null
+    private val recognitionInFlight = AtomicBoolean(false)
+    private val barcodeResultGate = ScannerV2BarcodeResultGate()
     @Volatile private var previewOutputTransform: OutputTransform? = null
     @Volatile private var previewAperture: RectF? = null
     @Volatile private var latestRoi: Rect? = null
@@ -70,7 +80,12 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                     provider = null
                     cameraBound = false
                 }
-                override fun closeRecognitionClients() = Unit
+                override fun closeRecognitionClients() {
+                    barcodeScanner?.close()
+                    barcodeScanner = null
+                    recognitionInFlight.set(false)
+                    barcodeResultGate.reset()
+                }
                 override fun shutdownAnalyzerExecutor() {
                     analyzerExecutor?.shutdownNow()
                     analyzerExecutor = null
@@ -123,6 +138,15 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         sessionEpoch = epoch
         try {
             attachPreviewWindow()
+            barcodeScanner = BarcodeScanning.getClient(
+                BarcodeScannerOptions.Builder().setBarcodeFormats(
+                    Barcode.FORMAT_QR_CODE, Barcode.FORMAT_CODE_128, Barcode.FORMAT_CODE_39,
+                    Barcode.FORMAT_CODE_93, Barcode.FORMAT_CODABAR, Barcode.FORMAT_EAN_13,
+                    Barcode.FORMAT_EAN_8, Barcode.FORMAT_ITF, Barcode.FORMAT_UPC_A,
+                    Barcode.FORMAT_UPC_E, Barcode.FORMAT_PDF417, Barcode.FORMAT_AZTEC,
+                    Barcode.FORMAT_DATA_MATRIX,
+                ).build(),
+            )
             val executor = Executors.newSingleThreadExecutor { runnable ->
                 Thread(runnable, "scanner-v2-analysis").apply { isDaemon = true }
             }
@@ -133,8 +157,6 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             analysis = analysisUseCase
             analysisUseCase.setAnalyzer(executor) { image ->
                 try {
-                    // Stage 3.6 validates a stable real-time camera stream only.
-                    // ROI filtering and recognition are added in later stages.
                     if (!epochs.isCurrent(epoch)) return@setAnalyzer
                     if (image.image == null) return@setAnalyzer
                     if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED ||
@@ -155,12 +177,67 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                             roiTransformWarningLogged = true
                             android.util.Log.w(TAG, "V2 preview-to-image ROI transform is not ready or outside the camera crop")
                         }
+                        barcodeResultGate.reset()
                         return@setAnalyzer
                     }
                     latestRoi = roi
+                    if (!recognitionInFlight.compareAndSet(false, true)) return@setAnalyzer
+                    val planes = image.planes
+                    if (planes.size < 3) {
+                        recognitionInFlight.set(false)
+                        return@setAnalyzer
+                    }
+                    val nv21 = ScannerV2YuvRoi.copyToNv21(
+                        ScannerV2YuvRoi.plane(planes[0].buffer, planes[0].rowStride, planes[0].pixelStride),
+                        ScannerV2YuvRoi.plane(planes[1].buffer, planes[1].rowStride, planes[1].pixelStride),
+                        ScannerV2YuvRoi.plane(planes[2].buffer, planes[2].rowStride, planes[2].pixelStride),
+                        image.width, image.height,
+                        ScannerV2IntRect(roi.left, roi.top, roi.right, roi.bottom),
+                    )
+                    if (nv21 == null) {
+                        recognitionInFlight.set(false)
+                        return@setAnalyzer
+                    }
+                    val input = InputImage.fromByteArray(
+                        nv21.bytes, nv21.width, nv21.height,
+                        image.imageInfo.rotationDegrees, InputImage.IMAGE_FORMAT_NV21,
+                    )
+                    val recognizer = barcodeScanner ?: run {
+                        recognitionInFlight.set(false)
+                        return@setAnalyzer
+                    }
+                    recognizer.process(input)
+                        .addOnSuccessListener(mainExecutor) { results ->
+                            if (!epochs.isCurrent(epoch) || stopping) return@addOnSuccessListener
+                            val value = results.firstNotNullOfOrNull { code ->
+                                (code.rawValue ?: code.displayValue)?.trim()?.takeIf(String::isNotEmpty)
+                            }
+                            val stable = barcodeResultGate.accept(
+                                value, android.os.SystemClock.elapsedRealtime(),
+                            )
+                            if (stable != null) {
+                                android.util.Log.i(TAG, "V2 stable ROI barcode detected length=${stable.length}")
+                                Toast.makeText(
+                                    this@ScannerV2CameraForegroundService,
+                                    "新版扫码识别成功",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                        .addOnFailureListener(mainExecutor) { error ->
+                            if (epochs.isCurrent(epoch) && !stopping) {
+                                android.util.Log.w(TAG, "V2 ROI barcode recognition failed", error)
+                            }
+                        }
+                        .addOnCompleteListener(mainExecutor) {
+                            recognitionInFlight.set(false)
+                        }
                 } catch (error: RuntimeException) {
-                    android.util.Log.w(TAG, "V2 analysis frame rejected", error)
+                    recognitionInFlight.set(false)
+                    android.util.Log.w(TAG, "V2 ROI analysis frame rejected", error)
                 } finally {
+                    // The YUV ROI is copied before submitting ML Kit, so CameraX may
+                    // release this frame immediately; the asynchronous task owns bytes only.
                     image.close()
                 }
             }
@@ -397,7 +474,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("青简 · 新版扫码")
-            .setContentText("相机预览正在运行；识别功能尚未启用")
+            .setContentText("正在识别取景框内的二维码和条码")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "停止扫描", stopIntent).build())
