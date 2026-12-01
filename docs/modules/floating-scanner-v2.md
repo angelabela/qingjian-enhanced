@@ -429,3 +429,15 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - 新增 7 项 JVM 测试，覆盖稳定确认、空白归一、文本变化、超时、空结果重置、超长拒绝和重复抑制。
 
 本子阶段只新增纯 Kotlin gate 与测试，尚未启用 OCR 引擎或改动 V2 相机服务；V1 完全未修改。下一步待 CI 通过后，再接入现有 ML Kit 中文文字识别器，且只提交已裁切的取景框 ROI。
+
+
+### Stage 3.9B：取景框 ROI 中文 OCR 接入与识别门闩修复（源码已提交，待 APK-free CI）
+
+- 复用项目现有 ML Kit Chinese Text Recognition 客户端；仅在用户切换到「文字 OCR」模式时按需创建，不增加重复依赖。
+- 相机工具栏增加「二维码 / 条码」与「文字 OCR」模式切换；模式选择独立保存，默认仍为条码模式。切换模式会清除旧模式的稳定命中状态和结果卡片。
+- OCR 与条码共用 CameraX ROI transform、YUV_420_888 → ROI NV21 裁切和单任务 in-flight 门闩；ML Kit 只接收 ROI 的 NV21 字节，不接触整帧或已关闭的 ImageProxy。
+- OCR 输出经过 Stage 3.9A 的两帧稳定确认后复用结果分类卡片；识别文字不写入日志，复制动作仍由用户主动触发。
+- analyzer 每一帧仍在 finally 中关闭 ImageProxy；旧 session epoch、模式切换和服务停止时的迟到回调均被拦截；识别客户端在正在执行的 Task 完成后才关闭。
+- 代码复查发现一个识别门闩所有权边界：若当前帧在尚未取得 in-flight slot 时发生异常，不能释放另一帧/异步任务持有的门闩。现统一通过当前帧的 `releaseRecognitionSlot()` 仅释放自己成功取得的 slot，避免异常路径误清除其他任务的状态。
+
+本阶段尚待 APK-free CI 验证。当前 OCR 使用中文 ML Kit 模型；英文/多语言识别效果、低光/倾斜/小字表现、真实 CameraX ROI 坐标和设备性能仍需后续 Android 设备验收。V1 扫码代码未修改；没有生成 APK，也没有声称完成真机验证。
