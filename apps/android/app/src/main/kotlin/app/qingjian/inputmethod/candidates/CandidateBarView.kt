@@ -504,12 +504,12 @@ class CandidateBarView(
     private val toolbarSpringHolder = FloatValueHolder()
     private val toolbarSpring = SpringAnimation(toolbarSpringHolder).apply {
         spring = SpringForce(0f).apply {
-            stiffness = SpringForce.STIFFNESS_LOW
-            dampingRatio = 0.86f
+            stiffness = SpringForce.STIFFNESS_MEDIUM
+            dampingRatio = 0.62f
         }
         addUpdateListener { _, value, _ ->
             if (!toolbarDragging) {
-                toolbar.scrollToElastic(value, width, (height * 0.42f).coerceAtLeast(1f))
+                toolbar.scrollToElastic(value, width, (height * 0.50f).coerceAtLeast(1f))
                 invalidate()
             }
         }
@@ -544,7 +544,7 @@ class CandidateBarView(
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             if (toolbarShown) {
                 val max = toolbar.maxOffset(width)
-                val limit = (height * 0.42f).coerceAtLeast(1f)
+                val limit = (height * 0.50f).coerceAtLeast(1f)
                 toolbarGestureMoved = true
                 // 先累计未阻尼的总位移，再对“总越界量”做 iOS 式映射；避免逐帧阻尼造成边缘抖动。
                 // 绝对坐标映射：拖动期间只有手指能写 offset，禁止增量累积误差。
