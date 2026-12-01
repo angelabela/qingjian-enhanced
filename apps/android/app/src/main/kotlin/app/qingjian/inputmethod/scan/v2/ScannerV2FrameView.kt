@@ -41,11 +41,54 @@ internal class ScannerV2FrameView(
     private var ignoreRemainder = false
     private var square = initialSquare
 
+    private val accessibilityEnlarge = android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+        0x7f0f7001, "放大取景框",
+    )
+    private val accessibilityShrink = android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+        0x7f0f7002, "缩小取景框",
+    )
+    private val accessibilityToggleShape = android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+        0x7f0f7003, "切换取景框形状",
+    )
+
     init {
         contentDescription = "扫描取景框。单指拖动移动，双指捏合调整大小，轻触切换方形或横向取景框"
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         isClickable = true
         isFocusable = true
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.addAction(accessibilityEnlarge)
+        info.addAction(accessibilityShrink)
+        info.addAction(accessibilityToggleShape)
+        info.stateDescription = if (square) "方形取景框" else "横向取景框"
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+        return when (action) {
+            accessibilityEnlarge.id -> {
+                onResize(1.12f)
+                onInteractionFinished()
+                announceForAccessibility("已放大取景框")
+                true
+            }
+            accessibilityShrink.id -> {
+                onResize(0.89f)
+                onInteractionFinished()
+                announceForAccessibility("已缩小取景框")
+                true
+            }
+            accessibilityToggleShape.id -> {
+                square = !square
+                onShapeChanged(square)
+                invalidate()
+                announceForAccessibility(if (square) "已切换为方形取景框" else "已切换为横向取景框")
+                true
+            }
+            else -> super.performAccessibilityAction(action, arguments)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
