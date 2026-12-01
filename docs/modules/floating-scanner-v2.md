@@ -703,3 +703,12 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - OCR client creation is included in the same critical section, so a stale analyzer frame cannot create a client or submit work after teardown has begun.
 - APK-free workflow #119 (run ID 46684106818, code SHA c2ecff3690d6f18203b9877929a406d1e7d2b48c) is validating the combined runtime changes. Check its final Kotlin compile/JVM test and no-APK steps before marking Stage 4.28 CI-verified.
 - This is concurrency hardening based on code review and JVM validation; CameraX/ML Kit behavior under real device stress still requires device testing. No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.29 — Clear resource references before best-effort release
+
+- Audited exception paths in the lifecycle coordinator's independent cleanup steps.
+- The service previously nulled its `ImageAnalysis` and analyzer-executor fields only after calling `clearAnalyzer()` / `shutdownNow()`. If either release call threw, the coordinator would continue to later cleanup steps, but the service could retain a stale reference.
+- Cleanup now detaches each field first, then performs the potentially failing release call. This preserves the coordinator's continue-on-error behavior without retaining the released resource in the live service fields.
+- The latest combined code head is being validated by the scanner-v2 compile/test workflow; verify the run matching the final code SHA before marking this stage CI-verified.
+- No APK was assembled and V1 remains untouched.
