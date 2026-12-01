@@ -77,7 +77,10 @@ class ScannerV2YuvRoiTest {
 
         assertEquals(1, source.position())
         assertEquals(5, source.limit())
-        assertNull(result)
+        assertNotNull(result)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 0, 0), result!!.bytes)
+        assertEquals(1, source.position())
+        assertEquals(5, source.limit())
     }
 
     @Test fun rejectsTooSmallOrInvalidRegion() {
