@@ -1565,8 +1565,15 @@ class InputPanel(
         keyboard.animate().cancel()
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
-        keyboard.alpha = 1f
+        keyboard.alpha = 0f
+        keyboard.translationY = 14f * context.resources.displayMetrics.density
         keyboard.visibility = View.VISIBLE
+        keyboard.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(240L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+            .start()
         bottomActions?.animate()?.cancel()
         bottomActions?.translationX = 0f
         bottomActions?.alpha = 1f

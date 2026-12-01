@@ -97,6 +97,7 @@ class AdvancedActivity : PageActivity() {
         ui.group(
             R.string.logs_section,
             ui.action(R.string.logs_export_title, null) { chooseLogTarget() },
+            ui.action(R.string.logs_clear_title, null, ui.colors.danger) { confirmClearLogs() },
             ui.toggle(R.string.logs_verbose_title, R.string.logs_verbose_note, AppLog.verbose(this)) {
                 AppLog.setVerbose(this, it)
             },
@@ -521,6 +522,22 @@ class AdvancedActivity : PageActivity() {
                 rebuild()
             }
         }
+    }
+
+    private fun confirmClearLogs() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.logs_clear_title)
+            .setMessage(R.string.logs_clear_confirm)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.logs_clear_action) { _, _ ->
+                val cleared = AppLog.clearLogs()
+                Toast.makeText(
+                    this,
+                    if (cleared) R.string.logs_clear_done else R.string.logs_clear_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            .show()
     }
 
     private fun chooseLogTarget() {

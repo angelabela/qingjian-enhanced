@@ -361,6 +361,11 @@
     <string name="settings_restore_done">已恢复 %1$d 组设置，建议重新打开输入法确认生效</string>
     <string name="logs_section">日志</string>
     <string name="logs_export_title">打包日志</string>
+    <string name="logs_clear_title">清空日志</string>
+    <string name="logs_clear_confirm">清空本机保存的所有历史日志文件。清空后将从当前时间重新记录，不能恢复。是否继续？</string>
+    <string name="logs_clear_action">清空</string>
+    <string name="logs_clear_done">日志已清空，已开始重新记录</string>
+    <string name="logs_clear_failed">清空日志失败，请稍后重试</string>
     <string name="logs_send">发送给…</string>
     <string name="logs_save">存到手机</string>
     <string name="logs_export_note">日志、设置和机型信息打包成一个文件，直接发到 QQ、微信或存到手机，反馈问题时附上；不含密钥，不开详细日志时也不含打的字</string>

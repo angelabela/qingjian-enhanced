@@ -48,6 +48,14 @@ object AppLog {
         info("log export boundary: " + java.time.Instant.now())
     }
 
+    /** 清空所有历史日志，并让 Rust 写入器重新打开当前文件。 */
+    fun clearLogs(): Boolean {
+        if (!ready) return false
+        val cleared = runCatching { Native.clearLogs() }.getOrDefault(false)
+        if (cleared) info("logs cleared")
+        return cleared
+    }
+
     fun verbose(context: Context): Boolean = prefs(context).getBoolean(KEY_VERBOSE, false)
 
     fun setVerbose(context: Context, on: Boolean) {
@@ -66,6 +74,8 @@ object AppLog {
 
     /** 没装上 so 时退回 logcat。 */
     private fun write(level: Int, priority: Int, message: String) {
+        // 剪贴板诊断不写入文件日志；不影响剪贴板功能本身。
+        if (message.contains("clipboard", ignoreCase = true) || message.contains("剪贴板")) return
         // Add execution context without recording editor text or clipboard contents.
         val enriched = "thread=${Thread.currentThread().name} elapsed_ms=${android.os.SystemClock.elapsedRealtime()} $message"
         if (ready) Native.log(level, enriched) else Log.println(priority, TAG, enriched)

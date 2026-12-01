@@ -35,6 +35,9 @@ internal object Native {
 
     external fun setVerboseLog(on: Boolean)
 
+    /** 清空本地日志文件并重置当前日志写入句柄。 */
+    external fun clearLogs(): Boolean
+
     /** [level]：0 错误、1 警告、2 信息、其余调试。 */
     external fun log(level: Int, message: String)
 

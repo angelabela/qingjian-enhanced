@@ -6,7 +6,7 @@
 use ::jni::JNIEnv;
 use ::jni::objects::{JObject, JString};
 #[cfg(target_os = "android")]
-use ::jni::sys::JNI_FALSE;
+use ::jni::sys::{JNI_FALSE, JNI_TRUE};
 use ::jni::sys::{jboolean, jint};
 
 /// 日志文件保留天数（按手机本地日期命名）。
@@ -50,6 +50,24 @@ impl LocalDailyAppender {
         files.sort_by(|a, b| b.0.cmp(&a.0));
         for (_, path) in files.into_iter().skip(KEEP_DAYS) { let _ = std::fs::remove_file(path); }
     }
+
+    /// 在写入锁内截断当前日志并删除旧日期文件，避免旧文件句柄继续写入已删除的 inode。
+    fn clear(&self) -> std::io::Result<()> {
+        let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let today = jiff::Zoned::now().date().to_string();
+        let current_path = self.dir.join(format!("ime.{today}.log"));
+        let file = std::fs::OpenOptions::new().create(true).write(true).truncate(true).open(&current_path)?;
+        state.date = today;
+        state.file = file;
+        for entry in std::fs::read_dir(&self.dir)? {
+            let path = entry?.path();
+            let name = path.file_name().and_then(|value| value.to_str()).unwrap_or_default();
+            if path.is_file() && name.starts_with("ime.") && name.ends_with(".log") && path != current_path {
+                std::fs::remove_file(path)?;
+            }
+        }
+        Ok(())
+    }
 }
 #[cfg(target_os = "android")]
 impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LocalDailyAppender {
@@ -74,6 +92,10 @@ impl std::io::Write for LocalDailyWriter<'_> {
     fn flush(&mut self) -> std::io::Result<()> { std::io::Write::flush(&mut self.state.file) }
 }
 
+/// 当前文件 appender：供「清空日志」在写入锁内截断并重新打开文件。
+#[cfg(target_os = "android")]
+static APPENDER: std::sync::OnceLock<std::sync::Arc<LocalDailyAppender>> = std::sync::OnceLock::new();
+
 /// 详细日志开着：文件也记 debug。
 #[cfg(target_os = "android")]
 static VERBOSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -97,12 +119,14 @@ pub fn init(log_dir: Option<&std::path::Path>) {
             .map(|layer| layer.with_filter(LevelFilter::DEBUG));
         let file = log_dir.and_then(|dir| {
             // 按 Android 当前系统时区的本地日期滚动，而不是按 UTC 日期边界滚动。
-            let appender = LocalDailyAppender::new(dir).ok()?;
-            // 开关随时会变，每条都问，不按调用点缓存
+            let appender = std::sync::Arc::new(LocalDailyAppender::new(dir).ok()?);
+            let _ = APPENDER.set(std::sync::Arc::clone(&appender));
+            // 开关随时会变，每条都问，不按调用点缓存；剪贴板相关 target 不进入文件日志。
             let filter = DynFilterFn::new(|metadata, _| {
-                *metadata.level() <= tracing::Level::INFO
-                    || (*metadata.level() <= tracing::Level::DEBUG
-                        && VERBOSE.load(std::sync::atomic::Ordering::Relaxed))
+                !metadata.target().to_ascii_lowercase().contains("clipboard")
+                    && (*metadata.level() <= tracing::Level::INFO
+                        || (*metadata.level() <= tracing::Level::DEBUG
+                            && VERBOSE.load(std::sync::atomic::Ordering::Relaxed)))
             })
             .with_callsite_filter(|_| Interest::sometimes());
             // 不经后台线程：没接住的异常记完进程就没了，要当场落盘
@@ -144,6 +168,20 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_initLogging<'lo
     };
     let _ = std::fs::create_dir_all(&log_dir);
     let _ = std::panic::catch_unwind(|| init(Some(std::path::Path::new(&log_dir))));
+}
+
+/// 清空历史日志，并在同一把锁内重开当前文件。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_clearLogs<'local>(
+    _env: JNIEnv<'local>,
+    _this: JObject<'local>,
+) -> jboolean {
+    #[cfg(target_os = "android")]
+    {
+        return if APPENDER.get().is_some_and(|appender| appender.clear().is_ok()) { JNI_TRUE } else { JNI_FALSE };
+    }
+    #[cfg(not(target_os = "android"))]
+    0
 }
 
 /// 详细日志开关：开着文件也记 debug。
