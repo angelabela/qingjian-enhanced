@@ -686,3 +686,20 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - The branch now checks that its captured epoch is still current and routes only that activation through `failSession(epoch)`. A stale callback becomes a no-op; current-session failure still follows the normal cleanup path.
 - APK-free workflow #118 (run ID 46683935525, code SHA a70996f450a88cd352fd2e5c9be7b637b625c0d7) is validating this runtime change. Check its final compile/test and no-APK result before marking Stage 4.27 CI-verified.
 - This closes a stale-callback authority gap in code review; it does not replace device stress testing of CameraX permission revocation and rapid restarts. No APK was assembled and V1 remains untouched.
+
+
+### Stage 4.27 — Do not let a stale bind callback stop a newer session
+
+- Reviewed the CameraX provider-future and PreviewView layout-bind completion paths against rapid stop/restart.
+- Found that the fallback branch after `onCameraBound(epoch)` returned false called the service-wide `stopCameraSession()` and `stopSelf()` unconditionally. A stale callback must not have authority to stop whatever activation currently occupies the service.
+- The branch now checks that its captured epoch is still current and routes only that activation through `failSession(epoch)`. A stale callback becomes a no-op; current-session failure still follows the normal cleanup path.
+- The first validation run #118 was superseded by the next lifecycle fix; the final validation for the combined runtime head is tracked by #119.
+- No APK was assembled and V1 remains untouched.
+
+### Stage 4.28 — Serialize ML Kit task submission with recognizer teardown
+
+- Reviewed the interval between reading a live ML Kit recognizer field and submitting `process(input)`. A stop could detach and close the recognizer after the field was read but before task submission, even though recognition-slot ownership was already acquired.
+- Barcode and OCR paths now check session epoch, stopping state, and active mode while holding `scannerCloseLock`, and submit `process(input)` before releasing that same lock. Teardown can therefore only detach/close the recognizer after task submission has returned; in-flight task cleanup continues through the existing deferred-client queue.
+- OCR client creation is included in the same critical section, so a stale analyzer frame cannot create a client or submit work after teardown has begun.
+- APK-free workflow #119 (run ID 46684106818, code SHA c2ecff3690d6f18203b9877929a406d1e7d2b48c) is validating the combined runtime changes. Check its final Kotlin compile/JVM test and no-APK steps before marking Stage 4.28 CI-verified.
+- This is concurrency hardening based on code review and JVM validation; CameraX/ML Kit behavior under real device stress still requires device testing. No APK was assembled and V1 remains untouched.
