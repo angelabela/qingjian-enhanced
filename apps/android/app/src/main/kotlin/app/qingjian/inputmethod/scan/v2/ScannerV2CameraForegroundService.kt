@@ -268,7 +268,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     }
                                 }
                                 .addOnFailureListener(mainExecutor) { error ->
-                                    if (epochs.isCurrent(epoch) && !stopping) {
+                                    if (epochs.isCurrent(epoch) && !stopping && recognitionMode == frameMode) {
+                                        // A failed frame breaks the consecutive-hit confirmation sequence.
+                                        barcodeResultGate.reset()
                                         android.util.Log.w(TAG, "V2 ROI barcode recognition failed", error)
                                     }
                                 }
@@ -295,7 +297,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     }
                                 }
                                 .addOnFailureListener(mainExecutor) { error ->
-                                    if (epochs.isCurrent(epoch) && !stopping) {
+                                    if (epochs.isCurrent(epoch) && !stopping && recognitionMode == frameMode) {
+                                        // Do not confirm text across an OCR frame that failed to process.
+                                        ocrResultGate.reset()
                                         android.util.Log.w(TAG, "V2 ROI OCR recognition failed", error)
                                     }
                                 }
