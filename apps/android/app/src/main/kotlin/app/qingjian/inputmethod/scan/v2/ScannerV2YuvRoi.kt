@@ -30,8 +30,8 @@ object ScannerV2YuvRoi {
 
         val left = requested.left.coerceIn(0, imageWidth) and -2
         val top = requested.top.coerceIn(0, imageHeight) and -2
-        val right = (requested.right.coerceIn(0, imageWidth) and -2)
-        val bottom = (requested.bottom.coerceIn(0, imageHeight) and -2)
+        val right = ((requested.right.coerceIn(0, imageWidth) + 1) and -2).coerceAtMost(imageWidth and -2)
+        val bottom = ((requested.bottom.coerceIn(0, imageHeight) + 1) and -2).coerceAtMost(imageHeight and -2)
         val width = right - left
         val height = bottom - top
         if (width < 2 || height < 2) return null
@@ -86,6 +86,7 @@ class ScannerV2BarcodeResultGate(
     private var lastValue: String? = null
     private var lastAt = Long.MIN_VALUE
     private var hits = 0
+    private var emitted = false
 
     @Synchronized
     fun accept(value: String?, nowMillis: Long): String? {
@@ -101,7 +102,11 @@ class ScannerV2BarcodeResultGate(
             hits = 1
         }
         lastAt = nowMillis
-        return if (hits >= requiredHits) normalized else null
+        if (hits >= requiredHits && !emitted) {
+            emitted = true
+            return normalized
+        }
+        return null
     }
 
     @Synchronized
@@ -109,5 +114,6 @@ class ScannerV2BarcodeResultGate(
         lastValue = null
         lastAt = Long.MIN_VALUE
         hits = 0
+        emitted = false
     }
 }
