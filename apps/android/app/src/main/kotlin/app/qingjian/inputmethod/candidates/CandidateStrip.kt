@@ -34,6 +34,14 @@ class CandidateStrip(
         density, 20f * scaledDensity * textScale, candidateTextColor, fontWeight, styleConfig,
         preeditBaseTextSize = 16f * scaledDensity,
     )
+    /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
+    fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config) {
+        textStyles.updateConfig(styleConfig, 20f * scaledDensity * textScale)
+        candidateText.textSize = 20f * scaledDensity * textScale
+        candidateText.typeface = fontWeight.typeface
+        candidateText.isFakeBoldText = fontWeight.weight >= 600
+    }
+
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = markColor }
     private val glossColor = markColor
     private val fill = Paint()
