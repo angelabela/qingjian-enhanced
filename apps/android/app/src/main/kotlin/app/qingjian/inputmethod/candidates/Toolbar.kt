@@ -15,6 +15,7 @@ import androidx.dynamicanimation.animation.SpringForce
 import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import android.graphics.RuntimeShader
 import android.text.TextPaint
 import android.text.TextUtils
@@ -155,6 +156,7 @@ class Toolbar(
     private var adaptiveTargetColors: IntArray? = null
     private var adaptiveStartColors: IntArray? = null
     private var adaptiveTransitionStartedAt = 0L
+    private var lastAdaptiveDiagnostic: String? = null
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassEffectPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -304,6 +306,16 @@ class Toolbar(
         val next = IntArray(tools.size + 1) { index ->
             val background = backgroundColors?.getOrElse(index) { palette.surface } ?: palette.surface
             adaptiveIconColor(background)
+        }
+        val diagnostic = buildString {
+            append("backgrounds=")
+            append(backgroundColors?.joinToString(",") { "#%08X".format(it) } ?: "theme_surface")
+            append(" iconColors=")
+            append(next.joinToString(",") { "#%08X".format(it) })
+        }
+        if (diagnostic != lastAdaptiveDiagnostic) {
+            lastAdaptiveDiagnostic = diagnostic
+            Log.i("QJ_TOOLBAR_COLOR", diagnostic)
         }
         if (adaptiveTargetColors?.contentEquals(next) == true) return
         val now = SystemClock.uptimeMillis()
@@ -513,7 +525,10 @@ class Toolbar(
         tools.forEachIndexed { i, tool ->
             val cx = logoSlot + slot * (i + 0.5f)
             val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
-            // 当前面板只由滑动胶囊标识；图标自身不再叠加泛光、描边或特殊高亮。
+            // 胶囊覆盖当前工具时，图标做轻微局部放大；模拟真实玻璃透镜对背后物体的放大形变。
+            val magnified = i == selectedIndex
+            canvas.save()
+            if (magnified) canvas.scale(1.10f, 1.10f, cx, cy)
             if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
             } else {
@@ -521,6 +536,7 @@ class Toolbar(
                 stroke.color = iconColor
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
             }
+            canvas.restore()
         }
         canvas.restore()
         val hideColor = iconColors.getOrElse(tools.size) { adaptiveIconColor(palette.surface) }
@@ -568,7 +584,7 @@ class Toolbar(
                 // Backdrop 的 lens() 用圆角矩形 SDF；这里以图标 alpha-mask 的梯度估算 glyph SDF，
                 // 保留同一 circleMap、法线折射和色散采样流程，折射边缘跟随真实图标轮廓。
                 float sd = (0.5 - mask.a) / max(gradientLength, 0.0001);
-                half4 original = backdrop.eval(coord);
+                // 胶囊玻璃内部使用以图标中心为焦点的 1.08x 背景采样，产生局部放大透镜感。\n                float2 lensCoord = halfSize + centeredCoord * 0.925;\n                half4 original = backdrop.eval(lensCoord);
                 if (-sd >= refractionHeight) {
                     half3 baseColor = mix(original.rgb, tint.rgb, 0.16);
                     return half4(baseColor * mask.a, mask.a);
@@ -577,7 +593,7 @@ class Toolbar(
 
                 float d = circleMap(clamp(1.0 - -sd / refractionHeight, 0.0, 1.0)) * refractionAmount;
                 float2 normal = normalize(-gradient + depthEffect * normalize(centeredCoord + float2(0.0001, 0.0001)));
-                float2 refractedCoord = coord + d * normal;
+                float2 refractedCoord = lensCoord + d * normal;
                 float dispersionIntensity = chromaticAberration *
                     ((centeredCoord.x * centeredCoord.y) / max(halfSize.x * halfSize.y, 0.0001));
                 float2 dispersedCoord = d * normal * dispersionIntensity;
