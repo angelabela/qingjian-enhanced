@@ -1,0 +1,254 @@
+package app.qingjian.inputmethod.scan.v2
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import app.qingjian.inputmethod.theme.Palette
+import kotlin.math.abs
+
+/**
+ * Stage 1 only: an isolated, camera-free V2 overlay prototype.
+ * It deliberately does not touch ScanOverlayService or request CAMERA permission.
+ */
+class ScannerV2OverlayService : Service() {
+    private lateinit var windowManager: WindowManager
+    private lateinit var windowContext: Context
+    private var overlay: ScannerV2OverlayView? = null
+    private lateinit var params: WindowManager.LayoutParams
+    private var expanded = false
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var startX = 0
+    private var startY = 0
+    private var dragging = false
+    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+    private val density get() = resources.displayMetrics.density
+
+    override fun onCreate() {
+        super.onCreate()
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+        createNotificationChannel()
+        try {
+            val notification = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("青简 · 新版浮窗扫码")
+                .setContentText("V2 交互预览正在运行（尚未启动相机）")
+                .setOngoing(true)
+                .build()
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else startForeground(NOTIFICATION_ID, notification)
+        } catch (error: RuntimeException) {
+            android.util.Log.e(TAG, "Unable to start V2 preview foreground service", error)
+            stopSelf()
+            return
+        }
+
+        windowContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val displayManager = getSystemService(android.hardware.display.DisplayManager::class.java)
+            val display = displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                ?: run { stopSelf(); return }
+            createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+        } else this
+        windowManager = windowContext.getSystemService(WindowManager::class.java)
+        val width = dp(if (expanded) 276 else 64)
+        val height = dp(64)
+        params = WindowManager.LayoutParams(
+            width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val metrics = resources.displayMetrics
+            x = (metrics.widthPixels - width - dp(18)).coerceAtLeast(0)
+            y = (metrics.heightPixels * 0.36f).toInt().coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
+        }
+        overlay = ScannerV2OverlayView(windowContext).also { view ->
+            view.setOnTouchListener { _, event -> handleTouch(event) }
+            try {
+                windowManager.addView(view, params)
+                view.animateEntrance()
+            } catch (error: RuntimeException) {
+                android.util.Log.e(TAG, "Unable to attach V2 overlay", error)
+                overlay = null
+                stopSelf()
+            }
+        }
+    }
+
+    private fun handleTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = event.rawX
+                downRawY = event.rawY
+                startX = params.x
+                startY = params.y
+                dragging = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragging = true
+                if (dragging) {
+                    val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
+                    val maxY = (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
+                    params.x = (startX + dx.toInt()).coerceIn(0, maxX)
+                    params.y = (startY + dy.toInt()).coerceIn(0, maxY)
+                    runCatching { windowManager.updateViewLayout(overlay, params) }
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!dragging) toggleExpanded()
+                else {
+                    val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    prefs.edit().putInt(KEY_X, params.x).putInt(KEY_Y, params.y).apply()
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun toggleExpanded() {
+        expanded = !expanded
+        val view = overlay ?: return
+        val oldRight = params.x + params.width
+        params.width = dp(if (expanded) 276 else 64)
+        params.height = dp(64)
+        if (expanded) params.x = (oldRight - params.width).coerceAtLeast(0)
+        params.x = params.x.coerceIn(0, (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0))
+        view.expanded = expanded
+        runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { android.util.Log.w(TAG, "Unable to resize V2 overlay", it) }
+        view.animateStateChange()
+    }
+
+    private fun dp(value: Int) = (value * density).toInt()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        overlay?.let { view -> runCatching { if (view.isAttachedToWindow) windowManager.removeView(view) } }
+        overlay = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "新版浮窗扫码预览", NotificationManager.IMPORTANCE_LOW))
+        }
+    }
+
+    private class ScannerV2OverlayView(context: Context) : View(context) {
+        private val palette = runCatching { Palette.of(context) }.getOrNull()
+        private val brand = palette?.brand ?: 0xFF4778D0.toInt()
+        private val surface = palette?.surface ?: 0xF0222630.toInt()
+        private val textColor = palette?.text ?: 0xFFF5F5F5.toInt()
+        private val muted = palette?.faint ?: 0xFFADB4C0.toInt()
+        private val density = resources.displayMetrics.density
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        var expanded = false
+            set(value) { field = value; invalidate() }
+
+        init {
+            contentDescription = "新版浮窗扫码入口，拖动可移动，点击展开或收起"
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            isClickable = true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val d = density
+            val cy = height / 2f
+            paint.color = 0x33000000
+            canvas.drawRoundRect(RectF(2f*d, 4f*d, width-1f*d, height-1f*d), 28f*d, 28f*d, paint)
+            paint.color = surface
+            canvas.drawRoundRect(RectF(0f, 0f, width-3f*d, height-5f*d), 27f*d, 27f*d, paint)
+            paint.color = brand
+            canvas.drawCircle(31f*d, cy-2f*d, 20f*d, paint)
+            paint.color = 0xFFFFFFFF.toInt()
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f*d
+            canvas.drawRoundRect(RectF(22f*d, cy-11f*d, 40f*d, cy+7f*d), 3f*d, 3f*d, paint)
+            canvas.drawLine(26f*d, cy-14f*d, 36f*d, cy-14f*d, paint)
+            canvas.drawLine(31f*d, cy-14f*d, 31f*d, cy-11f*d, paint)
+            paint.style = Paint.Style.FILL
+            if (expanded) {
+                paint.color = textColor
+                paint.textSize = 13f*d
+                paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                canvas.drawText("新版浮窗扫码", 61f*d, cy-2f*d, paint)
+                paint.color = muted
+                paint.textSize = 10f*d
+                paint.typeface = android.graphics.Typeface.DEFAULT
+                canvas.drawText("交互预览 · 相机尚未启动", 61f*d, cy+15f*d, paint)
+                paint.color = muted
+                canvas.drawCircle(width-20f*d, cy-2f*d, 2f*d, paint)
+                canvas.drawCircle(width-14f*d, cy-2f*d, 2f*d, paint)
+            }
+        }
+
+        fun animateEntrance() {
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                alpha = 0f
+                scaleX = 0.86f
+                scaleY = 0.86f
+                animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190L).start()
+            }
+        }
+
+        fun animateStateChange() {
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                animate().cancel()
+                scaleX = 0.97f
+                scaleY = 0.97f
+                animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+            }
+            announceForAccessibility(if (expanded) "扫码预览已展开" else "扫码预览已收起")
+        }
+    }
+
+    companion object {
+        const val ACTION_STOP = "app.qingjian.inputmethod.scan.v2.STOP"
+        private const val TAG = "QingjianScannerV2"
+        private const val CHANNEL_ID = "scanner_v2_preview"
+        private const val NOTIFICATION_ID = 2417
+        private const val PREFS = "scanner_v2_overlay"
+        private const val KEY_X = "x"
+        private const val KEY_Y = "y"
+    }
+}
