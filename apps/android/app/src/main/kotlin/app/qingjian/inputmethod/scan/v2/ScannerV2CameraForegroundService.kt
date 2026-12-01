@@ -930,6 +930,10 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         previewView = null
         previewWindowContext = null
         stopForeground(STOP_FOREGROUND_REMOVE)
+        // Cleanup is complete and the lifecycle coordinator is IDLE again.
+        // Allow a newer ACTION_START delivered to this same Service instance
+        // to create a fresh epoch instead of being ignored forever.
+        stopping = false
     }
 
     override fun onDestroy() {
