@@ -110,7 +110,10 @@ class CandidateTextStyleEngine(
     fun updateConfig(next: Config, nextBaseTextSize: Float? = null) {
         config = next
         if (nextBaseTextSize != null) baseTextSize = nextBaseTextSize.coerceAtLeast(1f)
-        paints.forEach { (role, paint) -> applyStyle(role, paint, next.style(role)) }
+        paints.forEach { (role, paint) ->
+            applyStyle(role, paint, next.style(role))
+            adaptiveTextColor?.let { paint.color = it }
+        }
     }
     private val paints = Role.entries.associateWith { role ->
         TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { applyStyle(role, this, config.style(role)) }
