@@ -26,6 +26,8 @@ import android.widget.Toast
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.HorizontalScrollView
 import android.widget.TextView
 import androidx.camera.core.CameraSelector
 import com.google.mlkit.vision.barcode.BarcodeScanner
