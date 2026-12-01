@@ -25,6 +25,7 @@ internal class ScannerV2FrameView(
     private val previewOverlay: Boolean = false,
 ) : View(context) {
     private val density = resources.displayMetrics.density
+    private val textScale = resources.displayMetrics.scaledDensity
     private val palette = runCatching { Palette.of(context) }.getOrNull()
     private val accent = palette?.brand ?: 0xFF62D6A8.toInt()
     private val label = palette?.text ?: 0xFFF5F5F5.toInt()
@@ -135,14 +136,23 @@ internal class ScannerV2FrameView(
         canvas.drawLine(frame.centerX(), frame.centerY()-9f*d, frame.centerX(), frame.centerY()+9f*d, paint)
         paint.style = Paint.Style.FILL
         paint.color = label
-        paint.textSize = 11f*d
+        val textLeft = 16f*d
+        val availableTextWidth = (width - 32f*d).coerceAtLeast(0f)
+        paint.textSize = 11f*textScale
         paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-        canvas.drawText(if (square) "方形取景框" else "智能取景区域", 16f*d, 21f*d, paint)
+        val title = android.text.TextUtils.ellipsize(
+            if (square) "方形取景框" else "智能取景区域",
+            paint, availableTextWidth, android.text.TextUtils.TruncateAt.END,
+        ).toString()
+        canvas.drawText(title, textLeft, maxOf(21f*d, 13f*textScale), paint)
         paint.color = muted
-        paint.textSize = 9f*d
+        paint.textSize = 9f*textScale
         paint.typeface = android.graphics.Typeface.DEFAULT
-        val hint = "拖动移动 · 双指缩放 · 轻触切换形状"
-        canvas.drawText(hint, 16f*d, height-8f*d, paint)
+        val hint = android.text.TextUtils.ellipsize(
+            "拖动移动 · 双指缩放 · 轻触切换形状",
+            paint, availableTextWidth, android.text.TextUtils.TruncateAt.END,
+        ).toString()
+        canvas.drawText(hint, textLeft, height - 8f*textScale, paint)
     }
 
     /** Exact scan aperture in this view's local pixel coordinates, excluding labels and decoration. */
@@ -150,9 +160,9 @@ internal class ScannerV2FrameView(
         val aperture = ScannerV2Geometry.frameAperture(
             containerWidth = width.toFloat().coerceAtLeast(1f),
             containerHeight = height.toFloat().coerceAtLeast(1f),
-            horizontalInset = 15f * density,
-            topInset = 35f * density,
-            bottomInset = 24f * density,
+            horizontalInset = maxOf(15f * density, 10f * textScale),
+            topInset = maxOf(35f * density, 13f * textScale + 8f * density),
+            bottomInset = maxOf(24f * density, 16f * textScale),
             square = square,
         )
         return RectF(aperture.left, aperture.top, aperture.right, aperture.bottom)
