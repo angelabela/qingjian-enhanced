@@ -71,7 +71,7 @@ internal class InertiaScroller(
         addUpdateListener { _, value, _ ->
             if (!isDragging) {
                 offset = value
-                onChange()
+                onChange(offset)
             }
         }
     }
@@ -84,7 +84,7 @@ internal class InertiaScroller(
     fun scrollTo(value: Float) {
         stop()
         offset = value.coerceIn(0f, maxScroll())
-        onChange()
+        onChange(offset)
     }
 
     fun onTouchEvent(event: MotionEvent) {
@@ -110,7 +110,7 @@ internal class InertiaScroller(
                 if (isDragging) {
                     val raw = rawStartOffset - (event.rawX - downRawX)
                     offset = rubberMap(raw)
-                    onChange()
+                    onChange(offset)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
