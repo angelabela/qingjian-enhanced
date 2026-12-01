@@ -48,8 +48,8 @@ class ScannerV2OverlayService : Service() {
             stopSelf()
             return
         }
-        createNotificationChannel()
         try {
+            createNotificationChannel()
             val notification = Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
                 .setContentTitle("青简 · 新版浮窗扫码")
@@ -65,51 +65,57 @@ class ScannerV2OverlayService : Service() {
             return
         }
 
-        windowContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val displayManager = getSystemService(android.hardware.display.DisplayManager::class.java)
-            val display = displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
-                ?: run { stopSelf(); return }
-            createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
-        } else this
-        windowManager = windowContext.getSystemService(WindowManager::class.java)
-        val safeBounds = currentSafeBounds()
-        val width = dp(if (expanded) 276 else 64).coerceAtMost(safeBounds.width)
-        val height = dp(64).coerceAtMost(safeBounds.height)
-        params = WindowManager.LayoutParams(
-            width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            val safe = currentSafeBounds()
-            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            x = safe.clampX(prefs.getInt(KEY_X, safe.right - width - dp(18)), width)
-            y = safe.clampY(prefs.getInt(KEY_Y, safe.top + (safe.height * 0.36f).toInt()), height)
-        }
-        frameParams = WindowManager.LayoutParams(
-            getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_FRAME_W, dp(300)),
-            getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_FRAME_H, dp(210)),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            val safe = currentSafeBounds()
-            val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-            x = safe.clampX(prefs.getInt(KEY_FRAME_X, safe.left + (safe.width - width) / 2), width)
-            y = safe.clampY(prefs.getInt(KEY_FRAME_Y, safe.top + (safe.height - height) / 2), height)
-        }
-        normalizeFrameParams(avoidEntry = false)
-        overlay = ScannerV2OverlayView(windowContext).also { view ->
-            view.setOnTouchListener { _, event -> handleTouch(event) }
-            try {
-                windowManager.addView(view, params)
-                view.animateEntrance()
-            } catch (error: RuntimeException) {
-                android.util.Log.e(TAG, "Unable to attach V2 overlay", error)
-                overlay = null
-                stopSelf()
+        try {
+            windowContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val displayManager = getSystemService(android.hardware.display.DisplayManager::class.java)
+                val display = displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                    ?: run { stopSelf(); return }
+                createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+            } else this
+            windowManager = windowContext.getSystemService(WindowManager::class.java)
+            val safeBounds = currentSafeBounds()
+            val width = dp(if (expanded) 276 else 64).coerceAtMost(safeBounds.width)
+            val height = dp(64).coerceAtMost(safeBounds.height)
+            params = WindowManager.LayoutParams(
+                width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                val safe = currentSafeBounds()
+                val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                x = safe.clampX(prefs.getInt(KEY_X, safe.right - width - dp(18)), width)
+                y = safe.clampY(prefs.getInt(KEY_Y, safe.top + (safe.height * 0.36f).toInt()), height)
             }
+            frameParams = WindowManager.LayoutParams(
+                getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_FRAME_W, dp(300)),
+                getSharedPreferences(PREFS, MODE_PRIVATE).getInt(KEY_FRAME_H, dp(210)),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                val safe = currentSafeBounds()
+                val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+                x = safe.clampX(prefs.getInt(KEY_FRAME_X, safe.left + (safe.width - width) / 2), width)
+                y = safe.clampY(prefs.getInt(KEY_FRAME_Y, safe.top + (safe.height - height) / 2), height)
+            }
+            normalizeFrameParams(avoidEntry = false)
+            overlay = ScannerV2OverlayView(windowContext).also { view ->
+                view.setOnTouchListener { _, event -> handleTouch(event) }
+                try {
+                    windowManager.addView(view, params)
+                    view.animateEntrance()
+                } catch (error: RuntimeException) {
+                    android.util.Log.e(TAG, "Unable to attach V2 overlay", error)
+                    overlay = null
+                    stopSelf()
+                }
+            }
+        } catch (error: Exception) {
+            android.util.Log.e(TAG, "Unable to initialize V2 camera-free overlay", error)
+            releaseOverlayResources()
+            stopSelf()
         }
     }
 
@@ -304,10 +310,26 @@ class ScannerV2OverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() {
-        hideFrame()
-        overlay?.let { view -> runCatching { if (view.isAttachedToWindow) windowManager.removeView(view) } }
+    private fun releaseOverlayResources() {
+        val manager = if (this::windowManager.isInitialized) windowManager else null
+        val frame = frameOverlay
+        frameOverlay = null
+        runCatching {
+            if (frame?.isAttachedToWindow == true) manager?.removeView(frame)
+        }.onFailure { android.util.Log.w(TAG, "Unable to remove V2 frame overlay", it) }
+
+        val entry = overlay
         overlay = null
+        runCatching {
+            if (entry?.isAttachedToWindow == true) manager?.removeView(entry)
+        }.onFailure { android.util.Log.w(TAG, "Unable to remove V2 entry overlay", it) }
+
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            .onFailure { android.util.Log.w(TAG, "Unable to remove V2 preview foreground notification", it) }
+    }
+
+    override fun onDestroy() {
+        releaseOverlayResources()
         super.onDestroy()
     }
 
