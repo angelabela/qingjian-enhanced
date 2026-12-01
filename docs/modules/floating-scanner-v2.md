@@ -496,6 +496,13 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - System application-overlay windows are display-scoped; these changes validate compact display bounds and rotation behavior, not confinement to an individual split-screen app pane. Real-device split-screen and large-font checks remain required.
 
 
+### Stage 4.4 — System-bar and display-cutout safe bounds
+- Added a shared display-safe-bounds resolver. On Android 11/API 30 and later it reads the active overlay WindowContext's current WindowMetrics and subtracts persistent system-bar and display-cutout insets (ignoring visibility so bounds remain stable while bars transiently hide).
+- Floating entry and scan-frame initial placement, drag, resize, persisted-position restoration, and configuration-change clamping now use the safe rectangle instead of the raw full-display width/height.
+- On API 26–29, retain the existing display-metrics fallback because WindowMetrics/typed insets are unavailable.
+- Added JVM tests for inset-safe clamping and oversized overlays.
+- This is automated geometry coverage only; OEM overlay positioning, gesture navigation, cutouts, and split-screen behavior still require target-device validation.
+
 ### Stage 4.3 — Camera preview configuration synchronization
 
 - The camera foreground service now handles display/configuration changes while its preview window is attached: it clamps the saved frame size and position to the refreshed display bounds, updates the existing overlay window, and persists the normalized geometry.
