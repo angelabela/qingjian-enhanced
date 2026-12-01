@@ -303,3 +303,48 @@ Android 官方依据：
 **为什么暂不启动 camera FGS：** Android 官方要求 CAMERA 权限在启动 camera 类型前台服务前已经授予，而且 Android 14+ 会在服务创建/提升时检查 while-in-use 状态。当前 V2 尚无 CameraX use case；单独启动一个不执行相机工作的 camera FGS 不符合实际功能边界。因此将 camera FGS 的注册、通知、start/stop 与 CameraX provider/use cases 放在同一阶段实现，确保服务启动后立即开始真实预览，并在关闭时一并释放资源。
 
 本阶段没有创建 CameraX provider、没有打开摄像头、没有采集图像、没有 OCR/条码识别，也没有生成 APK。自动化 CI 结果待本次提交触发后确认；尚未在 Android 16 真机验证系统权限弹窗与拒绝/永久拒绝路径。
+
+### Stage 3.6（CameraX 真实预览接入方案审查）— 实施前技术门禁
+
+本次完成 V1 CameraX 代码、V2 窗口结构、Manifest 权限和当前依赖审查；本次只提交接入方案，不启动相机、不创建空转 camera FGS，也不生成 APK。
+
+#### 已确认的复用条件
+
+- 当前依赖已包含 CameraX camera-camera2、camera-lifecycle、camera-view 1.4.2；不再添加重复 CameraX 依赖。
+- 当前依赖已包含 ML Kit Barcode 17.3.0、Chinese Text Recognition 16.0.1、ZXing core 3.5.3 和 ZXing-C++ Android 3.1.1；后续按识别模式按需创建客户端，不在预览启动时全部初始化。
+- Manifest 已声明 CAMERA、FOREGROUND_SERVICE、FOREGROUND_SERVICE_CAMERA；现有 V1 camera service 和 V2 camera-free specialUse overlay service 分开注册。V2 需要新增独立 camera service 声明，不修改 V1 service。
+- V1 ScanOverlayService.startCamera() 的可复用经验包括 PreviewView、ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST、UseCaseGroup + ViewPort 和 CameraX 生命周期绑定；V1 中大量 UI、前缀过滤、ZXing fallback、结果分发逻辑不复制到 V2。
+
+#### V2 真实预览必须采用的窗口结构
+
+V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览接入时不能简单把 PreviewView 叠加到现有取景框之上，否则窗口层级可能让预览遮住准星，或者取景框的半透明遮罩挡暗整个预览。
+
+下一次运行时代码提交必须将 CameraX 预览 Surface 与取景框绘制放入同一个相机窗口根容器：底层 PreviewView，顶层透明取景框交互层。相机窗口的屏幕位置/尺寸必须与已保存的 V2 frame bounds 一致；相机窗口关闭后恢复 camera-free 取景框窗口。悬浮入口仍由现有 V2 overlay service 管理，V1 窗口不参与。
+
+#### CameraX 坐标映射规则
+
+- Preview 与 ImageAnalysis 应加入同一个 UseCaseGroup，通过真实 PreviewView 布局宽高、display rotation 和 ViewPort.FILL_CENTER 构建共享视口。
+- ROI 优先使用 PreviewView.outputTransform 与 ImageProxyTransformFactory 输出的 transform，通过 CameraX CoordinateTransform 将取景框 aperture 映射到 ImageProxy 坐标；必须考虑 ImageProxy.cropRect、旋转和前摄镜像。
+- 已有 ScannerV2Geometry.mapPreviewRectToImage() 保留为纯几何 fallback/单元测试工具，不得替代真实 CameraX transform，也不得假设 PreviewView 与 ImageProxy 的宽高比例相同。
+- aperture 必须来自 ScannerV2FrameView.scanApertureRect()；绘制、自动对焦点和识别 ROI 使用同一个几何来源。
+
+#### 相机服务启动与资源关闭顺序
+
+1. 用户在可见 ScannerV2EntryActivity 明确点击「开始扫描」；重新检查 Activity resumed、CAMERA permission granted、悬浮窗权限和服务状态。
+2. 由该可见 Activity 直接启动独立 ScannerV2CameraForegroundService；禁止由后台 V2 specialUse overlay service 启动 camera FGS。
+3. camera service 在系统要求的时限内创建低重要性通知并调用 startForeground(..., FOREGROUND_SERVICE_TYPE_CAMERA)；通知必须说明相机正在使用，并提供显式停止 action。Android 13+ 未授予通知显示权限时仍须创建合法 FGS 通知，不得因此跳过 startForeground。
+4. 服务创建 CameraX provider、Preview、ImageAnalysis 和 PreviewView，并绑定单一 session epoch；CameraProvider future 完成后必须检查 epoch 和 service 是否仍处于 STARTING。
+5. analyzer 使用单线程 executor 与 STRATEGY_KEEP_ONLY_LATEST；每个 ImageProxy 在拒绝帧、无 media image、处理成功、处理失败、识别 Task 成功/失败和取消等所有路径恰好 close 一次。不得在关闭后才访问 PreviewView 或已销毁的 UI。
+6. 停止时先失效 epoch，再 clearAnalyzer、unbind 当前 use cases、关闭已创建的识别客户端、关闭 executor、移除相机窗口并 stopForeground；各步骤独立保护，不能因一步异常跳过后续释放。
+7. SecurityException、ForegroundServiceStartNotAllowedException、CameraProvider 获取/绑定失败、权限在运行中被撤销、用户从通知停止、系统销毁服务均进入同一幂等停止路径。
+
+#### 下一次代码提交的验收范围
+
+- 新增独立 camera service、相机窗口根容器/PreviewView、通知停止 action 和必要 Manifest service declaration。
+- EntryActivity 只在用户点击开始扫描时启动 camera service；权限申请按钮与 camera-free 预览保持现状。
+- 预览成功后才进入 reducer 的 PREVIEWING；启动失败显示稳定错误码并完整释放资源。
+- 增加可测试的启动/停止策略与 ROI transform adapter 测试；APK-free CI 必须通过。
+- 不在本次阶段混入 OCR/条码业务识别、翻译、历史记录或自动打开链接；先确认预览稳定、坐标一致、停止可靠，再分别接入识别。
+- V1 ScanOverlayService、BarcodeScannerActivity、V1 偏好和旧入口保持不变。
+
+本次审查未修改任何 V1 文件或 Manifest/运行时代码；没有请求相机、没有创建 camera FGS、没有打开摄像头、没有采集图像、没有执行 OCR/条码识别，也没有生成 APK。
