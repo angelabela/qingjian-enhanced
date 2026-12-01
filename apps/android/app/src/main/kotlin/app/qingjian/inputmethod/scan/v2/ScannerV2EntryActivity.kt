@@ -38,7 +38,7 @@ class ScannerV2EntryActivity : Activity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "当前预览包含可移动悬浮入口、智能取景框、双指缩放和形状切换。不会启动相机，不会读取屏幕内容，也不会修改旧版扫码设置。"
+            text = "V2 悬浮入口与取景框可独立使用。获得相机权限后，点击“开始真实预览”才会启动独立 CameraX 服务；当前只显示实时画面，不进行 OCR 或条码识别，也不修改旧版扫码设置。"
             textSize = 14f
             setTextColor(colors.secondary)
             setPadding(0, dp(12), 0, dp(24))
@@ -53,6 +53,11 @@ class ScannerV2EntryActivity : Activity() {
         updateCameraPermissionStatus()
 
         root.addView(action("启动 V2 悬浮预览", colors.brand, colors.onBrand) { startPreview() })
+        root.addView(action("开始真实相机预览", colors.brand, colors.onBrand) { startCameraPreview() })
+        root.addView(action("停止真实相机预览", colors.surface, colors.text) {
+            stopService(Intent(this, ScannerV2CameraForegroundService::class.java).setAction(ScannerV2CameraForegroundService.ACTION_STOP))
+            Toast.makeText(this, "已请求停止 V2 相机预览", Toast.LENGTH_SHORT).show()
+        })
         root.addView(action("关闭 V2 悬浮预览", colors.surface, colors.text) {
             stopService(Intent(this, ScannerV2OverlayService::class.java).setAction(ScannerV2OverlayService.ACTION_STOP))
             Toast.makeText(this, "已请求关闭 V2 预览", Toast.LENGTH_SHORT).show()
@@ -142,6 +147,47 @@ class ScannerV2EntryActivity : Activity() {
             if (granted) "相机权限已授权；暂未启动相机" else "未获得相机权限，V2 预览仍可使用",
             Toast.LENGTH_LONG,
         ).show()
+    }
+
+
+    private fun startCameraPreview() {
+        val decision = ScannerV2CameraLaunchPolicy.evaluate(
+            ScannerV2CameraLaunchConditions(
+                activityVisible = activityResumed && !isFinishing,
+                cameraPermissionGranted = hasCameraPermission(),
+            )
+        )
+        when (decision) {
+            is ScannerV2CameraLaunchDecision.Blocked -> {
+                when (decision.reason) {
+                    ScannerV2CameraLaunchBlock.ACTIVITY_NOT_VISIBLE ->
+                        Toast.makeText(this, "请回到青简扫码页面后再启动相机", Toast.LENGTH_SHORT).show()
+                    ScannerV2CameraLaunchBlock.CAMERA_PERMISSION_MISSING ->
+                        requestCameraPermissionFromVisibleActivity()
+                }
+                return
+            }
+            ScannerV2CameraLaunchDecision.Allowed -> Unit
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_OVERLAY)
+            Toast.makeText(this, "请允许悬浮窗权限，然后再次点击开始真实相机预览", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val intent = Intent(this, ScannerV2CameraForegroundService::class.java)
+                .setAction(ScannerV2CameraForegroundService.ACTION_START)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+            Toast.makeText(this, "正在启动 V2 CameraX 实时预览", Toast.LENGTH_SHORT).show()
+        } catch (error: SecurityException) {
+            android.util.Log.e("QingjianScannerV2", "Camera foreground service start denied", error)
+            Toast.makeText(this, "系统未允许启动相机服务，请确认权限后重试", Toast.LENGTH_LONG).show()
+        } catch (error: IllegalStateException) {
+            android.util.Log.e("QingjianScannerV2", "Camera foreground service start not allowed", error)
+            Toast.makeText(this, "当前系统状态不允许启动相机，请保持青简页面在前台后重试", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun startPreview() {
