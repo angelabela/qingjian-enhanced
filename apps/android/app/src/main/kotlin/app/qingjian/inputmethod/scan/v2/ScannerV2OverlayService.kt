@@ -225,6 +225,8 @@ class ScannerV2OverlayService : Service() {
     private fun normalizeFrameParams(avoidEntry: Boolean) {
         if (!this::windowContext.isInitialized || !this::frameParams.isInitialized) return
         val metrics = windowContext.resources.displayMetrics
+        frameParams.width = frameParams.width.coerceAtLeast(1)
+        frameParams.height = frameParams.height.coerceAtLeast(1)
         val bounds = ScannerV2FloatRect(0f, 0f, metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
         val requested = ScannerV2FloatRect(
             frameParams.x.toFloat(), frameParams.y.toFloat(),
@@ -257,6 +259,11 @@ class ScannerV2OverlayService : Service() {
         params.y = params.y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
         overlay?.let { view -> if (view.isAttachedToWindow) runCatching { windowManager.updateViewLayout(view, params) } }
         normalizeFrameParams(avoidEntry = expanded)
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putInt(KEY_X, params.x).putInt(KEY_Y, params.y)
+            .putInt(KEY_FRAME_X, frameParams.x).putInt(KEY_FRAME_Y, frameParams.y)
+            .putInt(KEY_FRAME_W, frameParams.width).putInt(KEY_FRAME_H, frameParams.height)
+            .apply()
     }
 
     private fun dp(value: Int) = (value * density).toInt()
