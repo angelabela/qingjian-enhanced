@@ -32,6 +32,7 @@ import android.widget.ScrollView
 import android.widget.HorizontalScrollView
 import android.widget.TextView
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -48,6 +49,7 @@ import androidx.camera.view.PreviewView
 import androidx.camera.view.TransformExperimental
 import androidx.camera.view.transform.OutputTransform
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.LiveData
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -65,6 +67,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
     private var frameView: ScannerV2FrameView? = null
     private var resultCard: LinearLayout? = null
     private var previewTransformLayoutListener: View.OnLayoutChangeListener? = null
+    // LiveData observers belong to a camera activation, not to the lifetime of this Service.
+    private var previewStreamState: LiveData<PreviewView.StreamState>? = null
+    private var cameraState: LiveData<CameraState>? = null
     private var provider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
     private var analyzerExecutor: ExecutorService? = null
@@ -361,8 +366,9 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                         it.setSurfaceProvider(previewView?.surfaceProvider)
                     }
                     val view = previewView ?: error("PreviewView is unavailable")
-                    view.previewStreamState.observe(this@ScannerV2CameraForegroundService) { state ->
-                        publishPreviewGeometry()
+                    previewStreamState = view.previewStreamState
+                    previewStreamState?.observe(this@ScannerV2CameraForegroundService) {
+                        if (epochs.isCurrent(epoch) && !stopping) publishPreviewGeometry()
                     }
                     val layoutListener = object : View.OnLayoutChangeListener {
                         override fun onLayoutChange(
@@ -388,7 +394,8 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                                     this@ScannerV2CameraForegroundService,
                                     CameraSelector.DEFAULT_BACK_CAMERA, group,
                                 )
-                                boundCamera.cameraInfo.cameraState.observe(this@ScannerV2CameraForegroundService) { state ->
+                                cameraState = boundCamera.cameraInfo.cameraState
+                                cameraState?.observe(this@ScannerV2CameraForegroundService) { state ->
                                     if (state.error != null && epochs.isCurrent(epoch) && !stopping) {
                                         android.util.Log.e(TAG, "V2 camera entered error state: " + state.error)
                                         failSession(epoch)
@@ -908,6 +915,12 @@ class ScannerV2CameraForegroundService : LifecycleService() {
         if (stopping) return
         stopping = true
         stopAccessMonitor()
+        // A Service can host several scan activations; detach each activation's
+        // LiveData observers before dropping its PreviewView / Camera references.
+        previewStreamState?.removeObservers(this)
+        previewStreamState = null
+        cameraState?.removeObservers(this)
+        cameraState = null
         showingResult = false
         previewGeometry = null
         latestRoi = null
