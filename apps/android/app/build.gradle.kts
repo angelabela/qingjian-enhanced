@@ -282,6 +282,7 @@ tasks.named("preBuild") {
 
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // 本地 AI：LiteRT-LM 0.19.0 支持 Qwen3-0.6B INT4 的 Android GPU/CPU 推理。
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.0")
     // 260：持续相机预览与本机条码识别（不上传扫描内容）
