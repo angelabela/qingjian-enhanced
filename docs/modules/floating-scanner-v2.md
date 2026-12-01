@@ -466,3 +466,13 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - OCR 稳定门新增测试：两次相同文本之间显式 reset 后，必须重新获得两次成功输入才输出。
 - 失败日志只保留异常诊断信息，不记录识别文本或 payload。
 - 仅修改 V2 相机服务、OCR gate 测试和本设计记录；V1 未修改，不生成 APK。
+
+
+### Stage 3.9E 验证与 Stage 3.9F：失效 ROI 后拦截迟到识别结果（代码已提交，待 CI）
+
+- `scanner-v2-compile-tests #50` 已通过 Kotlin 编译、JVM 单元测试和 no-APK 断言；覆盖 Stage 3.9E 的识别失败重置逻辑。该结果不是 Android 真机验收。
+- 进一步检查 analyzer 与 ML Kit 主线程回调的并发后，发现 ROI transform 暂时无效时虽然会 reset 两套稳定结果门，但同一 session 中先前提交的异步 Task 仍可能稍后成功，并把已清空的确认门重新填入旧结果。
+- 新增纯 Kotlin `ScannerV2ResultGateEpoch`：每个异步识别任务捕获当前 generation；ROI、模式、session 或失败路径重置门时递增 generation。旧 Task 的成功回调只有 generation 仍匹配时才能写入结果门；旧 Task 的失败回调也不能清理更新一代的状态。
+- generation 检查与 gate 的 accept/reset 操作在同一同步边界内执行，避免 analyzer 线程重置与 ML Kit 主线程回调并发读写。
+- 新增 JVM 测试覆盖：失效后旧识别结果不再执行、当前 generation 可正常处理、旧失败回调不能重置新一代 gate。
+- 本阶段仅处理 V2 异步结果确认状态；不改变 V1，不生成 APK。CI 通过也不代表真实相机 ROI、ML Kit 识别质量或 Android 16 真机行为已验收。
