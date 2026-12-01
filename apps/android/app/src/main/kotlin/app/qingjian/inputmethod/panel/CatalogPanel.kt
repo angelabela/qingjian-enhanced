@@ -40,18 +40,17 @@ class CatalogPanel(
     /** 分类竖排在左边一列（左手布局的符号面板）。 */
     private val leftColumn = symbols && leftThumb
 
-    override val hasHeader get() = !symbols
+    private val emojiWorkspace = kind == PanelKind.EMOJI
+
+    override val hasHeader get() = !symbols && !emojiWorkspace
 
     private val groupName = if (symbols) Catalog.SYMBOLS else Catalog.EMOJI
-    private val emojiSections = Catalog.group(Catalog.EMOJI).filter { it.name != Catalog.KAOMOJI }
 
     // 「常用」按用户用过的排，每次打开面板取一次；开着时不重排，格子不会在手指底下挪
     private val all: List<CatalogSection> = Catalog.group(groupName).map { section ->
         if (section.name != Catalog.COMMON) return@map section
         CatalogSection(section.group, section.name, Catalog.common(context, groupName) ?: section.items)
     }
-    private val emoji = all.filter { it.name != Catalog.KAOMOJI }
-    private val kaomoji = all.filter { it.name == Catalog.KAOMOJI }
 
     private val grid = RectF()
     private val bottom = RectF()
@@ -78,8 +77,8 @@ class CatalogPanel(
     private val gridScroll = scrollable(false) { x, y -> grid.contains(x, y) }
 
     private val top = Tabs(ink, scrollable(true) { _, _ -> false }, Tabs.Style.UNDERLINE).apply {
-        labels = if (symbols) emptyList() else listOf("Emoji", "颜文字")
-        selected = emojiTop
+        labels = emptyList()
+        selected = 0
     }
 
     private val emojiAnimationsDelegate = lazy { NotoEmojiAnimations(context, this) }
@@ -91,13 +90,11 @@ class CatalogPanel(
         Tabs(ink, scrollable(true) { x, y -> bottomTabsContain(x, y) }, Tabs.Style.PILL)
     }.apply {
         labels = sections().map { it.name }
-        selected = (if (symbols) {
-            if (top.selected == 1) symbolEmojiSection else symbolSection
-        } else emojiSection).coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+        selected = (if (symbols) symbolSection else emojiSection).coerceIn(0, (labels.size - 1).coerceAtLeast(0))
     }
 
-    /** 当前大类下的分类：符号就是全部；表情看顶上选的是 Emoji 还是颜文字。 */
-    private fun sections() = if (symbols) all else if (top.selected == 1) kaomoji else emoji
+    /** Emoji 与颜文字共用同一分类栏；颜文字作为独立分类并入 Emoji 面板。 */
+    private fun sections() = all
 
     private val section get() = sections().getOrNull(categories.selected)
 
@@ -114,13 +111,12 @@ class CatalogPanel(
             back.set(0f, h - bottomHeight, sideWidth, h.toFloat())
             side.set(w - sideWidth, 0f, w.toFloat(), h - bottomHeight)
             grid.set(sideWidth, 0f, side.left, h - bottomHeight)
-            top.setBounds(sideWidth, 0f, side.left, headerHeight)
             categories.setBounds(categoryColumn.left, categoryColumn.top, categoryColumn.right, categoryColumn.bottom)
         } else if (symbols) {
             side.set(w - w / SIDE_FRACTION, 0f, w.toFloat(), h - bottomHeight)
             grid.set(0f, 0f, side.left, h - bottomHeight)
         } else {
-            grid.set(0f, headerHeight, w.toFloat(), h - bottomHeight)
+            grid.set(0f, 0f, w.toFloat(), h - bottomHeight)
         }
         gridScroll.reset()
     }
@@ -128,7 +124,6 @@ class CatalogPanel(
     /** 一行几格：emoji 八格；符号一字一格六格（网格窄了四格），宽的（颜文字、单位）四格或两格，总是偶数。 */
     private fun columns(): Int {
         val section = section ?: return 1
-        if (!symbols && top.selected == 0) return 8
         if (!symbols) return if (section.name == Catalog.KAOMOJI) 3 else 8
         val widest = section.items.maxOfOrNull { item -> item.sumOf { if (it.code < 0x80) 6 else 10 } } ?: 10
         return when {
@@ -139,7 +134,6 @@ class CatalogPanel(
     }
 
     private fun rowHeight(columns: Int) = when {
-        symbols && top.selected == 0 -> grid.height() / 4
         columns == 8 -> grid.width() / 8
         else -> ink.dp(52f)
     }
@@ -236,7 +230,6 @@ class CatalogPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (!symbols) drawHeader(canvas, top)
         drawGrid(canvas)
         if (symbols) drawSide(canvas)
         drawBottom(canvas)
@@ -330,8 +323,6 @@ class CatalogPanel(
 
     override fun onTap(x: Float, y: Float) {
         when {
-            !symbols && y < headerHeight -> top.indexAt(x)?.let { chooseTop(it) }
-
             y > bottom.top && x > bottom.right - ink.dp(BOTTOM_KEY_DP) ->
                 if (symbols) actions.closePanel() else actions.deleteBackward()
 
@@ -354,19 +345,6 @@ class CatalogPanel(
 
             grid.contains(x, y) -> tapGrid(x, y)
         }
-    }
-
-    private fun chooseTop(index: Int) {
-        if (index == top.selected) return
-        top.selected = index
-        if (!symbols) {
-            emojiTop = index
-            emojiSection = 0
-        }
-        categories.labels = sections().map { it.name }
-        categories.selected = 0
-        gridScroll.reset()
-        invalidate()
     }
 
     /** 落在网格哪一格：条目与它的格子（视图坐标）。 */
@@ -418,7 +396,7 @@ class CatalogPanel(
         holdRawX = rawX
         tracking = false
         choices = listOf(item) + if (symbols) emptyList() else Catalog.skinTones(item)
-        if (!symbols && emojiTop == 0) {
+        if (!symbols && section?.name != Catalog.KAOMOJI) {
             animatedHoldItem = item
             emojiAnimations.resumeForLongPress(item)
             postInvalidateOnAnimation()
@@ -524,9 +502,7 @@ class CatalogPanel(
 
         // 面板每次打开都新建，停在哪一类、锁没锁记在这里
         var symbolSection = 0
-        var symbolEmojiSection = 0
         var symbolEmojiPage = 0
-        var emojiTop = 0
         var emojiSection = 0
         var locked = false
     }
