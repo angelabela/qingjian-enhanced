@@ -72,7 +72,6 @@ class ScannerV2OverlayService : Service() {
             createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         } else this
         windowManager = windowContext.getSystemService(WindowManager::class.java)
-        val displayMetrics = currentDisplayMetrics()
         val safeBounds = currentSafeBounds()
         val width = dp(if (expanded) 276 else 64).coerceAtMost(safeBounds.width)
         val height = dp(64).coerceAtMost(safeBounds.height)
