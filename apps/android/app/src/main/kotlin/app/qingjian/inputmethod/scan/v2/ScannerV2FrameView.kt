@@ -19,6 +19,9 @@ internal class ScannerV2FrameView(
     context: Context,
     private val onMove: (Int, Int) -> Unit,
     private val onResize: (Float) -> Unit,
+    initialSquare: Boolean = false,
+    private val onShapeChanged: (Boolean) -> Unit = {},
+    private val onInteractionFinished: () -> Unit = {},
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val palette = runCatching { Palette.of(context) }.getOrNull()
@@ -35,7 +38,7 @@ internal class ScannerV2FrameView(
     private var moved = false
     private var pinching = false
     private var ignoreRemainder = false
-    private var square = false
+    private var square = initialSquare
 
     init {
         contentDescription = "扫描取景框。单指拖动移动，双指捏合调整大小，轻触切换方形或横向取景框"
@@ -145,17 +148,20 @@ internal class ScannerV2FrameView(
             MotionEvent.ACTION_UP -> {
                 if (!moved) {
                     square = !square
+                    onShapeChanged(square)
                     announceForAccessibility(if (square) "已切换为方形取景框" else "已切换为横向取景框")
                     invalidate()
                 }
                 pinching = false
                 ignoreRemainder = false
+                if (moved) onInteractionFinished()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 pinching = false
                 ignoreRemainder = false
                 moved = true
+                onInteractionFinished()
                 return true
             }
         }
