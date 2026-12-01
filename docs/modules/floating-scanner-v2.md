@@ -812,3 +812,12 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - Follow-up review of result-card presentation found that FrameLayout.addView(card) could theoretically throw during concurrent WindowManager teardown after the child had been partially attached. The presentation wrapper would reset the stable-result gate, but an attached child without a service reference could remain in the parent until the entire preview window was removed.
 - Wrapped the card attachment with rollback: if addView throws, check whether the card acquired the expected parent and attempt removeView before rethrowing. Rollback failure is isolated and logged without including decoded content; the existing presentation failure path resets the gate so a later frame can retry.
 - Runtime commit: 51de6d2ef26b150b8ed545f2b67a4a398908f458. APK-free CI validation pending. No APK assembled; V1 unchanged.
+
+
+### Stage 4.42 — Cancel pending result announcements during teardown
+
+- Reviewed the CameraX service stop path and the result-card accessibility announcement posted after attachment. The callback already checked card identity and attachment state, but removing the card did not explicitly cancel a queued `View.post()` callback; a detached card could therefore retain a pending announcement runnable until its queue was processed.
+- Added an owned `resultAnnouncement` reference. `clearResultCard()` now detaches that reference first, explicitly removes the pending callback from the card, and then attempts hierarchy removal with independent failure isolation. The callback clears its own reference after execution and still checks both current-card identity and attachment before announcing.
+- Camera session teardown now calls `clearResultCard(resetGates = false)` while the preview root is still available, before invalidating/removing the root window. This releases the child and cancels the announcement at the earliest controlled teardown point; later cleanup remains best-effort.
+- Runtime commit: 227407fc1d9f9c2ccadfed0de9a12f30b9af2221. The dedicated APK-free compile/JVM-test workflow should validate this runtime change. No APK was assembled; V1 remains untouched.
+- Android TalkBack behavior, WindowManager teardown timing, and callback cancellation under OEM-specific view queues still require physical-device validation.
