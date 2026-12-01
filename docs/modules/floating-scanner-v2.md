@@ -830,3 +830,12 @@ V2 当前取景框是独立 WindowManager 窗口中的自绘 View。真实预览
 - The frame callback previously caught only RuntimeException. Broadened this boundary to Exception so an unexpected checked/platform exception during frame processing is logged and contained rather than escaping the single-thread analyzer executor. Recognition-slot release remains guarded by the per-frame ownership flag, and ImageProxy.close() still runs in finally.
 - Runtime commit: 56af9c20d2ce9389a2cb43b3222acbc468cb9686. APK-free Kotlin/JVM CI validation pending. No APK was assembled; V1 remains untouched.
 - CameraX ImageProxy close behavior and ML Kit task/listener exception behavior still need device-level validation; this change does not claim physical-device testing.
+
+
+### Stage 4.44 — Guard deferred PreviewView geometry publication
+
+- Reviewed the CameraProvider future listener and PreviewView bind/transform layout callbacks against stop/restart. The bind listener is explicitly detached during teardown, provider callbacks check their captured session epoch, and the main-thread callback path is serialized with service stop.
+- Found one deferred transform-layout runnable that checked the session before posting but did not re-check when the runnable later executed. A queued callback from an old PreviewView could therefore publish geometry after its activation had stopped (and, in a narrow stop/restart window, read fields belonging to a replacement view).
+- The posted runnable now re-checks the captured session epoch, stopping state, and PreviewView identity immediately before publishing. This prevents stale layout work from mutating the active preview geometry snapshot.
+- Runtime commit: c37dd844d0db2013e1ae5459590eceb78e9e9932. APK-free Kotlin/JVM CI validation pending. No APK was assembled; V1 remains untouched.
+- Actual CameraX transform behavior during rapid rotate/resize/stop/restart still requires Android device validation.
