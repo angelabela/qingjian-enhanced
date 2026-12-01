@@ -914,7 +914,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             }
         }
         actions.addView(continueButton, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42),
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply { marginStart = dp(6) })
         card.addView(title)
         card.addView(bodyScroll, LinearLayout.LayoutParams(
