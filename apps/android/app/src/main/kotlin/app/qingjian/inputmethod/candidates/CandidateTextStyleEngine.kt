@@ -20,7 +20,7 @@ class CandidateTextStyleEngine(
     private val density: Float,
     private var baseTextSize: Float,
     private val defaultColor: Int,
-    private val defaultWeight: Settings.FontWeight,
+    private var defaultWeight: Settings.FontWeight,
     var config: Config = Config.defaults(defaultColor, defaultWeight)
         private set,
     /** 拼音字号独立于候选字号；候选字号滑块和输入长度变化都不能改变它。 */
@@ -107,9 +107,10 @@ class CandidateTextStyleEngine(
     }
 
     /** Replace all role paints in place so an open panel and candidate strip keep identity/focus. */
-    fun updateConfig(next: Config, nextBaseTextSize: Float? = null) {
+    fun updateConfig(next: Config, nextBaseTextSize: Float? = null, nextDefaultWeight: Settings.FontWeight? = null) {
         config = next
         if (nextBaseTextSize != null) baseTextSize = nextBaseTextSize.coerceAtLeast(1f)
+        if (nextDefaultWeight != null) defaultWeight = nextDefaultWeight
         paints.forEach { (role, paint) ->
             applyStyle(role, paint, next.style(role))
             adaptiveTextColor?.let { paint.color = it }
