@@ -206,6 +206,7 @@ class FunctionPanel(
         selectedFontWeight = Settings.FontWeight.of(prefs.getString(Settings.KEY_FONT_WEIGHT, null))
         selectedTextPreset = Settings.TextEffectPreset.of(prefs.getString(
             if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, null))
+        if (restoreTextEffectPage) textEffectPage = true
         invalidate()
     }
 
@@ -1286,6 +1287,14 @@ class FunctionPanel(
         return super.onTouchEvent(event)
     }
 
+    /** Apply style changes without losing the open text-effects subpage if the host recreates a panel. */
+    private fun preserveTextEffectPage() {
+        if (textEffectPage) {
+            restoreTextEffectPage = true
+            textEffectPage = true
+        }
+    }
+
     private fun updateTextSlider(x: Float, slider: Int) {
         val (left, right) = when (slider) {
             1 -> (card.left + ink.dp(18f)) to (card.centerX() - ink.dp(8f))
@@ -1308,6 +1317,7 @@ class FunctionPanel(
                 android.graphics.Color.HSVToColor(floatArrayOf(fraction * 360f, 0.86f, 1f)),
             ).apply()
         }
+        preserveTextEffectPage()
         actions.refreshTextEffects()
         invalidate()
     }
@@ -1381,6 +1391,7 @@ class FunctionPanel(
                 if (restoreThemeRect.contains(x, contentY)) {
                     // 写入 0 表示不保存自定义色，绘制与输入时自动跟随当前主题色。
                     setTextInt(textColorKey(), 0)
+                    preserveTextEffectPage()
                     actions.refreshTextEffects()
                     if (selectedTextTarget == 0) Settings.preferences(context).edit()
                         .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
@@ -1393,6 +1404,7 @@ class FunctionPanel(
                     val index = ((x - (card.left + ink.dp(14f))) / swatchStep.coerceAtLeast(1f)).toInt()
                     if (index in TEXT_PRESET_COLORS.indices) {
                         setTextInt(textColorKey(), TEXT_PRESET_COLORS[index])
+                        preserveTextEffectPage()
                         actions.refreshTextEffects()
                         invalidate()
                     }
@@ -1426,6 +1438,7 @@ class FunctionPanel(
                             }
                         }
                     }
+                    preserveTextEffectPage()
                     actions.refreshTextEffects()
                     invalidate()
                     return
@@ -1442,7 +1455,7 @@ class FunctionPanel(
                     selectedTextPreset = preset
                     setTextChoice(if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, preset.name)
                     // 候选栏与键盘样式引擎原位接收新预设，不重建输入视图。
-                    restoreTextEffectPage = true
+                    preserveTextEffectPage()
                     actions.refreshTextEffects()
                     invalidate()
                     return
@@ -1459,7 +1472,7 @@ class FunctionPanel(
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, index).apply()
                         restoreTextEffectPage = true
-                        textEffectPage = true
+                        preserveTextEffectPage()
                         actions.refreshTextEffects()
                         invalidate()
                     }
@@ -1470,6 +1483,7 @@ class FunctionPanel(
                 if (selectionRestoreRect.contains(x, contentY)) {
                     Settings.preferences(context).edit()
                         .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
+                    preserveTextEffectPage()
                     actions.refreshTextEffects()
                     // 恢复主题色只更新本页预览，不重建输入视图，焦点留在文字效果页。
                     restoreTextEffectPage = true
@@ -1498,7 +1512,7 @@ class FunctionPanel(
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
                         restoreTextEffectPage = true
-                        textEffectPage = true
+                        preserveTextEffectPage()
                         actions.refreshTextEffects()
                         invalidate()
                     }
