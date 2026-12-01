@@ -221,7 +221,9 @@ pub fn assemble(data_dir: &Path, user_dir: &Path) -> Result<Engine, AndroidError
     // 归一化后融合，避免两个模型原始 logit 尺度不同导致某一方完全压制另一方。
     // 同一个知意实例还保留 compose 出字能力；含章 P2C 仍负责整句生成。
     let zhiyi_dir = user_dir.join("models/zhiyi");
-    if zhiyi_dir.is_dir() {
+    // 用户可单独停用知意 Transformer；保留模型文件，卸载当前 Engine 后即释放其权重映射。
+    let zhiyi_disabled = zhiyi_dir.with_file_name("zhiyi-transformer.disabled").is_file();
+    if zhiyi_dir.is_dir() && !zhiyi_disabled {
         let started = Instant::now();
         match ChoiceScorer::load(&zhiyi_dir).and_then(|scorer| {
             let typed = scorer.letter_units("ni");

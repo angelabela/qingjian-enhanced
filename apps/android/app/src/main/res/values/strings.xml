@@ -470,4 +470,13 @@
     <string name="local_ai_test_failed">模型测试失败：%1$s</string>
     <string name="zhiyi_monitor_title">知意模型运行监控</string>
     <string name="zhiyi_monitor_summary">查看模型加载、推理耗时、成功与失败记录</string>
+    <string name="zhiyi_transformer_title">知意 Transformer 模型</string>
+    <string name="zhiyi_transformer_status">模型状态</string>
+    <string name="zhiyi_transformer_enable">启用知意 Transformer</string>
+    <string name="zhiyi_transformer_enable_note">参与候选语义评分与按音节出字；关闭后回退原有候选模型与排序</string>
+    <string name="zhiyi_transformer_not_imported">模型文件未完整导入（需要 model.safetensors、config.json、tokenizer.json、unified_vocab.json）</string>
+    <string name="zhiyi_transformer_loaded">已启用；重新装配输入引擎后生效</string>
+    <string name="zhiyi_transformer_disabled">已关闭；模型权重不会加载</string>
+    <string name="zhiyi_transformer_toggle_on">知意 Transformer 已启用，正在重新加载输入引擎</string>
+    <string name="zhiyi_transformer_toggle_off">知意 Transformer 已关闭，正在释放模型并回退原有候选模型</string>
 </resources>
