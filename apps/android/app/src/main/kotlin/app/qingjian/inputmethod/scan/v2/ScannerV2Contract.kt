@@ -159,9 +159,9 @@ object ScannerV2Reducer {
                 } else state
 
             is ScannerV2Event.SetShape ->
-                if (state.phase != ScannerV2Phase.IDLE &&
-                    state.phase != ScannerV2Phase.STOPPING
-                ) state.copy(shape = event.shape) else state
+                if (state.phase != ScannerV2Phase.STOPPING) {
+                    state.copy(shape = event.shape)
+                } else state
 
             is ScannerV2Event.SetTorch ->
                 if (state.phase == ScannerV2Phase.PREVIEWING ||
