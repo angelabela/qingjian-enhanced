@@ -63,7 +63,9 @@ internal class ScannerV2FrameView(
         info.addAction(accessibilityEnlarge)
         info.addAction(accessibilityShrink)
         info.addAction(accessibilityToggleShape)
-        info.stateDescription = if (square) "方形取景框" else "横向取景框"
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            info.stateDescription = if (square) "方形取景框" else "横向取景框"
+        }
     }
 
     override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
