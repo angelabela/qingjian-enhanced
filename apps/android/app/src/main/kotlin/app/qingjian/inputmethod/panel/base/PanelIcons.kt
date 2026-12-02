@@ -7,7 +7,7 @@ import android.graphics.RectF
 
 /** 工具栏、面板与 App 页面的线条图标，画在 24×24 的格子里再按尺寸缩放；与 [app.qingjian.inputmethod.keyboard.paint.KeyIcons] 同一种画法。 */
 object PanelIcons {
-    enum class Icon { BACK, CHEVRON, EXPAND, COLLAPSE, HIDE, EMOJI, KEYBOARD, SYMBOLS, RESIZE, MIC, CLIPBOARD, TRANSLATE, CLEAR, PLUS, TRASH, PEN, TOP, SPLIT, COPY, SETTINGS, GLOBE, LOCK, UNLOCK, CHECK, INFO, HOME, BOOK, USER, CHART, CLOUD, PALETTE, PHRASES, TUNE, MINUS, TRADITIONAL, LEFT_HAND, GAMEPAD, CAMERA, OBJECTS, PHONE, QR_SCAN, SCAN_RECTANGLE, SCAN_WIDE, SCAN_SQUARE, FLASHLIGHT, FLASHLIGHT_ON, DRAG, WAVEFORM, CLOSE, BACKSPACE, ENTER, NEXT_CELL, SEARCH }
+    enum class Icon { BACK, CHEVRON, EXPAND, COLLAPSE, HIDE, EMOJI, KEYBOARD, SYMBOLS, RESIZE, MIC, CLIPBOARD, TRANSLATE, CLEAR, PLUS, TRASH, PEN, TOP, SPLIT, COPY, SETTINGS, GLOBE, LOCK, UNLOCK, CHECK, INFO, HOME, BOOK, USER, CHART, CLOUD, PALETTE, PHRASES, TUNE, MINUS, TRADITIONAL, LEFT_HAND, GAMEPAD, CAMERA, OBJECTS, PHONE, AI_CHAT, QR_SCAN, SCAN_RECTANGLE, SCAN_WIDE, SCAN_SQUARE, FLASHLIGHT, FLASHLIGHT_ON, DRAG, WAVEFORM, CLOSE, BACKSPACE, ENTER, NEXT_CELL, SEARCH }
 
     private val path = Path()
     private val oval = RectF()
@@ -45,6 +45,7 @@ object PanelIcons {
             Icon.USER -> user()
             Icon.CHART -> chart()
             Icon.CLOUD -> cloud()
+            Icon.AI_CHAT -> aiChat()
             Icon.PALETTE -> palette()
             Icon.PHRASES -> phrases()
             Icon.TUNE -> tune()
@@ -266,6 +267,19 @@ object PanelIcons {
         path.arcTo(oval, 190f, 150f)
         oval.set(13f, 10f, 21f, 18f)
         path.arcTo(oval, 270f, 180f)
+    }
+
+    /** AI 对话：双层对话气泡，与常用语的单气泡文字图标明确区分。 */
+    private fun aiChat() {
+        oval.set(2.8f, 4f, 17.5f, 16.5f)
+        path.addRoundRect(oval, 3.2f, 3.2f, Path.Direction.CW)
+        polyline(6.5f, 16f, 5f, 19.5f, 9f, 16f)
+        oval.set(8.5f, 8f, 21.2f, 19.5f)
+        path.addRoundRect(oval, 3f, 3f, Path.Direction.CW)
+        polyline(15f, 19f, 18f, 21f, 18f, 19f)
+        circle(12f, 13.8f, 0.8f)
+        circle(15f, 13.8f, 0.8f)
+        circle(18f, 13.8f, 0.8f)
     }
 
     private fun user() {

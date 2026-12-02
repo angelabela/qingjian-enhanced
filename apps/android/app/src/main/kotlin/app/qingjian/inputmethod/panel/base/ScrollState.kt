@@ -16,6 +16,7 @@ class ScrollState(
     context: Context,
     friction: Float = 0.015f,
     private val elastic: Boolean = false,
+    private val toolbarMotion: Boolean = false,
     private val onUpdate: () -> Unit = {},
 ) {
     private val holder = FloatValueHolder()
@@ -53,7 +54,7 @@ class ScrollState(
 
     private val springAnimation = SpringAnimation(holder).apply {
         spring = SpringForce(0f).apply {
-            stiffness = SpringForce.STIFFNESS_MEDIUM
+            stiffness = if (toolbarMotion) 300f else SpringForce.STIFFNESS_MEDIUM
             dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
         }
         addUpdateListener { _, value, _ ->
@@ -72,7 +73,14 @@ class ScrollState(
         }
         addEndListener { _, canceled, value, velocity ->
             offset = value
-            if (!canceled && elastic && (offset < 0f || offset > maximum)) settle(velocity)
+            if (!canceled && elastic && (offset < 0f || offset > maximum)) {
+                settle(velocity)
+            } else if (!canceled && toolbarMotion && maximum > 0f) {
+                val atEdge = value <= 0.5f || value >= maximum - 0.5f
+                if (atEdge && abs(velocity) > 300f) {
+                    bounce(value.coerceIn(0f, maximum), (velocity * 0.25f).coerceIn(-overscrollLimit * 6f, overscrollLimit * 6f))
+                }
+            }
             onUpdate()
         }
     }
@@ -154,6 +162,15 @@ class ScrollState(
             settle(scrollVelocity)
             return
         }
+        if (toolbarMotion) {
+            flingAnimation
+                .setStartValue(offset)
+                .setStartVelocity(scrollVelocity)
+                .setMinValue(0f)
+                .setMaxValue(maximum)
+                .start()
+            return
+        }
         val limit = overscrollLimit.coerceAtLeast(1f)
         flingAnimation
             .setStartValue(offset)
@@ -163,7 +180,17 @@ class ScrollState(
             .start()
     }
 
+    private fun bounce(at: Float, velocity: Float) {
+        springAnimation.spring.dampingRatio = SpringForce.DAMPING_RATIO_MEDIUM_BOUNCY
+        springAnimation.spring.finalPosition = at
+        springAnimation
+            .setStartValue(at)
+            .setStartVelocity(velocity)
+            .start()
+    }
+
     private fun settle(velocity: Float) {
+        springAnimation.spring.dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
         val target = offset.coerceIn(0f, maximum)
         if (abs(offset - target) < 0.5f) {
             offset = target

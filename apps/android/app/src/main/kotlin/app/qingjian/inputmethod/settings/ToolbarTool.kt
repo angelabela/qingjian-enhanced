@@ -14,7 +14,7 @@ enum class ToolbarTool(val label: String, val icon: Icon) {
     CLIPBOARD("剪贴板", Icon.CLIPBOARD),
     TRANSLATE("翻译", Icon.TRANSLATE),
     AI_EXPRESSION("AI表达", Icon.CLOUD),
-    AI_CHAT("AI对话", Icon.PHRASES),
+    AI_CHAT("AI对话", Icon.AI_CHAT),
     RESIZE("键盘高度", Icon.RESIZE),
     PHRASES("常用语", Icon.PHRASES),
     SWITCH_INPUT_METHOD("切换输入法", Icon.GLOBE),

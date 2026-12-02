@@ -467,9 +467,10 @@ abstract class PanelView(
         horizontal: Boolean,
         friction: Float = 0.015f,
         elastic: Boolean = false,
+        toolbarMotion: Boolean = false,
         contains: (Float, Float) -> Boolean,
     ): ScrollState {
-        val state = ScrollState(context, friction, elastic) { postInvalidateOnAnimation() }
+        val state = ScrollState(context, friction, elastic, toolbarMotion) { postInvalidateOnAnimation() }
         scrollables += Scrollable(state, horizontal, contains)
         return state
     }

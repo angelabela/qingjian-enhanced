@@ -170,23 +170,22 @@ class QingjianInputMethodService :
     private fun shouldKeepActivePanel(info: EditorInfo): Boolean {
         val kind = activePanelState ?: return false
         if (kind == PanelKind.VOICE) return false
-        // 剪贴板/常用语是用户主动打开的工具页；切换宿主输入框时保留同一面板实例，
-        // 避免表格单元格、表单焦点交接触发关闭/重建与滚动位置丢失。
+        // 剪贴板搜索框是输入法自己的临时编辑器，焦点切入时仍属于当前剪贴板面板。
+        if (info.packageName == packageName && ClipboardPanel.isSearchEditorActive(this)) return true
         if (isClipboardPanel(kind)) {
             val variation = info.inputType and android.text.InputType.TYPE_MASK_VARIATION
             val password = variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
                 variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
                 variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
                 variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            return !password && !info.wantsPrivacy()
+            val privateField = password || info.wantsPrivacy()
+            // 只在打开面板的同一宿主应用内跨 fieldId 保留。Excel/表格切换单元格、
+            // 同一页面切换输入框都不重建；切到其他应用或私密/密码框则正常收起。
+            val ownerPackage = clipboardPanelEditorPackage ?: activePanelEditorPackage
+            return !privateField && ownerPackage != null && ownerPackage == info.packageName
         }
-        // 剪贴板自己的搜索框也属于当前面板，不应被当成切换到另一个宿主应用。
-        if (info.packageName == packageName && ClipboardPanel.isSearchEditorActive(this)) return true
         return activePanelEditorPackage == info.packageName
     }
-
-    private fun shouldKeepClipboardPanel(info: EditorInfo, restarting: Boolean): Boolean =
-        isClipboardPanel() && shouldKeepActivePanel(info)
 
     private val clipboardWatcher by lazy { ClipboardWatcher(this) }
     private var clipboardNoticeRetryPending = false

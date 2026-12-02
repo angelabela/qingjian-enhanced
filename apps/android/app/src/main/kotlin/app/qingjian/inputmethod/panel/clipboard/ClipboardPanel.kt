@@ -211,7 +211,9 @@ class ClipboardPanel(
     }
 
     private val list = RectF()
-    private val listScroll = scrollable(false, friction = 0.009f, elastic = true) { x, y -> list.contains(x, y) }
+    // 列表沿用顶部工具栏的跟手、惯性、边缘轻弹与弹簧回正物理参数。
+    // 剪贴板与常用语共用此状态，切换输入框/单元格时保留原有偏移。
+    private val listScroll = scrollable(false, friction = 0.011f, elastic = true, toolbarMotion = true) { x, y -> list.contains(x, y) }
     private var restoreClipScrollPending = !phrasesFirst && tabs.selected == CLIPS
 
     /** 展开着的那一张（列表里的下标），-1 是都收着。 */
