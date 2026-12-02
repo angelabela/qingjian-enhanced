@@ -26,7 +26,7 @@ class CandidateStrip(
     private val density: Float, private val barHeight: Float, textScale: Float, markColor: Int, fontWeight: Settings.FontWeight = Settings.FontWeight.NORMAL, private var transparentBackground: Boolean = false, private val glassTint: Int = markColor, candidateTextColor: Int = markColor, styleConfig: CandidateTextStyleEngine.Config = CandidateTextStyleEngine.Config.defaults(candidateTextColor, fontWeight),
     private val fallbackBackgroundColor: Int = markColor,
     private val scaledDensity: Float = density,
-    /** 候选文字入场效果：0 淡入滑入、1 上浮、2 缩放、3 左滑、4 轻柔缩放、5 原地呼吸淡变。 */
+    /** 候选文字入场效果：0 淡入滑入、1 上浮、2 缩放、3 左滑、4 轻柔缩放、5 默认无效果。 */
     private var entryEffect: Int = 0) {
     private val emojiAnimations = NotoEmojiAnimations(context, animationCallback)
     private val customTextColor = styleConfig.firstCandidate.color.takeIf { it != candidateTextColor }
@@ -136,7 +136,7 @@ class CandidateStrip(
 
     /** 候选切换期间暂停选中框，避免旧矩形与新文字帧交叠。 */
     val isEntryTransitionActive: Boolean
-        get() = entryEffect == 5 && textFadeActive
+        get() = false
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
     fun isEmojiCandidate(index: Int): Boolean {
@@ -164,7 +164,7 @@ class CandidateStrip(
         // 原地淡变进入状态机后，候选可能在同一轮输入中连续更新。
         // 淡出阶段只替换 pending；等待帧阶段更新目标快照但继续等待；
         // 淡入阶段则以当前已显示的新行作为旧行，重新开始一轮短淡出。
-        if (changed && animateReveal && entryEffect == 5 && textFadeActive) {
+        if (false) {
             when (textFadePhase) {
                 1 -> {
                     pendingPreedit = preedit
@@ -194,7 +194,7 @@ class CandidateStrip(
                 }
             }
         }
-        if (changed && animateReveal && entryEffect == 5 &&
+        if (false && changed && animateReveal && entryEffect == 5 &&
             (this.preedit.isNotEmpty() || this.candidates.isNotEmpty()) &&
             (preedit.isNotEmpty() || candidates.isNotEmpty())
         ) {
@@ -233,10 +233,10 @@ class CandidateStrip(
         cachedExtraWidths = null
         cachedExtraLayout = null
         cachedExtraLayout = null
-        if (animateReveal && changed && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
+        if (animateReveal && changed && entryEffect != 5 && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
             textFadeStartedAt = android.os.SystemClock.uptimeMillis()
             textFadeActive = true
-        } else if (!animateReveal) {
+        } else if (!animateReveal || entryEffect == 5) {
             // AI 重排只调整既有候选顺序，不再重播第二轮逐字淡入，避免用户感觉候选刷新两遍。
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
@@ -247,7 +247,7 @@ class CandidateStrip(
     private fun candidateRevealProgress(index: Int): Float {
         if (!textFadeActive) return 1f
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
-        if (entryEffect == 5) {
+        if (entryEffect == 99) {
             if (textFadePhase == 2) return 0f
             val duration = if (textFadePhase == 1) rowFadeOutDurationMs else rowFadeInDurationMs
             val t = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
@@ -262,7 +262,7 @@ class CandidateStrip(
 
     private fun candidateRevealAlpha(index: Int): Int {
         val progress = candidateRevealProgress(index)
-        val alpha = if (entryEffect == 5 && textFadePhase == 1) 1f - progress else progress
+        val alpha = if (entryEffect == 99 && textFadePhase == 1) 1f - progress else progress
         return (alpha * 255f).roundToInt().coerceIn(0, 255)
     }
 
@@ -407,7 +407,7 @@ class CandidateStrip(
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
         lastAcceptedFrameId = image.frameId
-        if (entryEffect == 5 && textFadeActive && textFadePhase == 2) {
+        if (entryEffect == 99 && textFadeActive && textFadePhase == 2) {
             // 只有与新候选文本完全匹配的 Rust 几何帧到达后，才开始新候选淡入。
             textFadePhase = 3
             textFadeStartedAt = android.os.SystemClock.uptimeMillis()
@@ -845,7 +845,7 @@ class CandidateStrip(
         val image = image
         if (image == null) {
             // 新候选布局帧尚未到达时保持空白，不使用备用矩形绘制不完整候选行。
-            if (!(entryEffect == 5 && textFadeActive && textFadePhase == 2)) {
+            if (!(entryEffect == 99 && textFadeActive && textFadePhase == 2)) {
                 drawFallback(canvas, scrollX, contentViewWidth)
             }
             applyLeftFade(canvas, scrollX, contentViewWidth)
@@ -872,7 +872,7 @@ class CandidateStrip(
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
             applyCandidateReveal(canvas, index, candidateRect)
-            val animated = !(entryEffect == 5 && textFadeActive) &&
+            val animated = !(entryEffect == 99 && textFadeActive) &&
                 image.emoji.contains(index) && animatedEmojiCount < 2 &&
                 emojiAnimations.draw(canvas, candidate.text, candidateRect)
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
