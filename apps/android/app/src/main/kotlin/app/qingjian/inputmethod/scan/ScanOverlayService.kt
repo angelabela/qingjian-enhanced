@@ -573,7 +573,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
         root.addView(objectCountButton, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(14)
         })
-        objectCountButton.translationX = -dp(74)
+        objectCountButton.translationX = -dp(74).toFloat()
         attachCaptureButtonDrag()
         attachObjectCountButtonDrag()
         setOcrMode(ocrMode)
