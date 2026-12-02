@@ -713,7 +713,7 @@ class KeyboardView(
     }
 
     fun setRows(rows: List<List<Key>>, side: Boolean = false) {
-        this.rows = if (settings.arrangement == Settings.Arrangement.LEFT_THUMB && rows.size >= 3) {
+        val nextRows = if (settings.arrangement == Settings.Arrangement.LEFT_THUMB && rows.size >= 3) {
             rows.mapIndexed { index, row ->
                 when {
                     index == rows.lastIndex -> row.reversed()
@@ -727,6 +727,14 @@ class KeyboardView(
                 }
             }
         } else rows
+        // 宿主应用切换数字输入框时 showKeyboard 可能被重复调用。
+        // 键位表与侧栏状态完全相同时不清空 pressed/slot、不重新 relayout，
+        // 从而保留当前九宫格实例、按键动画与触摸状态。
+        if (nextRows == this.rows && this.side.enabled == side) {
+            invalidate()
+            return
+        }
+        this.rows = nextRows
         this.side.enabled = side
         pressed.clear()
         pressGlowStates.clear()
