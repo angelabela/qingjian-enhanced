@@ -304,13 +304,6 @@ class QingjianInputMethodService :
             description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
         AppLog.info("[CLIPBOARD_NOTICE] clipPresent=${clip != null} itemCount=${clip?.itemCount ?: -1} timestamp=${description?.timestamp ?: -1L} sensitive=$sensitive preferredCode=${preferredCode != null}")
 
-        // 敏感剪贴板不能回退显示历史中的旧内容；可信的短信验证码广播则允许直接显示。
-        if (codeForNotice == null && clip != null && (sensitive || clip.itemCount <= 0)) {
-            clipboardNoticeEventPending = false
-            AppLog.info("[CLIPBOARD_NOTICE] clear: sensitive=$sensitive itemCount=${clip.itemCount}")
-            bar.clearNotice()
-            return
-        }
         val noticePrefs = getSharedPreferences("settings", MODE_PRIVATE)
         val storedCode = noticePrefs.getString(SmsCodeReceiver.KEY_LATEST, null)
             ?.takeIf { it.matches(Regex("\\d{4,6}")) }
@@ -324,6 +317,14 @@ class QingjianInputMethodService :
         }
         // 动态广播只在输入法服务存活时可达；接收器持久化的短期验证码在下次显示时补取。
         val codeForNotice = preferredCode ?: storedCode.takeIf { storedCodeFresh }
+
+        // 敏感剪贴板不能回退显示历史中的旧内容；可信的短信验证码允许直接显示。
+        if (codeForNotice == null && clip != null && (sensitive || clip.itemCount <= 0)) {
+            clipboardNoticeEventPending = false
+            AppLog.info("[CLIPBOARD_NOTICE] clear: sensitive=$sensitive itemCount=${clip.itemCount}")
+            bar.clearNotice()
+            return
+        }
         val item = clip?.takeIf { !sensitive && it.itemCount > 0 }?.getItemAt(0)
         val systemText = runCatching { item?.coerceToText(this)?.toString()?.trim() }
             .onFailure { AppLog.warn("[CLIPBOARD_NOTICE] text conversion failed: ${it.javaClass.simpleName}") }
@@ -357,7 +358,6 @@ class QingjianInputMethodService :
             return
         }
 
-        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val clipTimestamp = description?.timestamp ?: 0L
         val contentHash = java.security.MessageDigest.getInstance("SHA-256")
             .digest(text.toByteArray(Charsets.UTF_8))
