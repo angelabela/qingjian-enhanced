@@ -68,6 +68,10 @@ class FunctionPanel(
         Settings.preferences(context).getString(Settings.KEY_FONT_WEIGHT, null))
     private var adjustingCandidateFontSize = false
     private var adjustingTextSlider = -1
+    private var textEffectOptionTouch = false
+    private var textEffectOptionMoved = false
+    private var textEffectOptionDownX = 0f
+    private var textEffectOptionDownY = 0f
     private var selectedVoiceStyle = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
     private var voiceGlassStrength = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
         .getInt(VoicePanel.PREF_GLASS_STRENGTH, VoicePanel.DEFAULT_GLASS_STRENGTH).coerceIn(1, 50)
@@ -1246,7 +1250,6 @@ class FunctionPanel(
                 card.right - ink.dp(8f), rgbY + ink.dp(18f))
             if (selectedTextTarget == 0 && event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) &&
                 rgbHit.contains(event.x, event.y)) {
-                restoreTextEffectPage = true
                 adjustingTextSlider = 3
                 parent?.requestDisallowInterceptTouchEvent(true)
                 updateTextSlider(event.x, 3)
@@ -1302,6 +1305,35 @@ class FunctionPanel(
                 return true
             }
         }
+        if (textEffectPage && tabs.selected == 0) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> if (isTextEffectOptionHit(event.x, event.y)) {
+                    textEffectOptionTouch = true
+                    textEffectOptionMoved = false
+                    textEffectOptionDownX = event.x
+                    textEffectOptionDownY = event.y
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> if (textEffectOptionTouch) {
+                    if (kotlin.math.hypot(event.x - textEffectOptionDownX, event.y - textEffectOptionDownY) > ink.dp(8f)) textEffectOptionMoved = true
+                    return true
+                }
+                MotionEvent.ACTION_UP -> if (textEffectOptionTouch) {
+                    if (!textEffectOptionMoved) onTap(event.x, event.y)
+                    textEffectOptionTouch = false
+                    textEffectOptionMoved = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> if (textEffectOptionTouch) {
+                    textEffectOptionTouch = false
+                    textEffectOptionMoved = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+            }
+        }
         if (voiceEffectPage && tabs.selected == 0) {
             val sliderTop = card.bottom - ink.dp(68f)
             if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -1325,12 +1357,18 @@ class FunctionPanel(
         return super.onTouchEvent(event)
     }
 
-    /** Apply style changes without losing the open text-effects subpage if the host recreates a panel. */
-    private fun preserveTextEffectPage() {
-        if (textEffectPage) {
-            restoreTextEffectPage = true
-            textEffectPage = true
-        }
+    /** Handle option-row taps directly so painter refreshes do not bubble into the panel gesture detector. */
+    private fun isTextEffectOptionHit(x: Float, y: Float): Boolean {
+        if (!card.contains(x, y) || selectedTextTarget != 0) return false
+        val targetTop = card.top + ink.dp(8f + 28f)
+        val rowTop = targetTop + ink.dp(218f)
+        val rowStep = ink.dp(52f)
+        val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStep + ink.dp(8f)
+        val contentY = y + effectScroll.offset
+        val selectionHit = contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(64f))
+        val entryTop = selectionTop + ink.dp(150f)
+        val entryHit = contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(48f))
+        return x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f)) && (selectionHit || entryHit)
     }
 
     private fun updateTextSlider(x: Float, slider: Int) {
@@ -1355,7 +1393,6 @@ class FunctionPanel(
                 android.graphics.Color.HSVToColor(floatArrayOf(fraction * 360f, 0.86f, 1f)),
             ).apply()
         }
-        preserveTextEffectPage()
         actions.refreshTextEffects()
         invalidate()
     }
@@ -1431,7 +1468,6 @@ class FunctionPanel(
                 if (restoreThemeRect.contains(x, contentY)) {
                     // 写入 0 表示不保存自定义色，绘制与输入时自动跟随当前主题色。
                     setTextInt(textColorKey(), 0)
-                    preserveTextEffectPage()
                     actions.refreshTextEffects()
                     if (selectedTextTarget == 0) Settings.preferences(context).edit()
                         .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
@@ -1444,7 +1480,6 @@ class FunctionPanel(
                     val index = ((x - (card.left + ink.dp(14f))) / swatchStep.coerceAtLeast(1f)).toInt()
                     if (index in TEXT_PRESET_COLORS.indices) {
                         setTextInt(textColorKey(), TEXT_PRESET_COLORS[index])
-                        preserveTextEffectPage()
                         actions.refreshTextEffects()
                         invalidate()
                     }
@@ -1482,7 +1517,6 @@ class FunctionPanel(
                             }
                         }
                     }
-                    preserveTextEffectPage()
                     actions.refreshTextEffects()
                     invalidate()
                     return
@@ -1499,7 +1533,6 @@ class FunctionPanel(
                     selectedTextPreset = preset
                     setTextChoice(if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, preset.name)
                     // 候选栏与键盘样式引擎原位接收新预设，不重建输入视图。
-                    preserveTextEffectPage()
                     actions.refreshTextEffects()
                     invalidate()
                     return
@@ -1515,8 +1548,6 @@ class FunctionPanel(
                         selectedCandidateSelectionEffect = index
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, index).apply()
-                        restoreTextEffectPage = true
-                        preserveTextEffectPage()
                         actions.refreshTextEffects()
                         invalidate()
                     }
@@ -1527,10 +1558,8 @@ class FunctionPanel(
                 if (selectionRestoreRect.contains(x, contentY)) {
                     Settings.preferences(context).edit()
                         .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
-                    preserveTextEffectPage()
                     actions.refreshTextEffects()
                     // 恢复主题色只更新本页预览，不重建输入视图，焦点留在文字效果页。
-                    restoreTextEffectPage = true
                     invalidate()
                     return
                 }
@@ -1542,7 +1571,6 @@ class FunctionPanel(
                     card.right - ink.dp(14f), selectionColorY + ink.dp(16f),
                 )
                 if (selectionColorRect.contains(x, contentY)) {
-                    restoreTextEffectPage = true
                     updateTextSlider(x, 3)
                     invalidate()
                     return
@@ -1555,8 +1583,6 @@ class FunctionPanel(
                     if (index in 0..4) {
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
-                        restoreTextEffectPage = true
-                        preserveTextEffectPage()
                         actions.refreshTextEffects()
                         invalidate()
                     }

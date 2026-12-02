@@ -7,7 +7,7 @@ import android.graphics.RectF
 
 /** 工具栏、面板与 App 页面的线条图标，画在 24×24 的格子里再按尺寸缩放；与 [app.qingjian.inputmethod.keyboard.paint.KeyIcons] 同一种画法。 */
 object PanelIcons {
-    enum class Icon { BACK, CHEVRON, EXPAND, COLLAPSE, HIDE, EMOJI, KEYBOARD, SYMBOLS, RESIZE, MIC, CLIPBOARD, TRANSLATE, CLEAR, PLUS, TRASH, PEN, TOP, SPLIT, COPY, SETTINGS, GLOBE, LOCK, UNLOCK, CHECK, INFO, HOME, BOOK, USER, CHART, CLOUD, PALETTE, PHRASES, TUNE, MINUS, TRADITIONAL, LEFT_HAND, GAMEPAD, CAMERA, PHONE, QR_SCAN, SCAN_RECTANGLE, SCAN_WIDE, SCAN_SQUARE, FLASHLIGHT, FLASHLIGHT_ON, DRAG, WAVEFORM, CLOSE, BACKSPACE, ENTER, NEXT_CELL, SEARCH }
+    enum class Icon { BACK, CHEVRON, EXPAND, COLLAPSE, HIDE, EMOJI, KEYBOARD, SYMBOLS, RESIZE, MIC, CLIPBOARD, TRANSLATE, CLEAR, PLUS, TRASH, PEN, TOP, SPLIT, COPY, SETTINGS, GLOBE, LOCK, UNLOCK, CHECK, INFO, HOME, BOOK, USER, CHART, CLOUD, PALETTE, PHRASES, TUNE, MINUS, TRADITIONAL, LEFT_HAND, GAMEPAD, CAMERA, OBJECTS, PHONE, QR_SCAN, SCAN_RECTANGLE, SCAN_WIDE, SCAN_SQUARE, FLASHLIGHT, FLASHLIGHT_ON, DRAG, WAVEFORM, CLOSE, BACKSPACE, ENTER, NEXT_CELL, SEARCH }
 
     private val path = Path()
     private val oval = RectF()
@@ -53,6 +53,7 @@ object PanelIcons {
             Icon.LEFT_HAND -> leftHand()
             Icon.GAMEPAD -> gamepad()
             Icon.CAMERA -> camera()
+            Icon.OBJECTS -> objects()
             Icon.PHONE -> phone()
             Icon.QR_SCAN -> qrScan()
             Icon.SCAN_RECTANGLE -> scanRectangle(false)
@@ -398,6 +399,16 @@ object PanelIcons {
     /** 语音动效设置：高低起伏的声波。 */
     private fun waveform() {
         polyline(3f, 12f, 6f, 12f, 8f, 6f, 10f, 18f, 12f, 9f, 14f, 16f, 16f, 8f, 18f, 12f, 21f, 12f)
+    }
+
+    /** 多个物体框：用于实时物体数量识别入口。 */
+    private fun objects() {
+        oval.set(3f, 4f, 12f, 13f)
+        path.addRoundRect(oval, 1.6f, 1.6f, Path.Direction.CW)
+        oval.set(13f, 3f, 21f, 11f)
+        path.addRoundRect(oval, 1.6f, 1.6f, Path.Direction.CW)
+        oval.set(8f, 14f, 18f, 22f)
+        path.addRoundRect(oval, 1.6f, 1.6f, Path.Direction.CW)
     }
 
     private fun camera() {

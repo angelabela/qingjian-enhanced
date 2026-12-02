@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import app.qingjian.inputmethod.core.store.Catalog
@@ -346,6 +347,11 @@ class CatalogPanel(
         val widths = labels.map { ink.measure(it, textSize, bold = true) + padding * 2f }
         val availableWidth = (emojiFloatingTabs.width() - ink.dp(8f)).coerceAtLeast(1f)
         emojiCategoryScroll.max = (widths.sum() + ink.dp(8f) - availableWidth).coerceAtLeast(0f)
+        val roundedClip = Path().apply {
+            addRoundRect(card, ink.dp(13f), ink.dp(13f), Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.clipPath(roundedClip)
         var x = emojiFloatingTabs.left + ink.dp(4f) - emojiCategoryScroll.offset
         labels.forEachIndexed { index, label ->
             val itemWidth = widths[index]
@@ -370,6 +376,7 @@ class CatalogPanel(
             }
             x += itemWidth
         }
+        canvas.restore()
     }
 
     private fun drawBottom(canvas: Canvas) {

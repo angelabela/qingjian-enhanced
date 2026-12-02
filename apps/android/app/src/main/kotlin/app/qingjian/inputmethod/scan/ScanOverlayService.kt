@@ -71,6 +71,9 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.objects.ObjectDetection
+import com.google.mlkit.vision.objects.ObjectDetector
+import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.theme.Palette
@@ -111,7 +114,12 @@ class ScanOverlayService : Service(), LifecycleOwner {
     private lateinit var textRecognizer: TextRecognizer
     private var imageCapture: ImageCapture? = null
     @Volatile private var ocrMode = false
+    @Volatile private var objectCountEnabled = false
+    @Volatile private var objectDetector: ObjectDetector? = null
+    @Volatile private var lastObjectCount = -1
     private lateinit var captureButton: ScanToolbarIconView
+    private lateinit var objectCountButton: ScanToolbarIconView
+    private var objectCountTitle: TextView? = null
     private lateinit var modeButton: ScanToolbarIconView
     private lateinit var shapeButton: ScanToolbarIconView
     private var squareScanShape = true
@@ -421,7 +429,15 @@ class ScanOverlayService : Service(), LifecycleOwner {
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
         }
         // 横向布局时用独立弹性间隔把工具按钮推到右侧，前缀区本身只占实际内容宽度。
-        val headerSpacer = View(viewContext)
+        val headerSpacer = TextView(viewContext).apply {
+            textSize = 11f
+            setTextColor(themePalette?.text ?: 0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            contentDescription = "物体识别数量"
+        }
+        objectCountTitle = headerSpacer
         toolbar.addView(modeButton, LinearLayout.LayoutParams(dp(40), dp(40)))
         shapeButton = ScanToolbarIconView(
             this,
@@ -447,8 +463,21 @@ class ScanOverlayService : Service(), LifecycleOwner {
             }
             setOnClickListener {
                 finishPrefixEditing()
+                setObjectCountEnabled(false)
                 if (ocrMode) capturePhotoForOcr()
             }
+        }
+        objectCountButton = ScanToolbarIconView(viewContext, PanelIcons.Icon.OBJECTS, "识别物体数量").apply {
+            setIconColor(0xFFFFFFFF.toInt())
+            visibility = if (ocrMode) View.VISIBLE else View.GONE
+            isEnabled = ocrMode
+            alpha = if (ocrMode) 1f else 0f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCC17212F.toInt())
+                setStroke(dp(2), 0xEEFFFFFF.toInt())
+            }
+            setOnClickListener { setObjectCountEnabled(!objectCountEnabled) }
         }
         val closeButton = ScanToolbarIconView(viewContext, PanelIcons.Icon.CLOSE, "关闭扫码窗口").apply {
             setOnClickListener { scanDiag("close button tapped", warning = true); finishPrefixEditing(); stopSelf() }
@@ -467,9 +496,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
                 } else {
                     LayoutParams(LayoutParams.WRAP_CONTENT, dp(40))
                 }
-                headerSpacer.visibility = if (compact) View.GONE else View.VISIBLE
+                headerSpacer.visibility = if (compact && !objectCountEnabled) View.GONE else View.VISIBLE
                 headerSpacer.layoutParams = if (compact) {
-                    LayoutParams(0, 0)
+                    LayoutParams(LayoutParams.MATCH_PARENT, dp(22))
                 } else {
                     LayoutParams(0, dp(40), 1f)
                 }
@@ -520,7 +549,12 @@ class ScanOverlayService : Service(), LifecycleOwner {
         root.addView(captureButton, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(14)
         })
+        root.addView(objectCountButton, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(14)
+        })
+        objectCountButton.translationX = -dp(74)
         attachCaptureButtonDrag()
+        attachObjectCountButtonDrag()
         setOcrMode(ocrMode)
         setScanShape(squareScanShape, persist = false)
 
@@ -703,6 +737,135 @@ class ScanOverlayService : Service(), LifecycleOwner {
         }
     }
 
+    /** 恢复物体数量图标位置；默认位于快门左侧，比例坐标可适配窗口尺寸变化。 */
+    private fun restoreObjectCountButtonPosition() {
+        if (!::root.isInitialized || !::objectCountButton.isInitialized || objectCountButton.visibility != View.VISIBLE) return
+        root.post {
+            if (root.width <= 0 || root.height <= 0 || objectCountButton.width <= 0 || objectCountButton.height <= 0) {
+                root.post { restoreObjectCountButtonPosition() }
+                return@post
+            }
+            if (windowPrefs.contains(KEY_OBJECT_X_RATIO) && windowPrefs.contains(KEY_OBJECT_Y_RATIO)) {
+                val maxX = (root.width - objectCountButton.width).coerceAtLeast(0)
+                val maxY = (root.height - objectCountButton.height).coerceAtLeast(0)
+                val x = (windowPrefs.getFloat(KEY_OBJECT_X_RATIO, 0.35f) * maxX).toInt().coerceIn(0, maxX)
+                val y = (windowPrefs.getFloat(KEY_OBJECT_Y_RATIO, 1f) * maxY).toInt().coerceIn(0, maxY)
+                (objectCountButton.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+                    params.gravity = Gravity.TOP or Gravity.START
+                    params.leftMargin = x
+                    params.topMargin = y
+                    params.rightMargin = 0
+                    params.bottomMargin = 0
+                    objectCountButton.translationX = 0f
+                    objectCountButton.layoutParams = params
+                }
+            } else objectCountButton.translationX = -(74f * resources.displayMetrics.density)
+            separateCameraControls(objectCountButton, captureButton)
+        }
+    }
+
+    private fun attachObjectCountButtonDrag() {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0f
+        var startY = 0f
+        var dragging = false
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        objectCountButton.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = view.x
+                    startY = view.y
+                    dragging = false
+                    captureButton.animate().alpha(0.32f).scaleX(0.9f).scaleY(0.9f).setDuration(100L).start()
+                    view.animate().scaleX(1.08f).scaleY(1.08f).setDuration(100L).start()
+                    view.elevation = 18f * resources.displayMetrics.density
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!dragging && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) dragging = true
+                    if (dragging) {
+                        val maxX = (root.width - view.width).coerceAtLeast(0)
+                        val maxY = (root.height - view.height).coerceAtLeast(0)
+                        val params = view.layoutParams as FrameLayout.LayoutParams
+                        params.gravity = Gravity.TOP or Gravity.START
+                        params.leftMargin = (startX + dx).toInt().coerceIn(0, maxX)
+                        params.topMargin = (startY + dy).toInt().coerceIn(0, maxY)
+                        params.rightMargin = 0
+                        params.bottomMargin = 0
+                        view.translationX = 0f
+                        view.layoutParams = params
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging) {
+                        captureButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        view.elevation = 8f * resources.displayMetrics.density
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        view.performClick()
+                        return@setOnTouchListener true
+                    }
+                    separateCameraControls(view, captureButton)
+                    val maxX = (root.width - view.width).coerceAtLeast(1)
+                    val maxY = (root.height - view.height).coerceAtLeast(1)
+                    windowPrefs.edit().putFloat(KEY_OBJECT_X_RATIO, view.x / maxX)
+                        .putFloat(KEY_OBJECT_Y_RATIO, view.y / maxY).apply()
+                    dragging = false
+                    captureButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    view.elevation = 8f * resources.displayMetrics.density
+                    view.isPressed = false
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    captureButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    view.elevation = 8f * resources.displayMetrics.density
+                    view.isPressed = false
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun separateCameraControls(moving: View, stationary: View) {
+        if (!::root.isInitialized || moving.width <= 0 || stationary.width <= 0) return
+        val gap = 10f * resources.displayMetrics.density
+        val a = RectF(moving.x, moving.y, moving.x + moving.width, moving.y + moving.height)
+        val b = RectF(stationary.x, stationary.y, stationary.x + stationary.width, stationary.y + stationary.height)
+        if (!RectF.intersects(a, b)) return
+        val candidates = listOf(
+            (stationary.x - moving.width - gap) to moving.y,
+            (stationary.x + stationary.width + gap) to moving.y,
+            moving.x to (stationary.y - moving.height - gap),
+            moving.x to (stationary.y + stationary.height + gap),
+        )
+        val maxX = (root.width - moving.width).coerceAtLeast(0)
+        val maxY = (root.height - moving.height).coerceAtLeast(0)
+        val point = candidates.firstOrNull { (x, y) -> x >= 0f && y >= 0f && x <= maxX && y <= maxY }
+            ?: (0f to moving.y.coerceIn(0f, maxY.toFloat()))
+        val params = moving.layoutParams as? FrameLayout.LayoutParams ?: return
+        params.gravity = Gravity.TOP or Gravity.START
+        params.leftMargin = point.first.toInt().coerceIn(0, maxX)
+        params.topMargin = point.second.toInt().coerceIn(0, maxY)
+        params.rightMargin = 0
+        params.bottomMargin = 0
+        moving.translationX = 0f
+        moving.translationY = 0f
+        moving.layoutParams = params
+    }
+
     /** 拍照按钮可在预览区拖动；靠近底部中央时吸附回标准快门位置。 */
     private fun attachCaptureButtonDrag() {
         var downRawX = 0f
@@ -719,6 +882,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     startX = view.x
                     startY = view.y
                     dragging = false
+                    objectCountButton.animate().alpha(0.32f).scaleX(0.9f).scaleY(0.9f).setDuration(100L).start()
+                    view.animate().scaleX(1.08f).scaleY(1.08f).setDuration(100L).start()
+                    view.elevation = 18f * resources.displayMetrics.density
                     view.parent?.requestDisallowInterceptTouchEvent(true)
                     true
                 }
@@ -746,6 +912,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!dragging) {
+                        objectCountButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                        view.elevation = 8f * resources.displayMetrics.density
                         view.parent?.requestDisallowInterceptTouchEvent(false)
                         view.performClick()
                         return@setOnTouchListener true
@@ -766,6 +935,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
                         savedY = (root.height - view.height - params.bottomMargin).coerceAtLeast(0).toFloat()
                         view.layoutParams = params
                     }
+                    separateCameraControls(view, objectCountButton)
                     val maxX = (root.width - view.width).coerceAtLeast(1)
                     val maxY = (root.height - view.height).coerceAtLeast(1)
                     windowPrefs.edit()
@@ -773,12 +943,18 @@ class ScanOverlayService : Service(), LifecycleOwner {
                         .putFloat(KEY_CAPTURE_Y_RATIO, savedY / maxY)
                         .apply()
                     dragging = false
+                    objectCountButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    view.elevation = 8f * resources.displayMetrics.density
                     view.isPressed = false
                     view.parent?.requestDisallowInterceptTouchEvent(false)
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     dragging = false
+                    objectCountButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
+                    view.elevation = 8f * resources.displayMetrics.density
                     view.isPressed = false
                     view.parent?.requestDisallowInterceptTouchEvent(false)
                     true
@@ -1002,6 +1178,58 @@ class ScanOverlayService : Service(), LifecycleOwner {
         if (!clientsClosed.compareAndSet(false, true)) return
         if (::scanner.isInitialized) runCatching { scanner.close() }
         if (::textRecognizer.isInitialized) runCatching { textRecognizer.close() }
+        val detector = objectDetector
+        objectDetector = null
+        runCatching { detector?.close() }
+    }
+
+    private fun getOrCreateObjectDetector(): ObjectDetector {
+        objectDetector?.let { return it }
+        val options = ObjectDetectorOptions.Builder()
+            .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)
+            .enableMultipleObjects()
+            .enableClassification()
+            .build()
+        return ObjectDetection.getClient(options).also { objectDetector = it }
+    }
+
+    private fun setObjectCountEnabled(enabled: Boolean) {
+        if (enabled && (!ocrMode || shuttingDown)) return
+        if (enabled) {
+            try {
+                getOrCreateObjectDetector()
+            } catch (error: Exception) {
+                android.util.Log.w(TAG, "Unable to initialize on-device object detector", error)
+                Toast.makeText(this, "物体识别暂不可用", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+        objectCountEnabled = enabled
+        lastObjectCount = -1
+        updateObjectCountTitle(null)
+        if (::objectCountButton.isInitialized) {
+            objectCountButton.setIcon(PanelIcons.Icon.OBJECTS, if (enabled) "停止物体数量识别" else "开始物体数量识别")
+            objectCountButton.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCC17212F.toInt())
+                setStroke((2f * resources.displayMetrics.density).toInt().coerceAtLeast(1),
+                    if (enabled) (themePalette?.brand ?: 0xFF55E6D0.toInt()) else 0xEEFFFFFF.toInt())
+            }
+            objectCountButton.isSelected = enabled
+        }
+        if (::headerView.isInitialized) headerView.requestLayout()
+    }
+
+    private fun updateObjectCountTitle(count: Int?) {
+        val title = objectCountTitle ?: return
+        if (!objectCountEnabled) {
+            title.text = ""
+            title.contentDescription = "物体识别未开启"
+            return
+        }
+        if (count != null) lastObjectCount = count
+        title.text = if (lastObjectCount < 0) "物体识别：启动中…" else "识别到 " + lastObjectCount + " 个物体"
+        title.contentDescription = title.text
     }
 
     private fun startCamera() {
@@ -1036,7 +1264,8 @@ class ScanOverlayService : Service(), LifecycleOwner {
             analysis.setAnalyzer(executor) { proxy ->
                 val media = proxy.image
                 val accepted = synchronized(lifecycleGuard) {
-                    !shuttingDown && !ocrMode && media != null && processing.compareAndSet(false, true)
+                    !shuttingDown && (!ocrMode || objectCountEnabled) &&
+                        media != null && processing.compareAndSet(false, true)
                 }
                 if (!accepted || media == null) {
                     // 识图模式暂停条码分析；忙碌、无图像或服务退出时立即释放当前帧。
@@ -1045,7 +1274,42 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     try {
                         val frameNumber = analyzedFrameCount.incrementAndGet()
                         if (frameNumber == 1L || frameNumber % 120L == 0L) {
-                            scanDiag("camera analysis active frames=$frameNumber size=${proxy.width}x${proxy.height} rotation=${proxy.imageInfo.rotationDegrees} ocrMode=$ocrMode")
+                            scanDiag("camera analysis active frames=" + frameNumber + " size=" + proxy.width + "x" + proxy.height +
+                                " rotation=" + proxy.imageInfo.rotationDegrees + " ocrMode=" + ocrMode + " objectCount=" + objectCountEnabled)
+                        }
+
+                        // 拍照识字模式下，物体数量按钮开启后对实时预览帧运行本机 ML Kit 物体检测。
+                        if (ocrMode && objectCountEnabled) {
+                            val detector = objectDetector
+                            if (detector == null) {
+                                processing.set(false)
+                                runCatching { proxy.close() }
+                                return@setAnalyzer
+                            }
+                            detector.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
+                                .addOnSuccessListener(ContextCompat.getMainExecutor(this@ScanOverlayService)) { objects ->
+                                    if (!shuttingDown && objectCountEnabled && ::preview.isInitialized) {
+                                        val transform = preview.outputTransform?.let { output ->
+                                            runCatching { CoordinateTransform(transformFactory.getOutputTransform(proxy), output) }.getOrNull()
+                                        }
+                                        val previewBounds = RectF(0f, 0f, preview.width.toFloat(), preview.height.toFloat())
+                                        val count = objects.count { detected ->
+                                            val bounds = RectF(detected.boundingBox)
+                                            if (transform != null) transform.mapRect(bounds)
+                                            RectF.intersects(previewBounds, bounds)
+                                        }
+                                        updateObjectCountTitle(count)
+                                    }
+                                }
+                                .addOnFailureListener(ContextCompat.getMainExecutor(this@ScanOverlayService)) { error ->
+                                    if (!shuttingDown && objectCountEnabled) android.util.Log.w(TAG, "Live object-count recognition failed", error)
+                                }
+                                .addOnCompleteListener(ContextCompat.getMainExecutor(this@ScanOverlayService)) {
+                                    processing.set(false)
+                                    runCatching { proxy.close() }
+                                    if (shuttingDown) closeMlKitClients()
+                                }
+                            return@setAnalyzer
                         }
 
                         // 先用 Binary Eye 同源的 ZXing-C++ 原生解码；局部/全局二值化逐帧交替。
@@ -1228,10 +1492,14 @@ class ScanOverlayService : Service(), LifecycleOwner {
             captureButton.visibility = if (enabled) View.VISIBLE else View.GONE
             captureButton.isEnabled = enabled
             captureButton.alpha = if (enabled) 1f else 0f
-            if (enabled) {
-                // 按钮从 GONE 切为 VISIBLE 后才有真实尺寸；等布局完成再按已保存比例恢复。
-                captureButton.post { restoreCaptureButtonPosition() }
-            }
+            if (enabled) captureButton.post { restoreCaptureButtonPosition() }
+        }
+        if (::objectCountButton.isInitialized) {
+            if (!enabled) setObjectCountEnabled(false)
+            objectCountButton.visibility = if (enabled) View.VISIBLE else View.GONE
+            objectCountButton.isEnabled = enabled
+            objectCountButton.alpha = if (enabled) 1f else 0f
+            if (enabled) objectCountButton.post { restoreObjectCountButtonPosition() }
         }
         if (::scanArea.isInitialized) {
             // 拍照识图模式不显示扫码框；切回连续扫码时恢复。
@@ -1247,7 +1515,13 @@ class ScanOverlayService : Service(), LifecycleOwner {
             Toast.makeText(this, "相机尚未准备好，请稍后再试", Toast.LENGTH_SHORT).show()
             return
         }
-        if (!processing.compareAndSet(false, true)) return
+        if (!processing.compareAndSet(false, true)) {
+            if (objectCountEnabled) setObjectCountEnabled(false)
+            android.os.Handler(mainLooper).postDelayed({
+                if (!shuttingDown && ocrMode) capturePhotoForOcr()
+            }, 90L)
+            return
+        }
         capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: androidx.camera.core.ImageProxy) {
                 if (shuttingDown) {
@@ -1584,8 +1858,8 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     val dx = event.x - downX
                     val dy = event.y - downY
                     // 预览区上下滑统一控制镜头远近；扫描框通过横向拖动移动，右下角控制点调整大小。
-                    // 单指上下滑变焦只在扫描框外的预览区生效；扫描框内部保留移动/调整尺寸手势。
-                    if (!touchInScanArea && !resizing && !verticalZoomGesture &&
+                    // 单指上下滑在整个预览区变焦；右下角控制点仍保留尺寸调整手势。
+                    if (!resizing && !verticalZoomGesture &&
                         kotlin.math.abs(dy) > touchSlop &&
                         kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.15f
                     ) {
@@ -1653,6 +1927,8 @@ class ScanOverlayService : Service(), LifecycleOwner {
         private const val KEY_WINDOW_TOP_DP = "window_top_dp"
         private const val KEY_CAPTURE_X_RATIO = "capture_x_ratio"
         private const val KEY_CAPTURE_Y_RATIO = "capture_y_ratio"
+        private const val KEY_OBJECT_X_RATIO = "object_x_ratio"
+        private const val KEY_OBJECT_Y_RATIO = "object_y_ratio"
         private const val KEY_OCR_MODE = "ocr_mode"
         private const val KEY_SQUARE_SCAN_SHAPE = "square_scan_shape"
         const val ACTION_STOP = "app.qingjian.inputmethod.action.STOP_SCAN_OVERLAY"

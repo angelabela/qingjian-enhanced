@@ -296,6 +296,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-service:2.8.7")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // 实时物体数量识别：默认模型本机运行，不上传相机画面。
+    implementation("com.google.mlkit:object-detection:17.0.2")
     // 拍照识图：中文与英文文字在本机识别，不上传照片。
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
     // 剪贴板搜索：预生成逐字拼音首字母，支持多音字。

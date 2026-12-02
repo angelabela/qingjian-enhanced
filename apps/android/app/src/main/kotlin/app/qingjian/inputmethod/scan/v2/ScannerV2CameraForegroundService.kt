@@ -42,6 +42,8 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -231,6 +233,7 @@ class ScannerV2CameraForegroundService : LifecycleService() {
             }
             analyzerExecutor = executor
             val analysisUseCase = ImageAnalysis.Builder()
+                .setResolutionSelector(maxResolution)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis = analysisUseCase
@@ -403,7 +406,12 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 try {
                     val cameraProvider = future.get()
                     provider = cameraProvider
-                    val preview = Preview.Builder().build().also {
+                    val maxResolution = ResolutionSelector.Builder()
+                        .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                        .build()
+                    val preview = Preview.Builder()
+                        .setResolutionSelector(maxResolution)
+                        .build().also {
                         it.setSurfaceProvider(previewView?.surfaceProvider)
                     }
                     val view = previewView ?: error("PreviewView is unavailable")
