@@ -127,6 +127,12 @@ class CandidateStrip(
 
     private var textFadeStartedAt = 0L
     private var textFadeActive = false
+    // 原地淡变采用两阶段整栏交叉：旧候选整体淡出，再切换快照并整体淡入。
+    private var textFadePhase = 0 // 0=idle, 1=old row out, 2=new row in
+    private var pendingPreedit: String? = null
+    private var pendingCandidates: List<Candidate>? = null
+    private val rowFadeOutDurationMs = 360L
+    private val rowFadeInDurationMs = 620L
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
     fun isEmojiCandidate(index: Int): Boolean {
@@ -150,6 +156,18 @@ class CandidateStrip(
 
     fun show(preedit: String, candidates: List<Candidate>, animateReveal: Boolean = true) {
         val changed = this.preedit != preedit || this.candidates != candidates
+        if (changed && animateReveal && entryEffect == 5 &&
+            (this.preedit.isNotEmpty() || this.candidates.isNotEmpty()) &&
+            (preedit.isNotEmpty() || candidates.isNotEmpty())
+        ) {
+            // 保留旧候选与旧布局快照，避免新文字覆盖旧文字后再做“假淡出”。
+            pendingPreedit = preedit
+            pendingCandidates = candidates
+            textFadePhase = 1
+            textFadeStartedAt = android.os.SystemClock.uptimeMillis()
+            textFadeActive = true
+            return
+        }
         if (changed) {
             // 新候选不能复用上一帧的矩形：先清空快照，等待与当前候选列表匹配的新 frame。
             image = null
@@ -191,16 +209,24 @@ class CandidateStrip(
     /** 每个候选按自己的起始时间渐入；滚动时仍使用同一时间轴，避免动画跳帧。 */
     private fun candidateRevealProgress(index: Int): Float {
         if (!textFadeActive) return 1f
-        val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt -
-            index.coerceAtLeast(0) * CANDIDATE_REVEAL_STAGGER_MS
-        if (elapsed <= 0L) return 0f
-        val fraction = (elapsed.toFloat() / TEXT_FADE_DURATION_MS).coerceIn(0f, 1f)
-        // cubic ease-out：先轻快进入，末段柔和停稳，不产生弹跳。
+        val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
+        if (entryEffect == 5) {
+            val duration = if (textFadePhase == 1) rowFadeOutDurationMs else rowFadeInDurationMs
+            val t = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
+            // 同一全局进度，不使用候选下标错开时间。
+            return t * t * (3f - 2f * t)
+        }
+        val staggeredElapsed = elapsed - index.coerceAtLeast(0) * CANDIDATE_REVEAL_STAGGER_MS
+        if (staggeredElapsed <= 0L) return 0f
+        val fraction = (staggeredElapsed.toFloat() / TEXT_FADE_DURATION_MS).coerceIn(0f, 1f)
         return 1f - (1f - fraction) * (1f - fraction) * (1f - fraction)
     }
 
-    private fun candidateRevealAlpha(index: Int): Int =
-        (if (entryEffect == 5) 1f - 0.16f * kotlin.math.sin(Math.PI * candidateRevealProgress(index)).toFloat() else candidateRevealProgress(index)).times(255f).roundToInt().coerceIn(0, 255)
+    private fun candidateRevealAlpha(index: Int): Int {
+        val progress = candidateRevealProgress(index)
+        val alpha = if (entryEffect == 5 && textFadePhase == 1) 1f - progress else progress
+        return (alpha * 255f).roundToInt().coerceIn(0, 255)
+    }
 
     /** 候选从右侧轻微位移并渐入，最终精确落回原布局位置。 */
     private fun candidateRevealOffset(index: Int): Float {
@@ -239,13 +265,40 @@ class CandidateStrip(
     fun advanceTextFade(): Boolean {
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
+        if (entryEffect == 5) {
+            val duration = if (textFadePhase == 1) rowFadeOutDurationMs else rowFadeInDurationMs
+            if (elapsed >= duration) {
+                if (textFadePhase == 1) {
+                    // 旧候选已整栏淡出；此刻才切换到新候选和新布局帧。
+                    preedit = pendingPreedit.orEmpty()
+                    candidates = pendingCandidates.orEmpty()
+                    pendingPreedit = null
+                    pendingCandidates = null
+                    image = null
+                    awaitingCandidateFrame = true
+                    cachedExtraCandidates = null
+                    cachedExtraCandidatePositions = null
+                    cachedExtraWidths = null
+                    cachedExtraLayout = null
+                    textFadePhase = 2
+                    textFadeStartedAt = android.os.SystemClock.uptimeMillis()
+                    onCandidatesChanged()
+                    return true
+                }
+                textFadeActive = false
+                textFadePhase = 0
+                textStyles.setTransitionAlpha(255)
+                return false
+            }
+            textStyles.setTransitionAlpha(255)
+            return true
+        }
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * CANDIDATE_REVEAL_STAGGER_MS
         if (elapsed >= TEXT_FADE_DURATION_MS + staggerEnd) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
             return false
         }
-        // 只对候选项单独做动画，拼音行和释义不再跟着整行一起闪现。
         textStyles.setTransitionAlpha(255)
         return true
     }
