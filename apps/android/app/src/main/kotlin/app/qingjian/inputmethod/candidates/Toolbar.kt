@@ -180,10 +180,6 @@ class Toolbar(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val selectedGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 2.2f * density
-    }
     private val glassEffectPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val backdropMatrix = Matrix()
     // 每个图标独立持有 RuntimeShader/Backdrop BitmapShader，避免同一 Shader 在一帧内
@@ -554,19 +550,10 @@ class Toolbar(
             val tool = tools[selectedIndex]
             val cx = pill.centerX
             val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
-            val phase = (SystemClock.uptimeMillis() % 1500L).toFloat() / 1500f
-            val pulse = 1f + 0.045f * (0.5f - 0.5f * cos(phase * 2f * Math.PI).toFloat())
-            val bob = sin(phase * 2f * Math.PI).toFloat() * 0.7f * density
-            selectedGlowPaint.color = withAlpha(iconColor, (54 + 32 * (0.5f + 0.5f * sin(phase * 2f * Math.PI).toFloat())).toInt())
-            selectedGlowPaint.strokeWidth = (1.8f + 0.7f * sin(phase * 2f * Math.PI).toFloat()) * density
-            canvas.drawCircle(cx, cy + bob, 13.4f * density, selectedGlowPaint)
+            // 选中图标保持稳定尺寸与位置；移除柔光脉冲、呼吸缩放和上下浮动。
             selectedIconPaint.color = withAlpha(iconColor, 248)
             selectedIconPaint.strokeWidth = 1.8f * density
-            canvas.save()
-            canvas.translate(0f, bob)
-            canvas.scale(pulse, pulse, cx, cy)
             PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, selectedIconPaint)
-            canvas.restore()
             pill.drawOptics(canvas, cy)
             requestInvalidate()
         } else {
