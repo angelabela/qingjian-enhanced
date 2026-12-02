@@ -920,6 +920,12 @@ class QingjianInputMethodService :
         // ordinary editor session instead.
         val keepNumericKeyboardForSameEditor = composer.page == Composer.Page.NUMBERS &&
             numberPageOwnerPackage == info.packageName
+        if (keepNumericKeyboardForSameEditor) {
+            // 部分宿主在同页字段切换时会短暂隐藏输入视图；复用原来的九宫格键盘实例，
+            // 只恢复可见性，不调用 setInputView/onCreateInputView，避免重新加载与跳页。
+            panel?.retainNumericKeyboard()
+            AppLog.info("[NUMERIC_LIFECYCLE] retained existing numeric keyboard editor=${info.packageName}/${info.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
+        }
         if ((!keepActivePanel && inputPanelStale && !keepNumericKeyboardForSameEditor) ||
             (game.target() != game.packageName && !keepNumericKeyboardForSameEditor)
         ) {
