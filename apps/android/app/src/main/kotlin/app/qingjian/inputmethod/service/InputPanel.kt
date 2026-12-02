@@ -1212,11 +1212,21 @@ class InputPanel(
         return VoicePanel(context, palette, actionLabel, actions, frostedBackdrop, VoicePanel.resolveAnimationStyle(context), transparentBackground, glassStrength).also { voice ->
             applyFontWeight(voice)
             voiceView = voice
+            val enterDistance = 10f * context.resources.displayMetrics.density
+            voice.alpha = 0f
+            voice.translationY = enterDistance
             stack.addView(voice, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             openPanel = PanelKind.VOICE
             bar.setActivePanel(null)
             overlay?.bringToFront()
             voice.bringToFront()
+            voice.animate().cancel()
+            voice.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                .start()
         }
     }
 
@@ -1559,23 +1569,33 @@ class InputPanel(
         else -> false
     }
 
-    /** 回到键盘；没开面板时什么都不做。 */
+    /** 回到键盘；页面淡出与键盘淡入同步执行，避免直接移除造成闪断。 */
     fun close() {
-        panelView?.animate()?.cancel()
-        panelView?.let(stack::removeView)
+        val density = context.resources.displayMetrics.density
+        val exitDistance = 8f * density
+        val leaving = listOfNotNull(panelView, outgoingPanelView, voiceView).distinct()
+        leaving.forEach { view ->
+            view.animate().cancel()
+            view.animate()
+                .alpha(0f)
+                .translationY(exitDistance)
+                .setDuration(160L)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    if (view.parent === stack) stack.removeView(view)
+                }
+                .start()
+        }
         fallingKeyboardOverlay?.cancelAndRemove()
         fallingKeyboardOverlay = null
-        outgoingPanelView?.animate()?.cancel()
-        outgoingPanelView?.let(stack::removeView)
-        outgoingPanelView = null
-        voiceView?.let(stack::removeView)
         bar.setAiMode(false)
         bar.setActivePanel(null)
+        main.visibility = View.VISIBLE
         keyboard.animate().cancel()
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
         keyboard.alpha = 0f
-        keyboard.translationY = 14f * context.resources.displayMetrics.density
+        keyboard.translationY = 14f * density
         keyboard.visibility = View.VISIBLE
         keyboard.animate()
             .alpha(1f)
@@ -1584,14 +1604,15 @@ class InputPanel(
             .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
             .start()
         bottomActions?.animate()?.cancel()
+        bottomActions?.alpha = 0f
         bottomActions?.translationX = 0f
-        bottomActions?.alpha = 1f
+        bottomActions?.animate()?.alpha(1f)?.setDuration(220L)?.start()
         panelView = null
+        outgoingPanelView = null
         voiceView = null
         chatPanel = null
         expressionPanel = null
         openPanel = null
-        main.visibility = View.VISIBLE
     }
 
     /** 先量键盘那一块，面板一律量成同样高；MATCH_PARENT 在输入法窗口里会撑满整屏。 */
