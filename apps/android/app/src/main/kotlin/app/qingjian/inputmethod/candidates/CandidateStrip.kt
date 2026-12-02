@@ -131,8 +131,12 @@ class CandidateStrip(
     private var textFadePhase = 0 // 0=idle, 1=old row out, 2=new row in
     private var pendingPreedit: String? = null
     private var pendingCandidates: List<Candidate>? = null
-    private val rowFadeOutDurationMs = 360L
-    private val rowFadeInDurationMs = 620L
+    private val rowFadeOutDurationMs = 240L
+    private val rowFadeInDurationMs = 420L
+
+    /** 候选切换期间暂停选中框，避免旧矩形与新文字帧交叠。 */
+    val isEntryTransitionActive: Boolean
+        get() = entryEffect == 5 && textFadeActive
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
     fun isEmojiCandidate(index: Int): Boolean {
@@ -163,8 +167,12 @@ class CandidateStrip(
             // 保留旧候选与旧布局快照，避免新文字覆盖旧文字后再做“假淡出”。
             pendingPreedit = preedit
             pendingCandidates = candidates
-            textFadePhase = 1
-            textFadeStartedAt = android.os.SystemClock.uptimeMillis()
+            // 输入法可能在一轮淡出期间连续送来候选更新：只保留最新快照，
+            // 不重新启动计时，也不让旧候选一直停留在半透明状态。
+            if (textFadePhase != 1) {
+                textFadePhase = 1
+                textFadeStartedAt = android.os.SystemClock.uptimeMillis()
+            }
             textFadeActive = true
             return
         }
