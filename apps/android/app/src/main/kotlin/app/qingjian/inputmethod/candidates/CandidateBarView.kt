@@ -22,6 +22,7 @@ import android.widget.OverScroller
 import kotlin.math.sin
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.core.frame.Candidate
+import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.keyboard.Haptics
 import app.qingjian.inputmethod.panel.base.PanelIcons
 import app.qingjian.inputmethod.panel.PanelKind
@@ -844,7 +845,11 @@ class CandidateBarView(
             val idleLayer = canvas.saveLayerAlpha(
                 scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
             )
-            strip.draw(canvas, scrollX, stripWidth)
+            try {
+                strip.draw(canvas, scrollX, stripWidth)
+            } catch (error: Exception) {
+                logCandidateLayoutException("candidate_draw", activeHighlightIndex, error)
+            }
             if (strip.advanceTextFade()) postInvalidateOnAnimation()
             canvas.restoreToCount(idleLayer)
             // 选中框使用独立图层：不继承候选文字的入场透明度、位移和缩放。
@@ -852,7 +857,11 @@ class CandidateBarView(
             val pulseLayer = canvas.saveLayerAlpha(
                 scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
             )
-            drawCandidatePulse(canvas, activeHighlightIndex)
+            try {
+                drawCandidatePulse(canvas, activeHighlightIndex)
+            } catch (error: Exception) {
+                logCandidateLayoutException("selection_draw", activeHighlightIndex, error)
+            }
             canvas.restoreToCount(pulseLayer)
             if (idleFadeStartedAt != 0L) {
                 if (idleElapsed >= idleFadeDurationMs) {
@@ -911,6 +920,37 @@ class CandidateBarView(
     }
 
     /** 首选或当前选中词及其释义共用同一套呼吸高亮。 */
+    /** 候选绘制异常只记录布局元数据和异常字符标记，不记录候选原文。 */
+    private fun logCandidateLayoutException(stage: String, selectedIndex: Int, error: Exception) {
+        runCatching {
+            val candidate = strip.candidates.getOrNull(selectedIndex)
+            val entryRect = strip.wordRect(selectedIndex)
+            val selectedRect = strip.candidateEffectRect(selectedIndex, minOf((stripWidth - strip.leftInsetPx(stripWidth)).coerceAtLeast(1f) / 3f, 180f * density))
+            val text = candidate?.text.orEmpty()
+            val hasAnomalousChars = text.codePoints().anyMatch { cp ->
+                val type = Character.getType(cp)
+                type == Character.CONTROL.toInt() || type == Character.FORMAT.toInt() ||
+                    type == Character.PRIVATE_USE.toInt() || type == Character.UNASSIGNED.toInt() ||
+                    cp == 0xFFFD || cp == 0xFFFC || cp == 0xFEFF ||
+                    cp in 0x200B..0x200F || cp in 0x202A..0x202E || cp in 0x2060..0x206F
+            }
+            val containsEmoji = candidate != null && strip.isEmojiCandidate(selectedIndex)
+            val hasGloss = strip.hasGloss(selectedIndex)
+            val glossLoaded = strip.glossLoaded(selectedIndex)
+            AppLog.error(
+                "QJ_CANDIDATE_LAYOUT_EXCEPTION stage=" + stage +
+                    " frame=" + strip.layoutFrameId + " hasAnomalousOrHiddenChars=" + hasAnomalousChars +
+                    " panelH=" + height + " rowH=" + (entryRect?.height() ?: 0f) +
+                    " selectedIndex=" + selectedIndex + " selectedRect=" + (selectedRect?.toShortString() ?: "null") +
+                    " entryRect=" + (entryRect?.toShortString() ?: "null") +
+                    " hasGloss=" + hasGloss + " containsEmoji=" + containsEmoji +
+                    " pinyinMode=" + strip.pinyinMode + " glossLoaded=" + glossLoaded +
+                    " error=" + error.javaClass.simpleName + ":" + error.message.orEmpty()
+            )
+        }.onFailure { diagnosticError ->
+            AppLog.error("QJ_CANDIDATE_LAYOUT_EXCEPTION diagnostic_failed stage=" + stage + " error=" + diagnosticError.javaClass.simpleName)
+        }
+    }
     private fun drawCandidatePulse(canvas: Canvas, index: Int) {
         candidateSelectionEffect = Settings.preferences(context)
             .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, candidateSelectionEffect).coerceIn(0, 4)
