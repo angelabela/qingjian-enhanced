@@ -854,6 +854,12 @@ class QingjianInputMethodService :
             lastInputEditorFieldId = nextFieldId
         }
         quickAiSequence++
+        // 在计算是否保留面板之前先确认数字页归属；部分宿主会在同页切换字段时
+        // 先触发 onStartInput，再触发 onStartInputView，不能等到后面才登记 owner。
+        if (composer.page == Composer.Page.NUMBERS &&
+            previousEditorPackage != null &&
+            previousEditorPackage == nextEditorPackage
+        ) numberPageOwnerPackage = nextEditorPackage
         val keepActivePanel = shouldKeepActivePanel(attribute)
         if (activePanelState != null && !keepActivePanel) {
             AppLog.info(
@@ -876,12 +882,7 @@ class QingjianInputMethodService :
         composer.privateInput = attribute.wantsPrivacy() || passwordSuggestions
         enterLabel = attribute.enterLabel()
         panel?.keyboard?.enterLabel = enterLabel
-        // 数字页是用户主动打开的键盘状态；同一宿主应用切换单元格/输入框时保留，
-        // 跨应用则回到字母页，避免把上一个应用的数字键盘带过去。
-        if (previousEditorPackage != null &&
-            previousEditorPackage == nextEditorPackage &&
-            composer.page == Composer.Page.NUMBERS
-        ) numberPageOwnerPackage = nextEditorPackage
+        // 数字页归属已在 keepActivePanel 判断前登记，避免输入视图重建决策读到旧 owner。
         val preserveNumberPage = previousEditorPackage != null &&
             previousEditorPackage == nextEditorPackage &&
             composer.page == Composer.Page.NUMBERS
