@@ -245,7 +245,7 @@ class CandidateTextStyleEngine(
                 if (defaultWeight.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL,
             )
             clearPaint.isFakeBoldText = defaultWeight.weight >= 600
-            clearPaint.this.style = Paint.Style.STROKE
+            clearPaint.style = Paint.Style.STROKE
             clearPaint.strokeWidth = 4f * density
             val eraseBaseline = rect.centerY() - (clearPaint.ascent() + clearPaint.descent()) / 2f
             canvas.drawText(text, x, eraseBaseline, clearPaint)
