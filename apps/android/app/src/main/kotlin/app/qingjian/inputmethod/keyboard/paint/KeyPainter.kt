@@ -48,6 +48,7 @@ class KeyPainter(
     private var edgeGlowEnabled = false
     private var threeDimensionalEnabled = false
     private var floatingKeysEnabled = false
+    private var keyHighlightEnabled = false
     private val gestureHint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * density
@@ -78,10 +79,11 @@ class KeyPainter(
         customBackgroundColor = backgroundColor
     }
 
-    fun setKeyStyleEffects(edgeGlow: Boolean, threeDimensional: Boolean, floating: Boolean = false) {
+    fun setKeyStyleEffects(edgeGlow: Boolean, threeDimensional: Boolean, floating: Boolean = false, keyHighlight: Boolean = false) {
         edgeGlowEnabled = edgeGlow
         threeDimensionalEnabled = threeDimensional
         floatingKeysEnabled = floating
+        keyHighlightEnabled = keyHighlight
     }
 
     var shift = ShiftState.OFF
@@ -93,6 +95,15 @@ class KeyPainter(
 
     /** 回车键上的字（发送、搜索…）；null 画回车图标。 */
     var enterLabel: String? = null
+
+    private fun drawKeyHighlight(canvas: Canvas, bounds: RectF) {
+        fill.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.top + bounds.height() * 0.58f,
+            intArrayOf(0x55FFFFFF, 0x18FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+        fill.style = Paint.Style.FILL
+        canvas.drawRoundRect(RectF(bounds.left + density, bounds.top + density, bounds.right - density,
+            bounds.top + bounds.height() * 0.58f), metrics.radius, metrics.radius, fill)
+        fill.shader = null
+    }
 
     private fun drawFloatingKeyShadow(canvas: Canvas, bounds: RectF) {
         fill.shader = null
@@ -112,6 +123,7 @@ class KeyPainter(
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         if (threeDimensionalEnabled) drawKeyDepth(canvas, bounds)
         drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill)
+        if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (pressGlowAlpha > 0) drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
         if (customBorderColor != 0) {
             fill.shader = null
