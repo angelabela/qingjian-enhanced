@@ -1302,11 +1302,13 @@ class ScanOverlayService : Service(), LifecycleOwner {
             return
         }
         if (count != null) lastObjectCount = count
-        val label = if (lastObjectCount < 0) "物体识别：启动中…" else "识别到 " + lastObjectCount + " 个物体"
+        // 标题栏视觉标签只显示数字；完整描述保留给无障碍服务读取。
+        val label = if (lastObjectCount < 0) "…" else lastObjectCount.toString()
+        val description = if (lastObjectCount < 0) "正在识别物体数量" else "识别到 $lastObjectCount 个物体"
         title.text = label
-        title.contentDescription = label
+        title.contentDescription = description
         compactObjectCountTitle?.text = label
-        compactObjectCountTitle?.contentDescription = label
+        compactObjectCountTitle?.contentDescription = description
         compactObjectCountTitle?.visibility = if (ocrMode) View.VISIBLE else View.GONE
     }
 
