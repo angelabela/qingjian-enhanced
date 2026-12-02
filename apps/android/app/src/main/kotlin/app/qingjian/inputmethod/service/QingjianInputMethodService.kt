@@ -878,6 +878,10 @@ class QingjianInputMethodService :
         panel?.keyboard?.enterLabel = enterLabel
         // 数字页是用户主动打开的键盘状态；同一宿主应用切换单元格/输入框时保留，
         // 跨应用则回到字母页，避免把上一个应用的数字键盘带过去。
+        if (previousEditorPackage != null &&
+            previousEditorPackage == nextEditorPackage &&
+            composer.page == Composer.Page.NUMBERS
+        ) numberPageOwnerPackage = nextEditorPackage
         val preserveNumberPage = previousEditorPackage != null &&
             previousEditorPackage == nextEditorPackage &&
             composer.page == Composer.Page.NUMBERS
