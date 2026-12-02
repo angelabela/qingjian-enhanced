@@ -446,6 +446,23 @@ class FunctionPanel(
                     selected = selectedCandidateSelectionEffect == index, virtualId = 52000 + index,
                 )
             }
+            val entryTop = selectionTop + ink.dp(150f)
+            val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "原地淡变")
+            val selectedEntry = Settings.preferences(context)
+                .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 5)
+            val entryGap = ink.dp(6f)
+            val entryWidth = (card.width() - ink.dp(24f) - entryGap * 2f) / 3f
+            entryLabels.forEachIndexed { index, label ->
+                val col = index % 3
+                val row = index / 3
+                val itemLeft = card.left + ink.dp(12f) + col * (entryWidth + entryGap)
+                val itemTop = entryTop + ink.dp(18f) + row * ink.dp(30f) - effectScroll.offset
+                result += AccessibilityElement(
+                    "候选文字入场效果，$label" + if (selectedEntry == index) "，已选中" else "",
+                    RectF(itemLeft, itemTop, itemLeft + entryWidth, itemTop + ink.dp(26f)),
+                    selected = selectedEntry == index, virtualId = 53000 + index,
+                )
+            }
             val selectionColorTop = selectionTop + ink.dp(112f)
             val selectionColorLeft = card.left + ink.dp(14f)
             val selectionColorRight = card.right - ink.dp(14f)
