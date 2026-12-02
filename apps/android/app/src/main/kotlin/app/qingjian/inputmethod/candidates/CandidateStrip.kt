@@ -26,7 +26,7 @@ class CandidateStrip(
     private val density: Float, private val barHeight: Float, textScale: Float, markColor: Int, fontWeight: Settings.FontWeight = Settings.FontWeight.NORMAL, private var transparentBackground: Boolean = false, private val glassTint: Int = markColor, candidateTextColor: Int = markColor, styleConfig: CandidateTextStyleEngine.Config = CandidateTextStyleEngine.Config.defaults(candidateTextColor, fontWeight),
     private val fallbackBackgroundColor: Int = markColor,
     private val scaledDensity: Float = density,
-    /** 候选文字入场效果：0 淡入滑入、1 上浮、2 缩放、3 左滑、4 轻柔缩放。 */
+    /** 候选文字入场效果：0 淡入滑入、1 上浮、2 缩放、3 左滑、4 轻柔缩放、5 原地呼吸淡变。 */
     private var entryEffect: Int = 0) {
     private val emojiAnimations = NotoEmojiAnimations(context, animationCallback)
     private val customTextColor = styleConfig.firstCandidate.color.takeIf { it != candidateTextColor }
@@ -36,7 +36,7 @@ class CandidateStrip(
     )
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
-        entryEffect = nextEntryEffect.coerceIn(0, 4)
+        entryEffect = nextEntryEffect.coerceIn(0, 5)
         textStyles.updateConfig(styleConfig, 20f * scaledDensity * textScale, fontWeight)
         candidateText.textSize = 20f * scaledDensity * textScale
         candidateText.typeface = fontWeight.typeface
@@ -200,12 +200,12 @@ class CandidateStrip(
     }
 
     private fun candidateRevealAlpha(index: Int): Int =
-        (candidateRevealProgress(index) * 255f).roundToInt().coerceIn(0, 255)
+        (if (entryEffect == 5) 1f - 0.16f * kotlin.math.sin(Math.PI * candidateRevealProgress(index)).toFloat() else candidateRevealProgress(index)).times(255f).roundToInt().coerceIn(0, 255)
 
     /** 候选从右侧轻微位移并渐入，最终精确落回原布局位置。 */
     private fun candidateRevealOffset(index: Int): Float {
         val distance = (1f - candidateRevealProgress(index)) * CANDIDATE_REVEAL_OFFSET_DP * density
-        return when (entryEffect.coerceIn(0, 4)) {
+        return when (entryEffect.coerceIn(0, 5)) {
             0 -> distance
             3 -> -distance
             else -> 0f
@@ -216,17 +216,17 @@ class CandidateStrip(
     private fun applyCandidateReveal(canvas: Canvas, index: Int, rect: RectF) {
         val progress = candidateRevealProgress(index)
         val remaining = 1f - progress
-        val dx = when (entryEffect.coerceIn(0, 4)) {
+        val dx = when (entryEffect.coerceIn(0, 5)) {
             0 -> CANDIDATE_REVEAL_OFFSET_DP * density * remaining
             3 -> -CANDIDATE_REVEAL_OFFSET_DP * density * remaining
             else -> 0f
         }
-        val dy = when (entryEffect.coerceIn(0, 4)) {
+        val dy = when (entryEffect.coerceIn(0, 5)) {
             1 -> -10f * density * remaining
             4 -> -4f * density * remaining
             else -> 0f
         }
-        val scale = when (entryEffect.coerceIn(0, 4)) {
+        val scale = when (entryEffect.coerceIn(0, 5)) {
             2 -> 0.78f + 0.22f * progress
             4 -> 0.88f + 0.12f * progress
             else -> 1f
