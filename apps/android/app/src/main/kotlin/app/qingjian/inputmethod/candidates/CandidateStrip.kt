@@ -127,14 +127,8 @@ class CandidateStrip(
 
     private var textFadeStartedAt = 0L
     private var textFadeActive = false
-    // 原地淡变采用两阶段整栏交叉：旧候选整体淡出，再切换快照并整体淡入。
-    private var textFadePhase = 0 // 0=idle, 1=old row out, 2=waiting for matching layout frame, 3=new row in
-    private var pendingPreedit: String? = null
-    private var pendingCandidates: List<Candidate>? = null
-    private val rowFadeOutDurationMs = 120L
-    private val rowFadeInDurationMs = 180L
 
-    /** 候选切换期间暂停选中框，避免旧矩形与新文字帧交叠。 */
+    /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
         get() = false
 
@@ -161,50 +155,6 @@ class CandidateStrip(
     fun show(preedit: String, candidates: List<Candidate>, animateReveal: Boolean = true) {
         val changed = this.preedit != preedit || this.candidates != candidates
 
-        // 原地淡变进入状态机后，候选可能在同一轮输入中连续更新。
-        // 淡出阶段只替换 pending；等待帧阶段更新目标快照但继续等待；
-        // 淡入阶段则以当前已显示的新行作为旧行，重新开始一轮短淡出。
-        if (false) {
-            when (textFadePhase) {
-                1 -> {
-                    pendingPreedit = preedit
-                    pendingCandidates = candidates
-                    return
-                }
-                2 -> {
-                    this.preedit = preedit
-                    this.candidates = candidates
-                    image = null
-                    awaitingCandidateFrame = true
-                    cachedExtraCandidates = null
-                    cachedExtraCandidatePositions = null
-                    cachedExtraWidths = null
-                    cachedExtraLayout = null
-                    pendingPreedit = null
-                    pendingCandidates = null
-                    onCandidatesChanged()
-                    return
-                }
-                3 -> {
-                    pendingPreedit = preedit
-                    pendingCandidates = candidates
-                    textFadePhase = 1
-                    textFadeStartedAt = android.os.SystemClock.uptimeMillis()
-                    return
-                }
-            }
-        }
-        if (false && changed && animateReveal && entryEffect == 5 &&
-            (this.preedit.isNotEmpty() || this.candidates.isNotEmpty()) &&
-            (preedit.isNotEmpty() || candidates.isNotEmpty())
-        ) {
-            pendingPreedit = preedit
-            pendingCandidates = candidates
-            textFadePhase = 1
-            textFadeStartedAt = android.os.SystemClock.uptimeMillis()
-            textFadeActive = true
-            return
-        }
         if (changed) {
             // 新候选不能复用上一帧的矩形：先清空快照，等待与当前候选列表匹配的新 frame。
             image = null
@@ -247,13 +197,6 @@ class CandidateStrip(
     private fun candidateRevealProgress(index: Int): Float {
         if (!textFadeActive) return 1f
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
-        if (entryEffect == 99) {
-            if (textFadePhase == 2) return 0f
-            val duration = if (textFadePhase == 1) rowFadeOutDurationMs else rowFadeInDurationMs
-            val t = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
-            // 同一全局进度，不使用候选下标错开时间。
-            return t * t * (3f - 2f * t)
-        }
         val staggeredElapsed = elapsed - index.coerceAtLeast(0) * CANDIDATE_REVEAL_STAGGER_MS
         if (staggeredElapsed <= 0L) return 0f
         val fraction = (staggeredElapsed.toFloat() / TEXT_FADE_DURATION_MS).coerceIn(0f, 1f)
@@ -262,8 +205,7 @@ class CandidateStrip(
 
     private fun candidateRevealAlpha(index: Int): Int {
         val progress = candidateRevealProgress(index)
-        val alpha = if (entryEffect == 99 && textFadePhase == 1) 1f - progress else progress
-        return (alpha * 255f).roundToInt().coerceIn(0, 255)
+        return (progress * 255f).roundToInt().coerceIn(0, 255)
     }
 
     /** 候选从右侧轻微位移并渐入，最终精确落回原布局位置。 */
@@ -299,39 +241,10 @@ class CandidateStrip(
         if (scale != 1f) canvas.scale(scale, scale, rect.centerX(), rect.centerY())
     }
 
-    /** 供外层 View 在最后一个候选完成显现前持续请求下一帧。 */
+    /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
         if (!textFadeActive) return false
-        if (entryEffect == 5 && textFadePhase == 2) return true
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
-        if (entryEffect == 5) {
-            val duration = if (textFadePhase == 1) rowFadeOutDurationMs else rowFadeInDurationMs
-            if (elapsed >= duration) {
-                if (textFadePhase == 1) {
-                    // 旧候选已整栏淡出；此刻才切换到新候选和新布局帧。
-                    preedit = pendingPreedit.orEmpty()
-                    candidates = pendingCandidates.orEmpty()
-                    pendingPreedit = null
-                    pendingCandidates = null
-                    image = null
-                    awaitingCandidateFrame = true
-                    cachedExtraCandidates = null
-                    cachedExtraCandidatePositions = null
-                    cachedExtraWidths = null
-                    cachedExtraLayout = null
-                    textFadePhase = 2
-                    textFadeStartedAt = 0L
-                    onCandidatesChanged()
-                    return true
-                }
-                textFadeActive = false
-                textFadePhase = 0
-                textStyles.setTransitionAlpha(255)
-                return false
-            }
-            textStyles.setTransitionAlpha(255)
-            return true
-        }
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * CANDIDATE_REVEAL_STAGGER_MS
         if (elapsed >= TEXT_FADE_DURATION_MS + staggerEnd) {
             textFadeActive = false
@@ -407,12 +320,6 @@ class CandidateStrip(
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
         lastAcceptedFrameId = image.frameId
-        if (entryEffect == 99 && textFadeActive && textFadePhase == 2) {
-            // 只有与新候选文本完全匹配的 Rust 几何帧到达后，才开始新候选淡入。
-            textFadePhase = 3
-            textFadeStartedAt = android.os.SystemClock.uptimeMillis()
-            Log.d("QJ_CANDIDATE_DIAG", "in_place_fade_start frame=${image.frameId} candidates=${candidates.size}")
-        }
         awaitingCandidateFrame = false
         cachedExtraCandidates = null
         cachedExtraCandidatePositions = null
@@ -845,9 +752,7 @@ class CandidateStrip(
         val image = image
         if (image == null) {
             // 新候选布局帧尚未到达时保持空白，不使用备用矩形绘制不完整候选行。
-            if (!(entryEffect == 99 && textFadeActive && textFadePhase == 2)) {
-                drawFallback(canvas, scrollX, contentViewWidth)
-            }
+            drawFallback(canvas, scrollX, contentViewWidth)
             applyLeftFade(canvas, scrollX, contentViewWidth)
             canvas.restoreToCount(layer)
             return
@@ -872,7 +777,7 @@ class CandidateStrip(
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
             applyCandidateReveal(canvas, index, candidateRect)
-            val animated = !(entryEffect == 99 && textFadeActive) &&
+            val animated =
                 image.emoji.contains(index) && animatedEmojiCount < 2 &&
                 emojiAnimations.draw(canvas, candidate.text, candidateRect)
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。

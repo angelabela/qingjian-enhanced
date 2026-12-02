@@ -479,8 +479,8 @@
     <string name="zhiyi_transformer_disabled">已关闭；模型权重不会加载</string>
     <string name="zhiyi_transformer_toggle_on">知意 Transformer 已启用，正在重新加载输入引擎</string>
     <string name="zhiyi_transformer_toggle_off">知意 Transformer 已关闭，正在释放模型并回退原有候选模型</string>
-    <string name="candidate_entry_effect_title">候选文字入场效果</string>
-    <string name="candidate_entry_effect_note">默认无效果；也可选择轻量入场动画。</string>
+    <string name="candidate_entry_effect_title">候选文字动画</string>
+    <string name="candidate_entry_effect_note">控制新候选出现时的动画；默认无效果，不包含原地淡变。</string>
     <string name="candidate_entry_effect_none">默认无效果</string>
     <string name="candidate_entry_effect_fade_slide">淡入滑入</string>
     <string name="candidate_entry_effect_rise">上浮</string>

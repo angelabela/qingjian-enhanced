@@ -102,21 +102,30 @@ private class SlidingPill(
         invalidate()
     }
 
-    fun draw(
-        canvas: Canvas,
-        cy: Float,
-        viewWidth: Int,
-        viewHeight: Int,
-        recordBackground: (Canvas) -> Unit,
-    ) {
-        if (!inited) return
+    private fun prepareGlass(cy: Float, viewWidth: Int, viewHeight: Int, recordBackground: (Canvas) -> Unit): Boolean {
+        if (!inited) return false
         val height = dp(34f)
         val safeLeft = minOf(left, right - height)
         rect.set(safeLeft, cy - height / 2f, right, cy + height / 2f)
         glass.backdrop = if (blur != null) {
             { c, pillRect -> blur.draw(c, pillRect, viewWidth, viewHeight, recordBackground) }
         } else null
-        glass.draw(canvas, rect)
+        return true
+    }
+
+    fun drawBase(canvas: Canvas, cy: Float, viewWidth: Int, viewHeight: Int, recordBackground: (Canvas) -> Unit) {
+        if (prepareGlass(cy, viewWidth, viewHeight, recordBackground)) glass.drawBase(canvas, rect)
+    }
+
+    fun drawOptics(canvas: Canvas, cy: Float) {
+        if (!inited) return
+        val phase = (SystemClock.uptimeMillis() % 2400L).toFloat() / 2400f
+        glass.drawOptics(canvas, rect, phase)
+    }
+
+    fun draw(canvas: Canvas, cy: Float, viewWidth: Int, viewHeight: Int, recordBackground: (Canvas) -> Unit) {
+        drawBase(canvas, cy, viewWidth, viewHeight, recordBackground)
+        drawOptics(canvas, cy)
     }
 }
 
@@ -165,6 +174,15 @@ class Toolbar(
     private var lastAdaptiveDiagnostic: String? = null
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val selectedIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val selectedGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f * density
+    }
     private val glassEffectPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val backdropMatrix = Matrix()
     // 每个图标独立持有 RuntimeShader/Backdrop BitmapShader，避免同一 Shader 在一帧内
@@ -528,23 +546,28 @@ class Toolbar(
         val contentLayer = canvas.saveLayer(logoSlot, 0f, divider, barHeight, null)
         // 胶囊、图标共用内容坐标系，横向拖动时一起移动。
         canvas.translate(-offset, 0f)
-        // 先画选中图标：它跟随胶囊弹簧的实时中心移动，并处于胶囊下一层。
+        // 胶囊先采样并折射底层背景；选中图标随后画入玻璃体积，最后叠加反光/色散边缘。
+        // 这样背景采样不会把图标擦掉，非「切换键盘」工具也能透过胶囊看见动画图标。
         if (selectedIndex >= 0) {
+            pill.drawBase(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
             val cx = pill.centerX
             val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
+            val phase = (SystemClock.uptimeMillis() % 1500L).toFloat() / 1500f
+            val pulse = 1f + 0.045f * (0.5f - 0.5f * cos(phase * 2f * Math.PI).toFloat())
+            val bob = sin(phase * 2f * Math.PI).toFloat() * 0.7f * density
+            selectedGlowPaint.color = withAlpha(iconColor, (54 + 32 * (0.5f + 0.5f * sin(phase * 2f * Math.PI).toFloat())).toInt())
+            selectedGlowPaint.strokeWidth = (1.8f + 0.7f * sin(phase * 2f * Math.PI).toFloat()) * density
+            canvas.drawCircle(cx, cy + bob, 13.4f * density, selectedGlowPaint)
+            selectedIconPaint.color = withAlpha(iconColor, 248)
+            selectedIconPaint.strokeWidth = 1.8f * density
             canvas.save()
-            canvas.scale(1.10f, 1.10f, cx, cy)
-            if (liquidGlassEnabled) {
-                drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
-            } else {
-                stroke.shader = null
-                stroke.color = iconColor
-                PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
-            }
+            canvas.translate(0f, bob)
+            canvas.scale(pulse, pulse, cx, cy)
+            PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, selectedIconPaint)
             canvas.restore()
-            // 玻璃胶囊覆盖选中图标，明确建立「图标在下、胶囊在上」的层级。
-            pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
+            pill.drawOptics(canvas, cy)
+            invalidate()
         } else {
             pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
         }

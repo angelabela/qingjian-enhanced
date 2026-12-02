@@ -998,13 +998,16 @@ class QingjianInputMethodService :
         // 部分编辑器（尤其表格单元格）在提交文本后会以 finishingInput=true
         // 结束当前输入视图，但焦点仍属于同一个编辑器。剪贴板面板需要跨过这次
         // 生命周期抖动；切换到另一个应用时再由 onStartInput 按 package 清理。
-        val keepActivePanel = activePanelState != null && activePanelState != PanelKind.VOICE
+        val keepNumericPage = composer.page == Composer.Page.NUMBERS &&
+            numberPageOwnerPackage != null &&
+            numberPageOwnerPackage == currentInputEditorInfo?.packageName
+        val keepActivePanel = (activePanelState != null && activePanelState != PanelKind.VOICE) || keepNumericPage
         if (finishingInput && !keepActivePanel) {
             activePanelState = null
             activePanelEditorPackage = null
             panel?.close()
         } else if (keepActivePanel) {
-            AppLog.info("keeping active panel through finishInputView; panel=$activePanelState finishingInput=$finishingInput")
+            AppLog.info("keeping active panel/page through finishInputView; panel=$activePanelState numeric=$keepNumericPage owner=$numberPageOwnerPackage finishingInput=$finishingInput")
         }
         composer.finishStructuredToken()
         // 输入视图隐藏不等于编辑器会话结束；保留当前数字/符号页，真正切换输入框时由 onStartInput 重置。
