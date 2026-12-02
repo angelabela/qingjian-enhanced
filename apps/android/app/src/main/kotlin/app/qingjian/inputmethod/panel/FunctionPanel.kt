@@ -456,7 +456,7 @@ class FunctionPanel(
                 val col = index % 3
                 val row = index / 3
                 val itemLeft = card.left + ink.dp(12f) + col * (entryWidth + entryGap)
-                val itemTop = entryTop + ink.dp(18f) + row * ink.dp(30f) - effectScroll.offset
+                val itemTop = entryTop + ink.dp(18f) + row * ink.dp(30f)
                 result += AccessibilityElement(
                     "候选文字入场效果，$label" + if (selectedEntry == index) "，已选中" else "",
                     RectF(itemLeft, itemTop, itemLeft + entryWidth, itemTop + ink.dp(26f)),
