@@ -1562,6 +1562,30 @@ class InputPanel(
         }
     }
 
+    /**
+     * 同一宿主页面在多个数字输入框之间切换时，恢复现有数字键盘视图。
+     * 不创建 KeyboardView/InputPanel，不重置布局、候选栏或当前九宫格页状态。
+     */
+    fun retainNumericKeyboard() {
+        if (openPanel != null) return
+        fallingKeyboardOverlay?.cancelAndRemove()
+        fallingKeyboardOverlay = null
+        bar.setAiMode(false)
+        bar.setActivePanel(null)
+        main.visibility = View.VISIBLE
+        keyboard.animate().cancel()
+        keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
+        keyboard.translationX = 0f
+        keyboard.translationY = 0f
+        keyboard.alpha = 1f
+        keyboard.visibility = View.VISIBLE
+        bottomActions?.animate()?.cancel()
+        bottomActions?.translationX = 0f
+        bottomActions?.translationY = 0f
+        bottomActions?.alpha = 1f
+        root.invalidate()
+    }
+
     /** 删除键优先取消正在进行的 AI 一键生成；返回 true 时不删除输入框文字。 */
     fun cancelAiGeneration(): Boolean = when (openPanel) {
         PanelKind.AI_CHAT -> chatPanel?.cancelGeneration() == true
