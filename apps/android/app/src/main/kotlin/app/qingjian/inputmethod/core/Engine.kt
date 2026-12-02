@@ -440,12 +440,20 @@ class Engine(context: Context, private val onReady: () -> Unit) {
         return json.getString("kind") to json.getString("text")
     }
 
-    /** 停键后把知意候选交给 Rust 后台线程，不在按键回调里做推理。 */
-    fun requestRescoring(): Boolean = ready && Native.requestRescoring(handle)
+    /**
+     * 知意 Transformer 独立开关。关闭标记由设置页写入 user/models/zhiyi-transformer.disabled；
+     * 每次请求都读取标记，避免输入法服务未重启或延迟回调时继续启动推理。
+     */
+    fun isZhiyiTransformerEnabled(): Boolean =
+        !File(userDir(app), "models/zhiyi-transformer.disabled").exists()
 
-    /** 有最新的知意打分结果时取回重排后的候选帧。 */
+    /** 停键后把知意候选交给 Rust 后台线程；关闭模型时绝不提交新任务。 */
+    fun requestRescoring(): Boolean =
+        ready && isZhiyiTransformerEnabled() && Native.requestRescoring(handle)
+
+    /** 模型关闭后不再轮询旧结果，避免已失效的打分结果回写候选。 */
     fun pollRescoring(): Frame? =
-        if (ready) Native.pollRescoring(handle)?.let(Frame::parse) else null
+        if (ready && isZhiyiTransformerEnabled()) Native.pollRescoring(handle)?.let(Frame::parse) else null
 
     fun reset() {
         if (ready) Native.reset(handle)
