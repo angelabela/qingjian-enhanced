@@ -838,7 +838,7 @@ class FunctionPanel(
         val presetRowTop = targetTopForScroll + ink.dp(218f)
         val rowStepForScroll = ink.dp(52f)
         val selectionTopForScroll = presetRowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStepForScroll + ink.dp(8f)
-        val contentBottom = selectionTopForScroll + ink.dp(196f)
+        val contentBottom = selectionTopForScroll + ink.dp(232f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
         canvas.save()
         canvas.clipRect(card.left, viewportTop, card.right, viewportBottom)
@@ -1084,16 +1084,20 @@ class FunctionPanel(
         val entryTop = selectionTop + ink.dp(150f)
         ink.textStart(canvas, "候选文字入场效果", 11f, palette.text,
             card.left + ink.dp(14f), entryTop + ink.dp(10f), card.right - ink.dp(14f))
-        val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放")
-        val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 4)
-        val entryGap = ink.dp(4f)
-        val entryWidth = (card.width() - ink.dp(24f) - entryGap * 4f) / 5f
+        val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "原地淡变")
+        val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 5)
+        val entryGap = ink.dp(6f)
+        val entryWidth = (card.width() - ink.dp(24f) - entryGap * 2f) / 3f
         entryLabels.forEachIndexed { index, label ->
+            val col = index % 3
+            val row = index / 3
+            val itemLeft = card.left + ink.dp(12f) + col * (entryWidth + entryGap)
+            val rowTop = entryTop + ink.dp(18f) + row * ink.dp(30f)
             val bounds = RectF(
-                card.left + ink.dp(12f) + index * (entryWidth + entryGap),
-                entryTop + ink.dp(18f),
-                card.left + ink.dp(12f) + index * (entryWidth + entryGap) + entryWidth,
-                entryTop + ink.dp(44f),
+                itemLeft,
+                rowTop,
+                itemLeft + entryWidth,
+                rowTop + ink.dp(26f),
             )
             val selected = selectedEntry == index
             ink.round(canvas, bounds, 7f, if (selected) palette.functionalKey else palette.surface)
@@ -1367,7 +1371,7 @@ class FunctionPanel(
         val contentY = y + effectScroll.offset
         val selectionHit = contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(64f))
         val entryTop = selectionTop + ink.dp(150f)
-        val entryHit = contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(48f))
+        val entryHit = contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(80f))
         return x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f)) && (selectionHit || entryHit)
     }
 
@@ -1576,11 +1580,13 @@ class FunctionPanel(
                     return
                 }
                 val entryTop = selectionTop + ink.dp(150f)
-                if (contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(48f))) {
-                    val gap = ink.dp(4f)
-                    val width = (card.width() - ink.dp(24f) - gap * 4f) / 5f
-                    val index = ((x - (card.left + ink.dp(12f))) / (width + gap)).toInt()
-                    if (index in 0..4) {
+                if (contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(80f))) {
+                    val gap = ink.dp(6f)
+                    val width = (card.width() - ink.dp(24f) - gap * 2f) / 3f
+                    val col = ((x - (card.left + ink.dp(12f))) / (width + gap)).toInt()
+                    val row = ((contentY - (entryTop + ink.dp(18f))) / ink.dp(30f)).toInt()
+                    val index = row * 3 + col
+                    if (col in 0..2 && row in 0..1 && index in 0..5) {
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
                         actions.refreshTextEffects()
