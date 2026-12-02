@@ -362,8 +362,8 @@ class QingjianInputMethodService :
         val contentHash = java.security.MessageDigest.getInstance("SHA-256")
             .digest(text.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        val lastHash = prefs.getString("clipboard_notice_last_hash", null)
-        val lastTimestamp = prefs.getLong("clipboard_notice_last_timestamp", 0L)
+        val lastHash = noticePrefs.getString("clipboard_notice_last_hash", null)
+        val lastTimestamp = noticePrefs.getLong("clipboard_notice_last_timestamp", 0L)
         // 提示是否已显示由持久化指纹判断，不再依赖提示 View 是否仍在屏幕上。
         // 新的系统剪贴板事件可放行相同文本（例如再次复制同一个验证码）；普通重开/延迟重试则跳过。
         val sameClipboardContent = lastHash == contentHash &&
