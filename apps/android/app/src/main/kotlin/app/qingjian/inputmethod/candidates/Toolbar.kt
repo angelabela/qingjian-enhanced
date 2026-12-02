@@ -141,6 +141,7 @@ class Toolbar(
     private val tools: List<ToolbarTool>,
     invalidate: () -> Unit,
 ) {
+    private val requestInvalidate: () -> Unit = invalidate
     private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val backdropRect = RectF()
     private var capsuleBackdrop: Bitmap? = null
@@ -567,7 +568,7 @@ class Toolbar(
             PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, selectedIconPaint)
             canvas.restore()
             pill.drawOptics(canvas, cy)
-            invalidate()
+            requestInvalidate()
         } else {
             pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
         }
