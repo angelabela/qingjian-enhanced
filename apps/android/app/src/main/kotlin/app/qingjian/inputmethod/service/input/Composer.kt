@@ -916,7 +916,20 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     /** 删除键上划：清除光标左侧全部内容，光标右侧文字保持原样。 */
     fun clearAll() {
-        if (clearAfterCursorNext) clearAfterCursor() else clearBeforeCursor()
+        if (clearAfterCursorNext) {
+            clearAfterCursor()
+            return
+        }
+        val connection = host.connection ?: return
+        // 第一次上滑时先看光标前方：前方为空则直接清理光标后方，
+        // 不制造一次“空删除”让用户必须再做第二次手势。
+        val before = connection.getTextBeforeCursor(MAX_CLEAR, 0)?.toString() ?: return
+        if (before.isEmpty()) {
+            val after = connection.getTextAfterCursor(MAX_CLEAR, 0)?.toString().orEmpty()
+            if (after.isNotEmpty()) clearAfterCursor() else clearBeforeCursor()
+        } else {
+            clearBeforeCursor()
+        }
     }
 
     /**
