@@ -707,6 +707,7 @@ class KeyboardView(
             edgeGlow = keyEffectPrefs.getBoolean("keyboard_key_edge_glow", false),
             threeDimensional = keyEffectPrefs.getBoolean("keyboard_key_3d", false),
             floating = keyEffectPrefs.getBoolean("keyboard_key_floating", false),
+            keyHighlight = keyEffectPrefs.getBoolean("keyboard_key_highlight", false),
         )
         invalidate()
     }
