@@ -462,7 +462,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
             visibility = View.GONE
             contentDescription = "物体识别数量"
         }
-        toolbar.addView(compactObjectCountTitle, LinearLayout.LayoutParams(0, dp(40), 1f))
+        compactObjectCountTitle?.let { title ->
+            toolbar.addView(title, LinearLayout.LayoutParams(0, dp(40), 1f))
+        }
         captureButton = ScanToolbarIconView(viewContext, PanelIcons.Icon.CAMERA, "拍照识别文字").apply {
             setIconColor(0xFFFFFFFF.toInt())
             visibility = if (ocrMode) View.VISIBLE else View.GONE
