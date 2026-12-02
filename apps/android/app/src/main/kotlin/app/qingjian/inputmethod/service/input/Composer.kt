@@ -1044,9 +1044,7 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     /** 输入框换了或键盘收起：组句不带走。 */
     fun abandon(preservePage: Boolean = false) {
-        handler.removeCallbacks(requestChoiceRescore)
-        handler.removeCallbacks(pollChoiceRescore)
-        choiceRescorePolls = 0
+        stopChoiceRescoring()
         undoHistory.clear()
         editHistory.clear()
         lastClearSnapshot = null
@@ -1214,18 +1212,40 @@ class Composer(private val engine: Engine, private val host: Host) {
         if (engine.predicting && composing) handler.postDelayed(pollPrediction, PREDICTION_POLL_MS)
 
         // 知意只在停键后异步打分；新按键会取消旧防抖，不阻塞按键绘制。
-        handler.removeCallbacks(requestChoiceRescore)
-        handler.removeCallbacks(pollChoiceRescore)
-        choiceRescorePolls = 0
-        if (composing) handler.postDelayed(requestChoiceRescore, CHOICE_RESCORE_DELAY_MS)
+        if (!engine.isZhiyiTransformerEnabled()) {
+            stopChoiceRescoring("zhiyi_transformer_disabled")
+        } else {
+            lastZhiyiDisabledLogPreedit = null
+            handler.removeCallbacks(requestChoiceRescore)
+            handler.removeCallbacks(pollChoiceRescore)
+            choiceRescorePolls = 0
+            if (composing) handler.postDelayed(requestChoiceRescore, CHOICE_RESCORE_DELAY_MS)
+        }
     }
 
     private var choiceRescorePolls = 0
     private var choiceRescoreStartedAt = 0L
     private var choiceRescorePreedit = ""
     private var choiceRescoreCandidateSnapshot: List<String> = emptyList()
+    private var lastZhiyiDisabledLogPreedit: String? = null
+
+    private fun stopChoiceRescoring(reason: String? = null) {
+        handler.removeCallbacks(requestChoiceRescore)
+        handler.removeCallbacks(pollChoiceRescore)
+        choiceRescorePolls = 0
+        choiceRescoreStartedAt = 0L
+        if (reason != null && lastZhiyiDisabledLogPreedit != preedit) {
+            lastZhiyiDisabledLogPreedit = preedit
+            AppLog.info("知意候选重排跳过 reason=$reason preedit=$preedit")
+        }
+    }
 
     private val requestChoiceRescore: Runnable = Runnable {
+        if (!engine.isZhiyiTransformerEnabled()) {
+            stopChoiceRescoring("zhiyi_transformer_disabled")
+            return@Runnable
+        }
+        lastZhiyiDisabledLogPreedit = null
         if (composing && engine.requestRescoring()) {
             choiceRescoreStartedAt = SystemClock.elapsedRealtime()
             choiceRescorePreedit = preedit
@@ -1237,6 +1257,10 @@ class Composer(private val engine: Engine, private val host: Host) {
     }
 
     private val pollChoiceRescore: Runnable = Runnable {
+        if (!engine.isZhiyiTransformerEnabled()) {
+            stopChoiceRescoring("zhiyi_transformer_disabled")
+            return@Runnable
+        }
         if (!composing || choiceRescorePolls <= 0) return@Runnable
         val frame = engine.pollRescoring()
         if (frame != null && frame.preedit == preedit) {
