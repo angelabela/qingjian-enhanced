@@ -167,7 +167,15 @@ class QingjianInputMethodService :
     private fun isClipboardPanel(kind: PanelKind? = activePanelState): Boolean =
         kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES
 
+    private var numberPageOwnerPackage: String? = null
+
     private fun shouldKeepActivePanel(info: EditorInfo): Boolean {
+        // 九宫格数字页是同一宿主应用内的显式面板状态，不依赖 fieldId；
+        // 表格/表单切换单元格时保留现有 InputPanel 实例和滚动状态。
+        if (composer.page == Composer.Page.NUMBERS &&
+            numberPageOwnerPackage != null &&
+            numberPageOwnerPackage == info.packageName
+        ) return true
         val kind = activePanelState ?: return false
         if (kind == PanelKind.VOICE) return false
         // 剪贴板搜索框是输入法自己的临时编辑器，焦点切入时仍属于当前剪贴板面板。
@@ -874,7 +882,14 @@ class QingjianInputMethodService :
             previousEditorPackage == nextEditorPackage &&
             composer.page == Composer.Page.NUMBERS
         if (!(restarting && composer.resume())) composer.abandon(preservePage = preserveNumberPage)
-        if (attribute.wantsNumbers()) composer.showNumbers()
+        if (attribute.wantsNumbers()) {
+            composer.showNumbers()
+            numberPageOwnerPackage = nextEditorPackage
+        } else if (previousEditorPackage != nextEditorPackage) {
+            numberPageOwnerPackage = null
+        } else if (composer.page != Composer.Page.NUMBERS) {
+            numberPageOwnerPackage = null
+        }
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
