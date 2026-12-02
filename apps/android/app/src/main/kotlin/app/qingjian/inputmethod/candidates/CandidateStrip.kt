@@ -128,7 +128,7 @@ class CandidateStrip(
     private var textFadeStartedAt = 0L
     private var textFadeActive = false
     // 原地淡变采用两阶段整栏交叉：旧候选整体淡出，再切换快照并整体淡入。
-    private var textFadePhase = 0 // 0=idle, 1=old row out, 2=new row in
+    private var textFadePhase = 0 // 0=idle, 1=old row out, 2=waiting for matching layout frame, 3=new row in
     private var pendingPreedit: String? = null
     private var pendingCandidates: List<Candidate>? = null
     private val rowFadeOutDurationMs = 240L
@@ -219,6 +219,7 @@ class CandidateStrip(
         if (!textFadeActive) return 1f
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         if (entryEffect == 5) {
+            if (textFadePhase == 2) return 0f
             val duration = if (textFadePhase == 1) rowFadeOutDurationMs else rowFadeInDurationMs
             val t = (elapsed.toFloat() / duration).coerceIn(0f, 1f)
             // 同一全局进度，不使用候选下标错开时间。
@@ -272,6 +273,7 @@ class CandidateStrip(
     /** 供外层 View 在最后一个候选完成显现前持续请求下一帧。 */
     fun advanceTextFade(): Boolean {
         if (!textFadeActive) return false
+        if (entryEffect == 5 && textFadePhase == 2) return true
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         if (entryEffect == 5) {
             val duration = if (textFadePhase == 1) rowFadeOutDurationMs else rowFadeInDurationMs
@@ -289,7 +291,7 @@ class CandidateStrip(
                     cachedExtraWidths = null
                     cachedExtraLayout = null
                     textFadePhase = 2
-                    textFadeStartedAt = android.os.SystemClock.uptimeMillis()
+                    textFadeStartedAt = 0L
                     onCandidatesChanged()
                     return true
                 }
@@ -376,6 +378,12 @@ class CandidateStrip(
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
         lastAcceptedFrameId = image.frameId
+        if (entryEffect == 5 && textFadeActive && textFadePhase == 2) {
+            // 只有与新候选文本完全匹配的 Rust 几何帧到达后，才开始新候选淡入。
+            textFadePhase = 3
+            textFadeStartedAt = android.os.SystemClock.uptimeMillis()
+            Log.d("QJ_CANDIDATE_DIAG", "in_place_fade_start frame=${image.frameId} candidates=${candidates.size}")
+        }
         awaitingCandidateFrame = false
         cachedExtraCandidates = null
         cachedExtraCandidatePositions = null
@@ -807,7 +815,10 @@ class CandidateStrip(
         canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + contentViewWidth).toFloat(), barHeight)
         val image = image
         if (image == null) {
-            drawFallback(canvas, scrollX, contentViewWidth)
+            // 新候选布局帧尚未到达时保持空白，不使用备用矩形绘制不完整候选行。
+            if (!(entryEffect == 5 && textFadeActive && textFadePhase == 2)) {
+                drawFallback(canvas, scrollX, contentViewWidth)
+            }
             applyLeftFade(canvas, scrollX, contentViewWidth)
             canvas.restoreToCount(layer)
             return
@@ -832,7 +843,8 @@ class CandidateStrip(
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
             applyCandidateReveal(canvas, index, candidateRect)
-            val animated = image.emoji.contains(index) && animatedEmojiCount < 2 &&
+            val animated = !(entryEffect == 5 && textFadeActive) &&
+                image.emoji.contains(index) && animatedEmojiCount < 2 &&
                 emojiAnimations.draw(canvas, candidate.text, candidateRect)
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
