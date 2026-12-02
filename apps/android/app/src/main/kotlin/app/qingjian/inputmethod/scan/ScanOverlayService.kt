@@ -120,6 +120,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
     private lateinit var captureButton: ScanToolbarIconView
     private lateinit var objectCountButton: ScanToolbarIconView
     private var objectCountTitle: TextView? = null
+    private var compactObjectCountTitle: TextView? = null
     private lateinit var modeButton: ScanToolbarIconView
     private lateinit var shapeButton: ScanToolbarIconView
     private var squareScanShape = true
@@ -257,6 +258,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
             alpha = 1f
             setBackgroundColor(Color.TRANSPARENT)
         }
+        attachPreviewZoomGesture()
         scanArea = ScanAreaView(viewContext)
         root = FrameLayout(viewContext).apply {
             background = GradientDrawable().apply {
@@ -451,6 +453,16 @@ class ScanOverlayService : Service(), LifecycleOwner {
             setOnClickListener { finishPrefixEditing(); toggleTorch() }
         }
         toolbar.addView(torchButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        compactObjectCountTitle = TextView(viewContext).apply {
+            textSize = 11f
+            setTextColor(themePalette?.text ?: 0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            visibility = View.GONE
+            contentDescription = "物体识别数量"
+        }
+        toolbar.addView(compactObjectCountTitle, LinearLayout.LayoutParams(0, dp(40), 1f))
         captureButton = ScanToolbarIconView(viewContext, PanelIcons.Icon.CAMERA, "拍照识别文字").apply {
             setIconColor(0xFFFFFFFF.toInt())
             visibility = if (ocrMode) View.VISIBLE else View.GONE
@@ -496,11 +508,18 @@ class ScanOverlayService : Service(), LifecycleOwner {
                 } else {
                     LayoutParams(LayoutParams.WRAP_CONTENT, dp(40))
                 }
-                headerSpacer.visibility = if (compact && !objectCountEnabled) View.GONE else View.VISIBLE
+                // 紧凑布局的标题栏固定两行，不再插入额外行挤压相机预览。
+                headerSpacer.visibility = if (compact) View.GONE else View.VISIBLE
                 headerSpacer.layoutParams = if (compact) {
-                    LayoutParams(LayoutParams.MATCH_PARENT, dp(22))
+                    LayoutParams(0, 0)
                 } else {
                     LayoutParams(0, dp(40), 1f)
+                }
+                compactObjectCountTitle?.visibility = if (compact && objectCountEnabled) View.VISIBLE else View.GONE
+                compactObjectCountTitle?.layoutParams = if (compact) {
+                    LayoutParams(0, dp(40), 1f)
+                } else {
+                    LayoutParams(0, dp(40), 0f)
                 }
                 toolbar.layoutParams = if (compact) {
                     LayoutParams(LayoutParams.MATCH_PARENT, dp(40))
@@ -702,6 +721,50 @@ class ScanOverlayService : Service(), LifecycleOwner {
         }
     }
 
+    /** 拍照识字模式隐藏扫描框时，直接由 PreviewView 接管单指上下滑动变焦。 */
+    private fun attachPreviewZoomGesture() {
+        var downX = 0f
+        var downY = 0f
+        var downZoomRatio = 1f
+        var verticalZoomGesture = false
+        val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        preview.isClickable = true
+        preview.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    downZoomRatio = camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1f
+                    verticalZoomGesture = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - downX
+                    val dy = event.y - downY
+                    if (!verticalZoomGesture && kotlin.math.abs(dy) > slop &&
+                        kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.15f
+                    ) verticalZoomGesture = true
+                    if (verticalZoomGesture) {
+                        val activeCamera = camera
+                        val zoom = activeCamera?.cameraInfo?.zoomState?.value
+                        if (activeCamera != null && zoom != null) {
+                            val travel = (preview.height * 0.55f).coerceAtLeast(1f)
+                            val scale = kotlin.math.exp((-dy / travel).toDouble()).toFloat()
+                            val next = (downZoomRatio * scale).coerceIn(zoom.minZoomRatio, zoom.maxZoomRatio)
+                            activeCamera.cameraControl.setZoomRatio(next)
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    verticalZoomGesture = false
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
     private fun saveWindowPosition() {
         if (!::windowParams.isInitialized) return
         val density = resources.displayMetrics.density.coerceAtLeast(0.1f)
@@ -815,8 +878,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     separateCameraControls(view, captureButton)
                     val maxX = (root.width - view.width).coerceAtLeast(1)
                     val maxY = (root.height - view.height).coerceAtLeast(1)
-                    windowPrefs.edit().putFloat(KEY_OBJECT_X_RATIO, view.x / maxX)
-                        .putFloat(KEY_OBJECT_Y_RATIO, view.y / maxY).apply()
+                    val settled = view.layoutParams as FrameLayout.LayoutParams
+                    windowPrefs.edit().putFloat(KEY_OBJECT_X_RATIO, settled.leftMargin.toFloat() / maxX)
+                        .putFloat(KEY_OBJECT_Y_RATIO, settled.topMargin.toFloat() / maxY).apply()
                     dragging = false
                     captureButton.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120L).start()
                     view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
@@ -936,6 +1000,11 @@ class ScanOverlayService : Service(), LifecycleOwner {
                         view.layoutParams = params
                     }
                     separateCameraControls(view, objectCountButton)
+                    val settled = view.layoutParams as FrameLayout.LayoutParams
+                    if (settled.gravity == (Gravity.TOP or Gravity.START)) {
+                        savedX = settled.leftMargin.toFloat()
+                        savedY = settled.topMargin.toFloat()
+                    }
                     val maxX = (root.width - view.width).coerceAtLeast(1)
                     val maxY = (root.height - view.height).coerceAtLeast(1)
                     windowPrefs.edit()
@@ -1225,11 +1294,18 @@ class ScanOverlayService : Service(), LifecycleOwner {
         if (!objectCountEnabled) {
             title.text = ""
             title.contentDescription = "物体识别未开启"
+            compactObjectCountTitle?.text = ""
+            compactObjectCountTitle?.contentDescription = "物体识别未开启"
+            compactObjectCountTitle?.visibility = View.GONE
             return
         }
         if (count != null) lastObjectCount = count
-        title.text = if (lastObjectCount < 0) "物体识别：启动中…" else "识别到 " + lastObjectCount + " 个物体"
-        title.contentDescription = title.text
+        val label = if (lastObjectCount < 0) "物体识别：启动中…" else "识别到 " + lastObjectCount + " 个物体"
+        title.text = label
+        title.contentDescription = label
+        compactObjectCountTitle?.text = label
+        compactObjectCountTitle?.contentDescription = label
+        compactObjectCountTitle?.visibility = if (ocrMode) View.VISIBLE else View.GONE
     }
 
     private fun startCamera() {
