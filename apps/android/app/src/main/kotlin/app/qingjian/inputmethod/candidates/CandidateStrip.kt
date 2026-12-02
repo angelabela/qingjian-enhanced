@@ -79,6 +79,13 @@ class CandidateStrip(
 
     val isEmpty: Boolean get() = preedit.isEmpty() && candidates.isEmpty()
 
+    /** 当前帧是否处于拼音预编辑；供异常布局诊断记录。 */
+    val pinyinMode: Boolean get() = preedit.isNotEmpty()
+
+    /** 释义是否已加载出可绘制文本，和候选是否预留释义行分开记录。 */
+    fun hasGloss(index: Int): Boolean = candidates.getOrNull(index)?.senses?.any { it.text.isNotBlank() || !it.pos.isNullOrBlank() } == true
+    fun glossLoaded(index: Int): Boolean = candidates.getOrNull(index)?.senses?.isNotEmpty() == true
+
     /** 首个可显示候选的原始下标；布局过滤后不能默认选原始下标 0。 */
     val firstDisplayableCandidateIndex: Int
         get() = candidates.indices.firstOrNull { candidates[it].structured && isDisplayableCandidate(candidates[it]) }
