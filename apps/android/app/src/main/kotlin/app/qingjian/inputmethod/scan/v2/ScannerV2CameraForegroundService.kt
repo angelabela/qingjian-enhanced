@@ -232,8 +232,11 @@ class ScannerV2CameraForegroundService : LifecycleService() {
                 Thread(runnable, "scanner-v2-analysis").apply { isDaemon = true }
             }
             analyzerExecutor = executor
+            val analysisResolution = ResolutionSelector.Builder()
+                .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                .build()
             val analysisUseCase = ImageAnalysis.Builder()
-                .setResolutionSelector(maxResolution)
+                .setResolutionSelector(analysisResolution)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis = analysisUseCase

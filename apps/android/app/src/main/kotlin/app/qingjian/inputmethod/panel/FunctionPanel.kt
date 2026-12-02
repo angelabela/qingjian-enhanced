@@ -1316,7 +1316,7 @@ class FunctionPanel(
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> if (textEffectOptionTouch) {
-                    if (kotlin.math.hypot(event.x - textEffectOptionDownX, event.y - textEffectOptionDownY) > ink.dp(8f)) textEffectOptionMoved = true
+                    if (kotlin.math.hypot((event.x - textEffectOptionDownX).toDouble(), (event.y - textEffectOptionDownY).toDouble()) > ink.dp(8f)) textEffectOptionMoved = true
                     return true
                 }
                 MotionEvent.ACTION_UP -> if (textEffectOptionTouch) {
