@@ -131,8 +131,8 @@ class CandidateStrip(
     private var textFadePhase = 0 // 0=idle, 1=old row out, 2=waiting for matching layout frame, 3=new row in
     private var pendingPreedit: String? = null
     private var pendingCandidates: List<Candidate>? = null
-    private val rowFadeOutDurationMs = 240L
-    private val rowFadeInDurationMs = 420L
+    private val rowFadeOutDurationMs = 120L
+    private val rowFadeInDurationMs = 180L
 
     /** 候选切换期间暂停选中框，避免旧矩形与新文字帧交叠。 */
     val isEntryTransitionActive: Boolean
@@ -160,19 +160,48 @@ class CandidateStrip(
 
     fun show(preedit: String, candidates: List<Candidate>, animateReveal: Boolean = true) {
         val changed = this.preedit != preedit || this.candidates != candidates
+
+        // 原地淡变进入状态机后，候选可能在同一轮输入中连续更新。
+        // 淡出阶段只替换 pending；等待帧阶段更新目标快照但继续等待；
+        // 淡入阶段则以当前已显示的新行作为旧行，重新开始一轮短淡出。
+        if (changed && animateReveal && entryEffect == 5 && textFadeActive) {
+            when (textFadePhase) {
+                1 -> {
+                    pendingPreedit = preedit
+                    pendingCandidates = candidates
+                    return
+                }
+                2 -> {
+                    this.preedit = preedit
+                    this.candidates = candidates
+                    image = null
+                    awaitingCandidateFrame = true
+                    cachedExtraCandidates = null
+                    cachedExtraCandidatePositions = null
+                    cachedExtraWidths = null
+                    cachedExtraLayout = null
+                    pendingPreedit = null
+                    pendingCandidates = null
+                    onCandidatesChanged()
+                    return
+                }
+                3 -> {
+                    pendingPreedit = preedit
+                    pendingCandidates = candidates
+                    textFadePhase = 1
+                    textFadeStartedAt = android.os.SystemClock.uptimeMillis()
+                    return
+                }
+            }
+        }
         if (changed && animateReveal && entryEffect == 5 &&
             (this.preedit.isNotEmpty() || this.candidates.isNotEmpty()) &&
             (preedit.isNotEmpty() || candidates.isNotEmpty())
         ) {
-            // 保留旧候选与旧布局快照，避免新文字覆盖旧文字后再做“假淡出”。
             pendingPreedit = preedit
             pendingCandidates = candidates
-            // 输入法可能在一轮淡出期间连续送来候选更新：只保留最新快照，
-            // 不重新启动计时，也不让旧候选一直停留在半透明状态。
-            if (textFadePhase != 1) {
-                textFadePhase = 1
-                textFadeStartedAt = android.os.SystemClock.uptimeMillis()
-            }
+            textFadePhase = 1
+            textFadeStartedAt = android.os.SystemClock.uptimeMillis()
             textFadeActive = true
             return
         }
