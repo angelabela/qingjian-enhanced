@@ -60,7 +60,7 @@ class CandidateTextStyleEngine(
 
         companion object {
             fun defaults(color: Int, weight: Settings.FontWeight) = Config(
-                firstCandidate = Style(color, 1.08f, weight.weight),
+                firstCandidate = Style(color, 1f, weight.weight),
                 candidate = Style(color, 1f, weight.weight),
                 preedit = Style(color, 0.92f, 400, typefaceFamily = "sans-serif"),
                 gloss = Style(color, 0.62f, 400),
