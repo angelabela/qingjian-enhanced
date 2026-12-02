@@ -918,7 +918,11 @@ class QingjianInputMethodService :
         // do not replace the live InputPanel: doing so discards clipboard scroll,
         // selection and panel animation state. Reconcile stale insets on the next
         // ordinary editor session instead.
-        if ((!keepActivePanel && inputPanelStale) || game.target() != game.packageName) {
+        val keepNumericKeyboardForSameEditor = composer.page == Composer.Page.NUMBERS &&
+            numberPageOwnerPackage == info.packageName
+        if ((!keepActivePanel && inputPanelStale && !keepNumericKeyboardForSameEditor) ||
+            (game.target() != game.packageName && !keepNumericKeyboardForSameEditor)
+        ) {
             AppLog.info("[CLIPBOARD_LIFECYCLE] rebuildingInputView keep=$keepActivePanel stale=$inputPanelStale active=$activePanelState open=${panel?.openPanel}")
             setInputView(onCreateInputView())
             updateFullscreenMode()
