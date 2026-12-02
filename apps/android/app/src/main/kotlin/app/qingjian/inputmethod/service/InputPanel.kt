@@ -1522,7 +1522,8 @@ class InputPanel(
         settings = next
         keyboard.refreshTextEffects(next)
         bar.refreshTextEffects(next)
-        (panelView as? FunctionPanel)?.refreshState()
+        // 文字效果页由触发控件自行更新选中态；这里仅更新键盘与候选栏绘制器，
+        // 不再回调整个设置面板的 refreshState，避免滑块/选项点击时重置焦点与滚动状态。
     }
 
     /** 设置面板修改按键颜色后，立即刷新当前 KeyboardView 的 Painter。 */

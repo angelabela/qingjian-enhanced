@@ -123,7 +123,8 @@ class CatalogPanel(
         } else {
             // Emoji 分类条浮在底部操作区上方，独立占一行；网格不再延伸到标签后面。
             val tabHeight = ink.dp(40f)
-            val tabGap = ink.dp(6f)
+            // 分类条整体上移，避开屏幕底部系统手势区域。
+            val tabGap = ink.dp(18f)
             emojiFloatingTabs.set(
                 ink.dp(6f),
                 bottom.top - tabHeight - tabGap,

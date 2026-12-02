@@ -967,7 +967,15 @@ class FunctionPanel(
             val sampleY = bounds.top + ink.dp(21f)
             when (preset) {
                 Settings.TextEffectPreset.BOLD_DEPTH -> { sample.isFakeBoldText = true; sample.setShadowLayer(1.2f * ink.dp(1f), 0f, ink.dp(1f), 0x66000000) }
-                Settings.TextEffectPreset.SOFT_GLOW -> sample.setShadowLayer(ink.dp(4f), 0f, 0f, textColor)
+                Settings.TextEffectPreset.SOFT_GLOW -> sample.setShadowLayer(ink.dp(3f), 0f, 0f, textColor)
+                Settings.TextEffectPreset.SOFT_SHADOW -> sample.setShadowLayer(ink.dp(1.6f), 0f, ink.dp(1.1f), 0x66000000)
+                Settings.TextEffectPreset.EMBOSS -> sample.setShadowLayer(ink.dp(1f), 0f, ink.dp(1f), 0x77000000)
+                Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
+                    sample.style = android.graphics.Paint.Style.STROKE
+                    sample.strokeWidth = ink.dp(2.4f)
+                    sample.color = if (textLuminance(textColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                }
+                Settings.TextEffectPreset.UNDERLINE_ACCENT -> Unit
                 Settings.TextEffectPreset.NEON_OUTLINE -> {
                     sample.style = android.graphics.Paint.Style.STROKE
                     sample.strokeWidth = ink.dp(1.8f)
@@ -977,7 +985,7 @@ class FunctionPanel(
                     hsv[1] = 0.96f
                     hsv[2] = 1f
                     sample.color = android.graphics.Color.HSVToColor(0xFF, hsv)
-                    sample.setShadowLayer(ink.dp(3.5f), 0f, 0f, sample.color)
+                    sample.setShadowLayer(ink.dp(1.9f), 0f, 0f, sample.color)
                 }
                 Settings.TextEffectPreset.CONTRAST_OUTLINE -> {
                     sample.style = android.graphics.Paint.Style.STROKE
@@ -989,10 +997,20 @@ class FunctionPanel(
                 else -> Unit
             }
             canvas.drawText("青简 Aa", sampleX, sampleY, sample)
-            if (preset == Settings.TextEffectPreset.NEON_OUTLINE || preset == Settings.TextEffectPreset.CONTRAST_OUTLINE) {
+            if (preset == Settings.TextEffectPreset.NEON_OUTLINE ||
+                preset == Settings.TextEffectPreset.CONTRAST_OUTLINE ||
+                preset == Settings.TextEffectPreset.DOUBLE_OUTLINE
+            ) {
                 sample.style = android.graphics.Paint.Style.FILL
                 sample.color = textColor
                 canvas.drawText("青简 Aa", sampleX, sampleY, sample)
+            }
+            if (preset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
+                sample.style = android.graphics.Paint.Style.STROKE
+                sample.strokeWidth = ink.dp(1.7f)
+                sample.color = textColor
+                canvas.drawLine(bounds.left + ink.dp(13f), sampleY + ink.dp(5f),
+                    bounds.right - ink.dp(13f), sampleY + ink.dp(5f), sample)
             }
             sample.clearShadowLayer()
             sample.shader = null

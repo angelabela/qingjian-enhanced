@@ -794,7 +794,6 @@ class ClipboardPanel(
             deleteBackwardRect.set(deleteBackwardBounds())
             pasteToggleRect.set(pasteToggleBounds())
             pasteNextCellRect.set(pasteNextCellBounds())
-            ink.line(canvas, searchRect.left + ink.dp(8f), searchRect.bottom, searchRect.right - ink.dp(8f), searchRect.bottom, palette.faint)
             ink.icon(canvas, Icon.SEARCH, searchRect.left + ink.dp(14f), searchRect.centerY(), 15f, palette.gloss)
             val queryLabel = searchQuery.ifEmpty { if (searchEditing) "" else if (clearArmed) "确认清空" else "搜索" }
             ink.textStart(canvas, queryLabel, 11.5f,

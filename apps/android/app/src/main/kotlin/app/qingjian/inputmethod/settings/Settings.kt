@@ -138,7 +138,10 @@ data class Settings(
         SOFT_GLOW("柔光发亮"),
         NEON_OUTLINE("描边霓虹"),
         CONTRAST_OUTLINE("反差描边"),
-        COLOR_GRADIENT("渐变彩色");
+        SOFT_SHADOW("柔和投影"),
+        DOUBLE_OUTLINE("双层描边"),
+        UNDERLINE_ACCENT("底线强调"),
+        EMBOSS("浮雕文字");
 
         companion object {
             fun of(value: String?): TextEffectPreset =

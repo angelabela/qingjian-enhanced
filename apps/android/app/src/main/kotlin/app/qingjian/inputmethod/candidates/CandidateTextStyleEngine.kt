@@ -80,14 +80,21 @@ class CandidateTextStyleEngine(
                         shadowRadiusDp = 3.5f, shadowDxDp = 0f, shadowDyDp = 0f,
                     )
                     Settings.TextEffectPreset.NEON_OUTLINE -> style.copy(
-                        strokeColor = color, strokeWidthDp = 1.65f,
-                        shadowColor = (color and 0x00FFFFFF) or (0xCC shl 24), shadowRadiusDp = 3.2f,
+                        strokeColor = color, strokeWidthDp = 1.15f,
+                        shadowColor = (color and 0x00FFFFFF) or (0x55 shl 24), shadowRadiusDp = 1.8f,
                     )
                     Settings.TextEffectPreset.CONTRAST_OUTLINE -> style.copy(
                         strokeColor = android.graphics.Color.WHITE,
                         strokeWidthDp = 2.0f,
                     )
-                    Settings.TextEffectPreset.COLOR_GRADIENT -> style
+                    Settings.TextEffectPreset.SOFT_SHADOW -> style.copy(
+                        shadowColor = 0x55000000, shadowRadiusDp = 1.6f, shadowDxDp = 0.3f, shadowDyDp = 1.1f,
+                    )
+                    Settings.TextEffectPreset.DOUBLE_OUTLINE -> style.copy(
+                        strokeColor = android.graphics.Color.BLACK, strokeWidthDp = 2.2f,
+                    )
+                    Settings.TextEffectPreset.UNDERLINE_ACCENT -> style
+                    Settings.TextEffectPreset.EMBOSS -> style
                 }
                 return Config(styled(base.firstCandidate), styled(base.candidate),
                     // 拼音保持常规字重，不跟随候选字的粗体预设一起加粗。
@@ -246,14 +253,6 @@ class CandidateTextStyleEngine(
             canvas.drawText(text, x, eraseBaseline, clearPaint)
         }
         paint.shader = null
-        val gradientEnabled = config.preset == Settings.TextEffectPreset.COLOR_GRADIENT
-        if (gradientEnabled) {
-            paint.shader = android.graphics.LinearGradient(
-                rect.left, rect.top, rect.right, rect.bottom,
-                intArrayOf(0xFF45D7FF.toInt(), 0xFF8B65FF.toInt(), 0xFFFF6FB5.toInt()),
-                null, android.graphics.Shader.TileMode.CLAMP,
-            )
-        }
         if (paint.textSize > 0f) {
             val effectiveTextColor = adaptiveTextColor ?: style.color
             val strokeColor = when (config.preset) {
@@ -270,31 +269,85 @@ class CandidateTextStyleEngine(
                 }
                 else -> style.strokeColor
             }
-            if (strokeColor != null) {
-                // 描边必须先画、正文后画：边缘保留独立颜色，内部仍由文字颜色完整填充。
+            if (config.preset == Settings.TextEffectPreset.EMBOSS) {
+                val embossAlpha = paint.alpha
+                val shade = TextPaint(paint).apply {
+                    shader = null
+                    color = 0xFF20242A.toInt()
+                    alpha = (embossAlpha * 105 / 255).coerceIn(0, 255)
+                    clearShadowLayer()
+                }
+                val highlight = TextPaint(paint).apply {
+                    shader = null
+                    color = android.graphics.Color.WHITE
+                    alpha = (embossAlpha * 115 / 255).coerceIn(0, 255)
+                    clearShadowLayer()
+                }
+                canvas.drawText(displayText, x, baseline + density, shade)
+                canvas.drawText(displayText, x, baseline - density, highlight)
+            }
+            if (config.preset == Settings.TextEffectPreset.DOUBLE_OUTLINE) {
+                val lightEdge = if (relativeLuminance(effectiveTextColor) > 0.5f)
+                    android.graphics.Color.WHITE else android.graphics.Color.BLACK
+                val outer = TextPaint(paint).apply {
+                    shader = null
+                    color = if (relativeLuminance(effectiveTextColor) > 0.5f)
+                        android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    alpha = paint.alpha
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2.35f * density
+                    strokeJoin = Paint.Join.ROUND
+                    clearShadowLayer()
+                }
+                canvas.drawText(displayText, x, baseline, outer)
+                val inner = TextPaint(paint).apply {
+                    shader = null
+                    color = lightEdge
+                    alpha = paint.alpha
+                    style = Paint.Style.STROKE
+                    strokeWidth = 0.85f * density
+                    strokeJoin = Paint.Join.ROUND
+                    clearShadowLayer()
+                }
+                canvas.drawText(displayText, x, baseline, inner)
+            } else if (strokeColor != null) {
+                // 描边透明度与正文同步；霓虹光晕降低强度和半径，避免字形发糊。
                 val stroke = TextPaint(paint).apply {
                     shader = null
                     color = strokeColor
-                    // Paint.color 同时写入颜色 alpha，会覆盖候选入场动画当前的透明度。
-                    // 描边必须显式继承正文 alpha，否则黑色反差描边会先于正文出现。
                     alpha = paint.alpha
                     this.style = Paint.Style.STROKE
                     strokeWidth = when (config.preset) {
-                        Settings.TextEffectPreset.NEON_OUTLINE -> 2.1f * density
+                        Settings.TextEffectPreset.NEON_OUTLINE -> 1.35f * density
                         Settings.TextEffectPreset.CONTRAST_OUTLINE -> 2.35f * density
                         else -> style.strokeWidthDp.coerceAtLeast(0f) * density
                     }
                     strokeJoin = Paint.Join.ROUND
                     strokeMiter = 2f
                     clearShadowLayer()
-                    if (config.preset == Settings.TextEffectPreset.NEON_OUTLINE) {
-                        setShadowLayer(4.2f * density, 0f, 0f,
-                            (strokeColor and 0x00FFFFFF) or (0xDD shl 24))
+                    if (config.preset == Settings.TextEffectPreset.NEON_OUTLINE && paint.alpha >= 112) {
+                        val glowAlpha = (0x66 * paint.alpha / 255).coerceIn(0, 0x66)
+                        setShadowLayer(1.9f * density, 0f, 0f,
+                            (strokeColor and 0x00FFFFFF) or (glowAlpha shl 24))
                     }
                 }
                 canvas.drawText(displayText, x, baseline, stroke)
             }
             canvas.drawText(displayText, x, baseline, paint)
+            if (config.preset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
+                val underline = TextPaint(paint).apply {
+                    shader = null
+                    color = effectiveTextColor
+                    alpha = paint.alpha
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.7f * density
+                    strokeCap = Paint.Cap.ROUND
+                    clearShadowLayer()
+                }
+                val halfWidth = minOf(displayWidth * 0.46f, rect.width() * 0.42f)
+                val underlineY = (baseline + paint.descent() * 0.48f).coerceAtMost(rect.bottom - density)
+                canvas.drawLine(x - halfWidth, underlineY, x + halfWidth, underlineY, underline)
+            }
         } else {
             canvas.drawText(displayText, x, baseline, paint)
         }
