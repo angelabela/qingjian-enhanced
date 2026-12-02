@@ -1067,8 +1067,10 @@ class Composer(private val engine: Engine, private val host: Host) {
         host.shift = ShiftState.OFF
         host.showSideItems(pinyinChoices)
         host.showComposition("", emptyList())
-        if (page != Page.LETTERS) {
-            if (!preservePage) page = Page.LETTERS
+        if (page != Page.LETTERS && !preservePage) {
+            // 仅在真正退出当前键盘页时刷新按键行。跨同一宿主应用的数字输入框时，
+            // 保留现有数字键盘 View 和 rows，避免 setRows 触发整套键帽重新加载。
+            page = Page.LETTERS
             host.showKeyboard()
         }
     }
