@@ -305,12 +305,25 @@ class QingjianInputMethodService :
         AppLog.info("[CLIPBOARD_NOTICE] clipPresent=${clip != null} itemCount=${clip?.itemCount ?: -1} timestamp=${description?.timestamp ?: -1L} sensitive=$sensitive preferredCode=${preferredCode != null}")
 
         // 敏感剪贴板不能回退显示历史中的旧内容；可信的短信验证码广播则允许直接显示。
-        if (preferredCode == null && clip != null && (sensitive || clip.itemCount <= 0)) {
+        if (codeForNotice == null && clip != null && (sensitive || clip.itemCount <= 0)) {
             clipboardNoticeEventPending = false
             AppLog.info("[CLIPBOARD_NOTICE] clear: sensitive=$sensitive itemCount=${clip.itemCount}")
             bar.clearNotice()
             return
         }
+        val noticePrefs = getSharedPreferences("settings", MODE_PRIVATE)
+        val storedCode = noticePrefs.getString(SmsCodeReceiver.KEY_LATEST, null)
+            ?.takeIf { it.matches(Regex("\\d{4,6}")) }
+        val storedAt = noticePrefs.getLong(SmsCodeReceiver.KEY_LATEST_AT, 0L)
+        val storedCodeFresh = storedCode != null && storedAt > 0L &&
+            (System.currentTimeMillis() - storedAt) in 0L..(10L * 60L * 1000L)
+        if (storedCode != null && !storedCodeFresh) {
+            noticePrefs.edit().remove(SmsCodeReceiver.KEY_LATEST)
+                .remove(SmsCodeReceiver.KEY_LATEST_AT).apply()
+            AppLog.info("[SMS_CODE_DIAG] discarded expired stored code")
+        }
+        // 动态广播只在输入法服务存活时可达；接收器持久化的短期验证码在下次显示时补取。
+        val codeForNotice = preferredCode ?: storedCode.takeIf { storedCodeFresh }
         val item = clip?.takeIf { !sensitive && it.itemCount > 0 }?.getItemAt(0)
         val systemText = runCatching { item?.coerceToText(this)?.toString()?.trim() }
             .onFailure { AppLog.warn("[CLIPBOARD_NOTICE] text conversion failed: ${it.javaClass.simpleName}") }
@@ -327,11 +340,11 @@ class QingjianInputMethodService :
                     .firstOrNull()?.text?.trim()
             }.getOrNull()?.takeIf { it.isNotEmpty() }
         } else null
-        val text = preferredCode?.trim()?.takeIf { it.isNotEmpty() }
+        val text = codeForNotice?.trim()?.takeIf { it.isNotEmpty() }
             ?: systemText
             ?: historyText
         val source = when {
-            preferredCode != null -> "sms_broadcast"
+            codeForNotice != null -> "sms_persisted_or_broadcast"
             systemText != null -> "system_primary_clip"
             historyText != null -> "history_fallback"
             else -> "none"
@@ -355,14 +368,14 @@ class QingjianInputMethodService :
         // 新的系统剪贴板事件可放行相同文本（例如再次复制同一个验证码）；普通重开/延迟重试则跳过。
         val sameClipboardContent = lastHash == contentHash &&
             (clipTimestamp <= 0L || clipTimestamp == lastTimestamp)
-        if (preferredCode == null && sameClipboardContent && !clipboardNoticeEventPending) {
+        if (codeForNotice == null && sameClipboardContent && !clipboardNoticeEventPending) {
             // 同一条剪贴板内容只提示一次。输入法窗口重建后不补显旧内容；
             // 只有系统再次发出新的剪贴板变更事件，才允许相同文本重新提示。
             AppLog.info("[CLIPBOARD_NOTICE] duplicate suppressed: already shown; reopen must stay silent source=$source length=${text.length}")
             return
         }
         // 结构化内容只显示类型提示；Wi-Fi 密码、路由器管理密码和设备标识不会展示或写入日志。
-        val smartAction = preferredCode?.let { ScanContent.ClipboardAction.SmsCode(it) }
+        val smartAction = codeForNotice?.let { ScanContent.ClipboardAction.SmsCode(it) }
             ?: ScanContent.detectClipboardAction(text)
         val notice = when (smartAction) {
             is ScanContent.ClipboardAction.Wifi -> "发现 Wi-Fi「" + smartAction.credentials.ssid + "」，点击连接"
@@ -395,9 +408,14 @@ class QingjianInputMethodService :
                 null -> commitText(text)
             }
         }
-        if (preferredCode == null) clipboardNoticeEventPending = false
+        if (codeForNotice == null) clipboardNoticeEventPending = false
+        if (codeForNotice != null && noticePrefs.getString(SmsCodeReceiver.KEY_LATEST, null) == codeForNotice) {
+            noticePrefs.edit().remove(SmsCodeReceiver.KEY_LATEST)
+                .remove(SmsCodeReceiver.KEY_LATEST_AT).apply()
+            AppLog.info("[SMS_CODE_DIAG] persisted code consumed by visible notice")
+        }
         AppLog.info("[CLIPBOARD_NOTICE] displayed source=$source length=${text.length} attached=${bar.isAttachedToWindow} shown=${bar.isShown}")
-        prefs.edit()
+        noticePrefs.edit()
             .putLong("clipboard_notice_last_timestamp", clipTimestamp)
             .putString("clipboard_notice_last_hash", contentHash)
             .apply()
@@ -616,6 +634,10 @@ class QingjianInputMethodService :
             key == Settings.KEY_KEYBOARD_FONT_WEIGHT ||
             key == Settings.KEY_CANDIDATE_TEXT_PRESET ||
             key == Settings.KEY_KEYBOARD_TEXT_PRESET ||
+            key == Settings.KEY_CANDIDATE_SELECTION_EFFECT ||
+            key == Settings.KEY_CANDIDATE_SELECTION_COLOR ||
+            key == Settings.KEY_CANDIDATE_ENTRY_EFFECT ||
+            key == Settings.KEY_AI_LOADING_EFFECT ||
             key == "text_effect_sync_targets"
         ) return@OnSharedPreferenceChangeListener
         contacts.sync()
@@ -846,7 +868,12 @@ class QingjianInputMethodService :
         composer.privateInput = attribute.wantsPrivacy() || passwordSuggestions
         enterLabel = attribute.enterLabel()
         panel?.keyboard?.enterLabel = enterLabel
-        if (!(restarting && composer.resume())) composer.abandon()
+        // 数字页是用户主动打开的键盘状态；同一宿主应用切换单元格/输入框时保留，
+        // 跨应用则回到字母页，避免把上一个应用的数字键盘带过去。
+        val preserveNumberPage = previousEditorPackage != null &&
+            previousEditorPackage == nextEditorPackage &&
+            composer.page == Composer.Page.NUMBERS
+        if (!(restarting && composer.resume())) composer.abandon(preservePage = preserveNumberPage)
         if (attribute.wantsNumbers()) composer.showNumbers()
     }
 
@@ -1762,7 +1789,11 @@ class QingjianInputMethodService :
         ToolbarTool.SCAN -> openBarcodeScanner()
     }
 
-    override fun onToolbarKeyboard() = closePanel()
+    override fun onToolbarKeyboard() {
+        closePanel()
+        // 面板遮住候选栏期间收到的验证码先留在本机；返回键盘后立即补显。
+        Handler(mainLooper).post { showLatestClipboardNotice() }
+    }
 
     override fun openFunctions() = openPanel(PanelKind.FUNCTIONS)
 

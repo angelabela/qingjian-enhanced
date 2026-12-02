@@ -269,17 +269,17 @@ object PanelIcons {
         path.arcTo(oval, 270f, 180f)
     }
 
-    /** AI 对话：双层对话气泡，与常用语的单气泡文字图标明确区分。 */
+    /** AI 对话：单一消息气泡配智能星芒，简洁清楚，不与常用语的文字气泡混淆。 */
     private fun aiChat() {
-        oval.set(2.8f, 4f, 17.5f, 16.5f)
-        path.addRoundRect(oval, 3.2f, 3.2f, Path.Direction.CW)
-        polyline(6.5f, 16f, 5f, 19.5f, 9f, 16f)
-        oval.set(8.5f, 8f, 21.2f, 19.5f)
-        path.addRoundRect(oval, 3f, 3f, Path.Direction.CW)
-        polyline(15f, 19f, 18f, 21f, 18f, 19f)
-        circle(12f, 13.8f, 0.8f)
-        circle(15f, 13.8f, 0.8f)
-        circle(18f, 13.8f, 0.8f)
+        oval.set(3f, 6f, 18.5f, 19f)
+        path.addRoundRect(oval, 4f, 4f, Path.Direction.CW)
+        polyline(7f, 18.5f, 5f, 21.5f, 10.5f, 19f)
+        polyline(7f, 10f, 13f, 10f)
+        polyline(7f, 13.5f, 14.5f, 13.5f)
+        polyline(7f, 17f, 11.5f, 17f)
+        // 四角星芒：表达 AI 智能，不再叠加第二个气泡。
+        polyline(18.2f, 1.5f, 19.4f, 4.8f, 22.5f, 6f, 19.4f, 7.2f,
+            18.2f, 10.5f, 17f, 7.2f, 13.9f, 6f, 17f, 4.8f, 18.2f, 1.5f)
     }
 
     private fun user() {
