@@ -648,13 +648,33 @@ class KeyPainter(
                 ink.style = Paint.Style.FILL
                 canvas.drawText(value, drawX, baseline, ink)
             }
-            Settings.TextEffectPreset.COLOR_GRADIENT -> {
-                val measured = ink.measureText(value).coerceAtLeast(1f)
-                ink.shader = LinearGradient(cx - measured / 2f, baseline - ink.textSize,
-                    cx + measured / 2f, baseline, intArrayOf(0xFF45D7FF.toInt(), 0xFF8B65FF.toInt(), 0xFFFF6FB5.toInt()),
-                    null, Shader.TileMode.CLAMP)
+            Settings.TextEffectPreset.SOFT_SHADOW -> {
+                ink.setShadowLayer(1.6f * density, 0.3f * density, 1.1f * density, 0x55000000)
                 canvas.drawText(value, drawX, baseline, ink)
-                ink.shader = null
+            }
+            Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
+                val edge = if (android.graphics.Color.luminance(color) > 0.5f)
+                    android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                ink.color = edge
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = 2.2f * density
+                canvas.drawText(value, drawX, baseline, ink)
+                ink.color = color
+                ink.strokeWidth = 0.8f * density
+                canvas.drawText(value, drawX, baseline, ink)
+                ink.style = Paint.Style.FILL
+                canvas.drawText(value, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.UNDERLINE_ACCENT -> {
+                canvas.drawText(value, drawX, baseline, ink)
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = 1.5f * density
+                canvas.drawLine(drawX - ink.measureText(value) * 0.42f, baseline + ink.descent() * 0.45f,
+                    drawX + ink.measureText(value) * 0.42f, baseline + ink.descent() * 0.45f, ink)
+            }
+            Settings.TextEffectPreset.EMBOSS -> {
+                ink.setShadowLayer(1f * density, 0.8f * density, 1f * density, 0x88000000)
+                canvas.drawText(value, drawX, baseline, ink)
             }
         }
         ink.style = Paint.Style.FILL

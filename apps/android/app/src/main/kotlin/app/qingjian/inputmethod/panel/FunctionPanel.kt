@@ -992,8 +992,18 @@ class FunctionPanel(
                     sample.strokeWidth = ink.dp(2.1f)
                     sample.color = if (textLuminance(textColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
                 }
-                Settings.TextEffectPreset.COLOR_GRADIENT -> sample.shader = android.graphics.LinearGradient(sampleX - ink.dp(25f), 0f, sampleX + ink.dp(25f), 0f,
-                    intArrayOf(0xFF45D7FF.toInt(), 0xFF8B65FF.toInt(), 0xFFFF6FB5.toInt()), null, android.graphics.Shader.TileMode.CLAMP)
+                Settings.TextEffectPreset.SOFT_SHADOW -> {
+                    sample.setShadowLayer(ink.dp(1.6f), ink.dp(0.3f), ink.dp(1.1f), 0x55000000)
+                }
+                Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
+                    sample.style = android.graphics.Paint.Style.STROKE
+                    sample.strokeWidth = ink.dp(2.2f)
+                    sample.color = if (textLuminance(textColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                }
+                Settings.TextEffectPreset.UNDERLINE_ACCENT -> Unit
+                Settings.TextEffectPreset.EMBOSS -> {
+                    sample.setShadowLayer(ink.dp(1f), ink.dp(0.8f), ink.dp(1f), 0x88000000)
+                }
                 else -> Unit
             }
             canvas.drawText("青简 Aa", sampleX, sampleY, sample)

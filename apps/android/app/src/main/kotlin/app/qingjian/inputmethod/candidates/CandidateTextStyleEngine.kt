@@ -245,7 +245,7 @@ class CandidateTextStyleEngine(
                 if (defaultWeight.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL,
             )
             clearPaint.isFakeBoldText = defaultWeight.weight >= 600
-            clearPaint.style = Paint.Style.STROKE
+            clearPaint.this.style = Paint.Style.STROKE
             clearPaint.strokeWidth = 4f * density
             val eraseBaseline = rect.centerY() - (clearPaint.ascent() + clearPaint.descent()) / 2f
             canvas.drawText(text, x, eraseBaseline, clearPaint)
@@ -294,7 +294,7 @@ class CandidateTextStyleEngine(
                     color = if (relativeLuminance(effectiveTextColor) > 0.5f)
                         android.graphics.Color.BLACK else android.graphics.Color.WHITE
                     alpha = paint.alpha
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                     strokeWidth = 2.35f * density
                     strokeJoin = Paint.Join.ROUND
                     clearShadowLayer()
@@ -304,7 +304,7 @@ class CandidateTextStyleEngine(
                     shader = null
                     color = lightEdge
                     alpha = paint.alpha
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                     strokeWidth = 0.85f * density
                     strokeJoin = Paint.Join.ROUND
                     clearShadowLayer()
@@ -339,7 +339,7 @@ class CandidateTextStyleEngine(
                     shader = null
                     color = effectiveTextColor
                     alpha = paint.alpha
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                     strokeWidth = 1.7f * density
                     strokeCap = Paint.Cap.ROUND
                     clearShadowLayer()
