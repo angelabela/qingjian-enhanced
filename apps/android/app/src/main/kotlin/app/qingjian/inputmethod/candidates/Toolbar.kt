@@ -46,6 +46,8 @@ private class SlidingPill(
     /** hide() 后保留上次位置，下一次打开其他工具时胶囊可从旧图标滑过来。 */
     private var hasPosition = false
     val hasPreviousPosition: Boolean get() = hasPosition
+    /** 当前弹簧动画的实时中心，供选中图标沿胶囊坐标移动。 */
+    val centerX: Float get() = (left + right) / 2f
     private val rect = RectF()
     private val glass = GlassCapsule(dp).apply {
         tint = (0x30 shl 24) or (themeColor and 0x00FFFFFF)
@@ -524,16 +526,15 @@ class Toolbar(
         canvas.save()
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
         val contentLayer = canvas.saveLayer(logoSlot, 0f, divider, barHeight, null)
-        // 胶囊与图标处于同一内容坐标系，横向拖动时一起移动。
+        // 胶囊、图标共用内容坐标系，横向拖动时一起移动。
         canvas.translate(-offset, 0f)
-        pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
-        tools.forEachIndexed { i, tool ->
-            val cx = logoSlot + slot * (i + 0.5f)
-            val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
-            // 胶囊覆盖当前工具时，图标做轻微局部放大；模拟真实玻璃透镜对背后物体的放大形变。
-            val magnified = i == selectedIndex
+        // 先画选中图标：它跟随胶囊弹簧的实时中心移动，并处于胶囊下一层。
+        if (selectedIndex >= 0) {
+            val tool = tools[selectedIndex]
+            val cx = pill.centerX
+            val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
             canvas.save()
-            if (magnified) canvas.scale(1.10f, 1.10f, cx, cy)
+            canvas.scale(1.10f, 1.10f, cx, cy)
             if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
             } else {
@@ -542,6 +543,23 @@ class Toolbar(
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
             }
             canvas.restore()
+            // 玻璃胶囊覆盖选中图标，明确建立「图标在下、胶囊在上」的层级。
+            pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
+        } else {
+            pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
+        }
+        // 未选中图标保持在胶囊上方，避免被胶囊遮挡；选中图标不再绘制在原始槽位。
+        tools.forEachIndexed { i, tool ->
+            if (i == selectedIndex) return@forEachIndexed
+            val cx = logoSlot + slot * (i + 0.5f)
+            val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
+            if (liquidGlassEnabled) {
+                drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
+            } else {
+                stroke.shader = null
+                stroke.color = iconColor
+                PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
+            }
         }
         // 工具栏可横向滚动，左右边缘用连续 alpha 遮罩收口，避免图标突然被硬裁切。
         canvas.translate(offset, 0f)
