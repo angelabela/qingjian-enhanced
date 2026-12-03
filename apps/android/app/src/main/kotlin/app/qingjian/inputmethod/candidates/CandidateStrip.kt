@@ -36,7 +36,13 @@ class CandidateStrip(
     )
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
+        val previousEffect = entryEffect
         entryEffect = nextEntryEffect.coerceIn(0, 6)
+        if (previousEffect == 6 && entryEffect != 6) candidateAnimator.clear()
+        if (entryEffect == 6) {
+            textFadeActive = false
+            textStyles.setTransitionAlpha(255)
+        }
         textStyles.updateConfig(styleConfig, 20f * scaledDensity * textScale, fontWeight)
         candidateText.textSize = 20f * scaledDensity * textScale
         candidateText.typeface = fontWeight.typeface
@@ -164,7 +170,6 @@ class CandidateStrip(
                     glossByCandidate.getOrPut(candidateIndex) { ArrayList() }.add(SpringGlossVisual(segment, glossRect))
                 }
             }
-        val occurrences = HashMap<String, Int>()
         return candidates.mapIndexedNotNull { index, candidate ->
             val word = frame.wordRect(index) ?: return@mapIndexedNotNull null
             val rect = RectF(word).apply { offset(0f, shift) }
@@ -243,6 +248,7 @@ class CandidateStrip(
         }
         this.preedit = preedit
         this.candidates = candidates
+        if (changed && entryEffect == 6 && candidates.isEmpty()) candidateAnimator.update(emptyList())
         if (changed) {
             // 只记录形似输入残片的候选（字母混数字/分隔符），用于定位脏候选来源；
             // 不记录普通中文句子，避免日志收集大量用户输入内容。
@@ -855,6 +861,8 @@ class CandidateStrip(
         var animatedEmojiCount = 0
         candidates.forEachIndexed { index, candidate ->
             val word = image.wordRect(index) ?: return@forEachIndexed
+            val occurrence = springOccurrences.getOrDefault(candidate.text, 0)
+            springOccurrences[candidate.text] = occurrence + 1
             if (word.right < scrollX || word.left > scrollX + contentViewWidth) return@forEachIndexed
             val role = when {
                 image.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
@@ -863,15 +871,13 @@ class CandidateStrip(
             }
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
-            val occurrence = springOccurrences.getOrDefault(candidate.text, 0)
-            springOccurrences[candidate.text] = occurrence + 1
             val springTransform = if (entryEffect == 6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) {
                 springTransforms[index] = springTransform
                 applySpringTransform(canvas, candidateRect, springTransform)
             } else applyCandidateReveal(canvas, index, candidateRect)
             val animated =
-                image.emoji.contains(index) && animatedEmojiCount < 2 &&
+                entryEffect != 6 && image.emoji.contains(index) && animatedEmojiCount < 2 &&
                 emojiAnimations.draw(canvas, candidate.text, candidateRect)
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
