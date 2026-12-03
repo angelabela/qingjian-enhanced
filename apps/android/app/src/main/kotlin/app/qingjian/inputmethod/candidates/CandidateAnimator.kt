@@ -51,7 +51,7 @@ internal class CandidateAnimator(private val density: Float) {
         targets.forEachIndexed { index, target ->
             val occurrence = seen.getOrDefault(target.text, 0)
             seen[target.text] = occurrence + 1
-            val key = "\${target.text}\u0000$occurrence"
+            val key = "${target.text}\u0000$occurrence"
             val cell = active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
                 leaving.remove(it)
                 it.exiting = false
@@ -119,7 +119,7 @@ internal class CandidateAnimator(private val density: Float) {
             cell.alpha.settled(cell.targetAlpha) && cell.scale.settled(cell.targetScale)
 
     fun transform(text: String, occurrence: Int = 0): Transform? {
-        val key = "\${text}\u0000$occurrence"
+        val key = "${text}\u0000$occurrence"
         val cell = active[key] ?: leaving.firstOrNull { it.key == key } ?: return null
         return Transform(cell.x.value, cell.y.value, cell.alpha.value.coerceIn(0f, 1f),
             cell.scale.value.coerceIn(0.5f, 1.15f), cell.exiting)
