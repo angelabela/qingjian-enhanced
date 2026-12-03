@@ -447,9 +447,9 @@ class FunctionPanel(
                 )
             }
             val entryTop = selectionTop + ink.dp(150f)
-            val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "原地淡变")
+            val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪")
             val selectedEntry = Settings.preferences(context)
-                .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 5)
+                .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 6)
             val entryGap = ink.dp(6f)
             val entryWidth = (card.width() - ink.dp(24f) - entryGap * 2f) / 3f
             entryLabels.forEachIndexed { index, label ->
@@ -855,7 +855,7 @@ class FunctionPanel(
         val presetRowTop = targetTopForScroll + ink.dp(218f)
         val rowStepForScroll = ink.dp(52f)
         val selectionTopForScroll = presetRowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStepForScroll + ink.dp(8f)
-        val contentBottom = selectionTopForScroll + ink.dp(232f)
+        val contentBottom = selectionTopForScroll + ink.dp(262f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
         canvas.save()
         canvas.clipRect(card.left, viewportTop, card.right, viewportBottom)
@@ -1101,8 +1101,8 @@ class FunctionPanel(
         val entryTop = selectionTop + ink.dp(150f)
         ink.textStart(canvas, "候选文字入场效果", 11f, palette.text,
             card.left + ink.dp(14f), entryTop + ink.dp(10f), card.right - ink.dp(14f))
-        val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "原地淡变")
-        val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 5)
+        val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪")
+        val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 6)
         val entryGap = ink.dp(6f)
         val entryWidth = (card.width() - ink.dp(24f) - entryGap * 2f) / 3f
         entryLabels.forEachIndexed { index, label ->
@@ -1167,7 +1167,7 @@ class FunctionPanel(
         val gapX = ink.dp(7f)
         val itemHeight = ink.dp(60f)
         val itemWidth = (card.width() - ink.dp(20f) - gapX) / 2f
-        effectScroll.max = (((labels.size + 1) / 2) * rowStep - (card.bottom - rowTop - ink.dp(6f))).coerceAtLeast(0f)
+        effectScroll.max = maxOf(((labels.size + 1) / 2) * rowStep - (card.bottom - rowTop - ink.dp(6f)), ink.dp(30f))
         canvas.save()
         canvas.clipRect(card.left, rowTop, card.right, card.bottom - ink.dp(6f))
         canvas.translate(0f, -effectScroll.offset)
@@ -1388,7 +1388,7 @@ class FunctionPanel(
         val contentY = y + effectScroll.offset
         val selectionHit = contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(64f))
         val entryTop = selectionTop + ink.dp(150f)
-        val entryHit = contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(80f))
+        val entryHit = contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(110f))
         return x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f)) && (selectionHit || entryHit)
     }
 
@@ -1597,13 +1597,13 @@ class FunctionPanel(
                     return
                 }
                 val entryTop = selectionTop + ink.dp(150f)
-                if (contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(80f))) {
+                if (contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(110f))) {
                     val gap = ink.dp(6f)
                     val width = (card.width() - ink.dp(24f) - gap * 2f) / 3f
                     val col = ((x - (card.left + ink.dp(12f))) / (width + gap)).toInt()
                     val row = ((contentY - (entryTop + ink.dp(18f))) / ink.dp(30f)).toInt()
                     val index = row * 3 + col
-                    if (col in 0..2 && row in 0..1 && index in 0..5) {
+                    if (col in 0..2 && row in 0..2 && index in 0..6) {
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
                         actions.refreshTextEffects()
