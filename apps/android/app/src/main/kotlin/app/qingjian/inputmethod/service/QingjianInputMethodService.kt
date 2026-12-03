@@ -63,6 +63,7 @@ import app.qingjian.inputmethod.keyboard.KeySounds
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.layout.KeyboardLayout
 import app.qingjian.inputmethod.panel.PanelActions
+import app.qingjian.inputmethod.panel.CustomGifManagerActivity
 import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.panel.VoicePanel
 import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
@@ -2350,6 +2351,15 @@ class QingjianInputMethodService :
             Intent(this, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        )
+    }
+
+    override fun openCustomGifManager() {
+        val target = currentInputEditorInfo?.packageName
+        startActivity(
+            Intent(this, CustomGifManagerActivity::class.java)
+                .putExtra(CustomGifManagerActivity.EXTRA_TARGET_PACKAGE, target)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 
