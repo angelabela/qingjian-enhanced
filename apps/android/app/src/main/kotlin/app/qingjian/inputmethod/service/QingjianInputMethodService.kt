@@ -168,6 +168,8 @@ class QingjianInputMethodService :
         kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES
 
     private var numberPageOwnerPackage: String? = null
+    /** 同一宿主的数字输入框切换会触发 IME 窗口短暂隐藏/重显；下一次重显跳过整面板入场动画。 */
+    private var skipNextNumericWindowShowAnimation = false
     /** 显式设置/配置变更允许重建；系统因同页字段切换再次请求 View 时复用现有数字键盘。 */
     private var forceInputViewRebuild = false
 
@@ -850,6 +852,9 @@ class QingjianInputMethodService :
         super.onStartInput(attribute, restarting)
         val nextEditorPackage = attribute.packageName
         val nextFieldId = attribute.fieldId
+        if (nextEditorPackage != numberPageOwnerPackage) {
+            skipNextNumericWindowShowAnimation = false
+        }
         val previousEditorPackage = lastInputEditorPackage
         val previousFieldId = lastInputEditorFieldId
         AppLog.info(
@@ -1006,7 +1011,18 @@ class QingjianInputMethodService :
     override fun onWindowShown() {
         super.onWindowShown()
         AppLog.info("[NUMERIC_LIFECYCLE] windowShown page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
-        panel?.animateIn()
+        val skipNumericShowAnimation = skipNextNumericWindowShowAnimation &&
+            composer.page == Composer.Page.NUMBERS &&
+            numberPageOwnerPackage != null &&
+            numberPageOwnerPackage == currentInputEditorInfo?.packageName
+        skipNextNumericWindowShowAnimation = false
+        if (skipNumericShowAnimation) {
+            // 数字输入框交接时系统会短暂隐藏并重显 IME；保留现有根视图原位显示，避免整套键盘淡入/上浮造成闪现。
+            panel?.cancelVisibilityAnimation()
+            AppLog.info("[NUMERIC_LIFECYCLE] skipped numeric window show animation editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId}")
+        } else {
+            panel?.animateIn()
+        }
         // 某些 ROM 从设置页返回时不重新触发输入视图创建，只触发窗口显示。
         panel?.refreshKeyEffects()
         AppLog.info("window shown")
@@ -1047,6 +1063,7 @@ class QingjianInputMethodService :
         val keepNumericPage = composer.page == Composer.Page.NUMBERS &&
             numberPageOwnerPackage != null &&
             numberPageOwnerPackage == currentInputEditorInfo?.packageName
+        skipNextNumericWindowShowAnimation = keepNumericPage
         val keepActivePanel = (activePanelState != null && activePanelState != PanelKind.VOICE) || keepNumericPage
         if (finishingInput && !keepActivePanel) {
             activePanelState = null
