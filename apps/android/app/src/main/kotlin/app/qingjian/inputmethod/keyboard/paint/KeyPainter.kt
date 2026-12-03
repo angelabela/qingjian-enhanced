@@ -2,6 +2,9 @@ package app.qingjian.inputmethod.keyboard.paint
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Matrix
 import android.os.SystemClock
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -35,6 +38,9 @@ class KeyPainter(
 ) {
     private val density = metrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var keyImageShader: BitmapShader? = null
+    private val keyImageMatrix = Matrix()
+    private var keyImageBitmap: Bitmap? = null
     private var fontTypeface = fontWeight.typeface
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -77,6 +83,38 @@ class KeyPainter(
     fun setCustomKeyColors(borderColor: Int, backgroundColor: Int) {
         customBorderColor = borderColor
         customBackgroundColor = backgroundColor
+    }
+
+    fun setKeyBackgroundImage(bitmap: Bitmap?) {
+        if (keyImageBitmap === bitmap) return
+        keyImageBitmap = bitmap
+        keyImageShader = bitmap?.takeIf { !it.isRecycled }?.let {
+            BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+    }
+
+    private fun drawKeyBackgroundImage(canvas: Canvas, bounds: RectF) {
+        val bitmap = keyImageBitmap ?: return
+        if (bitmap.isRecycled || canvas.width <= 0 || canvas.height <= 0) return
+        val scale = maxOf(canvas.width.toFloat() / bitmap.width, canvas.height.toFloat() / bitmap.height)
+        val dx = (canvas.width - bitmap.width * scale) * 0.5f
+        val dy = (canvas.height - bitmap.height * scale) * 0.5f
+        keyImageMatrix.setScale(scale, scale)
+        keyImageMatrix.postTranslate(dx, dy)
+        val shader = keyImageShader ?: return
+        shader.setLocalMatrix(keyImageMatrix)
+        fill.shader = shader
+        fill.alpha = (255f * keyBackgroundAlpha.coerceIn(0f, 1f)).toInt()
+        canvas.save()
+        canvas.clipRoundRect(bounds, metrics.radius, metrics.radius)
+        canvas.drawRect(bounds, fill)
+        canvas.restore()
+        fill.alpha = 255
+        fill.shader = null
+        if (keyBackgroundFrosted) {
+            fill.color = scaleAlpha(0x48FFFFFF, keyBackgroundAlpha)
+            canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
+        }
     }
 
     fun setKeyStyleEffects(edgeGlow: Boolean, threeDimensional: Boolean, floating: Boolean = false, keyHighlight: Boolean = false) {
@@ -123,6 +161,7 @@ class KeyPainter(
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         if (threeDimensionalEnabled) drawKeyDepth(canvas, bounds)
         drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill)
+        drawKeyBackgroundImage(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (pressGlowAlpha > 0) drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
         if (customBorderColor != 0) {

@@ -48,7 +48,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun backgroundTop() = borderTop() + ink.dp(82f)
     private fun backgroundTrackY() = backgroundTop() + ink.dp(36f)
     private fun restoreTop() = backgroundTop() + ink.dp(82f)
-    private fun contentBottom() = restoreTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun imageTop() = restoreTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun contentBottom() = imageTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
 
     private fun notifyChanged() {
         context.sendBroadcast(Intent(DynamicBackgroundActivity.ACTION_SETTINGS_CHANGED).setPackage(context.packageName))
@@ -129,6 +130,10 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             "恢复按键边框和背景默认主题色",
             RectF(card.left + ink.dp(14f), restoreTop() - offset + ink.dp(4f), card.right - ink.dp(14f), restoreTop() - offset + ink.dp(40f)),
         )
+        elements += AccessibilityElement(
+            "选择按键背景图片",
+            RectF(card.left + ink.dp(14f), imageTop() - offset + ink.dp(3f), card.right - ink.dp(14f), imageTop() - offset + ink.dp(45f)),
+        )
         val viewport = RectF(card.left, card.top + ink.dp(6f), card.right, card.bottom - ink.dp(6f))
         accessibilityScrollElement("按键效果设置列表，可滚动", viewport, scroll)?.let(elements::add)
         return elements.mapNotNull { element ->
@@ -179,6 +184,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         val restoreBounds = RectF(card.left + ink.dp(14f), restoreTop() + ink.dp(4f), card.right - ink.dp(14f), restoreTop() + ink.dp(40f))
         ink.round(canvas, restoreBounds, 10f, palette.functionalKey)
         ink.text(canvas, "恢复默认主题色", 12f, palette.text, restoreBounds.centerX(), restoreBounds.centerY())
+        val imageBounds = RectF(card.left + ink.dp(14f), imageTop() + ink.dp(3f), card.right - ink.dp(14f), imageTop() + ink.dp(45f))
+        ink.round(canvas, imageBounds, 10f, palette.functionalKey)
+        val hasImage = !prefs.getString(KEY_CUSTOM_IMAGE_URI, null).isNullOrBlank()
+        ink.text(canvas, if (hasImage) "更换按键背景图片 · 点击移除需长按" else "选择按键背景图片",
+            11f, palette.text, imageBounds.centerX(), imageBounds.centerY())
         canvas.restore()
         if (marquee && isShown) postInvalidateDelayed(32L)
     }
@@ -270,8 +280,17 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             selectColorAt(x, contentY, borderTop(), KEY_BORDER_COLOR, isBackground = false)
         } else if (contentY >= backgroundTop() && contentY < restoreTop()) {
             selectColorAt(x, contentY, backgroundTop(), KEY_BACKGROUND_COLOR, isBackground = true)
-        } else if (contentY >= restoreTop() && contentY < contentBottom()) {
+        } else if (contentY >= restoreTop() && contentY < imageTop()) {
             restoreThemeColors()
+        } else if (contentY >= imageTop() && contentY < contentBottom()) {
+            val uri = prefs.getString(KEY_CUSTOM_IMAGE_URI, null)
+            if (uri.isNullOrBlank()) {
+                context.startActivity(Intent(context, app.qingjian.inputmethod.background.KeyBackgroundImageActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } else {
+                prefs.edit().remove(KEY_CUSTOM_IMAGE_URI).apply()
+                notifyChanged()
+            }
         }
     }
 
@@ -388,6 +407,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_BACKGROUND_INDEX = "keyboard_key_background_index"
         const val KEY_BORDER_COLOR = "keyboard_key_border_color"
         const val KEY_BACKGROUND_COLOR = "keyboard_key_background_color"
+        const val KEY_CUSTOM_IMAGE_URI = "keyboard_key_custom_image_uri"
         val PRESET_COLORS = intArrayOf(
             0xFFD4042D.toInt(), 0xFF9D1F2F.toInt(), 0xFFEB6127.toInt(),
             0xFFDB7A0E.toInt(), 0xFF5A92E5.toInt(), 0xFF5E8034.toInt(),

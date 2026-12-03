@@ -64,6 +64,7 @@
         </activity>
 
         <activity android:name=".background.DynamicBackgroundActivity" android:exported="false" />
+        <activity android:name=".background.KeyBackgroundImageActivity" android:exported="false" />
         <activity android:name=".mascot.MascotPermissionActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.Qingjian.Transparent" />
         <service
             android:name=".mascot.SpriteTranslateService"

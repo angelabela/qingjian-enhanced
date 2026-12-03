@@ -95,6 +95,12 @@ private class SlidingPill(
         rightAnim.start()
     }
 
+    fun setTintColor(color: Int) {
+        glass.tint = if (color == 0) (0x30 shl 24) or (themeColor and 0x00FFFFFF)
+            else (0x30 shl 24) or (color and 0x00FFFFFF)
+        invalidate()
+    }
+
     fun hide() {
         leftAnim.cancel()
         rightAnim.cancel()
@@ -161,6 +167,8 @@ class Toolbar(
     }
     private val blur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BackdropBlur { it * density } else null
     private val pill = SlidingPill(invalidate, { it * density }, palette.brand, blur)
+    private val capsuleColorPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+    private var lastCapsuleColor = Int.MIN_VALUE
     private var lastPillIndex = -1
     private val logo = context.getDrawable(R.drawable.ic_launcher_foreground)
     private val logoSlot = 62f * density
@@ -497,6 +505,11 @@ class Toolbar(
     }
 
     fun draw(canvas: Canvas, viewWidth: Int) {
+        val capsuleColor = capsuleColorPrefs.getInt("toolbar_capsule_custom_color", 0)
+        if (capsuleColor != lastCapsuleColor) {
+            lastCapsuleColor = capsuleColor
+            pill.setTintColor(capsuleColor)
+        }
         val cy = barHeight / 2
         val iconColors = animatedColors(SystemClock.uptimeMillis())
             ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }

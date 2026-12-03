@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
@@ -108,6 +111,8 @@ class KeyboardView(
         settings.keyFontSize / 20f,
     )
     private val keyEffectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+    @Volatile private var keyImageLoadSequence = 0
+    private var loadedKeyImage: Bitmap? = null
     private val borderColors = intArrayOf(0, 0xFF5B8CFF.toInt(), 0xFF28D7C5.toInt(), 0xFFFFB45B.toInt(), 0xFFFF6B9A.toInt())
     private val backgroundColors = intArrayOf(0, 0x403B82F6, 0x4030CDB8, 0x40FFB45B, 0x40A78BFA)
     private val borderColor = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
@@ -697,6 +702,7 @@ class KeyboardView(
 
     /** 设置面板广播变更后立即读取颜色/开关并更新同一个 Painter，不需要重建输入法面板。 */
     fun refreshKeyEffects() {
+        loadCustomKeyBackgroundImage()
         val border = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
             ?: borderColors[keyEffectPrefs.getInt("keyboard_key_border_index", 0).coerceIn(0, borderColors.lastIndex)]
         val background = keyEffectPrefs.getInt("keyboard_key_background_color", 0).takeIf { it != 0 }
@@ -710,6 +716,48 @@ class KeyboardView(
             keyHighlight = keyEffectPrefs.getBoolean("keyboard_key_highlight", false),
         )
         invalidate()
+    }
+
+    private fun loadCustomKeyBackgroundImage() {
+        val sequence = ++keyImageLoadSequence
+        val uriText = keyEffectPrefs.getString("keyboard_key_custom_image_uri", null)
+        if (uriText.isNullOrBlank()) {
+            loadedKeyImage?.takeIf { !it.isRecycled }?.recycle()
+            loadedKeyImage = null
+            painter.setKeyBackgroundImage(null)
+            invalidate()
+            return
+        }
+        val uri = runCatching { Uri.parse(uriText) }.getOrNull() ?: return
+        Thread({
+            val decoded = runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    input.mark(64 * 1024)
+                    BitmapFactory.decodeStream(input, null, bounds)
+                }
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = 1
+                        inJustDecodeBounds = true
+                    }
+                    BitmapFactory.decodeStream(input, null, options)
+                    var sample = 1
+                    while (options.outWidth / sample > 1600 || options.outHeight / sample > 1600) sample *= 2
+                    BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                }
+            }.getOrNull()
+            post {
+                if (sequence != keyImageLoadSequence || !isAttachedToWindow) {
+                    decoded?.recycle()
+                    return@post
+                }
+                loadedKeyImage?.takeIf { !it.isRecycled }?.recycle()
+                loadedKeyImage = decoded
+                painter.setKeyBackgroundImage(decoded)
+                invalidate()
+            }
+        }, "qingjian-key-image-loader").apply { isDaemon = true }.start()
     }
 
     fun setRows(rows: List<List<Key>>, side: Boolean = false) {
