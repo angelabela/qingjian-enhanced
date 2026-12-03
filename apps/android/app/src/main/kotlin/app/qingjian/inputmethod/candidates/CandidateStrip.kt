@@ -143,6 +143,8 @@ class CandidateStrip(
         val glosses: List<SpringGlossVisual>,
         val role: CandidateTextStyleEngine.Role,
     )
+    private var pinyinLastX = 0f
+    private var pinyinLastBaseline = 0f
     private val candidateAnimator = CandidateAnimator(density)
 
     /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
@@ -924,13 +926,15 @@ class CandidateStrip(
                     eraseUnderlay = true,
                     alphaMultiplier = 0,
                 )
-                pinyinHintFader.draw(
-                    canvas,
-                    displayLeft + 4f * density,
-                    preeditRect.centerY() - (preeditPaint.ascent() + preeditPaint.descent()) / 2f,
-                    preeditPaint,
-                )
+                pinyinLastX = displayLeft + 4f * density
+                pinyinLastBaseline = preeditRect.centerY() - (preeditPaint.ascent() + preeditPaint.descent()) / 2f
+                pinyinHintFader.draw(canvas, pinyinLastX, pinyinLastBaseline, preeditPaint)
             }
+        }
+        // 拼音被完全删除时没有新的 preeditEdges，但离场字符仍需在上次位置完成上浮淡出。
+        if (codePoints.isEmpty() && pinyinHintFader.hasPending && pinyinLastX > 0f) {
+            val fadingPaint = textStyles.paint(CandidateTextStyleEngine.Role.PREEDIT)
+            pinyinHintFader.draw(canvas, pinyinLastX, pinyinLastBaseline, fadingPaint)
         }
         // 释义由 Candidate.senses 提供文本，Rust hit rect 只提供布局位置。
         // 一个 sense 可能被布局成「词性+译文」两个 hit，也可能只有一个合并 hit；
