@@ -10,10 +10,10 @@ import kotlin.math.sqrt
  * 相同文字按出现顺序复用单元；离场文字由调用方继续绘制。
  */
 internal class CandidateAnimator(private val density: Float) {
-    internal data class Target(val text: String, val centerX: Float)
+    internal data class Target(val text: String, val centerX: Float, val payload: Any? = null)
     internal data class Transform(
         val centerX: Float, val offsetY: Float, val alpha: Float,
-        val scale: Float, val exiting: Boolean,
+        val scale: Float, val exiting: Boolean, val payload: Any?,
     )
 
     private class Spring(var value: Float, private val stiffness: Float, private val damping: Float) {
@@ -30,7 +30,7 @@ internal class CandidateAnimator(private val density: Float) {
         val key: String, val text: String,
         val x: Spring, val y: Spring, val alpha: Spring, val scale: Spring,
         var targetX: Float, var targetY: Float, var targetAlpha: Float, var targetScale: Float,
-        var delayUntil: Long, var exiting: Boolean = false,
+        var delayUntil: Long, var exiting: Boolean = false, var payload: Any? = null,
     )
 
     private val active = LinkedHashMap<String, Cell>()
@@ -55,7 +55,8 @@ internal class CandidateAnimator(private val density: Float) {
             val cell = active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
                 leaving.remove(it)
                 it.exiting = false
-            } ?: newCell(key, target.text, target.centerX, now)
+            } ?: newCell(key, target.text, target.centerX, now, target.payload)
+            cell.payload = target.payload
             cell.targetX = target.centerX
             cell.targetY = 0f
             cell.targetAlpha = 1f
@@ -78,13 +79,13 @@ internal class CandidateAnimator(private val density: Float) {
         while (leaving.size > MAX_EXITING) leaving.removeAt(0)
     }
 
-    private fun newCell(key: String, text: String, centerX: Float, now: Long) = Cell(
+    private fun newCell(key: String, text: String, centerX: Float, now: Long, payload: Any?) = Cell(
         key, text,
         Spring(centerX, 380f, 24f),
         Spring(10f * density, 420f, 26f),
         Spring(0f, 380f, 2f * sqrt(380f)),
         Spring(0.9f, 420f, 2f * sqrt(420f)),
-        centerX, 0f, 1f, 1f, now,
+        centerX, 0f, 1f, 1f, now, payload = payload,
     )
 
     /** 推进物理状态；返回 true 表示仍需下一帧重绘。 */
@@ -122,12 +123,12 @@ internal class CandidateAnimator(private val density: Float) {
         val key = "${text}\u0000$occurrence"
         val cell = active[key] ?: leaving.firstOrNull { it.key == key } ?: return null
         return Transform(cell.x.value, cell.y.value, cell.alpha.value.coerceIn(0f, 1f),
-            cell.scale.value.coerceIn(0.5f, 1.15f), cell.exiting)
+            cell.scale.value.coerceIn(0.5f, 1.15f), cell.exiting, cell.payload)
     }
 
-    fun exitingTransforms(): List<Pair<String, Transform>> = leaving.map {
-        it.text to Transform(it.x.value, it.y.value, it.alpha.value.coerceIn(0f, 1f),
-            it.scale.value.coerceIn(0.5f, 1.15f), true)
+    fun exitingTransforms(): List<Transform> = leaving.map {
+        Transform(it.x.value, it.y.value, it.alpha.value.coerceIn(0f, 1f),
+            it.scale.value.coerceIn(0.5f, 1.15f), true, it.payload)
     }
 
     fun isRunning() = active.values.any { !settled(it) } || leaving.isNotEmpty()
