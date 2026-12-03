@@ -137,7 +137,7 @@ private class SlidingPill(
 
 /**
  * 不在组句时候选条的样子：左边 logo 进功能面板、右边收起键盘，两头固定、各隔一道竖线，宽度一样；
- * 中间是用户定制的 [tools]，一屏最多放 [VISIBLE_SLOTS] 个，多出来的横着滑出来，不满时平分中间那段。
+ * 中间是用户定制的 [tools]，数量不设上限；视口最多显示 [MAX_VISIBLE_SLOTS] 个槽位，超出部分横向滚动，不满时平分中间区域。
  */
 class Toolbar(
     private val context: Context,
@@ -277,9 +277,10 @@ class Toolbar(
         }
     }
 
-    private fun middleWidth(viewWidth: Int) = viewWidth - logoSlot - hideSlot
+    // 极窄窗口/分屏尺寸下也保持正数槽宽，避免触摸命中计算出现负数或除零。
+    private fun middleWidth(viewWidth: Int) = (viewWidth - logoSlot - hideSlot).coerceAtLeast(1f)
 
-    private fun middleSlot(viewWidth: Int) = middleWidth(viewWidth) / tools.size.coerceIn(1, VISIBLE_SLOTS)
+    private fun middleSlot(viewWidth: Int) = middleWidth(viewWidth) / tools.size.coerceIn(1, MAX_VISIBLE_SLOTS)
 
     fun maxOffset(viewWidth: Int) = (middleSlot(viewWidth) * tools.size - middleWidth(viewWidth)).coerceAtLeast(0f)
 
@@ -658,7 +659,7 @@ class Toolbar(
     }
 
     private companion object {
-        const val VISIBLE_SLOTS = 5
+        const val MAX_VISIBLE_SLOTS = 5
         const val LOGO_CYCLE_MS = 3_600L
         const val COLOR_TRANSITION_MS = 460f
 
