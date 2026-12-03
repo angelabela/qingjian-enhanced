@@ -50,7 +50,7 @@ private class SlidingPill(
     val centerX: Float get() = (left + right) / 2f
     private val rect = RectF()
     private val glass = GlassCapsule(dp).apply {
-        tint = (0x30 shl 24) or (themeColor and 0x00FFFFFF)
+        tint = (0x48 shl 24) or (themeColor and 0x00FFFFFF)
         bodyAlpha = if (blur != null) 188 else 255
     }
     private val fast = 520f
@@ -96,8 +96,8 @@ private class SlidingPill(
     }
 
     fun setTintColor(color: Int) {
-        glass.tint = if (color == 0) (0x30 shl 24) or (themeColor and 0x00FFFFFF)
-            else (0x30 shl 24) or (color and 0x00FFFFFF)
+        glass.tint = if (color == 0) (0x48 shl 24) or (themeColor and 0x00FFFFFF)
+            else (0x48 shl 24) or (color and 0x00FFFFFF)
         invalidate()
     }
 
@@ -110,7 +110,7 @@ private class SlidingPill(
 
     private fun prepareGlass(cy: Float, viewWidth: Int, viewHeight: Int, recordBackground: (Canvas) -> Unit): Boolean {
         if (!inited) return false
-        val height = dp(34f)
+        val height = dp(38f)
         val safeLeft = minOf(left, right - height)
         rect.set(safeLeft, cy - height / 2f, right, cy + height / 2f)
         glass.backdrop = if (blur != null) {
