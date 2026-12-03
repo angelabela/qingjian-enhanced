@@ -51,7 +51,7 @@ private class SlidingPill(
     private val rect = RectF()
     private val glass = GlassCapsule(dp).apply {
         tint = (0x30 shl 24) or (themeColor and 0x00FFFFFF)
-        bodyAlpha = if (blur != null) 150 else 255
+        bodyAlpha = if (blur != null) 188 else 255
     }
     private val fast = 520f
     private val slow = 240f
@@ -597,9 +597,9 @@ class Toolbar(
             val targetCx = logoSlot + slot * (selectedIndex + 0.5f)
             if (lastPillIndex < 0 && !pill.hasPreviousPosition) {
                 // 首次进入面板也要有可见的弹簧位移；已有上次位置时则直接从旧图标滑来。
-                pill.moveTo(targetCx + 18f * density, 50f * density, animate = false)
+                pill.moveTo(targetCx + 18f * density, 56f * density, animate = false)
             }
-            pill.moveTo(targetCx, 50f * density, animate = true)
+            pill.moveTo(targetCx, 56f * density, animate = true)
             lastPillIndex = selectedIndex
         } else if (lastPillIndex >= 0) {
             pill.hide()
@@ -617,10 +617,15 @@ class Toolbar(
             val tool = tools[selectedIndex]
             val cx = pill.centerX
             val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
-            // 选中图标保持稳定尺寸与位置；移除柔光脉冲、呼吸缩放和上下浮动。
-            selectedIconPaint.color = withAlpha(iconColor, 248)
-            selectedIconPaint.strokeWidth = 1.8f * density
-            PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, selectedIconPaint)
+            // 选中图标也进入玻璃折射层；与未选中图标采用同一材质，避免选中时突然变成普通线框。
+            // 胶囊本体先折射背景，图标再折射胶囊内部纹理，最后叠加胶囊高光与色散边缘。
+            if (liquidGlassEnabled) {
+                drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 27 * density, backdrop, viewWidth, iconColor)
+            } else {
+                selectedIconPaint.color = withAlpha(iconColor, 248)
+                selectedIconPaint.strokeWidth = 1.9f * density
+                PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, selectedIconPaint)
+            }
             pill.drawOptics(canvas, cy)
             requestInvalidate()
         } else {
