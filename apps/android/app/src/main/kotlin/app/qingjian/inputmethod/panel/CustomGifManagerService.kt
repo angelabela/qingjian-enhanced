@@ -1,6 +1,9 @@
 package app.qingjian.inputmethod.panel
 
 import android.app.Service
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
@@ -20,6 +23,7 @@ import android.provider.Settings
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.os.IBinder
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -92,6 +96,9 @@ class CustomGifManagerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // 输入法属于后台运行的 Service；Android 12+ 不允许从后台任意 startService。
+        // 将用户主动打开的浮窗管理器声明为 specialUse 前台服务，避免启动异常反向杀掉输入法。
+        startManagerForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val filter = IntentFilter(ACTION_PICKER_RESULT)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(pickerReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -118,6 +125,40 @@ class CustomGifManagerService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startManagerForeground() {
+        val channelId = "custom_emoji_manager"
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(channelId, "自定义表情浮窗", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "在输入法使用期间保持自定义表情制作窗口运行"
+                    setShowBadge(false)
+                },
+            )
+        }
+        val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }.setSmallIcon(app.qingjian.inputmethod.R.mipmap.ic_launcher)
+            .setContentTitle("自定义表情制作")
+            .setContentText("制作窗口正在运行")
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                FOREGROUND_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+            )
+        } else {
+            startForeground(FOREGROUND_NOTIFICATION_ID, notification)
+        }
+    }
+
 
     private fun showFloatingWindow() {
         if (overlayView?.isAttachedToWindow == true) {
@@ -674,5 +715,6 @@ class CustomGifManagerService : Service() {
         const val ACTION_CUSTOM_EMOJI_CHANGED = "app.qingjian.inputmethod.action.CUSTOM_EMOJI_CHANGED"
         private const val PREFS_NAME = "custom_emoji_manager"
         private const val PREF_TARGET_PACKAGE = "target_package"
+        private const val FOREGROUND_NOTIFICATION_ID = 7318
     }
 }
