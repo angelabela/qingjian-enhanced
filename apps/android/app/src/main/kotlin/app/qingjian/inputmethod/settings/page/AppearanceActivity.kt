@@ -41,27 +41,6 @@ class AppearanceActivity : PageActivity() {
                 listOf(fontControls(settings)),
                 footer = getString(R.string.font_weight_note),
             ),
-            ui.group(
-                null,
-                ui.picker(
-                    R.string.candidate_entry_effect_title,
-                    candidateEntryEffectLabel(Settings.preferences(this).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5)),
-                    listOf(
-                        getString(R.string.candidate_entry_effect_none),
-                        getString(R.string.candidate_entry_effect_fade_slide),
-                        getString(R.string.candidate_entry_effect_rise),
-                        getString(R.string.candidate_entry_effect_scale),
-                        getString(R.string.candidate_entry_effect_slide_left),
-                        getString(R.string.candidate_entry_effect_soft_scale),
-                        getString(R.string.candidate_entry_effect_spring_wave),
-                    ),
-                    Settings.preferences(this).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).let { when (it) { in 0..4 -> it + 1; 6 -> 6; else -> 0 } },
-                ) { index ->
-                    prefs.edit().putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, when (index) { 0 -> 5; 6 -> 6; else -> index - 1 }).apply()
-                    rebuild()
-                },
-                footer = R.string.candidate_entry_effect_note,
-            ),
             ui.sectionTitle(R.string.section_theme),
             themeGrid(settings, dark),
             ui.group(
@@ -79,16 +58,6 @@ class AppearanceActivity : PageActivity() {
             ),
 
         )
-    }
-
-    private fun candidateEntryEffectLabel(effect: Int): String = when (effect) {
-        0 -> getString(R.string.candidate_entry_effect_fade_slide)
-        1 -> getString(R.string.candidate_entry_effect_rise)
-        2 -> getString(R.string.candidate_entry_effect_scale)
-        3 -> getString(R.string.candidate_entry_effect_slide_left)
-        4 -> getString(R.string.candidate_entry_effect_soft_scale)
-        6 -> getString(R.string.candidate_entry_effect_spring_wave)
-        else -> getString(R.string.candidate_entry_effect_none)
     }
 
     /** 当前主题、外观与已保存文字设置下的候选条和键盘预览。 */
