@@ -185,7 +185,8 @@ internal class NotoEmojiAnimations(
                 val encoder = AnimatedGifEncoder()
                 encoder.setSize(size, size)
                 encoder.setRepeat(0)
-                encoder.setDelay((frameDelayMs / 10).coerceAtLeast(4))
+                // AnimatedGifEncoder.setDelay() 接收毫秒，并在内部转换为 1/100 秒；这里不能提前除以 10。
+                encoder.setDelay(frameDelayMs)
                 // GIF 只有单色透明索引；显式设置透明键，避免编码器把 alpha=0 像素量化成可见底色。
                 encoder.setTransparent(Color.TRANSPARENT)
                 encoder.setDispose(2)
