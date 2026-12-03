@@ -1028,8 +1028,11 @@ class CandidateBarView(
             }
             return
         }
-        // 弹簧波浪期间，高亮框同步跟随当前候选的平移与缩放，避免先出现固定框、文字再追上来。
-        strip.springSelectionTransform(index)?.let { transform ->
+        // 弹簧波浪期间，高亮框同步跟随当前候选的平移与缩放。
+        // 文字本身已经由 CandidateAnimator 驱动物理弹簧，此时关闭选中框的第二套弹簧，
+        // 避免两套弹簧相位不同造成过冲、脱框或短暂消失。
+        val springTransform = strip.springSelectionTransform(index)
+        springTransform?.let { transform ->
             val baseCenterX = rect.centerX()
             val baseCenterY = rect.centerY()
             val dy = transform.offsetY
@@ -1041,8 +1044,8 @@ class CandidateBarView(
                 baseCenterY + dy + (rect.bottom - baseCenterY) * scale,
             )
         }
-        // 选中框的左右边缘采用胶囊同款不对称双弹簧；仅替换视觉矩形。
-        val movingRect = selectionFrameMotion.update(rect)
+        // 普通效果继续使用胶囊式双弹簧；波浪效果直接贴合当前候选的变换后矩形。
+        val movingRect = selectionFrameMotion.update(rect, followWaveTransform = springTransform != null)
         rect.set(movingRect)
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
         rect.top = rect.top.coerceAtLeast(3f * density)
