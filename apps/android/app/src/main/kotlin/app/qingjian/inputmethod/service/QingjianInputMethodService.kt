@@ -63,7 +63,8 @@ import app.qingjian.inputmethod.keyboard.KeySounds
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.layout.KeyboardLayout
 import app.qingjian.inputmethod.panel.PanelActions
-import app.qingjian.inputmethod.panel.CustomGifManagerActivity
+import app.qingjian.inputmethod.panel.CustomGifManagerService
+import app.qingjian.inputmethod.panel.CustomGifPermissionActivity
 import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.panel.VoicePanel
 import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
@@ -2356,11 +2357,18 @@ class QingjianInputMethodService :
 
     override fun openCustomGifManager() {
         val target = currentInputEditorInfo?.packageName
-        startActivity(
-            Intent(this, CustomGifManagerActivity::class.java)
-                .putExtra(CustomGifManagerActivity.EXTRA_TARGET_PACKAGE, target)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            startService(
+                Intent(this, CustomGifManagerService::class.java)
+                    .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, target),
+            )
+        } else {
+            startActivity(
+                Intent(this, CustomGifPermissionActivity::class.java)
+                    .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, target)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 
     private fun onHideKeyboard() {
