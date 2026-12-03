@@ -264,6 +264,8 @@ class Toolbar(
 
     // 面板切换后仅在首次选中时把目标工具带入视口；用户随后手动滚动不被每帧抢回。
     private var autoScrolledSelection = -1
+    // 分屏/旋转改变视口后，即使选中工具没变，也必须重新计算其可见位置。
+    private var lastAutoScrollViewportWidth = -1
     private var autoScrollMax = 0f
     private val autoScrollHolder = FloatValueHolder(0f)
     private val autoScroll = SpringAnimation(autoScrollHolder).apply {
@@ -298,6 +300,12 @@ class Toolbar(
 
     /** 选中项切换到视口外时平滑滚入；不会在用户手动滚动期间持续抢夺滚动位置。 */
     private fun revealSelection(index: Int, viewWidth: Int) {
+        if (lastAutoScrollViewportWidth != viewWidth) {
+            lastAutoScrollViewportWidth = viewWidth
+            autoScrolledSelection = -1
+            autoScroll.cancel()
+            offset = offset.coerceIn(0f, maxOffset(viewWidth))
+        }
         if (index < 0 || index >= tools.size || index == autoScrolledSelection) return
         autoScrolledSelection = index
         val slot = middleSlot(viewWidth)
