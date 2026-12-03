@@ -1870,7 +1870,7 @@ class QingjianInputMethodService :
             packageManager.queryIntentActivities(sendProbe, 0)
                 .any { it.activityInfo?.packageName == targetPackage }
         }.getOrDefault(false)
-        if (!acceptsGifContent && !canReceiveGifShare) return false
+        if (!acceptsGifContent && !canReceiveGifShare && targetPackage != "com.tencent.mm") return false
 
         val outputDir = ClipboardImageProvider.imageDir(this)
         if (!outputDir.exists() && !outputDir.mkdirs()) return false
