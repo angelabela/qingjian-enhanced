@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.bumptech.glide.gifencoder.AnimatedGifEncoder
-import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -40,7 +39,7 @@ internal object CustomGifStore {
     data class GifItem(val file: File, val bytes: Long, val modifiedAt: Long)
 
     fun directory(context: Context): File =
-        ClipboardImageProvider.imageDir(context).apply { if (!exists()) mkdirs() }
+        File(context.filesDir, "user/custom-gifs").apply { if (!exists()) mkdirs() }
 
     fun list(context: Context): List<GifItem> =
         directory(context).listFiles()
@@ -70,7 +69,8 @@ internal object CustomGifStore {
     /** 估算 GIF 文件大小：按帧数、缩放后像素量与画质给出预览值，最终大小以实际编码为准。 */
     fun estimateBytes(durationMs: Long, fps: Int, width: Int, quality: Int): Long {
         val frames = ceil(durationMs.coerceAtLeast(0L) / 1000.0 * fps.coerceIn(5, 30)).toLong()
-        val pixels = width.coerceIn(160, 480).toLong().let { it * it }
+        val side = width.coerceIn(160, 480).toLong()
+        val pixels = side * side
         val compressionFactor = (0.035 + quality.coerceIn(20, 100) / 100.0 * 0.11)
         return (frames * pixels * compressionFactor).toLong().coerceAtLeast(1024L)
     }
@@ -105,7 +105,7 @@ internal object CustomGifStore {
                 check(encoder.start(stream))
                 for (index in 0 until frameCount) {
                     val timeUs = (startUs + index * intervalUs).coerceAtMost(endUs - 1L)
-                    val raw = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    val raw = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
                         ?: continue
                     val ratio = config.width.toFloat() / maxOf(raw.width, raw.height).toFloat()
                     val outWidth = (raw.width * ratio).roundToInt().coerceAtLeast(1)
