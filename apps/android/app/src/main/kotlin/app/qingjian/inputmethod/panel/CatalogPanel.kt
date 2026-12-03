@@ -588,6 +588,15 @@ class CatalogPanel(
     private fun press(x: Float, y: Float) {
         pressedCustomGif = if (emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY) customGifAt(x, y) else null
         pressed = if (pressedCustomGif == null) itemAt(x, y, pressedCell) else null
+        if (pressedCustomGif != null) {
+            val columns = columns()
+            val cellWidth = grid.width() / columns
+            val cellHeight = rowHeight(columns)
+            val row = ((y - grid.top + gridScroll.offset) / cellHeight).toInt()
+            val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, columns - 1)
+            val cellTop = grid.top + row * cellHeight - gridScroll.offset
+            pressedCell.set(grid.left + column * cellWidth, cellTop, grid.left + (column + 1) * cellWidth, cellTop + cellHeight)
+        }
         downX = x
         downY = y
         invalidate()
