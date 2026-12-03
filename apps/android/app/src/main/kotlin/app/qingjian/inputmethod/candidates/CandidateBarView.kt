@@ -952,8 +952,8 @@ class CandidateBarView(
         }
     }
     private fun drawCandidatePulse(canvas: Canvas, index: Int) {
-        // 原地淡变正在切换候选快照时，不让选中框继续使用上一帧的 hit rect。
-        if (strip.isEntryTransitionActive) return
+        // 弹簧入场期间选中框也必须立即绘制；不能等文字动画结束后才启动脉冲。
+        // 高亮框仍使用已校验的当前布局矩形，不参与候选文字的触摸命中计算。
         candidateSelectionEffect = Settings.preferences(context)
             .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, candidateSelectionEffect).coerceIn(0, 4)
         if (index !in strip.candidates.indices) return
