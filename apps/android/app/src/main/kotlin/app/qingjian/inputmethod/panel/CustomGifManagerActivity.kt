@@ -200,7 +200,8 @@ class CustomGifManagerActivity : Activity() {
     private fun attachOverlay() {
         val view = overlayView ?: return
         if (overlayAttached) return
-        runCatching { windowManager.addView(view, overlayParams) }
+        val params = overlayParams ?: return
+        runCatching { windowManager.addView(view, params) }
             .onSuccess { overlayAttached = true }
             .onFailure { toast("无法显示自定义表情浮窗：请检查悬浮窗权限") }
     }
@@ -226,7 +227,7 @@ class CustomGifManagerActivity : Activity() {
         params.height = height.coerceIn(dp(320), (metrics.heightPixels - dp(40)).coerceAtLeast(dp(320)))
         params.x = params.x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
         params.y = params.y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
-        runCatching { windowManager.updateViewLayout(root.parent as View, params) }
+        runCatching { overlayView?.let { windowManager.updateViewLayout(it, params) } }
         return true
     }
 
