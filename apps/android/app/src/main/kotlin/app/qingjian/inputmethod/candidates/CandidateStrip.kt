@@ -904,7 +904,7 @@ class CandidateStrip(
             } else applyCandidateReveal(canvas, index, candidateRect)
             // Emoji 动画与候选文字入场效果相互独立；弹簧波浪模式也必须播放已收录的 Noto 动画。
             val animated =
-                image.emoji.contains(index) && animatedEmojiCount < 2 &&
+                isEmojiCandidate(index) && animatedEmojiCount < 2 &&
                 emojiAnimations.draw(canvas, candidate.text, candidateRect)
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
