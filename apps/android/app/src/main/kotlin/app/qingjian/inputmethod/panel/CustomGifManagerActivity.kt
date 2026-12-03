@@ -143,8 +143,6 @@ class CustomGifManagerActivity : Activity() {
         fpsBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         widthBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         qualityBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
-    }
-
         val params = WindowManager.LayoutParams(
             minOf(resources.displayMetrics.widthPixels - dp(24), dp(360)),
             minOf(resources.displayMetrics.heightPixels - dp(80), dp(500)),
@@ -176,8 +174,8 @@ class CustomGifManagerActivity : Activity() {
         root.addView(header, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         title.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; originX = overlayParams?.x ?: 0; originY = overlayParams?.y ?: 0; true }
-                MotionEvent.ACTION_MOVE -> { updateOverlayPosition(originX + (event.rawX-downX).toInt(), originY + (event.rawY-downY).toInt()); true }
+                MotionEvent.ACTION_DOWN -> { dragDownX = event.rawX; dragDownY = event.rawY; dragOriginX = overlayParams?.x ?: 0; dragOriginY = overlayParams?.y ?: 0; true }
+                MotionEvent.ACTION_MOVE -> { updateOverlayPosition(dragOriginX + (event.rawX-dragDownX).toInt(), dragOriginY + (event.rawY-dragDownY).toInt()); true }
                 else -> true
             }
         }
