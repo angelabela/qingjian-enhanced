@@ -93,6 +93,7 @@ import app.qingjian.inputmethod.scan.ScanContent
 import app.qingjian.inputmethod.scan.WifiJoinActivity
 import app.qingjian.inputmethod.scan.ScanOverlayService
 import androidx.core.content.ContextCompat
+import java.io.File
 import app.qingjian.inputmethod.sms.SmsCodeReceiver
 
 /** 输入法服务：管生命周期、设置与视图，输入逻辑在 [Composer]。 */
@@ -129,6 +130,9 @@ class QingjianInputMethodService :
     // 常用语自动记忆包含拼音转换与磁盘写入，必须串行放后台，不能阻塞输入法主线程。
     private val phraseMemoryThread = HandlerThread("qingjian-phrase-memory").apply { start() }
     private val phraseMemoryHandler = Handler(phraseMemoryThread.looper)
+    // GIF 帧渲染/量化在独立线程运行，绝不占用输入法主线程。
+    private val animatedEmojiThread = HandlerThread("qingjian-emoji-export").apply { start() }
+    private val animatedEmojiHandler = Handler(animatedEmojiThread.looper)
     private var candidateRerankRunnable: Runnable? = null
     /** 30 秒批量落盘：只写学习表，不重置输入中的组句。 */
     private val learningFlushRunnable = object : Runnable {
@@ -1823,6 +1827,7 @@ class QingjianInputMethodService :
     override fun onSideItem(item: String) = composer.onSideItem(item)
 
     override fun onSelect(index: Int) {
+        if (trySendAnimatedEmoji(index)) return
         val handwriting = handwritingCandidates
         if (handwriting != null) {
             handwritingAutoCommit?.let(handwritingAutoCommitHandler::removeCallbacks)
@@ -1842,6 +1847,92 @@ class QingjianInputMethodService :
         panel?.bar?.animateCandidateCommit(index)
         cancelPendingCandidateRerank()
         composer.select(originalCandidateIndex(index))
+    }
+
+    /**
+     * 动画 Emoji 的发送策略：
+     * 1) 编辑器声明 image/gif 时先用 commitContent；
+     * 2) 否则探测当前应用是否注册 image/gif 的 ACTION_SEND 接收器（微信等）；
+     * 3) 两者都不支持时不拦截原有 Unicode 候选选择。
+     */
+    private fun trySendAnimatedEmoji(index: Int): Boolean {
+        if (shownPreedit.isNotEmpty()) return false
+        val candidate = shownCandidates.getOrNull(index) ?: return false
+        val bar = panel?.bar ?: return false
+        val editor = currentInputEditorInfo ?: return false
+        val targetPackage = editor.packageName ?: return false
+        val acceptsGifContent = editor.contentMimeTypes?.any {
+            it.equals("image/gif", ignoreCase = true) || it.equals("image/*", ignoreCase = true)
+        } == true
+        val sendProbe = Intent(Intent.ACTION_SEND).setType("image/gif")
+        val canReceiveGifShare = runCatching {
+            packageManager.queryIntentActivities(sendProbe, 0)
+                .any { it.activityInfo?.packageName == targetPackage }
+        }.getOrDefault(false)
+        if (!acceptsGifContent && !canReceiveGifShare) return false
+
+        val outputDir = ClipboardImageProvider.imageDir(this)
+        if (!outputDir.exists() && !outputDir.mkdirs()) return false
+        val output = File(outputDir, "qj-emoji-${System.currentTimeMillis()}.gif")
+        val editorPackageAtStart = targetPackage
+        animatedEmojiHandler.post {
+            val exported = runCatching { bar.exportAnimatedEmoji(index, output) }.getOrDefault(false)
+            Handler(mainLooper).post {
+                // 异步导出期间可能切换了应用或候选页；绝不把动画误发到另一个输入框。
+                if (currentInputEditorInfo?.packageName != editorPackageAtStart ||
+                    shownCandidates.getOrNull(index)?.text != candidate.text
+                ) {
+                    output.delete()
+                    return@post
+                }
+                if (!exported) {
+                    output.delete()
+                    composer.select(originalCandidateIndex(index))
+                    return@post
+                }
+                val uri = ClipboardImageProvider.uriOf(output.absolutePath)
+                val connection = currentInputConnection
+                val committed = if (acceptsGifContent && connection != null) {
+                    runCatching {
+                        val description = ClipDescription("青简动画表情", arrayOf("image/gif"))
+                        val content = InputContentInfo(uri, description)
+                        connection.commitContent(
+                            content,
+                            InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                            null,
+                        )
+                    }.getOrDefault(false)
+                } else false
+                if (committed) {
+                    AppLog.info("[EMOJI_SEND] mode=commitContent editor=$editorPackageAtStart mime=image/gif")
+                    return@post
+                }
+
+                val shared = if (canReceiveGifShare) runCatching {
+                    grantUriPermission(
+                        editorPackageAtStart, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        setPackage(editorPackageAtStart)
+                        type = "image/gif"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newUri(contentResolver, "青简动画表情", uri)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(share)
+                    true
+                }.getOrDefault(false) else false
+                if (shared) {
+                    AppLog.info("[EMOJI_SEND] mode=app_share editor=$editorPackageAtStart mime=image/gif")
+                    return@post
+                }
+
+                // 宿主拒绝富媒体且没有 GIF 分享接收器，保持原来的 Emoji Unicode 上屏行为。
+                output.delete()
+                composer.select(originalCandidateIndex(index))
+            }
+        }
+        return true
     }
 
     override fun onSmartAction(text: String, action: String) {

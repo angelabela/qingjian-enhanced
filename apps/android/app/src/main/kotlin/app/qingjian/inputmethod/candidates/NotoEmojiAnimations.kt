@@ -1,18 +1,25 @@
 package app.qingjian.inputmethod.candidates
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 import java.util.Collections
 import java.util.IdentityHashMap
 import com.airbnb.lottie.LottieComposition
 import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
+import com.squareup.gifencoder.GifEncoder
+import com.squareup.gifencoder.ImageOptions
 import kotlin.math.roundToInt
 
 /**
@@ -147,10 +154,51 @@ internal class NotoEmojiAnimations(
         return listOf(exact, withoutVariationSelector, legacyHyphenated).distinct()
     }
 
-    private fun createDrawable(text: String): LottieDrawable? {
-        var composition: LottieComposition? = null
+    /**
+     * 把当前离线 Lottie 动画导出成可分享的 GIF。导出在后台线程执行；
+     * GIF 采用白色底图（GIF 编码器不支持 alpha），并限制尺寸/帧数，避免大文件拖慢输入法。
+     */
+    fun exportGif(text: String, output: File): Boolean {
+        val composition = loadComposition(text) ?: return false
+        val size = 128
+        val durationMs = composition.duration.coerceAtLeast(800L)
+        val frameCount = ((durationMs + 79L) / 80L).toInt().coerceIn(12, 36)
+        val drawable = LottieDrawable().apply {
+            setComposition(composition)
+            bounds = Rect(0, 0, size, size)
+        }
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pixels = IntArray(size * size)
+        val rgb = IntArray(size * size)
+        return try {
+            output.parentFile?.mkdirs()
+            FileOutputStream(output).use { stream ->
+                val encoder = GifEncoder(stream, size, size, 0)
+                val options = ImageOptions().setDelay(80L, TimeUnit.MILLISECONDS)
+                repeat(frameCount) { frame ->
+                    drawable.progress = frame.toFloat() / frameCount.toFloat()
+                    canvas.drawColor(Color.WHITE)
+                    drawable.draw(canvas)
+                    bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+                    for (index in pixels.indices) rgb[index] = pixels[index] and 0x00FFFFFF
+                    encoder.addImage(rgb, size, options)
+                }
+                encoder.finishEncoding()
+            }
+            output.isFile && output.length() > 100L
+        } catch (_: Exception) {
+            output.delete()
+            false
+        } finally {
+            bitmap.recycle()
+            drawable.callback = null
+        }
+    }
+
+    private fun loadComposition(text: String): LottieComposition? {
         for (key in assetKeys(text)) {
-            composition = compositions.get(key)
+            var composition = compositions.get(key)
             if (composition == null) {
                 composition = try {
                     context.assets.open("noto-emoji/$key.json").use { input ->
@@ -161,9 +209,13 @@ internal class NotoEmojiAnimations(
                 }
                 if (composition != null) compositions.put(key, composition)
             }
-            if (composition != null) break
+            if (composition != null) return composition
         }
-        val parsed = composition ?: return null
+        return null
+    }
+
+    private fun createDrawable(text: String): LottieDrawable? {
+        val parsed = loadComposition(text) ?: return null
         return LottieDrawable().apply {
             setComposition(parsed)
             repeatCount = LottieDrawable.INFINITE

@@ -671,6 +671,10 @@ class CandidateBarView(
         if (progress >= 1f) commitFlyText = null else postInvalidateOnAnimation()
     }
 
+    /** 当前候选是否为 Emoji；实际动画资源由本地 Noto 目录决定。 */
+    fun exportAnimatedEmoji(index: Int, output: java.io.File): Boolean =
+        strip.exportAnimatedEmoji(index, output)
+
     /** 空格键左右滑动也属于候选浏览；本轮候选组保持可见，不启动五秒闲置淡出。 */
     fun beginCandidateBrowsing() {
         if (strip.isEmpty || !lastShownPreedit.isNullOrEmpty()) return

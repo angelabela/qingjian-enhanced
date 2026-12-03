@@ -246,6 +246,13 @@ class CandidateStrip(
         val text = candidates.getOrNull(index)?.text ?: return
         emojiAnimations.resumeForLongPress(text)
     }
+
+    /** 仅当该候选确实有本地 Noto 动画时才导出；不支持的 Emoji 交给普通文本路径。 */
+    fun exportAnimatedEmoji(index: Int, output: java.io.File): Boolean {
+        val text = candidates.getOrNull(index)?.text ?: return false
+        if (!isEmojiCandidate(index)) return false
+        return emojiAnimations.exportGif(text, output)
+    }
     // 结束长按预览；普通点击抬手也会经过此回调，不能重置输入防抖或生命周期状态。
     fun pauseEmojiAfterLongPress() = emojiAnimations.finishLongPressPreview()
     fun pauseAll() = emojiAnimations.pauseAll()

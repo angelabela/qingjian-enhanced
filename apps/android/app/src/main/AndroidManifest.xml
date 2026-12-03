@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 仅查询当前编辑应用是否声明了 GIF 分享接收器，用于动画表情的发送能力探测。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/gif" />
+        </intent>
+    </queries>
+
     <!-- 按键震动直接调振动器（见 keyboard/Haptics.kt） -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.CAMERA" />
