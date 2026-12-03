@@ -183,6 +183,7 @@ class CustomGifManagerService : Service() {
         titleBar.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    titleBar.parent?.requestDisallowInterceptTouchEvent(true)
                     titleDownRawX = event.rawX
                     titleDownRawY = event.rawY
                     titleDragging = false
@@ -203,6 +204,7 @@ class CustomGifManagerService : Service() {
                     titleBar.removeCallbacks(beginTitleDrag)
                     val wasDragging = titleDragging
                     titleDragging = false
+                    titleBar.parent?.requestDisallowInterceptTouchEvent(false)
                     wasDragging
                 }
                 else -> true
