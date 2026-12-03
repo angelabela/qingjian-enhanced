@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  */
 internal class NotoEmojiAnimations(
     private val context: Context,
-    private val callback: Drawable.Callback,
+    private val callback: Drawable.Callback?,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var typing = false
@@ -40,7 +40,7 @@ internal class NotoEmojiAnimations(
         if (!paused) {
             drawables.snapshot().values.forEach { drawable ->
                 drawable.resumeAnimation()
-                callback.invalidateDrawable(drawable)
+                callback?.invalidateDrawable(drawable)
             }
         }
     }
@@ -80,7 +80,7 @@ internal class NotoEmojiAnimations(
         paused = false
         drawables.snapshot().values.forEach {
             it.resumeAnimation()
-            callback.invalidateDrawable(it)
+            callback?.invalidateDrawable(it)
         }
     }
 
@@ -108,7 +108,7 @@ internal class NotoEmojiAnimations(
             repeatCount = LottieDrawable.INFINITE
             speed = 1f
             if (startedDrawables.add(this)) playAnimation() else resumeAnimation()
-            this@NotoEmojiAnimations.callback.invalidateDrawable(this)
+            this@NotoEmojiAnimations.callback?.invalidateDrawable(this)
         }
         drawables.snapshot().values.forEach {
             if (it !== requested) it.pauseAnimation()
