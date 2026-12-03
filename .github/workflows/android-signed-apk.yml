@@ -126,9 +126,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/release/data-fetch.sh
 
-      - name: Bundle offline Noto Emoji animations
-        run: tools/release/fetch-noto-emoji-animations.sh
-
       - name: Build APK with the persistent release key
         env:
           KEYSTORE_BASE64: ${{ secrets.QINGJIAN_ANDROID_KEYSTORE }}
