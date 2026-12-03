@@ -445,13 +445,11 @@ class Toolbar(
         adaptiveTransitionStartedAt = now
     }
 
-    /** 视频层暂时只提供整帧亮度，使用主题品牌色相生成彩色前景并沿用同一缓动。 */
+    /** 视频层只有整帧亮度时，用中性灰还原背景明暗，再走统一主题色与对比度算法。 */
     fun setAdaptiveLuminance(luminance: Float, count: Int) {
-        val hsv = FloatArray(3)
-        Color.colorToHSV(palette.brand, hsv)
-        hsv[1] = hsv[1].coerceAtLeast(0.62f)
-        hsv[2] = if (luminance.coerceIn(0f, 1f) < 0.46f) 0.98f else 0.30f
-        setAdaptiveColors(IntArray(count) { Color.HSVToColor(hsv) })
+        val channel = (luminance.coerceIn(0f, 1f) * 255f).toInt()
+        val sampledBackground = Color.rgb(channel, channel, channel)
+        setAdaptiveColors(IntArray(count) { sampledBackground })
     }
 
     private fun animatedColors(now: Long): IntArray? {
