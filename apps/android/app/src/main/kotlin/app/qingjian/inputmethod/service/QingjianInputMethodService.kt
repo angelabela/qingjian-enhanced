@@ -2358,10 +2358,18 @@ class QingjianInputMethodService :
     override fun openCustomGifManager() {
         val target = currentInputEditorInfo?.packageName
         if (android.provider.Settings.canDrawOverlays(this)) {
-            startService(
-                Intent(this, CustomGifManagerService::class.java)
-                    .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, target),
-            )
+            try {
+                val serviceIntent = Intent(this, CustomGifManagerService::class.java)
+                    .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, target)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    startForegroundService(serviceIntent)
+                } else {
+                    startService(serviceIntent)
+                }
+            } catch (error: RuntimeException) {
+                // 启动失败只提示，不让异常沿输入法回调栈传播并终止键盘服务。
+                Toast.makeText(this, "自定义表情窗口启动失败，请稍后重试", Toast.LENGTH_LONG).show()
+            }
         } else {
             startActivity(
                 Intent(this, CustomGifPermissionActivity::class.java)
