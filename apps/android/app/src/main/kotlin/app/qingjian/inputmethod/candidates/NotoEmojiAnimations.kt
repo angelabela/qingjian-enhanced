@@ -162,8 +162,8 @@ internal class NotoEmojiAnimations(
     fun exportGif(text: String, output: File): Boolean {
         val composition = loadComposition(text) ?: return false
         val size = 256
-        val durationMs = composition.duration.coerceAtLeast(800L)
-        val frameCount = ((durationMs + 79L) / 80L).toInt().coerceIn(12, 36)
+        val durationMs = composition.duration.coerceAtLeast(800f)
+        val frameCount = (durationMs / 80f).toInt().coerceIn(12, 36)
         val drawable = LottieDrawable().apply {
             setComposition(composition)
             bounds = Rect(0, 0, size, size)
