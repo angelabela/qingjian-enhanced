@@ -16,6 +16,8 @@ internal class SlidingSelectionFrame(
 ) {
     private val rect = RectF()
     private var initialized = false
+    private var lastTargetLeft = Float.NaN
+    private var lastTargetRight = Float.NaN
     private val fast = 520f
     private val slow = 240f
 
@@ -38,6 +40,8 @@ internal class SlidingSelectionFrame(
         leftAnim.cancel()
         rightAnim.cancel()
         initialized = false
+        lastTargetLeft = Float.NaN
+        lastTargetRight = Float.NaN
         rect.setEmpty()
     }
 
@@ -53,7 +57,9 @@ internal class SlidingSelectionFrame(
         val targetRight = target.right
         val currentCenter = rect.centerX()
         val targetCenter = target.centerX()
-        if (abs(targetLeft - rect.left) > 0.5f || abs(targetRight - rect.right) > 0.5f) {
+        if (abs(targetLeft - lastTargetLeft) > 0.5f || abs(targetRight - lastTargetRight) > 0.5f) {
+            lastTargetLeft = targetLeft
+            lastTargetRight = targetRight
             val movingRight = targetCenter > currentCenter
             leftAnim.spring.stiffness = if (movingRight) slow else fast
             rightAnim.spring.stiffness = if (movingRight) fast else slow
