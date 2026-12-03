@@ -61,7 +61,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Qingjian">
 
-        <activity android:name=".panel.CustomGifManagerActivity" android:exported="false" android:label="自定义表情" android:theme="@style/Theme.Qingjian.Transparent" android:excludeFromRecents="true" android:taskAffinity="" />
+        <service android:name=".panel.CustomGifManagerService" android:exported="false" />
+        <activity android:name=".panel.CustomGifPermissionActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Transparent" android:excludeFromRecents="true" android:taskAffinity="" />
+        <activity android:name=".panel.CustomGifPickerActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Transparent" android:excludeFromRecents="true" android:taskAffinity="" />
 
         <activity
             android:name=".settings.home.MainActivity"
