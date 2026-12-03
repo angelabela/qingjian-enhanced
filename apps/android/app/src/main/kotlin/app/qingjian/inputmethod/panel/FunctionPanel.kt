@@ -1457,7 +1457,7 @@ class FunctionPanel(
             !card.contains(x, y) -> Unit
             tabs.selected == 0 && aiLoadingEffectPage -> {
                 val rowTop = card.top + ink.dp(38f)
-                val rowStep = ink.dp(68f)
+                val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
                 val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
                 val itemWidth = (card.width() - ink.dp(20f) - gapX) / 2f
                 if (y >= rowTop - effectScroll.offset) {
