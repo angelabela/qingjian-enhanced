@@ -515,11 +515,15 @@ class Toolbar(
             ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
         // 左侧 APP 标识保留资源自身的原始颜色，不参与工具栏图标自适应染色。
         // 改为轻柔的呼吸悬浮：缩放与上下浮动错相循环，不再旋转图标，也不加辉光。
-        val logoSize = (30 * density).toInt()
-        val logoCentre = (logoSlot / 2).toFloat()
+        // 某些紧凑键盘高度下，固定 30dp 图标再叠加呼吸浮动会越过工具栏上下边缘。
+        // 根据实际绘制高度限制图标尺寸与浮动幅度，保证主图标始终完整留在左侧槽位内。
+        val safeLogoSize = (barHeight - 6f * density).coerceAtLeast(16f * density)
+        val logoSize = minOf(30f * density, safeLogoSize).toInt()
+        val logoCentre = (logoSlot / 2).coerceAtLeast(logoSize / 2 + 2f * density)
         val phase = (SystemClock.uptimeMillis() % LOGO_CYCLE_MS).toFloat() / LOGO_CYCLE_MS
         val scale = 0.92f + 0.08f * (0.5f - 0.5f * cos(phase * 2f * Math.PI).toFloat())
-        val floatY = sin(phase * 2f * Math.PI).toFloat() * 1.4f * density
+        val maxFloatY = ((barHeight - logoSize * scale) / 2f - 1f * density).coerceAtLeast(0f)
+        val floatY = sin(phase * 2f * Math.PI).toFloat() * minOf(1.4f * density, maxFloatY)
         canvas.save()
         canvas.translate(logoCentre, cy + floatY)
         canvas.scale(scale, scale)
