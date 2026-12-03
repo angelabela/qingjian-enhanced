@@ -4,10 +4,14 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Movie
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -269,6 +273,7 @@ class CustomGifManagerActivity : Activity() {
                     textSize = 13f
                     setPadding(dp(4), dp(8), dp(4), dp(8))
                 }
+                row.addView(GifPreviewView(this, item.file), LinearLayout.LayoutParams(dp(64), dp(64)).apply { rightMargin = dp(8) })
                 row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 val send = Button(this).apply {
                     text = "发送"
@@ -303,6 +308,28 @@ class CustomGifManagerActivity : Activity() {
             }
             runCatching { startActivity(Intent.createChooser(fallback, "发送动态表情")) }
                 .onFailure { toast("无法打开分享界面") }
+        }
+    }
+
+    private class GifPreviewView(context: android.content.Context, file: File) : View(context) {
+        private val movie = runCatching { Movie.decodeFile(file.absolutePath) }.getOrNull()
+        private val startedAt = SystemClock.uptimeMillis()
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val gif = movie ?: return
+            val sourceWidth = gif.width().coerceAtLeast(1)
+            val sourceHeight = gif.height().coerceAtLeast(1)
+            val scale = minOf(width.toFloat() / sourceWidth, height.toFloat() / sourceHeight)
+            canvas.save()
+            canvas.translate((width - sourceWidth * scale) / 2f, (height - sourceHeight * scale) / 2f)
+            canvas.scale(scale, scale)
+            val duration = gif.duration().coerceAtLeast(1)
+            gif.setTime(((SystemClock.uptimeMillis() - startedAt) % duration).toInt())
+            gif.draw(canvas, 0f, 0f, paint)
+            canvas.restore()
+            postInvalidateOnAnimation()
         }
     }
 
