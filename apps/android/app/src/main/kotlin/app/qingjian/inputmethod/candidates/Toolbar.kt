@@ -29,6 +29,7 @@ import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.settings.ToolbarTool
 import app.qingjian.inputmethod.theme.Palette
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
