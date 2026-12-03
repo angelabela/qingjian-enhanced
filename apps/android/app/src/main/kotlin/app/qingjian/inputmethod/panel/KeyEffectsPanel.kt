@@ -141,7 +141,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawHeader(canvas, null, app.qingjian.inputmethod.panel.base.PanelIcons.Icon.SETTINGS)
         ink.text(canvas, "按键效果", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
         card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
-        ink.round(canvas, card, 16f, palette.surface)
+        ink.round(canvas, card, PanelMetrics.CARD_RADIUS_DP, palette.surface)
         val viewportBottom = card.bottom - ink.dp(6f)
         scroll.max = (contentBottom() - viewportBottom).coerceAtLeast(0f)
         canvas.save()
