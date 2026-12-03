@@ -123,9 +123,9 @@ class CustomGifManagerActivity : Activity() {
         status = addText("尚未选择视频", 13f)
         startBar = addSeek("开始时间", 0, 1000)
         endBar = addSeek("结束时间", 1000, 1000)
-        fpsBar = addSeek("帧率", 15, 25)
-        widthBar = addSeek("画面宽度", 200, 320)
-        qualityBar = addSeek("量化质量", 60, 80)
+        fpsBar = addSeek("帧率", 7, 15)
+        widthBar = addSeek("画面宽度", 80, 200)
+        qualityBar = addSeek("画质（越低文件越小）", 40, 65)
         estimate = addText("预计文件大小：选择视频后计算（仅供参考）", 13f)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
