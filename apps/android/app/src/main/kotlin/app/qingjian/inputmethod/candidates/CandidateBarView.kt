@@ -980,7 +980,20 @@ class CandidateBarView(
             }
             return
         }
-        // 选中框只使用最终布局坐标，不读取 candidateRevealOffsetPx；文字入场变换与高亮完全解耦。
+        // 弹簧波浪期间，高亮框同步跟随当前候选的平移与缩放，避免先出现固定框、文字再追上来。
+        strip.springSelectionTransform(index)?.let { transform ->
+            val baseCenterX = rect.centerX()
+            val baseCenterY = rect.centerY()
+            val dx = transform.centerX - baseCenterX
+            val dy = transform.offsetY
+            val scale = transform.scale.coerceIn(0.5f, 1.15f)
+            rect.set(
+                transform.centerX + (rect.left - baseCenterX) * scale,
+                baseCenterY + dy + (rect.top - baseCenterY) * scale,
+                transform.centerX + (rect.right - baseCenterX) * scale,
+                baseCenterY + dy + (rect.bottom - baseCenterY) * scale,
+            )
+        }
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
         rect.top = rect.top.coerceAtLeast(3f * density)
         rect.bottom = rect.bottom.coerceAtMost(height - 3f * density)
