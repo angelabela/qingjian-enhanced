@@ -1,4 +1,4 @@
-# 1704: Bundle offline Noto Lottie assets, export transparent multi-frame GIFs, and share GIFs through WeChat.
+# 1711: Route emoji-panel taps into Noto GIF export, preserve transparency, and prefer WeChat GIF sharing.
 # 487: scan drag-all-titlebar, Wi-Fi/URL scan actions, clipboard quick actions, and A-Z key marquee.
 # 553: clipboard latest preview fallback and one-event dedupe; candidate pulse fade and gesture-follow tracking.
 # 552: candidate edge fade, scan duplicate suppression, focus-safe floating scanner, candidate swipe reveal.
@@ -77,7 +77,7 @@ on:
 
 # 同一分支连续提交时只保留最新 APK 构建，避免中间提交的重复构建占用资源。
 concurrency:
-  group: android-signed-apk-${{ github.ref }}
+  group: android-signed-apk-${{ github.ref }}-emoji-fix
   cancel-in-progress: true
 
 permissions:
