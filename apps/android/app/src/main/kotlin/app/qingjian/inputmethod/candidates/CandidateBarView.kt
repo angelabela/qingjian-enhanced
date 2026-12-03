@@ -405,6 +405,8 @@ class CandidateBarView(
     private var activePulseStartedAt = 0L
     /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
     private var lastPulseDiagnosticKey: String? = null
+    /** 候选选中框沿用工具栏胶囊的双弹簧横向滑动；仅影响绘制，不影响命中。 */
+    private val selectionFrameMotion = SlidingSelectionFrame { postInvalidateOnAnimation() }
     private val pulseMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
@@ -584,6 +586,7 @@ class CandidateBarView(
         // 新候选帧到来时重置高亮跟踪；后续手势选中变化由 drawCandidatePulse 实时跟随。
         activePulseIndex = -1
         activePulseStartedAt = 0L
+        selectionFrameMotion.reset()
         lastShownPreedit = preedit
         lastShownCandidates = candidates.toList()
         gestureSelectionIndex = -1
@@ -993,6 +996,9 @@ class CandidateBarView(
                 baseCenterY + dy + (rect.bottom - baseCenterY) * scale,
             )
         }
+        // 选中框的左右边缘采用胶囊同款不对称双弹簧；仅替换视觉矩形。
+        val movingRect = selectionFrameMotion.update(rect)
+        rect.set(movingRect)
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
         rect.top = rect.top.coerceAtLeast(3f * density)
         rect.bottom = rect.bottom.coerceAtMost(height - 3f * density)
