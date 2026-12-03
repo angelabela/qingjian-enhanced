@@ -7,6 +7,18 @@ import android.text.TextPaint
 import android.text.TextUtils
 import app.qingjian.inputmethod.theme.Palette
 
+/**
+ * 五类特效面板共用的尺寸基准。仅统一视觉间距与控件尺寸，不承载任何业务状态。
+ */
+object PanelMetrics {
+    const val CONTROL_ROW_DP = 52f
+    const val CONTROL_HEIGHT_DP = 36f
+    const val SECTION_GAP_DP = 16f
+    const val CARD_RADIUS_DP = 14f
+    const val GRID_CELL_HEIGHT_DP = 44f
+    const val CONTROL_GAP_DP = 8f
+}
+
 /** 面板共用的画笔：居中的字、图标、圆角块。尺寸参数都是 dp / sp，这里乘密度。 */
 class Ink(val palette: Palette, val density: Float, val scaledDensity: Float = density) {
     private fun textSize(sp: Float) = sp * scaledDensity
