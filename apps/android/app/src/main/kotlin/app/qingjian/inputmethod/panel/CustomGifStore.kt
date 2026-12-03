@@ -2,6 +2,7 @@ package app.qingjian.inputmethod.panel
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.bumptech.glide.gifencoder.AnimatedGifEncoder
@@ -22,6 +23,11 @@ internal object CustomGifStore {
         val framesPerSecond: Int = 12,
         val width: Int = 240,
         val quality: Int = 60,
+        val rotationDegrees: Int = 0,
+        val cropLeft: Float = 0f,
+        val cropTop: Float = 0f,
+        val cropRight: Float = 1f,
+        val cropBottom: Float = 1f,
     ) {
         fun normalized(durationMs: Long): VideoSettings {
             val start = startMs.coerceIn(0L, durationMs.coerceAtLeast(1L) - 1L)
@@ -32,6 +38,11 @@ internal object CustomGifStore {
                 framesPerSecond = framesPerSecond.coerceIn(5, 20),
                 width = width.coerceIn(160, 360),
                 quality = quality.coerceIn(20, 85),
+                rotationDegrees = ((rotationDegrees % 360 + 360) % 360 / 90) * 90,
+                cropLeft = cropLeft.coerceIn(0f, 0.95f),
+                cropTop = cropTop.coerceIn(0f, 0.95f),
+                cropRight = cropRight.coerceIn(cropLeft.coerceIn(0f, 0.95f) + 0.05f, 1f),
+                cropBottom = cropBottom.coerceIn(cropTop.coerceIn(0f, 0.95f) + 0.05f, 1f),
             )
         }
     }
@@ -114,11 +125,23 @@ internal object CustomGifStore {
                     val timeUs = (startUs + index * sampleIntervalUs).coerceAtMost(endUs - 1L)
                     val raw = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
                         ?: continue
-                    val ratio = config.width.toFloat() / maxOf(raw.width, raw.height).toFloat()
-                    val outWidth = (raw.width * ratio).roundToInt().coerceAtLeast(1)
-                    val outHeight = (raw.height * ratio).roundToInt().coerceAtLeast(1)
-                    val frame = Bitmap.createScaledBitmap(raw, outWidth, outHeight, true)
-                    if (frame !== raw) raw.recycle()
+                    val cropX = (raw.width * config.cropLeft).roundToInt().coerceIn(0, raw.width - 1)
+                    val cropY = (raw.height * config.cropTop).roundToInt().coerceIn(0, raw.height - 1)
+                    val cropRight = (raw.width * config.cropRight).roundToInt().coerceIn(cropX + 1, raw.width)
+                    val cropBottom = (raw.height * config.cropBottom).roundToInt().coerceIn(cropY + 1, raw.height)
+                    val cropped = Bitmap.createBitmap(raw, cropX, cropY, cropRight - cropX, cropBottom - cropY)
+                    if (cropped !== raw) raw.recycle()
+                    val rotated = if (config.rotationDegrees != 0) {
+                        val matrix = Matrix().apply { postRotate(config.rotationDegrees.toFloat()) }
+                        Bitmap.createBitmap(cropped, 0, 0, cropped.width, cropped.height, matrix, true).also {
+                            if (it !== cropped) cropped.recycle()
+                        }
+                    } else cropped
+                    val ratio = config.width.toFloat() / maxOf(rotated.width, rotated.height).toFloat()
+                    val outWidth = (rotated.width * ratio).roundToInt().coerceAtLeast(1)
+                    val outHeight = (rotated.height * ratio).roundToInt().coerceAtLeast(1)
+                    val frame = Bitmap.createScaledBitmap(rotated, outWidth, outHeight, true)
+                    if (frame !== rotated) rotated.recycle()
                     val fingerprint = frameFingerprint(frame)
                     if (pendingFrame != null && fingerprint == pendingFingerprint) {
                         // 连续画面完全相同（采样指纹一致）时不重复写入整帧，只延长上一帧停留时间。
