@@ -1,9 +1,13 @@
 package app.qingjian.inputmethod.panel
 
 import android.app.Activity
+import android.content.Context
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -20,6 +24,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -41,6 +46,10 @@ class CustomGifManagerActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var root: LinearLayout
     private lateinit var videoPreview: VideoView
+    private lateinit var previewFrame: FrameLayout
+    private lateinit var cropOverlay: View
+    private lateinit var playButton: TextView
+    private lateinit var resizeHandle: TextView
     private lateinit var windowManager: WindowManager
     private var overlayParams: WindowManager.LayoutParams? = null
     private var overlayView: View? = null
@@ -48,6 +57,17 @@ class CustomGifManagerActivity : Activity() {
     private var permissionSettingsOpened = false
     private var videoPlayer: MediaPlayer? = null
     private var videoMuted = true
+    private var rotationDegrees = 0
+    private var cropMode = false
+    private var cropLeft = 0f
+    private var cropTop = 0f
+    private var cropRight = 1f
+    private var cropBottom = 1f
+    private var cropDownX = 0f
+    private var cropDownY = 0f
+    private var cropCurrentX = 0f
+    private var cropCurrentY = 0f
+    private var videoEnded = false
     private lateinit var status: TextView
     private lateinit var estimate: TextView
     private lateinit var progress: ProgressBar
@@ -88,7 +108,56 @@ class CustomGifManagerActivity : Activity() {
 
     private fun showFloatingWindow() {
         if (overlayAttached) return
-        val scroll = ScrollView(this)
+        val scroll = object : ScrollView(this) {
+            private var dragging = false
+            private var downRawX = 0f
+            private var downRawY = 0f
+            private var originX = 0
+            private var originY = 0
+            private val startLongDrag = Runnable {
+                if (!isTouchInside(previewFrame, downRawX, downRawY) &&
+                    !isTouchInside(resizeHandle, downRawX, downRawY)) {
+                    dragging = true
+                    originX = overlayParams?.x ?: 0
+                    originY = overlayParams?.y ?: 0
+                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
+            override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        dragging = false
+                        removeCallbacks(startLongDrag)
+                        if (!isTouchInside(previewFrame, downRawX, downRawY) &&
+                            !isTouchInside(resizeHandle, downRawX, downRawY)) {
+                            postDelayed(startLongDrag, 380L)
+                        }
+                    }
+                    MotionEvent.ACTION_MOVE -> if (dragging) return true
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        removeCallbacks(startLongDrag)
+                        if (!dragging) return super.onInterceptTouchEvent(event)
+                    }
+                }
+                return dragging || super.onInterceptTouchEvent(event)
+            }
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (!dragging) return super.onTouchEvent(event)
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> updateOverlayPosition(
+                        originX + (event.rawX - downRawX).toInt(),
+                        originY + (event.rawY - downRawY).toInt(),
+                    )
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        removeCallbacks(startLongDrag)
+                        dragging = false
+                    }
+                }
+                return true
+            }
+        }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(10))
@@ -99,28 +168,126 @@ class CustomGifManagerActivity : Activity() {
             }
         }
         scroll.addView(root, ViewGroup.LayoutParams(-1, -1))
-        addFloatingHeader()
+        val closeButton = TextView(this).apply {
+            text = "×"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnClickListener { closeFloatingWindow() }
+        }
+        root.addView(closeButton, LinearLayout.LayoutParams(dp(40), dp(36)).apply { gravity = Gravity.END })
         addText("导入 GIF，或从本地视频截取片段制作。保存后自动出现在表情面板。", 12f)
         addButton("导入本地 GIF") { chooseGif() }
         addButton("选择本地视频") { chooseVideo() }
 
-        val previewFrame = FrameLayout(this)
+        previewFrame = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
         videoPreview = VideoView(this)
         previewFrame.addView(videoPreview, FrameLayout.LayoutParams(-1, dp(160)))
-        val muteButton = TextView(this).apply {
-            text = "🔇"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            background = GradientDrawable().apply { setColor(0xCC20242B.toInt()); cornerRadius = dp(18).toFloat() }
-            setOnClickListener {
-                videoMuted = !videoMuted
-                videoPlayer?.setVolume(if (videoMuted) 0f else 1f, if (videoMuted) 0f else 1f)
-                text = if (videoMuted) "🔇" else "🔊"
+        cropOverlay = object : View(this) {
+            private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x77000000 }
+            private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+            }
+            override fun onDraw(canvas: Canvas) {
+                if (!cropMode) return
+                val rect = RectF(
+                    minOf(cropDownX, cropCurrentX).coerceAtLeast(0f),
+                    minOf(cropDownY, cropCurrentY).coerceAtLeast(0f),
+                    maxOf(cropDownX, cropCurrentX).coerceAtMost(width.toFloat()),
+                    maxOf(cropDownY, cropCurrentY).coerceAtMost(height.toFloat()),
+                )
+                canvas.drawRect(0f, 0f, width.toFloat(), rect.top, shade)
+                canvas.drawRect(0f, rect.bottom, width.toFloat(), height.toFloat(), shade)
+                canvas.drawRect(0f, rect.top, rect.left, rect.bottom, shade)
+                canvas.drawRect(rect.right, rect.top, width.toFloat(), rect.bottom, shade)
+                canvas.drawRect(rect, border)
+            }
+        }.apply { visibility = View.GONE }
+        previewFrame.addView(cropOverlay, FrameLayout.LayoutParams(-1, dp(160)))
+        cropOverlay.setOnTouchListener { _, event ->
+            if (!cropMode) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    cropDownX = event.x.coerceIn(0f, cropOverlay.width.toFloat())
+                    cropDownY = event.y.coerceIn(0f, cropOverlay.height.toFloat())
+                    cropCurrentX = cropDownX
+                    cropCurrentY = cropDownY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    cropCurrentX = event.x.coerceIn(0f, cropOverlay.width.toFloat())
+                    cropCurrentY = event.y.coerceIn(0f, cropOverlay.height.toFloat())
+                    cropOverlay.invalidate()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    cropCurrentX = event.x.coerceIn(0f, cropOverlay.width.toFloat())
+                    cropCurrentY = event.y.coerceIn(0f, cropOverlay.height.toFloat())
+                    val left = minOf(cropDownX, cropCurrentX) / cropOverlay.width.coerceAtLeast(1)
+                    val top = minOf(cropDownY, cropCurrentY) / cropOverlay.height.coerceAtLeast(1)
+                    val right = maxOf(cropDownX, cropCurrentX) / cropOverlay.width.coerceAtLeast(1)
+                    val bottom = maxOf(cropDownY, cropCurrentY) / cropOverlay.height.coerceAtLeast(1)
+                    if (right - left >= 0.05f && bottom - top >= 0.05f) {
+                        cropLeft = left; cropTop = top; cropRight = right; cropBottom = bottom
+                        status.text = "已选取视频区域"
+                    } else status.text = "选取区域太小，请重新拖动"
+                    cropOverlay.invalidate()
+                    true
+                }
+                else -> true
             }
         }
-        previewFrame.addView(muteButton, FrameLayout.LayoutParams(dp(44), dp(40), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(8), 0) })
+        val controlRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; }
+        fun control(label: String, action: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply { setColor(0xCC20242B.toInt()); cornerRadius = dp(16).toFloat() }
+            setOnClickListener { action() }
+        }
+        val muteButton = control("🔇") {
+            videoMuted = !videoMuted
+            videoPlayer?.setVolume(if (videoMuted) 0f else 1f, if (videoMuted) 0f else 1f)
+            it.text = if (videoMuted) "🔇" else "🔊"
+        }
+        val rotateButton = control("↻") {
+            rotationDegrees = (rotationDegrees + 90) % 360
+            videoPreview.rotation = rotationDegrees.toFloat()
+            cropLeft = 0f; cropTop = 0f; cropRight = 1f; cropBottom = 1f
+            cropOverlay.invalidate()
+        }
+        val cropButton = control("裁剪区域") {
+            cropMode = !cropMode
+            cropOverlay.visibility = if (cropMode) View.VISIBLE else View.GONE
+            it.text = if (cropMode) "完成选区" else "裁剪区域"
+            cropOverlay.invalidate()
+        }
+        playButton = control("▶") {
+            if (videoUri == null) return@control
+            if (videoEnded || (durationMs > 0 && videoPreview.currentPosition >= durationMs - 120L)) {
+                videoPreview.seekTo(0)
+                videoEnded = false
+                videoPreview.start()
+                text = "Ⅱ"
+            } else if (runCatching { videoPreview.isPlaying }.getOrDefault(false)) {
+                videoPreview.pause()
+                text = "▶"
+            } else {
+                videoPreview.start()
+                text = "Ⅱ"
+            }
+        }
+        controlRow.addView(muteButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        controlRow.addView(rotateButton, LinearLayout.LayoutParams(0, dp(42), 0.7f).apply { rightMargin = dp(4) })
+        controlRow.addView(cropButton, LinearLayout.LayoutParams(0, dp(42), 1.5f).apply { rightMargin = dp(4) })
+        controlRow.addView(playButton, LinearLayout.LayoutParams(0, dp(42), 0.7f))
         root.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(160)).apply { topMargin = dp(8) })
+        root.addView(controlRow, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(4) })
         status = addText("尚未选择视频", 13f)
         startBar = addSeek("开始时间", 0, 1000)
         endBar = addSeek("结束时间", 1000, 1000)
@@ -135,15 +302,30 @@ class CustomGifManagerActivity : Activity() {
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(8) })
         addButton("制作并保存表情") { createGif() }
-        val resizeHint = TextView(this).apply { text = "拖动右下角 ↘ 调整窗口大小"; textSize = 10f; setTextColor(0xFFB8C0CC.toInt()); gravity = Gravity.END; setPadding(0, dp(4), dp(4), 0) }
-        root.addView(resizeHint, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val resize = TextView(this).apply { text = "◢"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(10), dp(3), dp(3), dp(3)) }
-        root.addView(resize, LinearLayout.LayoutParams(-1, dp(38)).apply { gravity = Gravity.END })
+        val resizeRow = FrameLayout(this)
+        resizeHandle = TextView(this).apply {
+            text = "◢"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply { setColor(0x553A414C); cornerRadius = dp(8).toFloat() }
+        }
+        resizeRow.addView(resizeHandle, FrameLayout.LayoutParams(dp(44), dp(40), Gravity.END or Gravity.BOTTOM))
+        root.addView(resizeRow, LinearLayout.LayoutParams(-1, dp(42)))
         var resizeX = 0f; var resizeY = 0f; var resizeW = 0; var resizeH = 0
-        resize.setOnTouchListener { _, event ->
+        resizeHandle.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { resizeX=event.rawX; resizeY=event.rawY; resizeW=overlayParams?.width ?: dp(320); resizeH=overlayParams?.height ?: dp(420); true }
-                MotionEvent.ACTION_MOVE -> resizeOverlay(resizeW+(event.rawX-resizeX).toInt(), resizeH+(event.rawY-resizeY).toInt())
+                MotionEvent.ACTION_DOWN -> {
+                    resizeX = event.rawX; resizeY = event.rawY
+                    resizeW = overlayParams?.width ?: dp(300); resizeH = overlayParams?.height ?: dp(390)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> resizeOverlay(
+                    resizeW + (event.rawX - resizeX).toInt(),
+                    resizeH + (event.rawY - resizeY).toInt(),
+                )
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
                 else -> true
             }
         }
@@ -155,8 +337,8 @@ class CustomGifManagerActivity : Activity() {
         widthBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         qualityBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         val params = WindowManager.LayoutParams(
-            minOf(resources.displayMetrics.widthPixels - dp(24), dp(320)),
-            minOf(resources.displayMetrics.heightPixels - dp(80), dp(420)),
+            minOf(resources.displayMetrics.widthPixels - dp(24), dp(300)),
+            minOf(resources.displayMetrics.heightPixels - dp(80), dp(390)),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
@@ -223,12 +405,20 @@ class CustomGifManagerActivity : Activity() {
     private fun resizeOverlay(width: Int, height: Int): Boolean {
         val params = overlayParams ?: return true
         val metrics = resources.displayMetrics
-        params.width = width.coerceIn(dp(280), (metrics.widthPixels - dp(16)).coerceAtLeast(dp(280)))
-        params.height = height.coerceIn(dp(320), (metrics.heightPixels - dp(40)).coerceAtLeast(dp(320)))
+        params.width = width.coerceIn(dp(220), (metrics.widthPixels - dp(16)).coerceAtLeast(dp(220)))
+        params.height = height.coerceIn(dp(250), (metrics.heightPixels - dp(40)).coerceAtLeast(dp(250)))
         params.x = params.x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
         params.y = params.y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
         runCatching { overlayView?.let { windowManager.updateViewLayout(it, params) } }
         return true
+    }
+
+    private fun isTouchInside(view: View, rawX: Float, rawY: Float): Boolean {
+        if (!view.isLaidOut || view.visibility != View.VISIBLE) return false
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return rawX >= location[0] && rawX <= location[0] + view.width &&
+            rawY >= location[1] && rawY <= location[1] + view.height
     }
 
     private fun closeFloatingWindow() { finish() }
@@ -345,7 +535,13 @@ class CustomGifManagerActivity : Activity() {
                 videoPreview.setVideoURI(uri)
                 videoPreview.setOnPreparedListener { player ->
                     videoPlayer = player
-                    player.setVolume(0f, 0f)
+                    player.setVolume(if (videoMuted) 0f else 1f, if (videoMuted) 0f else 1f)
+                    videoEnded = false
+                    playButton.text = "Ⅱ"
+                    videoPreview.setOnCompletionListener {
+                        videoEnded = true
+                        playButton.text = "↻"
+                    }
                     durationMs = player.duration.toLong().coerceAtLeast(1L)
                     startBar.progress = 0
                     endBar.progress = 1000
@@ -389,6 +585,11 @@ class CustomGifManagerActivity : Activity() {
             framesPerSecond = fpsBar.progress + 5,
             width = widthBar.progress + 160,
             quality = qualityBar.progress + 20,
+            rotationDegrees = rotationDegrees,
+            cropLeft = cropLeft,
+            cropTop = cropTop,
+            cropRight = cropRight,
+            cropBottom = cropBottom,
         )
         thread(name = "qingjian-gif-encoder") {
             val file = CustomGifStore.createFromVideo(this, source, settings) { value ->
