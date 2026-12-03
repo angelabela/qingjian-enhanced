@@ -241,19 +241,19 @@ class CustomGifManagerActivity : Activity() {
             }
         }
         val controlRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; }
-        fun control(label: String, action: () -> Unit) = TextView(this).apply {
+        fun control(label: String, action: (TextView) -> Unit) = TextView(this).apply {
             text = label
             textSize = 16f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(dp(10), dp(8), dp(10), dp(8))
             background = GradientDrawable().apply { setColor(0xCC20242B.toInt()); cornerRadius = dp(16).toFloat() }
-            setOnClickListener { action() }
+            setOnClickListener { action(this) }
         }
-        val muteButton = control("🔇") {
+        val muteButton = control("🔇") { button ->
             videoMuted = !videoMuted
             videoPlayer?.setVolume(if (videoMuted) 0f else 1f, if (videoMuted) 0f else 1f)
-            it.text = if (videoMuted) "🔇" else "🔊"
+            button.text = if (videoMuted) "🔇" else "🔊"
         }
         val rotateButton = control("↻") {
             rotationDegrees = (rotationDegrees + 90) % 360
@@ -261,25 +261,25 @@ class CustomGifManagerActivity : Activity() {
             cropLeft = 0f; cropTop = 0f; cropRight = 1f; cropBottom = 1f
             cropOverlay.invalidate()
         }
-        val cropButton = control("裁剪区域") {
+        val cropButton = control("裁剪区域") { button ->
             cropMode = !cropMode
             cropOverlay.visibility = if (cropMode) View.VISIBLE else View.GONE
-            it.text = if (cropMode) "完成选区" else "裁剪区域"
+            button.text = if (cropMode) "完成选区" else "裁剪区域"
             cropOverlay.invalidate()
         }
-        playButton = control("▶") {
+        playButton = control("▶") { button ->
             if (videoUri == null) return@control
             if (videoEnded || (durationMs > 0 && videoPreview.currentPosition >= durationMs - 120L)) {
                 videoPreview.seekTo(0)
                 videoEnded = false
                 videoPreview.start()
-                text = "Ⅱ"
+                button.text = "Ⅱ"
             } else if (runCatching { videoPreview.isPlaying }.getOrDefault(false)) {
                 videoPreview.pause()
-                text = "▶"
+                button.text = "▶"
             } else {
                 videoPreview.start()
-                text = "Ⅱ"
+                button.text = "Ⅱ"
             }
         }
         controlRow.addView(muteButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
