@@ -87,7 +87,9 @@ internal object CustomGifStore {
     ): File? {
         val retriever = MediaMetadataRetriever()
         val output = File(directory(context), "custom-${UUID.randomUUID()}.gif")
-        var previous: Bitmap? = null
+        var pendingFrame: Bitmap? = null
+        var pendingFingerprint = 0L
+        var pendingDelayMs = 0
         try {
             retriever.setDataSource(context, source)
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
@@ -117,10 +119,28 @@ internal object CustomGifStore {
                     val outHeight = (raw.height * ratio).roundToInt().coerceAtLeast(1)
                     val frame = Bitmap.createScaledBitmap(raw, outWidth, outHeight, true)
                     if (frame !== raw) raw.recycle()
-                    previous?.recycle()
-                    previous = frame
-                    check(encoder.addFrame(frame))
+                    val fingerprint = frameFingerprint(frame)
+                    if (pendingFrame != null && fingerprint == pendingFingerprint) {
+                        // 连续画面完全相同（采样指纹一致）时不重复写入整帧，只延长上一帧停留时间。
+                        pendingDelayMs += actualDelayMs
+                        frame.recycle()
+                    } else {
+                        pendingFrame?.let { held ->
+                            encoder.setDelay(pendingDelayMs)
+                            check(encoder.addFrame(held))
+                            held.recycle()
+                        }
+                        pendingFrame = frame
+                        pendingFingerprint = fingerprint
+                        pendingDelayMs = actualDelayMs
+                    }
                     onProgress(((index + 1) * 100 / frameCount).coerceIn(0, 100))
+                }
+                pendingFrame?.let { held ->
+                    encoder.setDelay(pendingDelayMs)
+                    check(encoder.addFrame(held))
+                    held.recycle()
+                    pendingFrame = null
                 }
                 check(encoder.finish())
             }
@@ -132,9 +152,22 @@ internal object CustomGifStore {
             output.delete()
             return null
         } finally {
-            previous?.recycle()
+            pendingFrame?.recycle()
             runCatching { retriever.release() }
         }
+    }
+
+    /** 以 8×8 固定网格生成快速指纹，过滤视频抽帧中完全静止的重复帧。 */
+    private fun frameFingerprint(bitmap: Bitmap): Long {
+        var hash = -0x340d631b7bdddcdbL
+        for (y in 0 until 8) {
+            val py = ((y + 0.5f) * bitmap.height / 8f).toInt().coerceIn(0, bitmap.height - 1)
+            for (x in 0 until 8) {
+                val px = ((x + 0.5f) * bitmap.width / 8f).toInt().coerceIn(0, bitmap.width - 1)
+                hash = (hash xor bitmap.getPixel(px, py).toLong()) * 0x100000001b3L
+            }
+        }
+        return hash
     }
 
     private fun isGif(file: File): Boolean = runCatching {
