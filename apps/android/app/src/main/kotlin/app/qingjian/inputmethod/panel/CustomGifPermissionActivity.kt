@@ -43,8 +43,13 @@ class CustomGifPermissionActivity : Activity() {
     private fun launchOverlay() {
         if (launched) return
         launched = true
-        startService(Intent(this, CustomGifManagerService::class.java)
-            .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, targetPackage))
+        val serviceIntent = Intent(this, CustomGifManagerService::class.java)
+            .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, targetPackage)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
         finish()
     }
 
