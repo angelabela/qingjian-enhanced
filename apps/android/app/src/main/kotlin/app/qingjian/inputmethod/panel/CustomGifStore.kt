@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.bumptech.glide.gifencoder.AnimatedGifEncoder
+import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -39,7 +40,7 @@ internal object CustomGifStore {
     data class GifItem(val file: File, val bytes: Long, val modifiedAt: Long)
 
     fun directory(context: Context): File =
-        File(context.filesDir, "custom-gifs").apply { if (!exists()) mkdirs() }
+        ClipboardImageProvider.imageDir(context).apply { if (!exists()) mkdirs() }
 
     fun list(context: Context): List<GifItem> =
         directory(context).listFiles()
