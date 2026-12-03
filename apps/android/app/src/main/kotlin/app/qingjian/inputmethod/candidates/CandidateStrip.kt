@@ -1164,8 +1164,8 @@ class CandidateStrip(
         const val EXTRA_HORIZONTAL_PADDING_DP = EXTRA_SIDE_PADDING_DP * 2f
         const val EXTRA_MIN_WIDTH_DP = 42f
         const val EXTRA_MAX_WIDTH_DP = 120f
-        const val TEXT_FADE_DURATION_MS = 220L
-        const val CANDIDATE_REVEAL_STAGGER_MS = 58L
+        const val TEXT_FADE_DURATION_MS = 260L
+        const val CANDIDATE_REVEAL_STAGGER_MS = 36L
         const val CANDIDATE_REVEAL_OFFSET_DP = 9f
         /** 人头标记多大（dp）：比译文字号小一点，不抢候选字。 */
         const val CONTACT_MARK_DP = 11f
