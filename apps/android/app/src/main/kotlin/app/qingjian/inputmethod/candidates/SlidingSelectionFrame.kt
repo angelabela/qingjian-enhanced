@@ -18,13 +18,13 @@ internal class SlidingSelectionFrame(
     private var initialized = false
     private var lastTargetLeft = Float.NaN
     private var lastTargetRight = Float.NaN
-    private val fast = 520f
-    private val slow = 240f
+    private val fast = 640f
+    private val slow = 360f
 
     private fun spring(onValue: (Float) -> Unit) = SpringAnimation(FloatValueHolder()).apply {
         spring = SpringForce().apply {
             stiffness = fast
-            dampingRatio = SpringForce.DAMPING_RATIO_LOW_BOUNCY
+            dampingRatio = 0.78f
         }
         setMinimumVisibleChange(DynamicAnimation.MIN_VISIBLE_CHANGE_PIXELS)
         addUpdateListener { _, value, _ ->
@@ -61,7 +61,7 @@ internal class SlidingSelectionFrame(
     }
 
     /** Returns a visual copy of [target], smoothly following horizontal candidate changes. */
-    fun update(target: RectF): RectF {
+    fun update(target: RectF, followWaveTransform: Boolean = false): RectF {
         if (!initialized) {
             initialized = true
             rect.set(target)
@@ -72,6 +72,16 @@ internal class SlidingSelectionFrame(
 
         val targetLeft = target.left
         val targetRight = target.right
+        if (followWaveTransform) {
+            // The spring-wave animator already moves/scales this candidate. Do not add a second
+            // horizontal spring behind it: doing so makes the highlight lag and appear to vanish.
+            leftAnim.cancel()
+            rightAnim.cancel()
+            rect.set(target)
+            lastTargetLeft = targetLeft
+            lastTargetRight = targetRight
+            return RectF(rect)
+        }
         val currentCenter = rect.centerX()
         val targetCenter = target.centerX()
         if (abs(targetLeft - lastTargetLeft) > 0.5f || abs(targetRight - lastTargetRight) > 0.5f) {
@@ -84,6 +94,18 @@ internal class SlidingSelectionFrame(
             retarget(rightAnim, rect.right, targetRight)
         }
 
+        // Keep the two independently animated edges ordered and prevent a collapsed frame.
+        val minimumWidth = minOf(target.width().coerceAtLeast(1f), 2f)
+        if (rect.right - rect.left < minimumWidth) {
+            val center = (rect.left + rect.right) * 0.5f
+            rect.left = center - minimumWidth * 0.5f
+            rect.right = center + minimumWidth * 0.5f
+        }
+        if (rect.left > rect.right) {
+            val center = (rect.left + rect.right) * 0.5f
+            rect.left = center - minimumWidth * 0.5f
+            rect.right = center + minimumWidth * 0.5f
+        }
         // Vertical geometry is not animated: candidate row height and insets stay exact.
         rect.top = target.top
         rect.bottom = target.bottom
