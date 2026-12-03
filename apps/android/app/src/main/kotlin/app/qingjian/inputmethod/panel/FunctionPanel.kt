@@ -371,7 +371,7 @@ class FunctionPanel(
             listOf("候选区", "键盘区").forEachIndexed { index, label ->
                 val left = card.left + ink.dp(14f) + index * (targetWidth + ink.dp(8f))
                 result += AccessibilityElement(label + if (selectedTextTarget == index) "，当前编辑区域" else "",
-                    RectF(left, targetTop, left + targetWidth, targetTop + ink.dp(36f)),
+                    RectF(left, targetTop, left + targetWidth, targetTop + ink.dp(PanelMetrics.CONTROL_HEIGHT_DP)),
                     selected = selectedTextTarget == index, virtualId = 50000 + index)
             }
             val controlsTop = card.top + ink.dp(84f) - effectScroll.offset
@@ -854,7 +854,7 @@ class FunctionPanel(
         val viewportBottom = card.bottom - ink.dp(6f)
         val targetTopForScroll = card.top + ink.dp(8f + 28f)
         val presetRowTop = targetTopForScroll + ink.dp(218f)
-        val rowStepForScroll = ink.dp(52f)
+        val rowStepForScroll = ink.dp(PanelMetrics.CONTROL_ROW_DP)
         val selectionTopForScroll = presetRowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStepForScroll + ink.dp(8f)
         val contentBottom = selectionTopForScroll + ink.dp(262f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
@@ -962,8 +962,8 @@ class FunctionPanel(
         drawSwitch(canvas, card.right - ink.dp(38f), syncY, syncTextEffectsEnabled())
 
         val rowTop = targetTop + ink.dp(218f)
-        val rowStep = ink.dp(52f)
-        val itemGap = ink.dp(8f)
+        val rowStep = ink.dp(PanelMetrics.CONTROL_ROW_DP)
+        val itemGap = ink.dp(PanelMetrics.CONTROL_GAP_DP)
         val itemWidth = (card.width() - ink.dp(24f) - itemGap) / 2f
         labels.forEachIndexed { index, preset ->
             val column = index % 2
