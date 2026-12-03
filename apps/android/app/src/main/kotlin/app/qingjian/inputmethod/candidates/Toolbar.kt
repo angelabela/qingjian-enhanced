@@ -335,31 +335,72 @@ class Toolbar(
         }
     }
 
-    /** 将背景色转换成有足够对比度的彩色前景，不再黑白二选一。 */
-    private fun adaptiveIconColor(background: Int): Int {
-        val backgroundLuminance = relativeLuminance(background)
-        val hsv = FloatArray(3)
-        Color.colorToHSV(background, hsv)
-        val brandHsv = FloatArray(3)
-        Color.colorToHSV(palette.brand, brandHsv)
-        val baseHue = if (hsv[1] < 0.12f) brandHsv[0] else hsv[0]
-        val saturation = (hsv[1] * 0.82f).coerceIn(0.62f, 0.88f)
-        // 浅色键帽上也保留明显彩度，避免最低亮度候选把所有图标压成近黑色；仍由对比度评分选最清晰的一档。
-        val values = floatArrayOf(0.98f, 0.84f, 0.72f, 0.60f, 0.46f)
-        val hueOffsets = floatArrayOf(0f, 18f, -18f, 150f, 190f)
-        var best = Color.WHITE
-        var bestScore = -1f
-        for (value in values) for (hueOffset in hueOffsets) {
-            val candidate = Color.HSVToColor(
-                floatArrayOf((baseHue + hueOffset + 360f) % 360f, saturation, value),
-            )
-            val contrast = contrastRatio(backgroundLuminance, relativeLuminance(candidate))
-            if (contrast > bestScore) {
-                bestScore = contrast
-                best = candidate
+    /**
+     * 根据主题主色/辅助色与局部背景计算图标色。
+     * 选中项按玻璃胶囊合成后的近似底色计算，避免胶囊覆盖后对比度骤降。
+     */
+    private fun adaptiveIconColor(background: Int, selected: Boolean = false): Int {
+        val effectiveBackground = if (selected) {
+            // 胶囊实际由主题染色层、背景透射和白色高光叠加；此处采用保守近似，
+            // 使图标颜色在浅/深主题以及旧系统无实时模糊时仍有足够对比度。
+            val tinted = blendColor(background, palette.brand, 0.22f)
+            blendColor(tinted, Color.WHITE, 0.10f)
+        } else background
+        val bgLuminance = relativeLuminance(effectiveBackground)
+        val brandHsv = FloatArray(3).also { Color.colorToHSV(palette.brand, it) }
+        val accentHsv = FloatArray(3).also { Color.colorToHSV(palette.accent, it) }
+        val bgHsv = FloatArray(3).also { Color.colorToHSV(effectiveBackground, it) }
+        val themeHue = if (bgHsv[1] < 0.12f) brandHsv[0] else {
+            // 主色与辅助色的圆周中间色，保留主题色彩倾向而不机械复制背景色相。
+            val delta = ((accentHsv[0] - brandHsv[0] + 540f) % 360f) - 180f
+            (brandHsv[0] + delta * 0.35f + 360f) % 360f
+        }
+        val hues = floatArrayOf(
+            brandHsv[0], accentHsv[0], themeHue,
+            (themeHue + 28f) % 360f, (themeHue - 28f + 360f) % 360f,
+            (themeHue + 180f) % 360f,
+        )
+        val saturations = floatArrayOf(
+            maxOf(brandHsv[1], 0.62f).coerceAtMost(0.92f),
+            maxOf(accentHsv[1], 0.62f).coerceAtMost(0.92f),
+            0.78f, 0.88f, 0.70f,
+        )
+        val values = floatArrayOf(0.98f, 0.86f, 0.72f, 0.56f, 0.40f, 0.28f)
+        var best = if (bgLuminance < 0.18f) Color.WHITE else Color.BLACK
+        var bestScore = Float.NEGATIVE_INFINITY
+        for ((hueIndex, hue) in hues.withIndex()) {
+            for (sat in saturations) for (value in values) {
+                val candidate = Color.HSVToColor(floatArrayOf(hue, sat, value))
+                val contrast = contrastRatio(bgLuminance, relativeLuminance(candidate))
+                if (contrast < 4.5f) continue
+                val hueDistance = minOf(
+                    abs(hue - brandHsv[0]),
+                    360f - abs(hue - brandHsv[0]),
+                ) / 180f
+                val themeAffinity = if (hueIndex == 0 || hueIndex == 1) 1f else 0f
+                val score = contrast * 0.72f + themeAffinity * 1.2f - hueDistance * 0.45f
+                if (score > bestScore) {
+                    bestScore = score
+                    best = candidate
+                }
             }
         }
+        // 极端背景下若主题彩色候选无法达到 4.5:1，使用黑/白保证可读性。
+        if (bestScore == Float.NEGATIVE_INFINITY) {
+            val blackContrast = contrastRatio(bgLuminance, 0f)
+            val whiteContrast = contrastRatio(bgLuminance, 1f)
+            best = if (whiteContrast >= blackContrast) Color.WHITE else Color.BLACK
+        }
         return best
+    }
+
+    private fun blendColor(background: Int, foreground: Int, amount: Float): Int {
+        val a = amount.coerceIn(0f, 1f)
+        return Color.rgb(
+            (Color.red(background) * (1f - a) + Color.red(foreground) * a).toInt(),
+            (Color.green(background) * (1f - a) + Color.green(foreground) * a).toInt(),
+            (Color.blue(background) * (1f - a) + Color.blue(foreground) * a).toInt(),
+        )
     }
 
     private fun relativeLuminance(color: Int): Float {
@@ -382,9 +423,10 @@ class Toolbar(
 
     /** 新采样色从当前显示色继续缓动，避免背景每次采样都重置动画造成跳色。 */
     fun setAdaptiveColors(backgroundColors: IntArray?) {
+        val selectedIndex = tools.indexOfFirst(::isToolActive)
         val next = IntArray(tools.size + 1) { index ->
             val background = backgroundColors?.getOrElse(index) { palette.surface } ?: palette.surface
-            adaptiveIconColor(background)
+            adaptiveIconColor(background, selected = index == selectedIndex)
         }
         val diagnostic = buildString {
             append("backgrounds=")
