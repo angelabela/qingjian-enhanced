@@ -5,6 +5,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Movie
+import android.os.Build
+import android.os.SystemClock
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import java.io.File
 import android.graphics.RectF
 import android.view.MotionEvent
 import app.qingjian.inputmethod.core.store.Catalog
@@ -42,6 +48,13 @@ class CatalogPanel(
     private val leftColumn = symbols && leftThumb
 
     private val emojiWorkspace = kind == PanelKind.EMOJI
+    private val customGifMovies = mutableMapOf<String, Movie>()
+    private val customEmojiReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: android.content.Intent?) {
+            customGifMovies.clear()
+            invalidate()
+        }
+    }
 
     override val hasHeader get() = !symbols && !emojiWorkspace
 
@@ -102,7 +115,7 @@ class CatalogPanel(
     }
 
     /** Emoji 与颜文字共用同一分类栏；颜文字作为独立分类并入 Emoji 面板。 */
-    private fun sections() = if (emojiWorkspace) all + CatalogSection(Catalog.EMOJI, CUSTOM_GIF_CATEGORY, emptyList()) else all
+    private fun sections() = if (emojiWorkspace) all + CatalogSection(Catalog.EMOJI, CUSTOM_EMOJI_CATEGORY, emptyList()) else all
 
     private val section get() = sections().getOrNull(categories.selected)
 
@@ -152,6 +165,7 @@ class CatalogPanel(
     /** 一行几格：emoji 八格；符号一字一格六格（网格窄了四格），宽的（颜文字、单位）四格或两格，总是偶数。 */
     private fun columns(): Int {
         val section = section ?: return 1
+        if (emojiWorkspace && section.name == CUSTOM_EMOJI_CATEGORY) return 4
         if (!symbols) return if (section.name == Catalog.KAOMOJI) 3 else 8
         val widest = section.items.maxOfOrNull { item -> item.sumOf { if (it.code < 0x80) 6 else 10 } } ?: 10
         return when {
@@ -162,6 +176,7 @@ class CatalogPanel(
     }
 
     private fun rowHeight(columns: Int) = when {
+        emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY -> ink.dp(82f)
         columns == 8 -> grid.width() / 8
         else -> ink.dp(52f)
     }
@@ -595,7 +610,8 @@ class CatalogPanel(
     }
 
     private companion object {
-        const val CUSTOM_GIF_CATEGORY = "自定义GIF"
+        const val CUSTOM_EMOJI_CATEGORY = "自定义表情"
+        const val CUSTOM_EMOJI_CHANGED_ACTION = "app.qingjian.inputmethod.action.CUSTOM_EMOJI_CHANGED"
         const val BOTTOM_DP = 52f
         const val EMOJI_BOTTOM_DP = 58f
         const val BOTTOM_KEY_DP = 60f
