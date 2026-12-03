@@ -93,18 +93,23 @@ internal object CustomGifStore {
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 ?: return null
             val config = settings.normalized(duration)
-            val intervalUs = 1_000_000L / config.framesPerSecond
+            val requestedIntervalUs = 1_000_000L / config.framesPerSecond
             val startUs = config.startMs * 1000L
             val endUs = config.endMs * 1000L
-            val frameCount = ceil((endUs - startUs).toDouble() / intervalUs).toInt().coerceIn(1, 450)
+            // GIF 帧数限制为 450；长片段自动降低有效帧率，但完整保留用户选定的时间范围。
+            val requestedFrames = ceil((endUs - startUs).toDouble() / requestedIntervalUs).toInt().coerceAtLeast(1)
+            val frameCount = requestedFrames.coerceAtMost(450)
+            val sampleIntervalUs = ((endUs - startUs) / frameCount).coerceAtLeast(1L)
+            val actualDelayMs = ((config.endMs - config.startMs).toDouble() / frameCount)
+                .roundToInt().coerceAtLeast(20)
             FileOutputStream(output).use { stream ->
                 val encoder = AnimatedGifEncoder()
                 encoder.setRepeat(0)
-                encoder.setDelay((1000f / config.framesPerSecond).roundToInt().coerceAtLeast(20))
+                encoder.setDelay(actualDelayMs)
                 encoder.setQuality((101 - config.quality).coerceIn(1, 81))
                 check(encoder.start(stream))
                 for (index in 0 until frameCount) {
-                    val timeUs = (startUs + index * intervalUs).coerceAtMost(endUs - 1L)
+                    val timeUs = (startUs + index * sampleIntervalUs).coerceAtMost(endUs - 1L)
                     val raw = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
                         ?: continue
                     val ratio = config.width.toFloat() / maxOf(raw.width, raw.height).toFloat()
