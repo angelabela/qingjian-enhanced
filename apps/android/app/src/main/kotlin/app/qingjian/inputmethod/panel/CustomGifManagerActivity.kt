@@ -134,8 +134,18 @@ class CustomGifManagerActivity : Activity() {
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(8) })
         addButton("制作并保存表情") { createGif() }
-        val resizeHint = TextView(this).apply { text = "↘ 拖动右下角可调整窗口大小"; textSize = 10f; setTextColor(0xFFB8C0CC.toInt()); gravity = Gravity.END; setPadding(0, dp(4), dp(4), 0) }
+        val resizeHint = TextView(this).apply { text = "拖动右下角 ↘ 调整窗口大小"; textSize = 10f; setTextColor(0xFFB8C0CC.toInt()); gravity = Gravity.END; setPadding(0, dp(4), dp(4), 0) }
         root.addView(resizeHint, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val resize = TextView(this).apply { text = "◢"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(10), dp(3), dp(3), dp(3)) }
+        root.addView(resize, LinearLayout.LayoutParams(-1, dp(38)).apply { gravity = Gravity.END })
+        var resizeX = 0f; var resizeY = 0f; var resizeW = 0; var resizeH = 0
+        resize.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { resizeX=event.rawX; resizeY=event.rawY; resizeW=overlayParams?.width ?: dp(340); resizeH=overlayParams?.height ?: dp(480); true }
+                MotionEvent.ACTION_MOVE -> resizeOverlay(resizeW+(event.rawX-resizeX).toInt(), resizeH+(event.rawY-resizeY).toInt())
+                else -> true
+            }
+        }
         updateEstimate()
 
         startBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
@@ -176,16 +186,6 @@ class CustomGifManagerActivity : Activity() {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { dragDownX = event.rawX; dragDownY = event.rawY; dragOriginX = overlayParams?.x ?: 0; dragOriginY = overlayParams?.y ?: 0; true }
                 MotionEvent.ACTION_MOVE -> { updateOverlayPosition(dragOriginX + (event.rawX-dragDownX).toInt(), dragOriginY + (event.rawY-dragDownY).toInt()); true }
-                else -> true
-            }
-        }
-        val resize = TextView(this).apply { text = "◢"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(8), dp(4), dp(8), dp(4)) }
-        header.addView(resize)
-        var resizeX = 0f; var resizeY = 0f; var resizeW = 0; var resizeH = 0
-        resize.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { resizeX=event.rawX; resizeY=event.rawY; resizeW=overlayParams?.width ?: dp(340); resizeH=overlayParams?.height ?: dp(480); true }
-                MotionEvent.ACTION_MOVE -> resizeOverlay(resizeW+(event.rawX-resizeX).toInt(), resizeH+(event.rawY-resizeY).toInt())
                 else -> true
             }
         }
