@@ -66,6 +66,7 @@ on:
       - feature/workflow-433-zhiyi-transformer
       - feature/workflow-436-zhiyi-monitor-candidate-voice
       - fix/1718-candidate-diagonal-emoji-delete
+      - feature/unified-ime-surface-1727
     paths:
       - '.github/workflows/android-signed-apk.yml'
       - 'apps/android/**'
