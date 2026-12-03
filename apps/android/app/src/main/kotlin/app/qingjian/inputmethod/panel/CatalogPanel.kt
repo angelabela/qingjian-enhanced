@@ -49,9 +49,11 @@ class CatalogPanel(
 
     private val emojiWorkspace = kind == PanelKind.EMOJI
     private val customGifMovies = mutableMapOf<String, Movie>()
+    private var customEmojiItems: List<CustomGifStore.GifItem> = emptyList()
     private val customEmojiReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: android.content.Intent?) {
             customGifMovies.clear()
+            customEmojiItems = CustomGifStore.list(this@CatalogPanel.context)
             invalidate()
         }
     }
@@ -238,7 +240,7 @@ class CatalogPanel(
             )
         }
         val items = section?.items.orEmpty()
-        val customItems = if (section?.name == CUSTOM_EMOJI_CATEGORY) CustomGifStore.list(context) else emptyList()
+        val customItems = if (section?.name == CUSTOM_EMOJI_CATEGORY) customEmojiItems else emptyList()
         val itemCount = if (section?.name == CUSTOM_EMOJI_CATEGORY) customItems.size + 1 else items.size
         val columnCount = columns()
         val cellWidth = grid.width() / columnCount
@@ -296,7 +298,7 @@ class CatalogPanel(
     private fun drawGrid(canvas: Canvas) {
         val items = section?.items.orEmpty()
         val customGrid = section?.name == CUSTOM_EMOJI_CATEGORY
-        val customItems = if (customGrid) CustomGifStore.list(context) else emptyList()
+        val customItems = if (customGrid) customEmojiItems else emptyList()
         val itemCount = if (customGrid) customItems.size + 1 else items.size
         val columns = columns()
         val cellWidth = grid.width() / columns
@@ -361,7 +363,7 @@ class CatalogPanel(
         val drawWidth = movie.width() * scale
         val drawHeight = movie.height() * scale
         val duration = movie.duration().coerceAtLeast(1)
-        movie.setTime(((SystemClock.uptimeMillis() - source.lastModified()) % duration).toInt())
+        movie.setTime((SystemClock.uptimeMillis() % duration).toInt())
         canvas.save()
         canvas.translate(content.centerX() - drawWidth / 2f, content.centerY() - drawHeight / 2f)
         canvas.scale(scale, scale)
@@ -537,7 +539,7 @@ class CatalogPanel(
             val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, columns - 1)
             val index = row * columns + column
             if (index == 0) actions.openCustomGifManager()
-            else CustomGifStore.list(context).getOrNull(index - 1)?.file?.absolutePath?.let(actions::commitCustomGif)
+            else customEmojiItems.getOrNull(index - 1)?.file?.absolutePath?.let(actions::commitCustomGif)
             return
         }
         itemAt(x, y, scratch)?.let(::commit)
@@ -632,6 +634,7 @@ class CatalogPanel(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        customEmojiItems = CustomGifStore.list(context)
         val filter = IntentFilter(CUSTOM_EMOJI_CHANGED_ACTION)
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(customEmojiReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         else context.registerReceiver(customEmojiReceiver, filter)
@@ -642,6 +645,7 @@ class CatalogPanel(
         super.onDetachedFromWindow()
         runCatching { context.unregisterReceiver(customEmojiReceiver) }
         customGifMovies.clear()
+        customEmojiItems = emptyList()
         if (emojiAnimationsDelegate.isInitialized()) emojiAnimations.pauseAll()
         animatedHoldItem = null
         if (popup.showing) popup.finish()
