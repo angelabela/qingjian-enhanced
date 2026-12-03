@@ -731,24 +731,18 @@ class KeyboardView(
         val uri = runCatching { Uri.parse(uriText) }.getOrNull() ?: return
         Thread({
             val decoded = runCatching {
-                contentResolver.openInputStream(uri)?.use { input ->
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    input.mark(64 * 1024)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { input ->
                     BitmapFactory.decodeStream(input, null, bounds)
                 }
-                contentResolver.openInputStream(uri)?.use { input ->
-                    val options = BitmapFactory.Options().apply {
-                        inSampleSize = 1
-                        inJustDecodeBounds = true
-                    }
-                    BitmapFactory.decodeStream(input, null, options)
-                    var sample = 1
-                    while (options.outWidth / sample > 1600 || options.outHeight / sample > 1600) sample *= 2
+                var sample = 1
+                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+                context.contentResolver.openInputStream(uri)?.use { input ->
                     BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
                 }
             }.getOrNull()
             post {
-                if (sequence != keyImageLoadSequence || !isAttachedToWindow) {
+                if (sequence != keyImageLoadSequence) {
                     decoded?.recycle()
                     return@post
                 }

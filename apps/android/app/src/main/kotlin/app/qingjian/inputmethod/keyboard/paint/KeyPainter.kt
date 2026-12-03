@@ -106,7 +106,10 @@ class KeyPainter(
         fill.shader = shader
         fill.alpha = (255f * keyBackgroundAlpha.coerceIn(0f, 1f)).toInt()
         canvas.save()
-        canvas.clipRoundRect(bounds, metrics.radius, metrics.radius)
+        val clip = Path().apply {
+            addRoundRect(bounds, metrics.radius, metrics.radius, Path.Direction.CW)
+        }
+        canvas.clipPath(clip)
         canvas.drawRect(bounds, fill)
         canvas.restore()
         fill.alpha = 255
