@@ -29,6 +29,7 @@ import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.settings.ToolbarTool
 import app.qingjian.inputmethod.theme.Palette
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -60,39 +61,70 @@ private class SlidingPill(
         SpringAnimation(FloatValueHolder()).apply {
             spring = SpringForce().apply {
                 stiffness = fast
-                dampingRatio = SpringForce.DAMPING_RATIO_LOW_BOUNCY
+                dampingRatio = 0.84f
             }
             setMinimumVisibleChange(DynamicAnimation.MIN_VISIBLE_CHANGE_PIXELS)
             addUpdateListener { _, value, _ -> onValue(value); invalidate() }
         }
 
-    private val leftAnim = newSpring { left = it }
-    private val rightAnim = newSpring { right = it }
+    private val leftAnim = newSpring { left = it; constrainPill() }
+    private val rightAnim = newSpring { right = it; constrainPill() }
+    private var targetLeft = 0f
+    private var targetRight = 0f
+    private var targetWidth = 1f
+
+    /** Keep the two animated edges ordered and bound their overshoot to the target capsule. */
+    private fun constrainPill() {
+        val overshoot = (targetWidth * 0.20f).coerceAtLeast(dp(2f))
+        left = left.coerceIn(targetLeft - overshoot, targetLeft + overshoot)
+        right = right.coerceIn(targetRight - overshoot, targetRight + overshoot)
+        val minWidth = targetWidth * 0.68f
+        val maxWidth = targetWidth * 1.32f
+        val width = right - left
+        if (width < minWidth || width > maxWidth) {
+            val safeWidth = width.coerceIn(minWidth, maxWidth)
+            val center = (left + right) / 2f
+            left = center - safeWidth / 2f
+            right = center + safeWidth / 2f
+        }
+    }
+
+    private fun retarget(animation: SpringAnimation, current: Float, target: Float) {
+        if (animation.isRunning) {
+            animation.animateToFinalPosition(target)
+        } else {
+            animation.setStartValue(current)
+            animation.spring.finalPosition = target
+            animation.start()
+        }
+    }
 
     fun moveTo(targetCx: Float, targetW: Float, animate: Boolean = true) {
-        val targetLeft = targetCx - targetW / 2f
-        val targetRight = targetCx + targetW / 2f
+        val nextLeft = targetCx - targetW / 2f
+        val nextRight = targetCx + targetW / 2f
+        targetWidth = targetW.coerceAtLeast(1f)
         if (!hasPosition || !animate) {
             inited = true
             hasPosition = true
             leftAnim.cancel()
             rightAnim.cancel()
+            targetLeft = nextLeft
+            targetRight = nextRight
             left = targetLeft
             right = targetRight
             invalidate()
             return
         }
-        // 即使中间经过无选中工具的状态，也从上一次的位置继续弹簧过渡。
+        // draw() 每帧都会刷新；目标未变时不要重启动画，目标变化时保留当前速度继续追踪。
+        if (abs(nextLeft - targetLeft) <= 0.5f && abs(nextRight - targetRight) <= 0.5f) return
+        targetLeft = nextLeft
+        targetRight = nextRight
         inited = true
         val movingRight = targetCx > (left + right) / 2f
         leftAnim.spring.stiffness = if (movingRight) slow else fast
         rightAnim.spring.stiffness = if (movingRight) fast else slow
-        leftAnim.setStartValue(left)
-        leftAnim.spring.finalPosition = targetLeft
-        rightAnim.setStartValue(right)
-        rightAnim.spring.finalPosition = targetRight
-        leftAnim.start()
-        rightAnim.start()
+        retarget(leftAnim, left, targetLeft)
+        retarget(rightAnim, right, targetRight)
     }
 
     fun setTintColor(color: Int) {
