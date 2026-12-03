@@ -272,6 +272,7 @@ class CustomGifManagerService : Service() {
         val rotateButton = control("↻") {
             rotationDegrees = (rotationDegrees + 90) % 360
             videoPreview.rotation = rotationDegrees.toFloat()
+            cropOverlay.rotation = rotationDegrees.toFloat()
             cropLeft = 0f; cropTop = 0f; cropRight = 1f; cropBottom = 1f
             cropOverlay.invalidate()
         }
