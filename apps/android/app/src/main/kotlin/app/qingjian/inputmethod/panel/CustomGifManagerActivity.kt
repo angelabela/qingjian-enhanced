@@ -43,6 +43,7 @@ class CustomGifManagerActivity : Activity() {
     private lateinit var videoPreview: VideoView
     private lateinit var windowManager: WindowManager
     private var overlayParams: WindowManager.LayoutParams? = null
+    private var overlayView: View? = null
     private var overlayAttached = false
     private var permissionSettingsOpened = false
     private var videoPlayer: MediaPlayer? = null
@@ -82,7 +83,7 @@ class CustomGifManagerActivity : Activity() {
         if (permissionSettingsOpened && !overlayAttached) {
             if (Settings.canDrawOverlays(this)) showFloatingWindow()
             else { toast("需要允许青简显示在其他应用上层，才能使用自定义表情浮窗"); finish() }
-        }
+        } else if (!overlayAttached && overlayView != null) attachOverlay()
     }
 
     private fun showFloatingWindow() {
@@ -166,8 +167,8 @@ class CustomGifManagerActivity : Activity() {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         overlayParams = params
-        windowManager.addView(scroll, params)
-        overlayAttached = true
+        overlayView = scroll
+        attachOverlay()
     }
 
     private fun addFloatingHeader() {
@@ -196,12 +197,26 @@ class CustomGifManagerActivity : Activity() {
     private var dragOriginX = 0
     private var dragOriginY = 0
 
+    private fun attachOverlay() {
+        val view = overlayView ?: return
+        if (overlayAttached) return
+        runCatching { windowManager.addView(view, overlayParams) }
+            .onSuccess { overlayAttached = true }
+            .onFailure { toast("无法显示自定义表情浮窗：请检查悬浮窗权限") }
+    }
+
+    private fun hideOverlayForPicker() {
+        val view = overlayView ?: return
+        if (overlayAttached) runCatching { windowManager.removeView(view) }
+        overlayAttached = false
+    }
+
     private fun updateOverlayPosition(x: Int, y: Int) {
         val params = overlayParams ?: return
         val metrics = resources.displayMetrics
         params.x = x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
         params.y = y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
-        runCatching { windowManager.updateViewLayout(root.parent as View, params) }
+        runCatching { overlayView?.let { windowManager.updateViewLayout(it, params) } }
     }
 
     private fun resizeOverlay(width: Int, height: Int): Boolean {
@@ -218,8 +233,9 @@ class CustomGifManagerActivity : Activity() {
     private fun closeFloatingWindow() { finish() }
 
     override fun onDestroy() {
-        if (overlayAttached) runCatching { windowManager.removeView(root.parent as View) }
+        if (overlayAttached) runCatching { overlayView?.let(windowManager::removeView) }
         overlayAttached = false
+        overlayView = null
         videoPlayer = null
         super.onDestroy()
     }
@@ -290,6 +306,7 @@ class CustomGifManagerActivity : Activity() {
     }
 
     private fun chooseGif() {
+        hideOverlayForPicker()
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "image/gif"
@@ -298,6 +315,7 @@ class CustomGifManagerActivity : Activity() {
     }
 
     private fun chooseVideo() {
+        hideOverlayForPicker()
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "video/*"
@@ -308,8 +326,8 @@ class CustomGifManagerActivity : Activity() {
     @Deprecated("Legacy result API is used to keep this small manager compatible with the existing Activity stack.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) { attachOverlay(); return }
+        val uri = data?.data ?: run { attachOverlay(); return }
         when (requestCode) {
             REQUEST_GIF -> {
                 status.text = "正在导入 GIF…"
@@ -336,6 +354,7 @@ class CustomGifManagerActivity : Activity() {
                 }
             }
         }
+        attachOverlay()
     }
 
     private fun updateEstimate() {
