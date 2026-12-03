@@ -165,7 +165,8 @@ internal class NotoEmojiAnimations(
         val durationMs = composition.duration.coerceAtLeast(800f)
         // 40ms/frame ≈ 25fps，明显减少原 80ms/12.5fps 的跳帧；按原动画时长采样。
         val frameCount = kotlin.math.ceil(durationMs / 40f).toInt().coerceIn(18, 120)
-        val frameDelayMs = (durationMs / frameCount).roundToInt().coerceIn(40, 100)
+        // 帧数达到上限时允许帧间隔随动画总时长增长，避免 100ms 上限截短长动画。
+        val frameDelayMs = (durationMs / frameCount).roundToInt().coerceAtLeast(40)
         val drawable = LottieDrawable().apply {
             setComposition(composition)
             bounds = Rect(0, 0, size, size)
