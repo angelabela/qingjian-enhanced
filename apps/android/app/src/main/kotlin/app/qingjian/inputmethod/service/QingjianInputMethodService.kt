@@ -853,6 +853,11 @@ class QingjianInputMethodService :
         val previousEditorPackage = lastInputEditorPackage
         val previousFieldId = lastInputEditorFieldId
         AppLog.info(
+            "[NUMERIC_LIFECYCLE] startInputState page=${composer.page} owner=$numberPageOwnerPackage " +
+                "previous=$previousEditorPackage/$previousFieldId next=$nextEditorPackage/$nextFieldId " +
+                "restarting=$restarting inputType=0x${Integer.toHexString(attribute.inputType)}",
+        )
+        AppLog.info(
             "[IME_DIAG] startInput previous=$previousEditorPackage/$previousFieldId next=$nextEditorPackage/$nextFieldId " +
                 "restarting=$restarting inputType=0x${Integer.toHexString(attribute.inputType)} " +
                 "imeOptions=0x${Integer.toHexString(attribute.imeOptions)} private=${attribute.wantsPrivacy()} " +
@@ -1000,6 +1005,7 @@ class QingjianInputMethodService :
 
     override fun onWindowShown() {
         super.onWindowShown()
+        AppLog.info("[NUMERIC_LIFECYCLE] windowShown page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         panel?.animateIn()
         // 某些 ROM 从设置页返回时不重新触发输入视图创建，只触发窗口显示。
         panel?.refreshKeyEffects()
@@ -1013,6 +1019,7 @@ class QingjianInputMethodService :
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        AppLog.info("[NUMERIC_LIFECYCLE] windowHidden page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         panel?.cancelVisibilityAnimation()
         cursorGlowOverlay?.hide()
         AppLog.info("window hidden")
@@ -1027,6 +1034,7 @@ class QingjianInputMethodService :
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        AppLog.info("[NUMERIC_LIFECYCLE] finishInputView page=${composer.page} owner=$numberPageOwnerPackage finishing=$finishingInput editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         AppLog.info("finish input view: finishingInput=$finishingInput, editor=${currentInputEditorInfo?.packageName}, panel=${panel?.openPanel}, clipboardOwner=$clipboardPanelEditorPackage")
         android.util.Log.w("QingjianScanDiag", "finishInputView finishing=$finishingInput editor=${currentInputEditorInfo?.packageName} field=${currentInputEditorInfo?.fieldId}")
         super.onFinishInputView(finishingInput)
@@ -1055,6 +1063,7 @@ class QingjianInputMethodService :
     }
 
     override fun onFinishInput() {
+        AppLog.info("[NUMERIC_LIFECYCLE] finishInput page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         AppLog.info("finish input: editor=${currentInputEditorInfo?.packageName}, panelState=$activePanelState")
         super.onFinishInput()
         // 不在这里清理剪贴板状态：Excel 会先结束 InputConnection，再用同一应用重新启动。
