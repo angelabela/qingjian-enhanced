@@ -53,10 +53,11 @@ class AppearanceActivity : PageActivity() {
                         getString(R.string.candidate_entry_effect_scale),
                         getString(R.string.candidate_entry_effect_slide_left),
                         getString(R.string.candidate_entry_effect_soft_scale),
+                        getString(R.string.candidate_entry_effect_spring_wave),
                     ),
-                    Settings.preferences(this).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).let { if (it in 0..4) it + 1 else 0 },
+                    Settings.preferences(this).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).let { when (it) { in 0..4 -> it + 1; 6 -> 6; else -> 0 } },
                 ) { index ->
-                    prefs.edit().putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, if (index == 0) 5 else index - 1).apply()
+                    prefs.edit().putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, when (index) { 0 -> 5; 6 -> 6; else -> index - 1 }).apply()
                     rebuild()
                 },
                 footer = R.string.candidate_entry_effect_note,
@@ -86,6 +87,7 @@ class AppearanceActivity : PageActivity() {
         2 -> getString(R.string.candidate_entry_effect_scale)
         3 -> getString(R.string.candidate_entry_effect_slide_left)
         4 -> getString(R.string.candidate_entry_effect_soft_scale)
+        6 -> getString(R.string.candidate_entry_effect_spring_wave)
         else -> getString(R.string.candidate_entry_effect_none)
     }
 
