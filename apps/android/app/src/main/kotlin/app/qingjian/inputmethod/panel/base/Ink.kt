@@ -14,7 +14,7 @@ object PanelMetrics {
     const val CONTROL_ROW_DP = 52f
     const val CONTROL_HEIGHT_DP = 36f
     const val SECTION_GAP_DP = 16f
-    const val CARD_RADIUS_DP = 14f
+    const val CARD_RADIUS_DP = 16f
     const val GRID_CELL_HEIGHT_DP = 44f
     const val EFFECT_CARD_ROW_DP = 64f
     const val EFFECT_CARD_HEIGHT_DP = 56f
