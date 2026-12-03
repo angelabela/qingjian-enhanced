@@ -347,12 +347,7 @@ class CatalogPanel(
         val inset = ink.dp(6f)
         val bounds = RectF(left + inset, top + inset, left + cellWidth - inset, top + cellHeight - inset)
         if (add) {
-            ink.round(canvas, bounds, 12f, palette.surface)
-            ink.fill.color = palette.faint
-            ink.fill.style = Paint.Style.STROKE
-            ink.fill.strokeWidth = ink.dp(1.5f)
-            canvas.drawRoundRect(bounds, ink.dp(12f), ink.dp(12f), ink.fill)
-            ink.fill.style = Paint.Style.FILL
+            // 添加入口保持透明，仅显示图标与文字，不绘制白底卡片或描边。
             ink.text(canvas, "+", 34f, palette.brand, bounds.centerX(), bounds.centerY() - ink.dp(5f))
             ink.text(canvas, "添加", 11f, palette.text, bounds.centerX(), bounds.bottom - ink.dp(8f))
             return
@@ -731,10 +726,8 @@ class CatalogPanel(
         val top = (pressedCell.centerY() - bubbleHeight / 2f).coerceIn(0f, (height - bubbleHeight).coerceAtLeast(0f))
         bubble.set(left, top, left + bubbleWidth, top + bubbleHeight)
         bubble.offset(0f, ink.density)
-        ink.round(canvas, bubble, 12f, palette.keyShadow)
-        bubble.offset(0f, -ink.density)
-        ink.round(canvas, bubble, 12f, palette.surface)
         if (customFile != null) {
+            // 自定义 GIF 长按预览只绘制原始动画内容，不铺设气泡背景、白框或阴影。
             val movie = customGifMovies.getOrPut(customFile.absolutePath) { Movie.decodeFile(customFile.absolutePath) ?: return }
             val duration = movie.duration().coerceAtLeast(1)
             movie.setTime((SystemClock.uptimeMillis() % duration).toInt())
@@ -746,6 +739,9 @@ class CatalogPanel(
             canvas.restore()
             postInvalidateOnAnimation()
         } else if (item != null) {
+            ink.round(canvas, bubble, 12f, palette.keyShadow)
+            bubble.offset(0f, -ink.density)
+            ink.round(canvas, bubble, 12f, palette.surface)
             val animated = animatedHoldItem == item && !symbols && emojiAnimations.draw(canvas, item, bubble)
             if (animated) postInvalidateOnAnimation()
             if (!animated) ink.text(canvas, item, if (symbols) 26f else 36f, palette.text, bubble.centerX(), bubble.centerY(), maxWidth = bubble.width() - ink.dp(8f))
