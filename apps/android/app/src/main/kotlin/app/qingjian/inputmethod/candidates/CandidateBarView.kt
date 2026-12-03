@@ -489,13 +489,18 @@ class CandidateBarView(
     private var popupIndex = -1
     /** 空格左右滑动时临时预选的候选；抬手提交，滑动过程只更新高亮。 */
     private var gestureSelectionIndex = -1
+    /** 弹簧波浪候选换组时，若同一词仍存在，选中框继续追踪这个词而不是重置到首项。 */
+    private var retainedSelectionText: String? = null
 
-    /** 当前候选栏选中项；无手势预选时使用首选词，气泡预览时跟随气泡候选。 */
+    /** 当前候选栏选中项；候选换组时优先保持同一词，气泡/手势预选仍有更高优先级。 */
     val selectedCandidateIndex: Int
-        get() = when {
-            gestureSelectionIndex in strip.candidates.indices -> gestureSelectionIndex
-            popupIndex in strip.candidates.indices -> popupIndex
-            else -> strip.firstDisplayableCandidateIndex
+        get() {
+            if (gestureSelectionIndex in strip.candidates.indices) return gestureSelectionIndex
+            if (popupIndex in strip.candidates.indices) return popupIndex
+            val retained = retainedSelectionText?.let { text ->
+                strip.candidates.indexOfFirst { it.text == text }
+            } ?: -1
+            return retained.takeIf { it in strip.candidates.indices } ?: strip.firstDisplayableCandidateIndex
         }
 
     /** 气泡里「删除」那一项的下标；这个候选删不了时为 -1。 */
@@ -571,6 +576,9 @@ class CandidateBarView(
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
         val previousPreedit = lastShownPreedit.orEmpty()
         val previousCandidates = lastShownCandidates.orEmpty()
+        val previousSelectedText = if (candidateEntryEffect == 6) {
+            strip.candidates.getOrNull(selectedCandidateIndex)?.text
+        } else null
         // 只有删除键明确请求、且候选栏原本没有拼音时，空帧才走候选渐隐。
         // 正常输入过程中候选自然消失必须立即清空，不能触发工具栏渐显动画。
         val fadeOutToToolbar = backspaceCandidateFadeRequested &&
@@ -586,7 +594,11 @@ class CandidateBarView(
         // 新候选帧到来时重置高亮跟踪；后续手势选中变化由 drawCandidatePulse 实时跟随。
         activePulseIndex = -1
         activePulseStartedAt = 0L
-        selectionFrameMotion.reset()
+        // 新候选布局到达时不重置选中框弹簧：它需要从旧位置连续追踪新帧中的同一词。
+        if (candidates.isEmpty()) {
+            selectionFrameMotion.reset()
+            retainedSelectionText = null
+        }
         lastShownPreedit = preedit
         lastShownCandidates = candidates.toList()
         gestureSelectionIndex = -1
@@ -600,6 +612,9 @@ class CandidateBarView(
             if (fadeOutToToolbar) previousCandidates else candidates,
             animateCandidates && !fadeOutToToolbar,
         )
+        retainedSelectionText = previousSelectedText?.takeIf { oldText ->
+            candidateEntryEffect == 6 && candidates.any { it.text == oldText }
+        }
         strip.onCandidatesChanged()
         idleFadeStartedAt = if (fadeOutToToolbar) android.os.SystemClock.uptimeMillis() else 0L
         if (fadeOutToToolbar) {
