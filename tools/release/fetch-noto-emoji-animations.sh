@@ -18,6 +18,9 @@ if [[ "$COUNT" -lt 800 ]]; then
   echo "Expected at least 800 bundled animated emoji assets, found $COUNT" >&2
   exit 1
 fi
+for required in 1f600.json 1f602.json 1f44d.json 1f389.json; do
+  test -s "$DEST/$required" || { echo "Missing required animated emoji asset: $required" >&2; exit 1; }
+done
 
 cat > "$DEST/NOTICE.md" <<'NOTICE'
 Animated Noto Emoji
