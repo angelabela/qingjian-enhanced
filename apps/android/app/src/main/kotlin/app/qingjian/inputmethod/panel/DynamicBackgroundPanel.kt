@@ -155,7 +155,7 @@ class DynamicBackgroundPanel(
         drawHeader(canvas, null)
         ink.text(canvas, "背景特效", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
         card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
-        ink.round(canvas, card, 16f, palette.surface)
+        ink.round(canvas, card, PanelMetrics.CARD_RADIUS_DP, palette.surface)
         val top = card.top + ink.dp(8f)
         val viewportTop = top
         val viewportBottom = card.bottom - ink.dp(8f)
