@@ -31,6 +31,8 @@ internal class PinyinHintFader(
     private var last = 0L
     private val one = CharArray(1)
 
+    val hasPending: Boolean get() = live.isNotEmpty() || dying.isNotEmpty()
+
     fun set(text: String) {
         if (text == target) return
         var prefixLength = 0
