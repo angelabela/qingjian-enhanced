@@ -1859,6 +1859,7 @@ class QingjianInputMethodService :
         if (shownPreedit.isNotEmpty()) return false
         val candidate = shownCandidates.getOrNull(index) ?: return false
         val bar = panel?.bar ?: return false
+        if (!bar.isEmojiCandidate(index)) return false
         val editor = currentInputEditorInfo ?: return false
         val targetPackage = editor.packageName ?: return false
         val acceptsGifContent = editor.contentMimeTypes?.any {
@@ -1873,6 +1874,10 @@ class QingjianInputMethodService :
 
         val outputDir = ClipboardImageProvider.imageDir(this)
         if (!outputDir.exists() && !outputDir.mkdirs()) return false
+        val cleanupBefore = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        outputDir.listFiles()?.filter {
+            it.name.startsWith("qj-emoji-") && it.name.endsWith(".gif") && it.lastModified() < cleanupBefore
+        }?.forEach { it.delete() }
         val output = File(outputDir, "qj-emoji-${System.currentTimeMillis()}.gif")
         val editorPackageAtStart = targetPackage
         animatedEmojiHandler.post {

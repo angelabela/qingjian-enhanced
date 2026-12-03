@@ -671,7 +671,10 @@ class CandidateBarView(
         if (progress >= 1f) commitFlyText = null else postInvalidateOnAnimation()
     }
 
-    /** 当前候选是否为 Emoji；实际动画资源由本地 Noto 目录决定。 */
+    /** 当前候选是否属于 Emoji；实际是否有 Noto 动画由导出时再确认。 */
+    fun isEmojiCandidate(index: Int): Boolean = strip.isEmojiCandidate(index)
+
+    /** 当前候选的本地 Noto 动画导出为 GIF。 */
     fun exportAnimatedEmoji(index: Int, output: java.io.File): Boolean =
         strip.exportAnimatedEmoji(index, output)
 
