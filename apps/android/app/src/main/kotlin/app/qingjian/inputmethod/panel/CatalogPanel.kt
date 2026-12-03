@@ -238,19 +238,24 @@ class CatalogPanel(
             )
         }
         val items = section?.items.orEmpty()
+        val customItems = if (section?.name == CUSTOM_EMOJI_CATEGORY) CustomGifStore.list(context) else emptyList()
+        val itemCount = if (section?.name == CUSTOM_EMOJI_CATEGORY) customItems.size + 1 else items.size
         val columnCount = columns()
         val cellWidth = grid.width() / columnCount
         val rowHeight = rowHeight(columnCount)
         if (cellWidth > 0f && rowHeight > 0f) {
             val firstRow = (gridScroll.offset / rowHeight).toInt().coerceAtLeast(0)
             val lastRow = ((gridScroll.offset + grid.height()) / rowHeight).toInt().coerceAtMost(
-                (items.size + columnCount - 1) / columnCount - 1
+                (itemCount + columnCount - 1) / columnCount - 1
             )
             for (row in firstRow..lastRow) {
                 val y = grid.top + row * rowHeight - gridScroll.offset
                 for (column in 0 until columnCount) {
                     val index = row * columnCount + column
-                    val item = items.getOrNull(index) ?: break
+                    if (index >= itemCount) break
+                    val item = if (section?.name == CUSTOM_EMOJI_CATEGORY) {
+                        if (index == 0) "添加自定义表情" else customItems[index - 1].file.name
+                    } else items.getOrNull(index) ?: break
                     val left = grid.left + column * cellWidth
                     elements += AccessibilityElement(
                         item,
@@ -290,10 +295,13 @@ class CatalogPanel(
 
     private fun drawGrid(canvas: Canvas) {
         val items = section?.items.orEmpty()
+        val customGrid = section?.name == CUSTOM_EMOJI_CATEGORY
+        val customItems = if (customGrid) CustomGifStore.list(context) else emptyList()
+        val itemCount = if (customGrid) customItems.size + 1 else items.size
         val columns = columns()
         val cellWidth = grid.width() / columns
         val rowHeight = rowHeight(columns)
-        val rows = (items.size + columns - 1) / columns
+        val rows = (itemCount + columns - 1) / columns
         gridScroll.max = rows * rowHeight - grid.height()
         val textSize = when {
             columns == 8 -> 27f
@@ -307,7 +315,14 @@ class CatalogPanel(
         for (row in first..minOf(last, rows - 1)) {
             val y = grid.top + row * rowHeight - gridScroll.offset
             for (column in 0 until columns) {
-                val item = items.getOrNull(row * columns + column) ?: break
+                val index = row * columns + column
+                if (index >= itemCount) break
+                if (customGrid) {
+                    drawCustomEmojiCell(canvas, customItems.getOrNull(index - 1)?.file, index == 0,
+                        grid.left + cellWidth * column, y, cellWidth, rowHeight)
+                    continue
+                }
+                val item = items.getOrNull(index) ?: break
                 val cx = grid.left + cellWidth * (column + 0.5f)
                 ink.text(canvas, item, textSize, palette.text, cx, y + rowHeight / 2,
                     maxWidth = cellWidth - ink.dp(8f))
@@ -321,6 +336,38 @@ class CatalogPanel(
             }
         }
         canvas.restore()
+    }
+
+    private fun drawCustomEmojiCell(canvas: Canvas, file: File?, add: Boolean, left: Float, top: Float, cellWidth: Float, cellHeight: Float) {
+        val inset = ink.dp(6f)
+        val bounds = RectF(left + inset, top + inset, left + cellWidth - inset, top + cellHeight - inset)
+        ink.round(canvas, bounds, 12f, palette.surface)
+        if (add) {
+            ink.fill.color = palette.faint
+            ink.fill.style = Paint.Style.STROKE
+            ink.fill.strokeWidth = ink.dp(1.5f)
+            canvas.drawRoundRect(bounds, ink.dp(12f), ink.dp(12f), ink.fill)
+            ink.fill.style = Paint.Style.FILL
+            ink.text(canvas, "+", 34f, palette.brand, bounds.centerX(), bounds.centerY() - ink.dp(5f))
+            ink.text(canvas, "添加", 11f, palette.text, bounds.centerX(), bounds.bottom - ink.dp(8f))
+            return
+        }
+        val source = file ?: return
+        val movie = customGifMovies.getOrPut(source.absolutePath) {
+            Movie.decodeFile(source.absolutePath) ?: return
+        }
+        val content = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+        val scale = minOf(content.width() / movie.width().coerceAtLeast(1), content.height() / movie.height().coerceAtLeast(1))
+        val drawWidth = movie.width() * scale
+        val drawHeight = movie.height() * scale
+        val duration = movie.duration().coerceAtLeast(1)
+        movie.setTime(((SystemClock.uptimeMillis() - source.lastModified()) % duration).toInt())
+        canvas.save()
+        canvas.translate(content.centerX() - drawWidth / 2f, content.centerY() - drawHeight / 2f)
+        canvas.scale(scale, scale)
+        movie.draw(canvas, 0f, 0f)
+        canvas.restore()
+        postInvalidateOnAnimation()
     }
 
     private fun drawSide(canvas: Canvas) {
@@ -447,8 +494,7 @@ class CatalogPanel(
                     symbolSection = it
                 } else {
                     emojiSection = it
-                    if (sections().getOrNull(it)?.name == CUSTOM_GIF_CATEGORY) actions.openCustomGifManager()
-                }
+                        }
                 gridScroll.reset()
             }
 
@@ -482,6 +528,18 @@ class CatalogPanel(
     }
 
     private fun tapGrid(x: Float, y: Float) {
+        if (emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY) {
+            val columns = columns()
+            val cellWidth = grid.width() / columns
+            val height = rowHeight(columns)
+            if (cellWidth <= 0f || height <= 0f) return
+            val row = ((y - grid.top + gridScroll.offset) / height).toInt()
+            val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, columns - 1)
+            val index = row * columns + column
+            if (index == 0) actions.openCustomGifManager()
+            else CustomGifStore.list(context).getOrNull(index - 1)?.file?.absolutePath?.let(actions::commitCustomGif)
+            return
+        }
         itemAt(x, y, scratch)?.let(::commit)
     }
 
