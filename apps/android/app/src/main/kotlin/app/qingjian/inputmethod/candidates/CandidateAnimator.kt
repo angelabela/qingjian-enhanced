@@ -42,7 +42,7 @@ internal class CandidateAnimator(private val density: Float) {
     /** 仅在新布局帧通过上层校验后调用；x 是候选绘制矩形中心点。 */
     fun update(targets: List<Target>, now: Long = android.os.SystemClock.uptimeMillis()) {
         val interval = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
-        if (interval in 0..79) staggerDisabledUntil = now + 240L
+        if (interval >= 0L && interval < 80L) staggerDisabledUntil = now + 240L
         val useStagger = now >= staggerDisabledUntil
         lastUpdateAt = now
 
