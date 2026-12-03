@@ -949,9 +949,18 @@ class QingjianInputMethodService :
             panel?.retainNumericKeyboard()
             AppLog.info("[NUMERIC_LIFECYCLE] retained existing numeric keyboard editor=${info.packageName}/${info.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         }
-        if ((!keepActivePanel && inputPanelStale && !keepNumericKeyboardForSameEditor) ||
-            (game.target() != game.packageName && !keepNumericKeyboardForSameEditor)
-        ) {
+        val gameTarget = game.target()
+        val stalePanelRebuild = !keepActivePanel && inputPanelStale && !keepNumericKeyboardForSameEditor
+        val gameModeRebuild = gameTarget != game.packageName && !keepNumericKeyboardForSameEditor
+        AppLog.info(
+            "[NUMERIC_LIFECYCLE] rebuildCheck page=${composer.page} " +
+                "owner=$numberPageOwnerPackage editor=${info.packageName}/${info.fieldId} " +
+                "keepActive=$keepActivePanel stale=$inputPanelStale " +
+                "keepNumeric=$keepNumericKeyboardForSameEditor " +
+                "gameTarget=$gameTarget gamePackage=${game.packageName} " +
+                "staleRebuild=$stalePanelRebuild gameRebuild=$gameModeRebuild"
+        )
+        if (stalePanelRebuild || gameModeRebuild) {
             AppLog.info("[CLIPBOARD_LIFECYCLE] rebuildingInputView keep=$keepActivePanel stale=$inputPanelStale active=$activePanelState open=${panel?.openPanel}")
             setInputView(createInputViewForRebuild())
             updateFullscreenMode()
