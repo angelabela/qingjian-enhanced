@@ -61,7 +61,14 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Qingjian">
 
-        <service android:name=".panel.CustomGifManagerService" android:exported="false" />
+        <service
+            android:name=".panel.CustomGifManagerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-requested custom emoji GIF creation overlay" />
+        </service>
         <activity android:name=".panel.CustomGifPermissionActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Transparent" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".panel.CustomGifPickerActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Transparent" android:excludeFromRecents="true" android:taskAffinity="" />
 
