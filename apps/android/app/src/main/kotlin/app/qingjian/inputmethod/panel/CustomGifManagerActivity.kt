@@ -1,0 +1,318 @@
+package app.qingjian.inputmethod.panel
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.VideoView
+import android.widget.Toast
+import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
+import java.io.File
+import java.util.Locale
+import kotlin.concurrent.thread
+
+/**
+ * 自定义动态表情管理器：本地 GIF 导入、视频裁剪参数预览、离线 GIF 编码和向当前聊天应用分享。
+ * 编码工作始终在后台线程运行，不占用输入法窗口线程。
+ */
+class CustomGifManagerActivity : Activity() {
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var root: LinearLayout
+    private lateinit var videoPreview: VideoView
+    private lateinit var status: TextView
+    private lateinit var estimate: TextView
+    private lateinit var progress: ProgressBar
+    private lateinit var startBar: SeekBar
+    private lateinit var endBar: SeekBar
+    private lateinit var fpsBar: SeekBar
+    private lateinit var widthBar: SeekBar
+    private lateinit var qualityBar: SeekBar
+    private var videoUri: Uri? = null
+    private var durationMs = 0L
+    private var encoding = false
+    private val targetPackage: String? by lazy { intent.getStringExtra(EXTRA_TARGET_PACKAGE) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "自定义GIF"
+        buildUi()
+        refreshSaved()
+    }
+
+    private fun buildUi() {
+        val scroll = ScrollView(this)
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(24))
+            setBackgroundColor(Color.rgb( twenty(), twenty(), twenty() ))
+        }
+        scroll.addView(root)
+        setContentView(scroll)
+
+        addText("自定义动态表情", 22f, true)
+        addText("导入已有 GIF，或从本地视频截取片段制作。文件保存在青简本地，不会进入剪贴板历史。", 14f)
+        addButton("导入本地 GIF") { chooseGif() }
+        addButton("选择本地视频") { chooseVideo() }
+
+        videoPreview = VideoView(this)
+        root.addView(videoPreview, LinearLayout.LayoutParams(-1, dp(190)).apply { topMargin = dp(8) })
+        status = addText("尚未选择视频", 13f)
+        startBar = addSeek("开始时间", 0, 1000)
+        endBar = addSeek("结束时间", 1000, 1000)
+        fpsBar = addSeek("帧率", 15, 25)
+        widthBar = addSeek("画面宽度", 200, 320)
+        qualityBar = addSeek("量化质量", 60, 80)
+        estimate = addText("预计文件大小：选择视频后计算（仅供参考）", 13f)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = ProgressBar.GONE
+        }
+        root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(8) })
+        addButton("制作并保存 GIF") { createGif() }
+        addText("已保存的自定义 GIF", 18f, true)
+        addText("点选 GIF 即发送到当前聊天应用；如果当前应用不接收 GIF，可通过系统分享选择其他应用。", 13f)
+        updateEstimate()
+
+        startBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
+        endBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
+        fpsBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
+        widthBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
+        qualityBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
+    }
+
+    private fun twenty() = 24
+
+    private fun addText(value: String, size: Float, bold: Boolean = false): TextView {
+        val view = TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(Color.WHITE)
+            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(7), 0, dp(7))
+        }
+        root.addView(view, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return view
+    }
+
+    private fun addButton(label: String, action: () -> Unit) {
+        val button = Button(this).apply { text = label; setOnClickListener { action() } }
+        root.addView(button, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+    }
+
+    private fun addSeek(label: String, initial: Int, max: Int): SeekBar {
+        addText("$label：$initial", 13f)
+        val bar = SeekBar(this).apply {
+            this.max = max
+            progress = initial.coerceIn(0, max)
+        }
+        root.addView(bar, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return bar
+    }
+
+    private fun seekListener(changed: () -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(seekBar: SeekBar, value: Int, fromUser: Boolean) {
+            val title = when (seekBar) {
+                startBar -> "开始时间"
+                endBar -> "结束时间"
+                fpsBar -> "帧率"
+                widthBar -> "画面宽度"
+                else -> "量化质量"
+            }
+            val actual = when (seekBar) {
+                startBar, endBar -> if (durationMs > 0) durationMs * value / 1000L else 0L
+                fpsBar -> value + 5
+                widthBar -> value + 160
+                else -> value + 20
+            }
+            // 更新对应滑块上方的说明文字，不依赖控件 ID。
+            (seekBar.parent as? LinearLayout)?.let { parent ->
+                val index = parent.indexOfChild(seekBar)
+                (parent.getChildAt(index - 1) as? TextView)?.text =
+                    if (seekBar == startBar || seekBar == endBar) "$title：${actual / 1000.0}s" else "$title：$actual"
+            }
+            if (seekBar == startBar && durationMs > 0) {
+                val start = durationMs * value / 1000L
+                videoPreview.seekTo(start.toInt())
+                if (endBar.progress < value) endBar.progress = value
+            }
+            if (seekBar == endBar && endBar.progress < startBar.progress) endBar.progress = startBar.progress
+            changed()
+        }
+        override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+        override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+    }
+
+    private fun chooseGif() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/gif"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }, REQUEST_GIF)
+    }
+
+    private fun chooseVideo() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }, REQUEST_VIDEO)
+    }
+
+    @Deprecated("Legacy result API is used to keep this small manager compatible with the existing Activity stack.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQUEST_GIF -> {
+                status.text = "正在导入 GIF…"
+                thread(name = "qingjian-gif-import") {
+                    val file = CustomGifStore.importGif(this, uri)
+                    main.post {
+                        status.text = if (file != null) "已导入：${file.name}" else "导入失败：文件不是有效 GIF 或无法读取"
+                        refreshSaved()
+                    }
+                }
+            }
+            REQUEST_VIDEO -> {
+                videoUri = uri
+                videoPreview.setVideoURI(uri)
+                videoPreview.setOnPreparedListener { player ->
+                    durationMs = player.duration.toLong().coerceAtLeast(1L)
+                    startBar.progress = 0
+                    endBar.progress = 1000
+                    status.text = "视频时长：${String.format(Locale.getDefault(), "%.1f", durationMs / 1000.0)} 秒"
+                    updateEstimate()
+                    videoPreview.start()
+                }
+            }
+        }
+    }
+
+    private fun updateEstimate() {
+        if (durationMs <= 0L) {
+            estimate.text = "预计文件大小：选择视频后计算（仅供参考）"
+            return
+        }
+        val start = durationMs * startBar.progress / 1000L
+        val end = durationMs * endBar.progress / 1000L
+        val span = (end - start).coerceAtLeast(100L)
+        val fps = fpsBar.progress + 5
+        val width = widthBar.progress + 160
+        val quality = qualityBar.progress + 20
+        val bytes = CustomGifStore.estimateBytes(span, fps, width, quality)
+        estimate.text = "预计文件大小：${formatBytes(bytes)}（估算值；实际大小以编码结果为准） · ${fps}fps · ${width}px"
+    }
+
+    private fun createGif() {
+        val source = videoUri ?: return toast("请先选择本地视频")
+        if (encoding) return
+        val start = durationMs * startBar.progress / 1000L
+        val end = durationMs * endBar.progress / 1000L
+        if (end - start < 200L) return toast("截取时长至少需要 0.2 秒")
+        encoding = true
+        progress.visibility = ProgressBar.VISIBLE
+        progress.progress = 0
+        status.text = "正在制作 GIF…"
+        val settings = CustomGifStore.VideoSettings(
+            startMs = start,
+            endMs = end,
+            framesPerSecond = fpsBar.progress + 5,
+            width = widthBar.progress + 160,
+            quality = qualityBar.progress + 20,
+        )
+        thread(name = "qingjian-gif-encoder") {
+            val file = CustomGifStore.createFromVideo(this, source, settings) { value ->
+                main.post { progress.progress = value }
+            }
+            main.post {
+                encoding = false
+                progress.visibility = ProgressBar.GONE
+                status.text = if (file != null) "制作完成：${file.name} · ${formatBytes(file.length())}"
+                    else "制作失败：请缩短片段或降低尺寸、帧率后重试"
+                refreshSaved()
+            }
+        }
+    }
+
+    private fun refreshSaved() {
+        root.findViewWithTag<TextView>(SAVED_LIST_TAG)?.let(root::removeView)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = SAVED_LIST_TAG
+        }
+        val items = CustomGifStore.list(this)
+        if (items.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "还没有自定义 GIF"
+                setTextColor(Color.LTGRAY)
+                setPadding(0, dp(8), 0, dp(8))
+            })
+        } else {
+            items.forEach { item ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+                val info = TextView(this).apply {
+                    text = "${item.file.name}\n${formatBytes(item.bytes)}"
+                    setTextColor(Color.WHITE)
+                    textSize = 13f
+                    setPadding(dp(4), dp(8), dp(4), dp(8))
+                }
+                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                val send = Button(this).apply {
+                    text = "发送"
+                    setOnClickListener { sendGif(item.file) }
+                }
+                row.addView(send)
+                list.addView(row)
+            }
+        }
+        root.addView(list)
+    }
+
+    private fun sendGif(file: File) {
+        val uri = ClipboardImageProvider.customGifUriOf(file.absolutePath)
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "image/gif"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(contentResolver, "青简自定义动态表情", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            targetPackage?.takeIf { it.isNotBlank() }?.let(::setPackage)
+        }
+        runCatching {
+            grantUriPermission(targetPackage ?: packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(share)
+            finish()
+        }.onFailure {
+            runCatching { startActivity(Intent.createChooser(share, "发送动态表情")) }
+                .onFailure { toast("无法打开分享界面") }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(Locale.getDefault(), "%.2f MB", bytes / 1024.0 / 1024.0)
+        bytes >= 1024L -> String.format(Locale.getDefault(), "%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        const val EXTRA_TARGET_PACKAGE = "custom_gif_target_package"
+        private const val REQUEST_GIF = 4101
+        private const val REQUEST_VIDEO = 4102
+        private const val SAVED_LIST_TAG = "custom-gif-saved-list"
+    }
+}
