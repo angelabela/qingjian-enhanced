@@ -1554,19 +1554,12 @@ class KeyboardView(
         val dy = event.getY(at) - surfaceCandidateStartY
         val slop = metrics.density * TRACK_SLOP_DP
         if (surfaceCandidateCancelled) return true
-        if (surfaceCandidateMode && abs(dy) >= slop && abs(dy) > abs(dx) * .72f) {
-            listener.onCandidateSwipeEnd(commit = false)
-            surfaceCandidateMode = false
-            surfaceCandidateCancelled = true
-            surfaceCandidateLastStep = 0
-            releasePressed(pointer)
-            if (pointer == trail.pointer) trail.clear()
-            if (pointer == flickPointer) endFlick()
-            if (pointer == editPointer) endEditShortcut()
-            clearChoiceState()
-            return true
-        }
-        if (!surfaceCandidateMode && abs(dx) >= metrics.density * CANDIDATE_SWIPE_START_DP && abs(dx) > abs(dy)) {
+        // Once horizontal candidate selection has taken ownership, diagonal drift is part of
+        // the same continuous gesture. Only ACTION_UP commits and ACTION_CANCEL cancels it.
+        if (!surfaceCandidateMode &&
+            abs(dx) >= metrics.density * CANDIDATE_SWIPE_START_DP &&
+            abs(dx) >= abs(dy) * 0.65f
+        ) {
             // 达到横滑阈值后先由候选手势接管；即使当前没有候选，也不能再把整段滑动
             // 回退成普通按键点击，否则用户会感觉手势没有生效、还会误输入一个字母。
             val started = listener.onCandidateSwipeStart()
@@ -1698,25 +1691,14 @@ class KeyboardView(
         val dx = event.getX(at) - spaceAnchorX
         val step = metrics.density * CURSOR_STEP_DP
         val dy = event.getY(at) - spaceAnchorY
-        // 候选横向预选期间一旦明显改为上下滑，立即取消预选，不提交当前候选。
-        if (candidateSwipeMode &&
-            abs(dy) >= metrics.density * TRACK_SLOP_DP
-        ) {
-            listener.onCandidateSwipeEnd(commit = false)
-            candidateSwipeMode = false
-            candidateSwipeCancelled = true
-            candidateSwipeLastStep = 0
-            timer.removeCallbacks(spaceHold)
-            cursorMode = false
-            invalidate()
-            return
-        }
+        // 空格候选横滑允许斜向轨迹；只有手指抬起才提交，系统取消才撤销。
+        // 不再因为几像素的上下漂移取消候选预选，避免手指自然弧线导致选中框丢失。
         // 无拼音且存在候选时，候选滑动必须先于光标移动判断。
         // 旧逻辑等到 24dp 才尝试候选，但光标在 14dp 就已进入 cursorMode，
         // 导致后续滑动永远无法切换候选；长按已进入光标模式时也应允许候选手势接管。
         if (!candidateSwipeMode &&
             abs(dx) >= metrics.density * CANDIDATE_SWIPE_START_DP &&
-            abs(dx) > abs(dy)
+            abs(dx) >= abs(dy) * 0.65f
         ) {
             timer.removeCallbacks(spaceHold)
             val started = listener.onCandidateSwipeStart()
