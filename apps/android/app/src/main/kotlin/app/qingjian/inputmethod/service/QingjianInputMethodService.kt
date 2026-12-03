@@ -1791,6 +1791,7 @@ class QingjianInputMethodService :
         // 空格键与键盘面板共用同一个预选会话；避免上一笔未结束的索引残留。
         if (spaceCandidateSwipeIndex >= 0) onCandidateSwipeEnd(commit = false)
         spaceCandidateSwipeIndex = 0
+        panel?.bar?.beginCandidateBrowsing()
         panel?.bar?.setGestureSelection(spaceCandidateSwipeIndex)
         return true
     }

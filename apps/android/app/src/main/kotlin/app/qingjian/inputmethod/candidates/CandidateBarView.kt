@@ -348,6 +348,8 @@ class CandidateBarView(
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleFadeStartedAt = 0L
+    /** 用户横向浏览当前这组无拼音联想后，保持候选可见；直到候选组/输入状态真正变化。 */
+    private var suppressIdleFadeForCurrentCandidates = false
     private var backspaceCandidateFadeRequested = false
     private val idleFadeDurationMs = 1_100L
     private var repaintPosted = false
@@ -538,6 +540,14 @@ class CandidateBarView(
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
             if (toolbarShown) return true // 工具栏拖动由 InertiaScroller 独立处理。
+            if (e1 != null && lastShownPreedit.isNullOrEmpty() &&
+                kotlin.math.abs(e2.x - e1.x) > 8f * density &&
+                kotlin.math.abs(e2.x - e1.x) >= kotlin.math.abs(e2.y - e1.y)
+            ) {
+                suppressIdleFadeForCurrentCandidates = true
+                idleHandler.removeCallbacks(hideIdleCandidates)
+                idleFadeStartedAt = 0L
+            }
             scrollTo((scrollX + dx).toInt().coerceIn(0, maxScroll()), 0)
             return true
         }
@@ -576,6 +586,10 @@ class CandidateBarView(
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
         val previousPreedit = lastShownPreedit.orEmpty()
         val previousCandidates = lastShownCandidates.orEmpty()
+        if (lastShownPreedit != preedit || lastShownCandidates != candidates) {
+            // 新的候选组才重新进入闲置计时；仅浏览/滚动同一组候选不会触发自动消失。
+            suppressIdleFadeForCurrentCandidates = false
+        }
         val previousSelectedText = if (candidateEntryEffect == 6) {
             strip.candidates.getOrNull(selectedCandidateIndex)?.text
         } else null
@@ -622,7 +636,7 @@ class CandidateBarView(
             postInvalidateOnAnimation()
         }
         idleHandler.removeCallbacks(hideIdleCandidates)
-        if (preedit.isEmpty() && candidates.isNotEmpty()) {
+        if (preedit.isEmpty() && candidates.isNotEmpty() && !suppressIdleFadeForCurrentCandidates) {
             idleHandler.postDelayed(hideIdleCandidates, 5_000L)
         }
         scroller.forceFinished(true)
@@ -655,6 +669,15 @@ class CandidateBarView(
         canvas.drawText(text, x, y - (commitFlyPaint.ascent() + commitFlyPaint.descent()) / 2f, commitFlyPaint)
         canvas.restore()
         if (progress >= 1f) commitFlyText = null else postInvalidateOnAnimation()
+    }
+
+    /** 空格键左右滑动也属于候选浏览；本轮候选组保持可见，不启动五秒闲置淡出。 */
+    fun beginCandidateBrowsing() {
+        if (strip.isEmpty || !lastShownPreedit.isNullOrEmpty()) return
+        suppressIdleFadeForCurrentCandidates = true
+        idleHandler.removeCallbacks(hideIdleCandidates)
+        idleFadeStartedAt = 0L
+        invalidate()
     }
 
     /** 空格横滑预选候选；不重新计算 Rust 布局，只更新独立选中层。 */
@@ -904,7 +927,7 @@ class CandidateBarView(
         ) {
             idleFadeStartedAt = 0L
             idleHandler.removeCallbacks(hideIdleCandidates)
-            if (event.actionMasked == MotionEvent.ACTION_UP) {
+            if (event.actionMasked == MotionEvent.ACTION_UP && !suppressIdleFadeForCurrentCandidates) {
                 idleHandler.postDelayed(hideIdleCandidates, 5_000L)
             }
         }
