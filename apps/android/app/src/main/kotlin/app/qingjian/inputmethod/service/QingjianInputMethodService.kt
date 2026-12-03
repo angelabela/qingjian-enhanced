@@ -168,6 +168,17 @@ class QingjianInputMethodService :
         kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES
 
     private var numberPageOwnerPackage: String? = null
+    /** 显式设置/配置变更允许重建；系统因同页字段切换再次请求 View 时复用现有数字键盘。 */
+    private var forceInputViewRebuild = false
+
+    private fun createInputViewForRebuild(): View {
+        forceInputViewRebuild = true
+        return try {
+            onCreateInputView()
+        } finally {
+            forceInputViewRebuild = false
+        }
+    }
 
     private fun shouldKeepActivePanel(info: EditorInfo): Boolean {
         // 九宫格数字页是同一宿主应用内的显式面板状态，不依赖 fieldId；
@@ -649,7 +660,7 @@ class QingjianInputMethodService :
             key == "text_effect_sync_targets"
         ) return@OnSharedPreferenceChangeListener
         contacts.sync()
-        if (!writingSettings) setInputView(onCreateInputView())
+        if (!writingSettings) setInputView(createInputViewForRebuild())
     }
 
     /** 通讯录里的名字（设置里开了才读）。 */
@@ -731,6 +742,18 @@ class QingjianInputMethodService :
     }
 
     override fun onCreateInputView(): View {
+        // 同一宿主页面的数字字段切换可能让系统再次请求输入视图。
+        // 非显式重建时直接返回现有 View，保留九宫格布局、面板滚动和动画状态。
+        val numericOwner = currentInputEditorInfo?.packageName
+        if (!forceInputViewRebuild && ::composer.isInitialized &&
+            composer.page == Composer.Page.NUMBERS &&
+            numericOwner != null && numericOwner == numberPageOwnerPackage &&
+            this.panel != null
+        ) {
+            AppLog.info("[NUMERIC_LIFECYCLE] reuse existing InputPanel editor=$numericOwner panelId=" + System.identityHashCode(this.panel!!))
+            this.panel?.retainNumericKeyboard()
+            return this.panel!!.view
+        }
         // 输入法窗口本身必须透明，否则视频 TextureView 的半透明画面会与系统主题底色混合，
         // 造成候选栏、键盘与底部操作区仍像覆盖着一层纯主题色。
         window?.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -803,7 +826,7 @@ class QingjianInputMethodService :
 
     override fun rebuild() {
         closePanel()
-        setInputView(onCreateInputView())
+        setInputView(createInputViewForRebuild())
         updateFullscreenMode()
     }
 
@@ -816,7 +839,7 @@ class QingjianInputMethodService :
     /** 深浅色跟着系统变。 */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        setInputView(onCreateInputView())
+        setInputView(createInputViewForRebuild())
     }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
@@ -930,7 +953,7 @@ class QingjianInputMethodService :
             (game.target() != game.packageName && !keepNumericKeyboardForSameEditor)
         ) {
             AppLog.info("[CLIPBOARD_LIFECYCLE] rebuildingInputView keep=$keepActivePanel stale=$inputPanelStale active=$activePanelState open=${panel?.openPanel}")
-            setInputView(onCreateInputView())
+            setInputView(createInputViewForRebuild())
             updateFullscreenMode()
         }
         // 从按键效果设置页返回时，重新读取自定义键帽颜色并同步工具栏图标对比色。
@@ -2064,7 +2087,7 @@ class QingjianInputMethodService :
     override fun refreshKeyboardSettings() {
         reopenPanel = panel?.openPanel
         // 重新读取 Settings 快照并创建绘制层；onCreateInputView 会按 reopenPanel 恢复当前设置面板。
-        setInputView(onCreateInputView())
+        setInputView(createInputViewForRebuild())
     }
 
     override fun refreshTextEffects() {
