@@ -248,7 +248,7 @@ class CustomGifManagerActivity : Activity() {
     }
 
     private fun refreshSaved() {
-        root.findViewWithTag<TextView>(SAVED_LIST_TAG)?.let(root::removeView)
+        root.findViewWithTag<android.view.View>(SAVED_LIST_TAG)?.let(root::removeView)
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             tag = SAVED_LIST_TAG
@@ -288,14 +288,20 @@ class CustomGifManagerActivity : Activity() {
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = ClipData.newUri(contentResolver, "青简自定义动态表情", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            targetPackage?.takeIf { it.isNotBlank() }?.let(::setPackage)
+            targetPackage?.takeIf { it.isNotBlank() }?.let { setPackage(it) }
         }
         runCatching {
             grantUriPermission(targetPackage ?: packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             startActivity(share)
             finish()
         }.onFailure {
-            runCatching { startActivity(Intent.createChooser(share, "发送动态表情")) }
+            val fallback = Intent(Intent.ACTION_SEND).apply {
+                type = "image/gif"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newUri(contentResolver, "青简自定义动态表情", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { startActivity(Intent.createChooser(fallback, "发送动态表情")) }
                 .onFailure { toast("无法打开分享界面") }
         }
     }
