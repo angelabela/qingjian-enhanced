@@ -2,12 +2,14 @@ package app.qingjian.inputmethod.panel
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Movie
 import android.os.Build
-import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import java.io.File
@@ -26,6 +28,7 @@ import app.qingjian.inputmethod.popup.ChoicePopup
 import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.abs
 import kotlin.math.hypot
+import java.util.concurrent.Executors
 
 /**
  * 符号与表情面板，内容是 Core 的面板目录（[Catalog]），点一格上屏。
@@ -48,15 +51,81 @@ class CatalogPanel(
     private val leftColumn = symbols && leftThumb
 
     private val emojiWorkspace = kind == PanelKind.EMOJI
-    private val customGifMovies = mutableMapOf<String, Movie>()
+    // Do not use android.graphics.Movie here: its native GIF decoder was called from onDraw
+    // and could take down the whole IME process on malformed/large user GIFs.
+    // Decode only the first frame off the UI thread; the original GIF file is still sent unchanged.
+    private val customGifPreviews = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
+    private val customGifPreviewLoading = mutableSetOf<String>()
+    private val customGifPreviewFailed = mutableSetOf<String>()
+    private var customGifPreviewGeneration = 0
+    private val customGifPreviewExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "qingjian-gif-preview").apply { isDaemon = true }
+    }
+    private val customGifPreviewHandler = Handler(Looper.getMainLooper())
     private var customEmojiItems: List<CustomGifStore.GifItem> = emptyList()
     private var deleteCustomEmojiMode = false
     private var pressedCustomGif: File? = null
     private val customEmojiReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: android.content.Intent?) {
-            customGifMovies.clear()
+            clearCustomGifPreviews()
             customEmojiItems = CustomGifStore.list(this@CatalogPanel.context)
             invalidate()
+        }
+    }
+
+    private fun clearCustomGifPreviews() {
+        customGifPreviewGeneration++
+        customGifPreviewLoading.clear()
+        customGifPreviewFailed.clear()
+        customGifPreviews.values.forEach { bitmap -> if (!bitmap.isRecycled) bitmap.recycle() }
+        customGifPreviews.clear()
+    }
+
+    /** Decode one bounded first-frame preview away from the IME drawing thread. */
+    private fun requestCustomGifPreview(file: File) {
+        val path = file.absolutePath
+        if (customGifPreviews.containsKey(path) || path in customGifPreviewLoading || path in customGifPreviewFailed) return
+        if (!file.isFile || file.length() !in 14L..(25L * 1024L * 1024L)) {
+            customGifPreviewFailed += path
+            return
+        }
+        customGifPreviewLoading += path
+        val generation = customGifPreviewGeneration
+        customGifPreviewExecutor.execute {
+            val bitmap = runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 8192 || bounds.outHeight > 8192) {
+                    null
+                } else {
+                    var sample = 1
+                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1024) sample *= 2
+                    BitmapFactory.decodeFile(path, BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    })
+                }
+            }.getOrNull()
+            customGifPreviewHandler.post {
+                customGifPreviewLoading.remove(path)
+                if (generation != customGifPreviewGeneration || !isAttachedToWindow) {
+                    bitmap?.takeUnless { it.isRecycled }?.recycle()
+                    return@post
+                }
+                if (bitmap == null || bitmap.isRecycled) {
+                    customGifPreviewFailed += path
+                } else {
+                    customGifPreviews[path] = bitmap
+                    while (customGifPreviews.size > 32) {
+                        val eldest = customGifPreviews.entries.iterator()
+                        if (!eldest.hasNext()) break
+                        val old = eldest.next()
+                        eldest.remove()
+                        if (!old.value.isRecycled) old.value.recycle()
+                    }
+                }
+                invalidate()
+            }
         }
     }
 
@@ -352,22 +421,16 @@ class CatalogPanel(
             ink.text(canvas, "添加", 11f, palette.text, bounds.centerX(), bounds.bottom - ink.dp(8f))
             return
         }
-        val source = file ?: return
-        val movie = customGifMovies.getOrPut(source.absolutePath) {
-            Movie.decodeFile(source.absolutePath) ?: return
-        }
         val content = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
-        val scale = minOf(content.width() / movie.width().coerceAtLeast(1), content.height() / movie.height().coerceAtLeast(1))
-        val drawWidth = movie.width() * scale
-        val drawHeight = movie.height() * scale
-        val duration = movie.duration().coerceAtLeast(1)
-        val isPreviewing = animatedHoldItem == source.absolutePath
-        movie.setTime(if (isPreviewing) (SystemClock.uptimeMillis() % duration).toInt() else 0)
-        canvas.save()
-        canvas.translate(content.centerX() - drawWidth / 2f, content.centerY() - drawHeight / 2f)
-        canvas.scale(scale, scale)
-        movie.draw(canvas, 0f, 0f)
-        canvas.restore()
+        requestCustomGifPreview(source)
+        val preview = customGifPreviews[source.absolutePath]
+        if (preview != null && !preview.isRecycled) {
+            keyPaint.isFilterBitmap = true
+            canvas.drawBitmap(preview, null, content, keyPaint)
+        } else {
+            ink.text(canvas, if (source.absolutePath in customGifPreviewFailed) "GIF" else "…", 20f,
+                palette.text, content.centerX(), content.centerY())
+        }
         if (showDelete) {
             val cx = bounds.right - ink.dp(5f)
             val cy = bounds.top + ink.dp(5f)
@@ -375,7 +438,6 @@ class CatalogPanel(
             canvas.drawCircle(cx, cy, ink.dp(10f), ink.fill)
             ink.text(canvas, "×", 17f, 0xFFFFFFFF.toInt(), cx, cy, bold = true)
         }
-        if (isPreviewing) postInvalidateOnAnimation()
     }
 
     private fun drawSide(canvas: Canvas) {
@@ -500,7 +562,8 @@ class CatalogPanel(
                 val file = customGifAt(x, y)
                 if (file != null) {
                     file.delete()
-                    customGifMovies.remove(file.absolutePath)
+                    customGifPreviews.remove(file.absolutePath)?.let { if (!it.isRecycled) it.recycle() }
+                    customGifPreviewFailed.remove(file.absolutePath)
                     customEmojiItems = CustomGifStore.list(context)
                     context.sendBroadcast(android.content.Intent(CUSTOM_EMOJI_CHANGED_ACTION).setPackage(context.packageName))
                 } else deleteCustomEmojiMode = false
@@ -705,7 +768,7 @@ class CatalogPanel(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         runCatching { context.unregisterReceiver(customEmojiReceiver) }
-        customGifMovies.clear()
+        clearCustomGifPreviews()
         customEmojiItems = emptyList()
         if (emojiAnimationsDelegate.isInitialized()) emojiAnimations.pauseAll()
         animatedHoldItem = null
@@ -728,16 +791,16 @@ class CatalogPanel(
         bubble.offset(0f, ink.density)
         if (customFile != null) {
             // 自定义 GIF 长按预览只绘制原始动画内容，不铺设气泡背景、白框或阴影。
-            val movie = customGifMovies.getOrPut(customFile.absolutePath) { Movie.decodeFile(customFile.absolutePath) ?: return }
-            val duration = movie.duration().coerceAtLeast(1)
-            movie.setTime((SystemClock.uptimeMillis() % duration).toInt())
-            val scale = minOf((bubble.width() - ink.dp(10f)) / movie.width().coerceAtLeast(1), (bubble.height() - ink.dp(10f)) / movie.height().coerceAtLeast(1))
-            canvas.save()
-            canvas.translate(bubble.centerX() - movie.width() * scale / 2f, bubble.centerY() - movie.height() * scale / 2f)
-            canvas.scale(scale, scale)
-            movie.draw(canvas, 0f, 0f)
-            canvas.restore()
-            postInvalidateOnAnimation()
+            requestCustomGifPreview(customFile)
+            val preview = customGifPreviews[customFile.absolutePath]
+            if (preview != null && !preview.isRecycled) {
+                val content = RectF(bubble.left + ink.dp(5f), bubble.top + ink.dp(5f),
+                    bubble.right - ink.dp(5f), bubble.bottom - ink.dp(5f))
+                keyPaint.isFilterBitmap = true
+                canvas.drawBitmap(preview, null, content, keyPaint)
+            } else {
+                ink.text(canvas, "GIF", 18f, palette.text, bubble.centerX(), bubble.centerY())
+            }
         } else if (item != null) {
             ink.round(canvas, bubble, 12f, palette.keyShadow)
             bubble.offset(0f, -ink.density)
