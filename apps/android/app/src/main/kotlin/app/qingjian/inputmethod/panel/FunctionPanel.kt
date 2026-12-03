@@ -262,7 +262,7 @@ class FunctionPanel(
             ink.text(canvas, "AI等待特效", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
         }
         card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
-        ink.round(canvas, card, 16f, palette.surface)
+        ink.round(canvas, card, PanelMetrics.CARD_RADIUS_DP, palette.surface)
         if (tabs.selected == 0) {
             if (voiceEffectPage) drawVoiceEffectSettings(canvas)
             else if (textEffectPage) drawTextEffectSettings(canvas)
