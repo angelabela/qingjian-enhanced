@@ -82,17 +82,26 @@ private class SlidingPill(
             invalidate()
             return
         }
-        // 即使中间经过无选中工具的状态，也从上一次的位置继续弹簧过渡。
+        // Retarget a running spring in-place so rapid panel changes preserve velocity
+        // without restarting from a stale start value (which caused pill jumps).
         inited = true
         val movingRight = targetCx > (left + right) / 2f
         leftAnim.spring.stiffness = if (movingRight) slow else fast
         rightAnim.spring.stiffness = if (movingRight) fast else slow
-        leftAnim.setStartValue(left)
-        leftAnim.spring.finalPosition = targetLeft
-        rightAnim.setStartValue(right)
-        rightAnim.spring.finalPosition = targetRight
-        leftAnim.start()
-        rightAnim.start()
+        leftAnim.spring.dampingRatio = 0.78f
+        rightAnim.spring.dampingRatio = 0.78f
+        if (leftAnim.isRunning) leftAnim.animateToFinalPosition(targetLeft)
+        else {
+            leftAnim.setStartValue(left)
+            leftAnim.spring.finalPosition = targetLeft
+            leftAnim.start()
+        }
+        if (rightAnim.isRunning) rightAnim.animateToFinalPosition(targetRight)
+        else {
+            rightAnim.setStartValue(right)
+            rightAnim.spring.finalPosition = targetRight
+            rightAnim.start()
+        }
     }
 
     fun setTintColor(color: Int) {
