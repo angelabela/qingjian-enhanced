@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.view.MotionEvent
 import app.qingjian.inputmethod.background.DynamicBackgroundActivity
 import app.qingjian.inputmethod.panel.base.PanelView
+import app.qingjian.inputmethod.panel.base.PanelMetrics
 import app.qingjian.inputmethod.settings.Settings
 
 /** 面板背景特效统一设置页：整合视频背景、动态光效与画面调节。 */
