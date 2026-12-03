@@ -10,7 +10,6 @@ import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
@@ -27,7 +26,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -57,7 +55,6 @@ class CustomGifManagerService : Service() {
     private var overlayParams: WindowManager.LayoutParams? = null
     private var overlayView: View? = null
     private var overlayAttached = false
-    private var permissionSettingsOpened = false
     private var videoPlayer: MediaPlayer? = null
     private var videoMuted = true
     private var rotationDegrees = 0
@@ -278,18 +275,19 @@ class CustomGifManagerService : Service() {
             cropOverlay.invalidate()
         }
         playButton = control("▶") { button ->
-            if (videoUri == null) return@control
-            if (videoEnded || (durationMs > 0 && videoPreview.currentPosition >= durationMs - 120L)) {
-                videoPreview.seekTo(0)
-                videoEnded = false
-                videoPreview.start()
-                button.text = "Ⅱ"
-            } else if (runCatching { videoPreview.isPlaying }.getOrDefault(false)) {
-                videoPreview.pause()
-                button.text = "▶"
-            } else {
-                videoPreview.start()
-                button.text = "Ⅱ"
+            if (videoUri != null) {
+                if (videoEnded || (durationMs > 0 && videoPreview.currentPosition >= durationMs - 120L)) {
+                    videoPreview.seekTo(0)
+                    videoEnded = false
+                    videoPreview.start()
+                    button.text = "Ⅱ"
+                } else if (runCatching { videoPreview.isPlaying }.getOrDefault(false)) {
+                    videoPreview.pause()
+                    button.text = "▶"
+                } else {
+                    videoPreview.start()
+                    button.text = "Ⅱ"
+                }
             }
         }
         controlRow.addView(muteButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
@@ -363,32 +361,6 @@ class CustomGifManagerService : Service() {
         attachOverlay()
     }
 
-    private fun addFloatingHeader() {
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(8)) }
-        val title = TextView(this).apply {
-            text = "自定义表情"
-            textSize = 21f
-            setTextColor(Color.WHITE)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(4), dp(8), dp(8), dp(8))
-        }
-        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(Button(this).apply { text = "完成"; setOnClickListener { closeFloatingWindow() } })
-        root.addView(header, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
-        title.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { dragDownX = event.rawX; dragDownY = event.rawY; dragOriginX = overlayParams?.x ?: 0; dragOriginY = overlayParams?.y ?: 0; true }
-                MotionEvent.ACTION_MOVE -> { updateOverlayPosition(dragOriginX + (event.rawX-dragDownX).toInt(), dragOriginY + (event.rawY-dragDownY).toInt()); true }
-                else -> true
-            }
-        }
-    }
-
-    private var dragDownX = 0f
-    private var dragDownY = 0f
-    private var dragOriginX = 0
-    private var dragOriginY = 0
-
     private fun attachOverlay() {
         val view = overlayView ?: return
         if (overlayAttached) return
@@ -396,12 +368,6 @@ class CustomGifManagerService : Service() {
         runCatching { windowManager.addView(view, params) }
             .onSuccess { overlayAttached = true }
             .onFailure { toast("无法显示自定义表情浮窗：请检查悬浮窗权限") }
-    }
-
-    private fun hideOverlayForPicker() {
-        val view = overlayView ?: return
-        if (overlayAttached) runCatching { windowManager.removeView(view) }
-        overlayAttached = false
     }
 
     private fun updateOverlayPosition(x: Int, y: Int) {
