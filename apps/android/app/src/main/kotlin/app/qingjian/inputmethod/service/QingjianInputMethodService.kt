@@ -1891,29 +1891,20 @@ class QingjianInputMethodService :
                     return@post
                 }
                 if (!exported) {
+                    AppLog.info("[EMOJI_SEND] export_failed editor=$editorPackageAtStart candidate=$candidate")
                     output.delete()
+                    toast("这个 Emoji 暂无动画素材，已按普通表情发送")
                     composer.select(originalCandidateIndex(index))
                     return@post
                 }
+                AppLog.info("[EMOJI_SEND] export_ok editor=$editorPackageAtStart bytes=${output.length()} mime=image/gif")
                 val uri = ClipboardImageProvider.uriOf(output.absolutePath)
                 val connection = currentInputConnection
-                val committed = if (acceptsGifContent && connection != null) {
-                    runCatching {
-                        val description = ClipDescription("青简动画表情", arrayOf("image/gif"))
-                        val content = InputContentInfo(uri, description)
-                        connection.commitContent(
-                            content,
-                            InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
-                            null,
-                        )
-                    }.getOrDefault(false)
-                } else false
-                if (committed) {
-                    AppLog.info("[EMOJI_SEND] mode=commitContent editor=$editorPackageAtStart mime=image/gif")
-                    return@post
-                }
 
-                val shared = if (canReceiveGifShare) runCatching {
+                // 微信聊天编辑器即使接受 commitContent，也可能把 GIF 当作静态图片插入。
+                // 对微信优先走应用分享入口，让微信按 GIF 文件导入并由用户选择聊天对象确认发送。
+                val shouldTryAppShare = canReceiveGifShare || editorPackageAtStart == "com.tencent.mm"
+                val shared = if (shouldTryAppShare) runCatching {
                     grantUriPermission(
                         editorPackageAtStart, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION,
                     )
@@ -1928,12 +1919,30 @@ class QingjianInputMethodService :
                     true
                 }.getOrDefault(false) else false
                 if (shared) {
-                    AppLog.info("[EMOJI_SEND] mode=app_share editor=$editorPackageAtStart mime=image/gif")
+                    AppLog.info("[EMOJI_SEND] mode=app_share editor=$editorPackageAtStart mime=image/gif bytes=${output.length()}")
                     return@post
                 }
 
-                // 宿主拒绝富媒体且没有 GIF 分享接收器，保持原来的 Emoji Unicode 上屏行为。
+                // 其他明确支持富媒体的编辑器，才尝试直接 commitContent。
+                val committed = if (acceptsGifContent && connection != null) {
+                    runCatching {
+                        val description = ClipDescription("青简动画表情", arrayOf("image/gif"))
+                        val content = InputContentInfo(uri, description)
+                        connection.commitContent(
+                            content,
+                            InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                            null,
+                        )
+                    }.getOrDefault(false)
+                } else false
+                if (committed) {
+                    AppLog.info("[EMOJI_SEND] mode=commitContent editor=$editorPackageAtStart mime=image/gif bytes=${output.length()}")
+                    return@post
+                }
+
+                AppLog.info("[EMOJI_SEND] no_gif_transport editor=$editorPackageAtStart shareReceiver=$canReceiveGifShare acceptsContent=$acceptsGifContent")
                 output.delete()
+                toast("当前应用不支持发送 GIF，已按普通表情发送")
                 composer.select(originalCandidateIndex(index))
             }
         }
