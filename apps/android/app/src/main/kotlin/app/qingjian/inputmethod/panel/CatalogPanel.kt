@@ -347,7 +347,6 @@ class CatalogPanel(
     private fun drawEmojiDeleteKey(canvas: Canvas) {
         if (emojiDeleteKey.isEmpty) return
         ink.round(canvas, emojiDeleteKey, 12f, palette.surface)
-        ink.line(canvas, emojiDeleteKey.left + ink.dp(5f), emojiDeleteKey.top + ink.dp(5f), emojiDeleteKey.left + ink.dp(5f), emojiDeleteKey.bottom - ink.dp(5f), palette.faint)
         keyPaint.color = palette.text
         KeyIcons.draw(canvas, Key.Backspace, emojiDeleteKey.centerX(), emojiDeleteKey.centerY(), ink.dp(21f), keyPaint)
     }
