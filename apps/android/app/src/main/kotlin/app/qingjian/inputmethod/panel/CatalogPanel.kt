@@ -50,6 +50,8 @@ class CatalogPanel(
     private val emojiWorkspace = kind == PanelKind.EMOJI
     private val customGifMovies = mutableMapOf<String, Movie>()
     private var customEmojiItems: List<CustomGifStore.GifItem> = emptyList()
+    private var deleteCustomEmojiMode = false
+    private var pressedCustomGif: File? = null
     private val customEmojiReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: android.content.Intent?) {
             customGifMovies.clear()
@@ -234,8 +236,9 @@ class CatalogPanel(
                 virtualId = 2001,
             )
             if (emojiWorkspace) elements += AccessibilityElement(
-                "删除上一个字符",
+                if (section?.name == CUSTOM_EMOJI_CATEGORY && deleteCustomEmojiMode) "退出自定义表情删除模式" else if (section?.name == CUSTOM_EMOJI_CATEGORY) "删除自定义表情" else "删除上一个字符",
                 RectF(emojiDeleteKey),
+                selected = deleteCustomEmojiMode && section?.name == CUSTOM_EMOJI_CATEGORY,
                 virtualId = 2003,
             )
         }
@@ -256,7 +259,7 @@ class CatalogPanel(
                     val index = row * columnCount + column
                     if (index >= itemCount) break
                     val item = if (section?.name == CUSTOM_EMOJI_CATEGORY) {
-                        if (index == 0) "添加自定义表情" else customItems[index - 1].file.name
+                        if (index == 0) "添加自定义表情" else (if (deleteCustomEmojiMode) "删除自定义表情：" else "自定义表情：") + customItems[index - 1].file.name
                     } else items.getOrNull(index) ?: break
                     val left = grid.left + column * cellWidth
                     elements += AccessibilityElement(
@@ -321,7 +324,7 @@ class CatalogPanel(
                 if (index >= itemCount) break
                 if (customGrid) {
                     drawCustomEmojiCell(canvas, customItems.getOrNull(index - 1)?.file, index == 0,
-                        grid.left + cellWidth * column, y, cellWidth, rowHeight)
+                        grid.left + cellWidth * column, y, cellWidth, rowHeight, deleteCustomEmojiMode)
                     continue
                 }
                 val item = items.getOrNull(index) ?: break
@@ -340,11 +343,11 @@ class CatalogPanel(
         canvas.restore()
     }
 
-    private fun drawCustomEmojiCell(canvas: Canvas, file: File?, add: Boolean, left: Float, top: Float, cellWidth: Float, cellHeight: Float) {
+    private fun drawCustomEmojiCell(canvas: Canvas, file: File?, add: Boolean, left: Float, top: Float, cellWidth: Float, cellHeight: Float, showDelete: Boolean) {
         val inset = ink.dp(6f)
         val bounds = RectF(left + inset, top + inset, left + cellWidth - inset, top + cellHeight - inset)
-        ink.round(canvas, bounds, 12f, palette.surface)
         if (add) {
+            ink.round(canvas, bounds, 12f, palette.surface)
             ink.fill.color = palette.faint
             ink.fill.style = Paint.Style.STROKE
             ink.fill.strokeWidth = ink.dp(1.5f)
@@ -363,13 +366,21 @@ class CatalogPanel(
         val drawWidth = movie.width() * scale
         val drawHeight = movie.height() * scale
         val duration = movie.duration().coerceAtLeast(1)
-        movie.setTime((SystemClock.uptimeMillis() % duration).toInt())
+        val isPreviewing = animatedHoldItem == source.absolutePath
+        movie.setTime(if (isPreviewing) (SystemClock.uptimeMillis() % duration).toInt() else 0)
         canvas.save()
         canvas.translate(content.centerX() - drawWidth / 2f, content.centerY() - drawHeight / 2f)
         canvas.scale(scale, scale)
         movie.draw(canvas, 0f, 0f)
         canvas.restore()
-        postInvalidateOnAnimation()
+        if (showDelete) {
+            val cx = bounds.right - ink.dp(5f)
+            val cy = bounds.top + ink.dp(5f)
+            ink.fill.color = 0xFFE34B55.toInt()
+            canvas.drawCircle(cx, cy, ink.dp(10f), ink.fill)
+            ink.text(canvas, "×", 17f, 0xFFFFFFFF.toInt(), cx, cy, bold = true)
+        }
+        if (isPreviewing) postInvalidateOnAnimation()
     }
 
     private fun drawSide(canvas: Canvas) {
@@ -410,9 +421,14 @@ class CatalogPanel(
      */
     private fun drawEmojiDeleteKey(canvas: Canvas) {
         if (emojiDeleteKey.isEmpty) return
-        ink.round(canvas, emojiDeleteKey, 12f, palette.surface)
-        keyPaint.color = palette.text
-        KeyIcons.draw(canvas, Key.Backspace, emojiDeleteKey.centerX(), emojiDeleteKey.centerY(), ink.dp(21f), keyPaint)
+        ink.round(canvas, emojiDeleteKey, 12f, if (deleteCustomEmojiMode && section?.name == CUSTOM_EMOJI_CATEGORY) palette.accent else palette.surface)
+        if (section?.name == CUSTOM_EMOJI_CATEGORY) {
+            ink.text(canvas, if (deleteCustomEmojiMode) "完成" else "删除", 13f,
+                if (deleteCustomEmojiMode) palette.onBrand else palette.text, emojiDeleteKey.centerX(), emojiDeleteKey.centerY(), bold = true)
+        } else {
+            keyPaint.color = palette.text
+            KeyIcons.draw(canvas, Key.Backspace, emojiDeleteKey.centerX(), emojiDeleteKey.centerY(), ink.dp(21f), keyPaint)
+        }
     }
 
     private fun drawEmojiFloatingCategories(canvas: Canvas) {
@@ -484,8 +500,25 @@ class CatalogPanel(
     }
 
     override fun onTap(x: Float, y: Float) {
+        if (emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY && deleteCustomEmojiMode) {
+            if (grid.contains(x, y)) {
+                val file = customGifAt(x, y)
+                if (file != null) {
+                    file.delete()
+                    customGifMovies.remove(file.absolutePath)
+                    customEmojiItems = CustomGifStore.list(context)
+                } else deleteCustomEmojiMode = false
+                invalidate()
+                return
+            }
+            if (!emojiDeleteKey.contains(x, y)) { deleteCustomEmojiMode = false; invalidate(); return }
+        }
         when {
-            emojiWorkspace && emojiDeleteKey.contains(x, y) -> actions.deleteBackward()
+            emojiWorkspace && emojiDeleteKey.contains(x, y) -> {
+                if (section?.name == CUSTOM_EMOJI_CATEGORY) deleteCustomEmojiMode = !deleteCustomEmojiMode
+                else actions.deleteBackward()
+                invalidate()
+            }
             y > bottom.top && x > bottom.right - ink.dp(BOTTOM_KEY_DP) ->
                 if (symbols) actions.closePanel() else actions.deleteBackward()
 
@@ -553,15 +586,29 @@ class CatalogPanel(
 
     /** 手指落下就在格子上方放大显示这一格：手指挡住的看得见。 */
     private fun press(x: Float, y: Float) {
-        pressed = itemAt(x, y, pressedCell)
+        pressedCustomGif = if (emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY) customGifAt(x, y) else null
+        pressed = if (pressedCustomGif == null) itemAt(x, y, pressedCell) else null
         downX = x
         downY = y
         invalidate()
     }
 
+    private fun customGifAt(x: Float, y: Float): File? {
+        if (!grid.contains(x, y) || section?.name != CUSTOM_EMOJI_CATEGORY) return null
+        val columns = columns()
+        val cellWidth = grid.width() / columns
+        val cellHeight = rowHeight(columns)
+        if (cellWidth <= 0f || cellHeight <= 0f) return null
+        val row = ((y - grid.top + gridScroll.offset) / cellHeight).toInt()
+        val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, columns - 1)
+        val index = row * columns + column - 1
+        return customEmojiItems.getOrNull(index)?.file
+    }
+
     private fun release() {
-        if (pressed == null) return
+        if (pressed == null && pressedCustomGif == null) return
         pressed = null
+        pressedCustomGif = null
         if (animatedHoldItem != null) {
             animatedHoldItem = null
             if (emojiAnimationsDelegate.isInitialized()) emojiAnimations.pauseAll()
@@ -571,6 +618,14 @@ class CatalogPanel(
 
     /** 长按：弹出这一格的气泡，能接肤色的 emoji 排出五档，滑到哪个抬手上屏哪个。 */
     override fun onHold(x: Float, y: Float, rawX: Float) {
+        val customFile = pressedCustomGif
+        if (customFile != null && !deleteCustomEmojiMode) {
+            Haptics.hold(context)
+            animatedHoldItem = customFile.absolutePath
+            postInvalidateOnAnimation()
+            invalidate()
+            return
+        }
         val item = pressed ?: return
         Haptics.hold(context)
         holdRawX = rawX
@@ -652,7 +707,9 @@ class CatalogPanel(
     }
 
     private fun drawPressed(canvas: Canvas) {
-        val item = pressed ?: return
+        val item = pressed
+        val customFile = pressedCustomGif
+        if (item == null && customFile == null) return
         val bubbleWidth = maxOf(pressedCell.width() * 1.55f, ink.dp(58f)).coerceAtMost(width.toFloat())
         val bubbleHeight = maxOf(pressedCell.height() * 1.15f, ink.dp(48f))
         val gap = ink.dp(7f)
@@ -666,14 +723,22 @@ class CatalogPanel(
         ink.round(canvas, bubble, 12f, palette.keyShadow)
         bubble.offset(0f, -ink.density)
         ink.round(canvas, bubble, 12f, palette.surface)
-        val animated = animatedHoldItem == item && !symbols &&
-            emojiAnimations.draw(canvas, item, bubble)
-        // 长按期间主动请求下一帧，避免部分 ROM 对 Drawable.Callback 的调度回调丢帧后停在静态帧。
-        if (animated) postInvalidateOnAnimation()
-        if (!animated) ink.text(
-            canvas, item, if (symbols) 26f else 36f, palette.text, bubble.centerX(), bubble.centerY(),
-            maxWidth = bubble.width() - ink.dp(8f),
-        )
+        if (customFile != null) {
+            val movie = customGifMovies.getOrPut(customFile.absolutePath) { Movie.decodeFile(customFile.absolutePath) ?: return }
+            val duration = movie.duration().coerceAtLeast(1)
+            movie.setTime((SystemClock.uptimeMillis() % duration).toInt())
+            val scale = minOf((bubble.width() - ink.dp(10f)) / movie.width().coerceAtLeast(1), (bubble.height() - ink.dp(10f)) / movie.height().coerceAtLeast(1))
+            canvas.save()
+            canvas.translate(bubble.centerX() - movie.width() * scale / 2f, bubble.centerY() - movie.height() * scale / 2f)
+            canvas.scale(scale, scale)
+            movie.draw(canvas, 0f, 0f)
+            canvas.restore()
+            postInvalidateOnAnimation()
+        } else if (item != null) {
+            val animated = animatedHoldItem == item && !symbols && emojiAnimations.draw(canvas, item, bubble)
+            if (animated) postInvalidateOnAnimation()
+            if (!animated) ink.text(canvas, item, if (symbols) 26f else 36f, palette.text, bubble.centerX(), bubble.centerY(), maxWidth = bubble.width() - ink.dp(8f))
+        }
     }
 
     private companion object {
