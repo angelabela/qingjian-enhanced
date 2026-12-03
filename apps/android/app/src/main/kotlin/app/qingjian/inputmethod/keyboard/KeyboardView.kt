@@ -1554,20 +1554,8 @@ class KeyboardView(
         val dy = event.getY(at) - surfaceCandidateStartY
         val slop = metrics.density * TRACK_SLOP_DP
         if (surfaceCandidateCancelled) return true
-        if (surfaceCandidateMode && abs(dy) >= slop && abs(dy) > abs(dx) * .72f) {
-            listener.onCandidateSwipeEnd(commit = false)
-            surfaceCandidateMode = false
-            surfaceCandidateCancelled = true
-            surfaceCandidateLastStep = 0
-            releasePressed(pointer)
-            if (pointer == trail.pointer) trail.clear()
-            if (pointer == flickPointer) endFlick()
-            if (pointer == editPointer) endEditShortcut()
-            clearChoiceState()
-            return true
-        }
-        if (!surfaceCandidateMode && abs(dx) >= metrics.density * CANDIDATE_SWIPE_START_DP && abs(dx) > abs(dy)) {
-            // 达到横滑阈值后先由候选手势接管；即使当前没有候选，也不能再把整段滑动
+        if (!surfaceCandidateMode && abs(dx) >= metrics.density * CANDIDATE_SWIPE_START_DP && abs(dx) >= abs(dy) * .65f) {
+            // 达到横滑阈值后先由候选手势接管；轻微上下漂移不取消本次横滑；即使当前没有候选，也不能再把整段滑动
             // 回退成普通按键点击，否则用户会感觉手势没有生效、还会误输入一个字母。
             val started = listener.onCandidateSwipeStart()
             surfaceCandidateMode = started
@@ -1698,25 +1686,13 @@ class KeyboardView(
         val dx = event.getX(at) - spaceAnchorX
         val step = metrics.density * CURSOR_STEP_DP
         val dy = event.getY(at) - spaceAnchorY
-        // 候选横向预选期间一旦明显改为上下滑，立即取消预选，不提交当前候选。
-        if (candidateSwipeMode &&
-            abs(dy) >= metrics.density * TRACK_SLOP_DP
-        ) {
-            listener.onCandidateSwipeEnd(commit = false)
-            candidateSwipeMode = false
-            candidateSwipeCancelled = true
-            candidateSwipeLastStep = 0
-            timer.removeCallbacks(spaceHold)
-            cursorMode = false
-            invalidate()
-            return
-        }
+        // 候选横滑一旦接管，允许手指在未抬起前伴随上下漂移；抬手提交，系统取消才撤销。
         // 无拼音且存在候选时，候选滑动必须先于光标移动判断。
         // 旧逻辑等到 24dp 才尝试候选，但光标在 14dp 就已进入 cursorMode，
         // 导致后续滑动永远无法切换候选；长按已进入光标模式时也应允许候选手势接管。
         if (!candidateSwipeMode &&
             abs(dx) >= metrics.density * CANDIDATE_SWIPE_START_DP &&
-            abs(dx) > abs(dy)
+            abs(dx) >= abs(dy) * .65f
         ) {
             timer.removeCallbacks(spaceHold)
             val started = listener.onCandidateSwipeStart()
