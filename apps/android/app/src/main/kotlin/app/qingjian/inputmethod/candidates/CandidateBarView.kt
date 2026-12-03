@@ -613,6 +613,7 @@ class CandidateBarView(
             selectionFrameMotion.reset()
             retainedSelectionText = null
         }
+        val previousGestureText = strip.candidates.getOrNull(gestureSelectionIndex)?.text
         lastShownPreedit = preedit
         lastShownCandidates = candidates.toList()
         gestureSelectionIndex = -1
@@ -630,6 +631,12 @@ class CandidateBarView(
             candidateEntryEffect == 6 && candidates.any { it.text == oldText }
         }
         strip.onCandidatesChanged()
+        // Keep an in-progress horizontal selection attached to the same word across refreshed
+        // candidate frames; otherwise every async frame briefly resets the highlight to candidate 0.
+        if (previousGestureText != null) {
+            gestureSelectionIndex = strip.candidates.indexOfFirst { it.text == previousGestureText }
+                .takeIf { it >= 0 && strip.isCandidateDisplayable(it) } ?: -1
+        }
         idleFadeStartedAt = if (fadeOutToToolbar) android.os.SystemClock.uptimeMillis() else 0L
         if (fadeOutToToolbar) {
             Log.i("QJ_BAR_FADE", "reason=candidate_frame_empty durationMs=$idleFadeDurationMs toolbarReveal=true")
@@ -1029,7 +1036,8 @@ class CandidateBarView(
             return
         }
         // 弹簧波浪期间，高亮框同步跟随当前候选的平移与缩放，避免先出现固定框、文字再追上来。
-        strip.springSelectionTransform(index)?.let { transform ->
+        val springTransform = strip.springSelectionTransform(index)
+        springTransform?.let { transform ->
             val baseCenterX = rect.centerX()
             val baseCenterY = rect.centerY()
             val dy = transform.offsetY
@@ -1042,7 +1050,7 @@ class CandidateBarView(
             )
         }
         // 选中框的左右边缘采用胶囊同款不对称双弹簧；仅替换视觉矩形。
-        val movingRect = selectionFrameMotion.update(rect)
+        val movingRect = selectionFrameMotion.update(rect, followWaveTransform = springTransform != null)
         rect.set(movingRect)
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
         rect.top = rect.top.coerceAtLeast(3f * density)
