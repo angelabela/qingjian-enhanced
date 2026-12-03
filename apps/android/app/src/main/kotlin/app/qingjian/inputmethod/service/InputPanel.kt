@@ -889,6 +889,10 @@ class InputPanel(
 
 
     init {
+        // 候选栏、键盘和底部操作条共享 Stack 的连续背景层；按键仍由 KeyPainter 独立绘制。
+        bar.setTransparentBackground(true, palette.board)
+        keyboard.setTransparentBackground(true, palette.board)
+        bottomActions?.setTransparentBackground(true)
         // 每帧按工具栏当前横向滚动位置采样键帽实际底色，不再将单一颜色应用到整排图标。
         bar.setAdaptiveToolbarBackgroundSampler {
             keyboard.toolbarIconBackgroundColors(bar.adaptiveToolbarSampleXs(), bar.width)
@@ -1022,10 +1026,10 @@ class InputPanel(
                 else -> null
             },
         )
-        // 候选栏始终透明；静态主题底色由 root 绘制，开启视频时则透出同一纹理层。
+        // 三个内容区始终透出 Stack 的同一背景层；动态背景开关不再切换子 View 底色造成接缝。
         bar.setTransparentBackground(true, palette.board)
-        keyboard.setTransparentBackground(transparentBackground, palette.board)
-        bottomActions?.setTransparentBackground(transparentBackground)
+        keyboard.setTransparentBackground(true, palette.board)
+        bottomActions?.setTransparentBackground(true)
         when (val active = panelView) {
             is app.qingjian.inputmethod.panel.base.PanelView ->
                 active.useAnimatedBackground(transparentBackground || openPanel == PanelKind.KEYBOARDS)
