@@ -984,7 +984,6 @@ class CandidateBarView(
         strip.springSelectionTransform(index)?.let { transform ->
             val baseCenterX = rect.centerX()
             val baseCenterY = rect.centerY()
-            val dx = transform.centerX - baseCenterX
             val dy = transform.offsetY
             val scale = transform.scale.coerceIn(0.5f, 1.15f)
             rect.set(
