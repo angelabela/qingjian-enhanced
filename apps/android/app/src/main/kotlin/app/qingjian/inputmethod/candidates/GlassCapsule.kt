@@ -50,27 +50,27 @@ internal class GlassCapsule(private val dp: (Float) -> Float) {
         val bottom = top + height
         bodyPaint.shader = LinearGradient(
             0f, top, 0f, bottom,
-            intArrayOf(0x30FFFFFF, 0x12FFFFFF, 0x28FFFFFF),
+            intArrayOf(0x48FFFFFF, 0x20FFFFFF, 0x3AFFFFFF),
             floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
         )
         hiPaint.shader = LinearGradient(
             0f, top + dp(1f), 0f, top + height * 0.58f,
-            intArrayOf(0xA8FFFFFF.toInt(), 0x24FFFFFF, 0x00FFFFFF),
+            intArrayOf(0xD8FFFFFF.toInt(), 0x42FFFFFF, 0x00FFFFFF),
             floatArrayOf(0f, 0.28f, 1f), Shader.TileMode.CLAMP,
         )
         causticPaint.shader = LinearGradient(
             0f, bottom - dp(1f), 0f, bottom - height * 0.42f,
-            intArrayOf(0x66FFFFFF, 0x1AFFFFFF, 0x00FFFFFF),
+            intArrayOf(0x88FFFFFF.toInt(), 0x2AFFFFFF, 0x00FFFFFF),
             floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
         )
         rimPaint.shader = LinearGradient(
             0f, top, 0f, bottom,
-            intArrayOf(0xE8FFFFFF.toInt(), 0x38FFFFFF, 0x8AFFFFFF.toInt()),
+            intArrayOf(0xF0FFFFFF.toInt(), 0x58FFFFFF, 0xB0FFFFFF.toInt()),
             floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP,
         )
         dispersionPaint.shader = LinearGradient(
             0f, top, 0f, bottom,
-            intArrayOf(0x66B8E7FF, 0x00FFFFFF, 0x66FFD6EE),
+            intArrayOf(0x88B8E7FF.toInt(), 0x00FFFFFF, 0x88FFD6EE.toInt()),
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
         )
     }
