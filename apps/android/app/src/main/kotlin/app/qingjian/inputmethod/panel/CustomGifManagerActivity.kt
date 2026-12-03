@@ -141,7 +141,7 @@ class CustomGifManagerActivity : Activity() {
         var resizeX = 0f; var resizeY = 0f; var resizeW = 0; var resizeH = 0
         resize.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { resizeX=event.rawX; resizeY=event.rawY; resizeW=overlayParams?.width ?: dp(340); resizeH=overlayParams?.height ?: dp(480); true }
+                MotionEvent.ACTION_DOWN -> { resizeX=event.rawX; resizeY=event.rawY; resizeW=overlayParams?.width ?: dp(320); resizeH=overlayParams?.height ?: dp(420); true }
                 MotionEvent.ACTION_MOVE -> resizeOverlay(resizeW+(event.rawX-resizeX).toInt(), resizeH+(event.rawY-resizeY).toInt())
                 else -> true
             }
@@ -154,8 +154,8 @@ class CustomGifManagerActivity : Activity() {
         widthBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         qualityBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         val params = WindowManager.LayoutParams(
-            minOf(resources.displayMetrics.widthPixels - dp(24), dp(360)),
-            minOf(resources.displayMetrics.heightPixels - dp(80), dp(500)),
+            minOf(resources.displayMetrics.widthPixels - dp(24), dp(320)),
+            minOf(resources.displayMetrics.heightPixels - dp(80), dp(420)),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
