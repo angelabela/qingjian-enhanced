@@ -184,6 +184,9 @@ internal class NotoEmojiAnimations(
                 encoder.setSize(size, size)
                 encoder.setRepeat(0)
                 encoder.setDelay(80)
+                // GIF 只有单色透明索引；显式设置透明键，避免编码器把 alpha=0 像素量化成可见底色。
+                encoder.setTransparent(Color.TRANSPARENT)
+                encoder.setDispose(2)
                 check(encoder.start(stream)) { "GIF encoder could not start" }
                 repeat(frameCount) { frame ->
                     drawable.progress = frame.toFloat() / frameCount.toFloat()
