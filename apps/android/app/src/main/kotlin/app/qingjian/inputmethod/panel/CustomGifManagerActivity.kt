@@ -4,6 +4,10 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.MotionEvent
 import android.graphics.Canvas
 import android.graphics.Movie
 import android.net.Uri
@@ -49,7 +53,7 @@ class CustomGifManagerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "自定义GIF"
+        title = "自定义表情"
         buildUi()
         refreshSaved()
     }
@@ -63,9 +67,22 @@ class CustomGifManagerActivity : Activity() {
         }
         scroll.addView(root)
         setContentView(scroll)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        val display = resources.displayMetrics
+        val windowParams = window.attributes
+        windowParams.width = minOf(display.widthPixels - dp(24), dp(520))
+        windowParams.height = minOf(display.heightPixels - dp(72), dp(740))
+        windowParams.gravity = Gravity.CENTER
+        windowParams.dimAmount = 0.28f
+        window.attributes = windowParams
+        root.background = GradientDrawable().apply {
+            setColor(Color.rgb(24, 24, 24))
+            cornerRadius = dp(20).toFloat()
+        }
 
-        addText("自定义动态表情", 22f, true)
-        addText("导入已有 GIF，或从本地视频截取片段制作。文件保存在青简本地，不会进入剪贴板历史。", 14f)
+        addFloatingHeader()
+        addText("导入已有 GIF，或从本地视频截取片段制作。保存后会自动出现在表情面板的自定义表情分类中。", 14f)
         addButton("导入本地 GIF") { chooseGif() }
         addButton("选择本地视频") { chooseVideo() }
 
@@ -84,9 +101,9 @@ class CustomGifManagerActivity : Activity() {
             visibility = ProgressBar.GONE
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(8) })
-        addButton("制作并保存 GIF") { createGif() }
-        addText("已保存的自定义 GIF", 18f, true)
-        addText("点选 GIF 即发送到当前聊天应用；如果当前应用不接收 GIF，可通过系统分享选择其他应用。", 13f)
+        addButton("制作并保存表情") { createGif() }
+        addText("已保存的自定义表情", 18f, true)
+        addText("点选已保存的表情即可尝试插入当前聊天；不支持动态图片的输入框会提供剪贴板回退。", 13f)
         updateEstimate()
 
         startBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
@@ -96,6 +113,45 @@ class CustomGifManagerActivity : Activity() {
         qualityBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
     }
 
+    private fun addFloatingHeader() {
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(8)) }
+        val title = TextView(this).apply {
+            text = "自定义表情"
+            textSize = 21f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), dp(8), dp(8), dp(8))
+        }
+        var downX = 0f
+        var downY = 0f
+        var originX = 0
+        var originY = 0
+        title.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX; downY = event.rawY
+                    originX = window.attributes.x; originY = window.attributes.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val params = window.attributes
+                    params.x = originX + (event.rawX - downX).toInt()
+                    params.y = originY + (event.rawY - downY).toInt()
+                    window.attributes = params
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(Button(this).apply { text = "完成"; setOnClickListener { finish() } })
+        root.addView(header, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun notifyCustomEmojiChanged() {
+        sendBroadcast(Intent(ACTION_CUSTOM_EMOJI_CHANGED).setPackage(packageName))
+    }
     private fun twenty() = 24
 
     private fun addText(value: String, size: Float, bold: Boolean = false): TextView {
@@ -185,7 +241,8 @@ class CustomGifManagerActivity : Activity() {
                 thread(name = "qingjian-gif-import") {
                     val file = CustomGifStore.importGif(this, uri)
                     main.post {
-                        status.text = if (file != null) "已导入：${file.name}" else "导入失败：文件不是有效 GIF 或无法读取"
+                        status.text = if (file != null) "已导入自定义表情：${file.name}" else "导入失败：文件不是有效 GIF 或无法读取"
+                        if (file != null) notifyCustomEmojiChanged()
                         refreshSaved()
                     }
                 }
@@ -244,8 +301,9 @@ class CustomGifManagerActivity : Activity() {
             main.post {
                 encoding = false
                 progress.visibility = ProgressBar.GONE
-                status.text = if (file != null) "制作完成：${file.name} · ${formatBytes(file.length())}"
+                status.text = if (file != null) "制作完成并已加入自定义表情：${file.name} · ${formatBytes(file.length())}"
                     else "制作失败：请缩短片段或降低尺寸、帧率后重试"
+                if (file != null) notifyCustomEmojiChanged()
                 refreshSaved()
             }
         }
@@ -260,7 +318,7 @@ class CustomGifManagerActivity : Activity() {
         val items = CustomGifStore.list(this)
         if (items.isEmpty()) {
             list.addView(TextView(this).apply {
-                text = "还没有自定义 GIF"
+                text = "还没有自定义表情"
                 setTextColor(Color.LTGRAY)
                 setPadding(0, dp(8), 0, dp(8))
             })
@@ -291,7 +349,7 @@ class CustomGifManagerActivity : Activity() {
         val share = Intent(Intent.ACTION_SEND).apply {
             type = "image/gif"
             putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newUri(contentResolver, "青简自定义动态表情", uri)
+            clipData = ClipData.newUri(contentResolver, "青简自定义表情", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             targetPackage?.takeIf { it.isNotBlank() }?.let { setPackage(it) }
         }
@@ -306,7 +364,7 @@ class CustomGifManagerActivity : Activity() {
                 clipData = ClipData.newUri(contentResolver, "青简自定义动态表情", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            runCatching { startActivity(Intent.createChooser(fallback, "发送动态表情")) }
+            runCatching { startActivity(Intent.createChooser(fallback, "发送自定义表情")) }
                 .onFailure { toast("无法打开分享界面") }
         }
     }
@@ -344,6 +402,7 @@ class CustomGifManagerActivity : Activity() {
 
     companion object {
         const val EXTRA_TARGET_PACKAGE = "custom_gif_target_package"
+        const val ACTION_CUSTOM_EMOJI_CHANGED = "app.qingjian.inputmethod.action.CUSTOM_EMOJI_CHANGED"
         private const val REQUEST_GIF = 4101
         private const val REQUEST_VIDEO = 4102
         private const val SAVED_LIST_TAG = "custom-gif-saved-list"
