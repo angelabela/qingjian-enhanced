@@ -634,7 +634,7 @@ class CatalogPanel(
         super.onAttachedToWindow()
         val filter = IntentFilter(CUSTOM_EMOJI_CHANGED_ACTION)
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(customEmojiReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") context.registerReceiver(customEmojiReceiver, filter)
+        else context.registerReceiver(customEmojiReceiver, filter)
         if (animatedHoldItem != null && emojiAnimationsDelegate.isInitialized()) emojiAnimations.resumeAll()
     }
 
