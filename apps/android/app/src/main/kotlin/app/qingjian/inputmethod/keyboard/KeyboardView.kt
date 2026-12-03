@@ -1552,7 +1552,6 @@ class KeyboardView(
         if (at < 0) return false
         val dx = event.getX(at) - surfaceCandidateStartX
         val dy = event.getY(at) - surfaceCandidateStartY
-        val slop = metrics.density * TRACK_SLOP_DP
         if (surfaceCandidateCancelled) return true
         // 一旦横向候选手势接管，后续允许任意幅度的上/下斜向漂移；
         // 只在 ACTION_UP 提交，ACTION_CANCEL 仍由统一 release 路径撤销。
