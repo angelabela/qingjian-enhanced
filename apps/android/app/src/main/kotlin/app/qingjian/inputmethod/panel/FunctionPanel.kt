@@ -1178,6 +1178,7 @@ class FunctionPanel(
         val g = if (channel == 1) value else android.graphics.Color.green(old)
         val b = if (channel == 2) value else android.graphics.Color.blue(old)
         prefs.edit().putInt("toolbar_capsule_custom_color", android.graphics.Color.rgb(r, g, b)).apply()
+        context.sendBroadcast(Intent(DynamicBackgroundActivity.ACTION_SETTINGS_CHANGED).setPackage(context.packageName))
         invalidate()
     }
 
@@ -1365,7 +1366,7 @@ class FunctionPanel(
                 return true
             }
             val capsuleTopTouch = targetTop + ink.dp(218f) +
-                ((Settings.TextEffectPreset.entries.size + 1) / 2) * ink.dp(52f) + ink.dp(278f)
+                ((Settings.TextEffectPreset.entries.size + 1) / 2) * ink.dp(52f) + ink.dp(348f)
             val capsuleChannel = if (selectedTextTarget == 0) {
                 (0..2).firstOrNull { index ->
                     kotlin.math.abs(event.y - (capsuleTopTouch + ink.dp(index * 34f) - effectScroll.offset)) <= ink.dp(18f) &&

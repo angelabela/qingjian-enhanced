@@ -185,10 +185,15 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.round(canvas, restoreBounds, 10f, palette.functionalKey)
         ink.text(canvas, "恢复默认主题色", 12f, palette.text, restoreBounds.centerX(), restoreBounds.centerY())
         val imageBounds = RectF(card.left + ink.dp(14f), imageTop() + ink.dp(3f), card.right - ink.dp(14f), imageTop() + ink.dp(45f))
-        ink.round(canvas, imageBounds, 10f, palette.functionalKey)
         val hasImage = !prefs.getString(KEY_CUSTOM_IMAGE_URI, null).isNullOrBlank()
-        ink.text(canvas, if (hasImage) "更换按键背景图片 · 点击移除需长按" else "选择按键背景图片",
-            11f, palette.text, imageBounds.centerX(), imageBounds.centerY())
+        val imageGap = ink.dp(6f)
+        val imageHalf = (imageBounds.width() - imageGap) / 2f
+        val chooseBounds = RectF(imageBounds.left, imageBounds.top, imageBounds.left + imageHalf, imageBounds.bottom)
+        val removeBounds = RectF(chooseBounds.right + imageGap, imageBounds.top, imageBounds.right + imageGap + imageHalf, imageBounds.bottom)
+        ink.round(canvas, chooseBounds, 9f, palette.functionalKey)
+        ink.round(canvas, removeBounds, 9f, palette.functionalKey)
+        ink.text(canvas, if (hasImage) "更换图片" else "选择背景图片", 10.5f, palette.text, chooseBounds.centerX(), chooseBounds.centerY())
+        ink.text(canvas, if (hasImage) "移除图片" else "暂不设置", 10.5f, palette.gloss, removeBounds.centerX(), removeBounds.centerY())
         canvas.restore()
         if (marquee && isShown) postInvalidateDelayed(32L)
     }
@@ -283,8 +288,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= restoreTop() && contentY < imageTop()) {
             restoreThemeColors()
         } else if (contentY >= imageTop() && contentY < contentBottom()) {
-            val uri = prefs.getString(KEY_CUSTOM_IMAGE_URI, null)
-            if (uri.isNullOrBlank()) {
+            if (x < card.centerX() || prefs.getString(KEY_CUSTOM_IMAGE_URI, null).isNullOrBlank()) {
                 context.startActivity(Intent(context, app.qingjian.inputmethod.background.KeyBackgroundImageActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } else {
