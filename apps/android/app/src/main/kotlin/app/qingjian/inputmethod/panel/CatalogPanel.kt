@@ -632,11 +632,16 @@ class CatalogPanel(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        val filter = IntentFilter(CUSTOM_EMOJI_CHANGED_ACTION)
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(customEmojiReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") context.registerReceiver(customEmojiReceiver, filter)
         if (animatedHoldItem != null && emojiAnimationsDelegate.isInitialized()) emojiAnimations.resumeAll()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        runCatching { context.unregisterReceiver(customEmojiReceiver) }
+        customGifMovies.clear()
         if (emojiAnimationsDelegate.isInitialized()) emojiAnimations.pauseAll()
         animatedHoldItem = null
         if (popup.showing) popup.finish()
