@@ -146,6 +146,17 @@ class CandidateStrip(
     private var pinyinLastX = 0f
     private var pinyinLastBaseline = 0f
     private var pinyinLastPositionValid = false
+    data class SelectionVisualTransform(val centerX: Float, val offsetY: Float, val scale: Float)
+
+    /** 当前候选的选中框同步使用弹簧位移/缩放；仅供绘制，不参与命中区域。 */
+    fun springSelectionTransform(index: Int): SelectionVisualTransform? {
+        if (entryEffect != 6) return null
+        val candidate = candidates.getOrNull(index) ?: return null
+        val occurrence = candidates.take(index).count { it.text == candidate.text }
+        val transform = candidateAnimator.transform(candidate.text, occurrence) ?: return null
+        return SelectionVisualTransform(transform.centerX, transform.offsetY, transform.scale)
+    }
+
     private val candidateAnimator = CandidateAnimator(density)
 
     /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
