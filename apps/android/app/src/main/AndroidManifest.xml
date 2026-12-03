@@ -61,7 +61,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Qingjian">
 
-        <activity android:name=".panel.CustomGifManagerActivity" android:exported="false" android:label="自定义GIF" />
+        <activity android:name=".panel.CustomGifManagerActivity" android:exported="false" android:label="自定义表情" />
 
         <activity
             android:name=".settings.home.MainActivity"
