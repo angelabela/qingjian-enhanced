@@ -57,6 +57,8 @@ class CatalogPanel(
     private val bottom = RectF()
     /** Emoji 分类悬浮条独立于底部操作键区，避开宿主面板的底边裁剪。 */
     private val emojiFloatingTabs = RectF()
+    /** 分类条右侧独立删除键；缩短标签视口，避免与分类文字争抢空间。 */
+    private val emojiDeleteKey = RectF()
     private val side = RectF()
 
     /** 左手布局：左边一列的分类与左下角的返回。 */
@@ -128,6 +130,12 @@ class CatalogPanel(
             val tabGap = ink.dp(18f)
             emojiFloatingTabs.set(
                 ink.dp(6f),
+                bottom.top - tabHeight - tabGap,
+                w - ink.dp(56f),
+                bottom.top - tabGap,
+            )
+            emojiDeleteKey.set(
+                w - ink.dp(50f),
                 bottom.top - tabHeight - tabGap,
                 w - ink.dp(6f),
                 bottom.top - tabGap,
@@ -208,6 +216,11 @@ class CatalogPanel(
                 RectF(keyLeft, bottom.top, bottom.right, bottom.bottom),
                 virtualId = 2001,
             )
+            if (emojiWorkspace) elements += AccessibilityElement(
+                "删除上一个字符",
+                RectF(emojiDeleteKey),
+                virtualId = 2003,
+            )
         }
         val items = section?.items.orEmpty()
         val columnCount = columns()
@@ -253,7 +266,10 @@ class CatalogPanel(
         drawGrid(canvas)
         if (symbols) drawSide(canvas)
         drawBottom(canvas)
-        if (emojiWorkspace) drawEmojiFloatingCategories(canvas)
+        if (emojiWorkspace) {
+            drawEmojiFloatingCategories(canvas)
+            drawEmojiDeleteKey(canvas)
+        }
         drawPressed(canvas)
     }
 
@@ -328,6 +344,14 @@ class CatalogPanel(
      * 分类标签作为独立悬浮卡片绘制在表情网格下沿，和底部删除键区分层。
      * 视口、滚动偏移和 Tabs 命中区域共用 emojiFloatingTabs。
      */
+    private fun drawEmojiDeleteKey(canvas: Canvas) {
+        if (emojiDeleteKey.isEmpty) return
+        ink.round(canvas, emojiDeleteKey, 12f, palette.surface)
+        ink.line(canvas, emojiDeleteKey.left + ink.dp(5f), emojiDeleteKey.top + ink.dp(5f), emojiDeleteKey.left + ink.dp(5f), emojiDeleteKey.bottom - ink.dp(5f), palette.faint)
+        keyPaint.color = palette.text
+        KeyIcons.draw(canvas, Key.Backspace, emojiDeleteKey.centerX(), emojiDeleteKey.centerY(), ink.dp(21f), keyPaint)
+    }
+
     private fun drawEmojiFloatingCategories(canvas: Canvas) {
         val labels = categories.labels
         if (labels.isEmpty() || emojiFloatingTabs.isEmpty) return
@@ -398,6 +422,7 @@ class CatalogPanel(
 
     override fun onTap(x: Float, y: Float) {
         when {
+            emojiWorkspace && emojiDeleteKey.contains(x, y) -> actions.deleteBackward()
             y > bottom.top && x > bottom.right - ink.dp(BOTTOM_KEY_DP) ->
                 if (symbols) actions.closePanel() else actions.deleteBackward()
 
@@ -542,13 +567,15 @@ class CatalogPanel(
 
     private fun drawPressed(canvas: Canvas) {
         val item = pressed ?: return
-        val grow = pressedCell.width() * 0.15f
-        val height = pressedCell.height() * 1.15f
-        val bottom = pressedCell.top - ink.dp(2f)
-        bubble.set(
-            (pressedCell.left - grow).coerceAtLeast(0f), (bottom - height).coerceAtLeast(0f),
-            (pressedCell.right + grow).coerceAtMost(width.toFloat()), bottom.coerceAtLeast(height),
-        )
+        val bubbleWidth = maxOf(pressedCell.width() * 1.55f, ink.dp(58f)).coerceAtMost(width.toFloat())
+        val bubbleHeight = maxOf(pressedCell.height() * 1.15f, ink.dp(48f))
+        val gap = ink.dp(7f)
+        // 预览气泡放在手指左右侧；仅在侧边空间不足时才贴近边缘，不再压在手指正下方。
+        val preferredLeft = if (pressedCell.centerX() < width / 2f)
+            pressedCell.right + gap else pressedCell.left - bubbleWidth - gap
+        val left = preferredLeft.coerceIn(0f, (width - bubbleWidth).coerceAtLeast(0f))
+        val top = (pressedCell.centerY() - bubbleHeight / 2f).coerceIn(0f, (height - bubbleHeight).coerceAtLeast(0f))
+        bubble.set(left, top, left + bubbleWidth, top + bubbleHeight)
         bubble.offset(0f, ink.density)
         ink.round(canvas, bubble, 12f, palette.keyShadow)
         bubble.offset(0f, -ink.density)
