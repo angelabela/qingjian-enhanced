@@ -145,6 +145,7 @@ class CandidateStrip(
     )
     private var pinyinLastX = 0f
     private var pinyinLastBaseline = 0f
+    private var pinyinLastPositionValid = false
     private val candidateAnimator = CandidateAnimator(density)
 
     /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
@@ -928,11 +929,12 @@ class CandidateStrip(
                 )
                 pinyinLastX = displayLeft + 4f * density
                 pinyinLastBaseline = preeditRect.centerY() - (preeditPaint.ascent() + preeditPaint.descent()) / 2f
+                pinyinLastPositionValid = true
                 pinyinHintFader.draw(canvas, pinyinLastX, pinyinLastBaseline, preeditPaint)
             }
         }
         // 拼音被完全删除时没有新的 preeditEdges，但离场字符仍需在上次位置完成上浮淡出。
-        if (codePoints.isEmpty() && pinyinHintFader.hasPending && pinyinLastX > 0f) {
+        if (codePoints.isEmpty() && pinyinHintFader.hasPending && pinyinLastPositionValid) {
             val fadingPaint = textStyles.paint(CandidateTextStyleEngine.Role.PREEDIT)
             pinyinHintFader.draw(canvas, pinyinLastX, pinyinLastBaseline, fadingPaint)
         }
