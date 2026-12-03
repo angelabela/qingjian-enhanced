@@ -25,9 +25,9 @@ class DynamicBackgroundPanel(
     private var sliderTouchIndex = -1
     private var restoreScrollPending = true
     private val scrollStateKey = "dynamic_background_panel_scroll_offset"
-    private val rowHeight get() = ink.dp(58f)
-    private val effectCellHeight get() = ink.dp(48f)
-    private val effectGridGap get() = ink.dp(6f)
+    private val rowHeight get() = ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private val effectCellHeight get() = ink.dp(PanelMetrics.GRID_CELL_HEIGHT_DP)
+    private val effectGridGap get() = ink.dp(PanelMetrics.CONTROL_GAP_DP)
     private val labels = listOf("导入或更换视频/图片", "背景显示模式", "背景磨砂效果", "背景透明度", "背景亮度", "模糊程度")
     private val effectRows get() = (effectStyles.size + 3) / 4
     private fun settingsRowsTop(top: Float) = top + ink.dp(30f)
