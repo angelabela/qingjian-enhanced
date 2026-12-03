@@ -90,7 +90,7 @@ internal class NotoEmojiAnimations(
         if (!paused && !typing) {
             drawables.snapshot().values.forEach {
                 it.resumeAnimation()
-                callback.invalidateDrawable(it)
+                callback?.invalidateDrawable(it)
             }
         }
     }
