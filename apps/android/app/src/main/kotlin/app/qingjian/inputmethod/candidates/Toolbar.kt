@@ -236,6 +236,8 @@ class Toolbar(
     fun setActivePanel(kind: PanelKind?) {
         if (activePanel == kind) return
         activePanel = kind
+        autoScrolledSelection = -1
+        autoScroll.cancel()
         if (kind == null) {
             lastPillIndex = -1
             pill.hide()
@@ -260,6 +262,21 @@ class Toolbar(
     var offset = 0f
         private set
 
+    // 面板切换后仅在首次选中时把目标工具带入视口；用户随后手动滚动不被每帧抢回。
+    private var autoScrolledSelection = -1
+    private var autoScrollMax = 0f
+    private val autoScrollHolder = FloatValueHolder(0f)
+    private val autoScroll = SpringAnimation(autoScrollHolder).apply {
+        spring = SpringForce().apply {
+            stiffness = 430f
+            dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
+        }
+        addUpdateListener { _, value, _ ->
+            offset = value.coerceIn(0f, autoScrollMax)
+            requestInvalidate()
+        }
+    }
+
     private fun middleWidth(viewWidth: Int) = viewWidth - logoSlot - hideSlot
 
     private fun middleSlot(viewWidth: Int) = middleWidth(viewWidth) / tools.size.coerceIn(1, VISIBLE_SLOTS)
@@ -267,13 +284,36 @@ class Toolbar(
     fun maxOffset(viewWidth: Int) = (middleSlot(viewWidth) * tools.size - middleWidth(viewWidth)).coerceAtLeast(0f)
 
     fun scrollTo(value: Float, viewWidth: Int) {
+        autoScroll.cancel()
         offset = value.coerceIn(0f, maxOffset(viewWidth))
     }
 
     /** 手指拖动/惯性阶段允许有限越界；回弹完成后仍由 scrollTo 收回正常范围。 */
     fun scrollToElastic(value: Float, viewWidth: Int, overscrollLimit: Float) {
+        autoScroll.cancel()
         val limit = overscrollLimit.coerceAtLeast(1f)
         offset = value.coerceIn(-limit, maxOffset(viewWidth) + limit)
+    }
+
+    /** 选中项切换到视口外时平滑滚入；不会在用户手动滚动期间持续抢夺滚动位置。 */
+    private fun revealSelection(index: Int, viewWidth: Int) {
+        if (index < 0 || index >= tools.size || index == autoScrolledSelection) return
+        autoScrolledSelection = index
+        val slot = middleSlot(viewWidth)
+        val left = logoSlot + slot * (index + 0.5f) - offset
+        val visibleLeft = logoSlot + slot * 0.55f
+        val visibleRight = viewWidth - hideSlot - slot * 0.55f
+        val target = when {
+            left < visibleLeft -> offset - (visibleLeft - left)
+            left > visibleRight -> offset + (left - visibleRight)
+            else -> offset
+        }.coerceIn(0f, maxOffset(viewWidth))
+        if (kotlin.math.abs(target - offset) < 1f) return
+        autoScroll.cancel()
+        autoScrollMax = maxOffset(viewWidth)
+        autoScrollHolder.value = offset
+        autoScroll.spring.finalPosition = target
+        autoScroll.start()
     }
 
     /** 为每个工具图标分别采样背景 RGB；中间图标随横向滚动更新采样位置。 */
@@ -543,6 +583,7 @@ class Toolbar(
         val slot = middleSlot(viewWidth)
         val divider = viewWidth - hideSlot
         val selectedIndex = tools.indexOfFirst(::isToolActive)
+        revealSelection(selectedIndex, viewWidth)
         if (selectedIndex >= 0) {
             val targetCx = logoSlot + slot * (selectedIndex + 0.5f)
             if (lastPillIndex < 0 && !pill.hasPreviousPosition) {
