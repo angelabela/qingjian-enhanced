@@ -134,11 +134,11 @@ class CustomGifManagerActivity : Activity() {
                 widthBar -> "画面宽度"
                 else -> "量化质量"
             }
-            val actual = when (seekBar) {
+            val actual: Long = when (seekBar) {
                 startBar, endBar -> if (durationMs > 0) durationMs * value / 1000L else 0L
-                fpsBar -> value + 5
-                widthBar -> value + 160
-                else -> value + 20
+                fpsBar -> (value + 5).toLong()
+                widthBar -> (value + 160).toLong()
+                else -> (value + 20).toLong()
             }
             // 更新对应滑块上方的说明文字，不依赖控件 ID。
             (seekBar.parent as? LinearLayout)?.let { parent ->
