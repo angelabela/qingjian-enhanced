@@ -36,7 +36,7 @@ class CandidateStrip(
     )
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
-        entryEffect = nextEntryEffect.coerceIn(0, 5)
+        entryEffect = nextEntryEffect.coerceIn(0, 6)
         textStyles.updateConfig(styleConfig, 20f * scaledDensity * textScale, fontWeight)
         candidateText.textSize = 20f * scaledDensity * textScale
         candidateText.typeface = fontWeight.typeface
@@ -126,11 +126,87 @@ class CandidateStrip(
     }
 
     private var textFadeStartedAt = 0L
+    private data class SpringGlossVisual(val text: String, val rect: RectF)
+    private data class SpringCandidateVisual(
+        val candidate: Candidate,
+        val rect: RectF,
+        val glosses: List<SpringGlossVisual>,
+        val role: CandidateTextStyleEngine.Role,
+    )
+    private val candidateAnimator = CandidateAnimator(density)
+
+    /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
+    private fun springTargets(frame: StripImage): List<CandidateAnimator.Target> {
+        val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
+        val glossByCandidate = HashMap<Int, MutableList<SpringGlossVisual>>()
+        frame.hits.filter { it.sense != null }.groupBy { it.candidate to it.sense!! }
+            .forEach { (key, hits) ->
+                val candidateIndex = key.first
+                val sense = candidates.getOrNull(candidateIndex)?.senses?.getOrNull(key.second) ?: return@forEach
+                val pos = sense.pos?.trim().orEmpty()
+                val gloss = sense.text.trim()
+                if (pos.isEmpty() && gloss.isEmpty()) return@forEach
+                val segments = if (hits.size == 1) {
+                    listOf(listOf(pos, gloss).filter { it.isNotEmpty() }.joinToString("  "))
+                } else {
+                    listOfNotNull(pos.takeIf { it.isNotEmpty() }?.plus(" "), gloss.takeIf { it.isNotEmpty() })
+                }
+                hits.forEachIndexed { segmentIndex, hit ->
+                    val segment = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
+                    val glossRect = RectF(hit.rect).apply {
+                        if (frame.candidatesTop == 0) offset(0f, shift)
+                        val wordBottom = frame.wordRect(candidateIndex)?.bottom ?: top
+                        top = maxOf(top - 2.5f * density, wordBottom + density)
+                        if (bottom <= top) {
+                            bottom = top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
+                        }
+                    }
+                    glossByCandidate.getOrPut(candidateIndex) { ArrayList() }.add(SpringGlossVisual(segment, glossRect))
+                }
+            }
+        val occurrences = HashMap<String, Int>()
+        return candidates.mapIndexedNotNull { index, candidate ->
+            val word = frame.wordRect(index) ?: return@mapIndexedNotNull null
+            val rect = RectF(word).apply { offset(0f, shift) }
+            val role = when {
+                frame.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
+                index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                else -> CandidateTextStyleEngine.Role.CANDIDATE
+            }
+            val visual = SpringCandidateVisual(candidate, rect, glossByCandidate[index].orEmpty(), role)
+            CandidateAnimator.Target(candidate.text, rect.centerX(), visual)
+        }
+    }
+
+    private fun applySpringTransform(canvas: Canvas, anchor: RectF, transform: CandidateAnimator.Transform) {
+        canvas.translate(transform.centerX - anchor.centerX(), transform.offsetY)
+        if (transform.scale != 1f) canvas.scale(transform.scale, transform.scale, anchor.centerX(), anchor.centerY())
+    }
+
+    /** 离场项使用其旧帧候选、正文矩形和释义矩形绘制，和正文共享同一弹簧变换。 */
+    private fun drawSpringExiting(canvas: Canvas, scrollX: Int, viewWidth: Int) {
+        candidateAnimator.exitingTransforms().forEach { transform ->
+            val visual = transform.payload as? SpringCandidateVisual ?: return@forEach
+            if (visual.rect.right < scrollX || visual.rect.left > scrollX + viewWidth) return@forEach
+            val save = canvas.save()
+            applySpringTransform(canvas, visual.rect, transform)
+            val alpha = (transform.alpha * 255f).roundToInt().coerceIn(0, 255)
+            textStyles.drawReplacing(canvas, visual.candidate.text, visual.rect, visual.role,
+                eraseUnderlay = false, alphaMultiplier = alpha,
+                maxTextWidth = minOf(viewWidth / 3f, 180f * density))
+            visual.glosses.forEach { gloss ->
+                textStyles.drawReplacing(canvas, gloss.text, gloss.rect, CandidateTextStyleEngine.Role.GLOSS,
+                    eraseUnderlay = false, alphaMultiplier = alpha)
+            }
+            canvas.restoreToCount(save)
+        }
+    }
+
     private var textFadeActive = false
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
-        get() = false
+        get() = entryEffect == 6 && candidateAnimator.isRunning()
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
     fun isEmojiCandidate(index: Int): Boolean {
@@ -183,7 +259,10 @@ class CandidateStrip(
         cachedExtraWidths = null
         cachedExtraLayout = null
         cachedExtraLayout = null
-        if (animateReveal && changed && entryEffect != 5 && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
+        if (entryEffect == 6) {
+            textFadeActive = false
+            textStyles.setTransitionAlpha(255)
+        } else if (animateReveal && changed && entryEffect != 5 && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
             textFadeStartedAt = android.os.SystemClock.uptimeMillis()
             textFadeActive = true
         } else if (!animateReveal || entryEffect == 5) {
@@ -204,6 +283,7 @@ class CandidateStrip(
     }
 
     private fun candidateRevealAlpha(index: Int): Int {
+        if (entryEffect == 6) return 255
         val progress = candidateRevealProgress(index)
         return (progress * 255f).roundToInt().coerceIn(0, 255)
     }
@@ -211,7 +291,7 @@ class CandidateStrip(
     /** 候选从右侧轻微位移并渐入，最终精确落回原布局位置。 */
     private fun candidateRevealOffset(index: Int): Float {
         val distance = (1f - candidateRevealProgress(index)) * CANDIDATE_REVEAL_OFFSET_DP * density
-        return when (entryEffect.coerceIn(0, 5)) {
+        return when (entryEffect.coerceIn(0, 6)) {
             0 -> distance
             3 -> -distance
             else -> 0f
@@ -243,6 +323,7 @@ class CandidateStrip(
 
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
+        if (entryEffect == 6) return candidateAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * CANDIDATE_REVEAL_STAGGER_MS
@@ -319,6 +400,8 @@ class CandidateStrip(
         // 本地候选缺少主矩形属于布局协议错误，不能降级伪装成云候选补充项。
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
+        if (entryEffect == 6) candidateAnimator.update(springTargets(image))
+        else candidateAnimator.clear()
         lastAcceptedFrameId = image.frameId
         awaitingCandidateFrame = false
         cachedExtraCandidates = null
@@ -753,6 +836,7 @@ class CandidateStrip(
         if (image == null) {
             // 新候选布局帧尚未到达时保持空白，不使用备用矩形绘制不完整候选行。
             drawFallback(canvas, scrollX, contentViewWidth)
+            if (entryEffect == 6) drawSpringExiting(canvas, scrollX, contentViewWidth)
             applyLeftFade(canvas, scrollX, contentViewWidth)
             canvas.restoreToCount(layer)
             return
@@ -763,6 +847,9 @@ class CandidateStrip(
             canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, fill)
         }
         val shift = if (top == 0) ((barHeight - image.height) / 2).coerceAtLeast(0f) else 0f
+        if (entryEffect == 6) drawSpringExiting(canvas, scrollX, contentViewWidth)
+        val springTransforms = HashMap<Int, CandidateAnimator.Transform>()
+        val springOccurrences = HashMap<String, Int>()
         // 选中/首选高亮统一由 CandidateBarView 绘制，确保同一时刻只有一个高亮层。
         // 候选文字、拼音、释义全部由独立样式引擎覆盖绘制；Rust 只提供几何与命中区域。
         var animatedEmojiCount = 0
@@ -776,7 +863,13 @@ class CandidateStrip(
             }
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
-            applyCandidateReveal(canvas, index, candidateRect)
+            val occurrence = springOccurrences.getOrDefault(candidate.text, 0)
+            springOccurrences[candidate.text] = occurrence + 1
+            val springTransform = if (entryEffect == 6) candidateAnimator.transform(candidate.text, occurrence) else null
+            if (springTransform != null) {
+                springTransforms[index] = springTransform
+                applySpringTransform(canvas, candidateRect, springTransform)
+            } else applyCandidateReveal(canvas, index, candidateRect)
             val animated =
                 image.emoji.contains(index) && animatedEmojiCount < 2 &&
                 emojiAnimations.draw(canvas, candidate.text, candidateRect)
@@ -786,7 +879,7 @@ class CandidateStrip(
                 textStyles.drawReplacing(
                     canvas, candidate.text, candidateRect, role,
                     eraseUnderlay = false,
-                    alphaMultiplier = candidateRevealAlpha(index),
+                    alphaMultiplier = if (springTransform != null) (springTransform.alpha * 255f).roundToInt() else candidateRevealAlpha(index),
                     maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
                 )
             }
@@ -850,10 +943,14 @@ class CandidateStrip(
                         }
                     }
                     val revealSave = canvas.save()
-                    applyCandidateReveal(canvas, candidateIndex, glossRect)
+                    val springTransform = springTransforms[candidateIndex]
+                    if (springTransform != null) {
+                        val anchor = image.wordRect(candidateIndex)?.let { RectF(it).apply { offset(0f, shift) } }
+                        if (anchor != null) applySpringTransform(canvas, anchor, springTransform) else applyCandidateReveal(canvas, candidateIndex, glossRect)
+                    } else applyCandidateReveal(canvas, candidateIndex, glossRect)
                     textStyles.drawReplacing(
                         canvas, segment, glossRect, CandidateTextStyleEngine.Role.GLOSS,
-                        eraseUnderlay = false, alphaMultiplier = candidateRevealAlpha(candidateIndex),
+                        eraseUnderlay = false, alphaMultiplier = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(candidateIndex),
                     )
                     canvas.restoreToCount(revealSave)
                 }
