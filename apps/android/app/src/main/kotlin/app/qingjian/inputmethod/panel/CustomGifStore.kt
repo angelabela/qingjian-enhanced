@@ -19,9 +19,9 @@ internal object CustomGifStore {
     data class VideoSettings(
         val startMs: Long,
         val endMs: Long,
-        val framesPerSecond: Int = 20,
-        val width: Int = 360,
-        val quality: Int = 80,
+        val framesPerSecond: Int = 12,
+        val width: Int = 240,
+        val quality: Int = 60,
     ) {
         fun normalized(durationMs: Long): VideoSettings {
             val start = startMs.coerceIn(0L, durationMs.coerceAtLeast(1L) - 1L)
@@ -29,9 +29,9 @@ internal object CustomGifStore {
             return copy(
                 startMs = start,
                 endMs = end,
-                framesPerSecond = framesPerSecond.coerceIn(5, 30),
-                width = width.coerceIn(160, 480),
-                quality = quality.coerceIn(20, 100),
+                framesPerSecond = framesPerSecond.coerceIn(5, 20),
+                width = width.coerceIn(160, 360),
+                quality = quality.coerceIn(20, 85),
             )
         }
     }
@@ -68,10 +68,10 @@ internal object CustomGifStore {
 
     /** 估算 GIF 文件大小：按帧数、缩放后像素量与画质给出预览值，最终大小以实际编码为准。 */
     fun estimateBytes(durationMs: Long, fps: Int, width: Int, quality: Int): Long {
-        val frames = ceil(durationMs.coerceAtLeast(0L) / 1000.0 * fps.coerceIn(5, 30)).toLong()
-        val side = width.coerceIn(160, 480).toLong()
+        val frames = ceil(durationMs.coerceAtLeast(0L) / 1000.0 * fps.coerceIn(5, 20)).toLong().coerceAtMost(180L)
+        val side = width.coerceIn(160, 360).toLong()
         val pixels = side * side
-        val compressionFactor = (0.035 + quality.coerceIn(20, 100) / 100.0 * 0.11)
+        val compressionFactor = (0.025 + quality.coerceIn(20, 85) / 100.0 * 0.075)
         return (frames * pixels * compressionFactor).toLong().coerceAtLeast(1024L)
     }
 
@@ -96,9 +96,9 @@ internal object CustomGifStore {
             val requestedIntervalUs = 1_000_000L / config.framesPerSecond
             val startUs = config.startMs * 1000L
             val endUs = config.endMs * 1000L
-            // GIF 帧数限制为 450；长片段自动降低有效帧率，但完整保留用户选定的时间范围。
+            // 限制最多 180 帧；长片段自动降低有效帧率，避免长 GIF 体积失控。
             val requestedFrames = ceil((endUs - startUs).toDouble() / requestedIntervalUs).toInt().coerceAtLeast(1)
-            val frameCount = requestedFrames.coerceAtMost(450)
+            val frameCount = requestedFrames.coerceAtMost(180)
             val sampleIntervalUs = ((endUs - startUs) / frameCount).coerceAtLeast(1L)
             val actualDelayMs = ((config.endMs - config.startMs).toDouble() / frameCount)
                 .roundToInt().coerceAtLeast(20)
@@ -106,7 +106,7 @@ internal object CustomGifStore {
                 val encoder = AnimatedGifEncoder()
                 encoder.setRepeat(0)
                 encoder.setDelay(actualDelayMs)
-                encoder.setQuality((101 - config.quality).coerceIn(1, 81))
+                encoder.setQuality((101 - config.quality).coerceIn(16, 81))
                 check(encoder.start(stream))
                 for (index in 0 until frameCount) {
                     val timeUs = (startUs + index * sampleIntervalUs).coerceAtMost(endUs - 1L)
