@@ -132,6 +132,10 @@ class CandidateStrip(
     }
 
     private var textFadeStartedAt = 0L
+    private val pinyinHintFader = PinyinHintFader(
+        dp = { value -> value * density },
+        invalidate = { (animationCallback as? android.view.View)?.postInvalidateOnAnimation() },
+    )
     private data class SpringGlossVisual(val text: String, val rect: RectF)
     private data class SpringCandidateVisual(
         val candidate: Candidate,
@@ -246,6 +250,7 @@ class CandidateStrip(
             cachedExtraLayout = null
             cachedExtraLayout = null
         }
+        if (this.preedit != preedit) pinyinHintFader.set(preedit)
         this.preedit = preedit
         this.candidates = candidates
         if (changed && entryEffect == 6 && candidates.isEmpty()) candidateAnimator.update(emptyList())
@@ -910,12 +915,20 @@ class CandidateStrip(
             val displayLeft = (left + right - displayWidth) / 2f
             val displayRight = displayLeft + displayWidth
             if (displayRight >= scrollX && displayLeft <= scrollX + contentViewWidth) {
+                val preeditRect = RectF(displayLeft, topY, displayRight, bottomY)
+                // 先擦除 Rust 上一帧的整行字形，再交给逐字符动画器绘制。
+                // 只改变 Canvas 视觉层，preeditEdges 与光标命中矩形保持原样。
                 textStyles.drawReplacing(
-                    canvas, preedit, RectF(displayLeft, topY, displayRight, bottomY),
+                    canvas, preedit, preeditRect,
                     CandidateTextStyleEngine.Role.PREEDIT,
-                    // Rust 预编辑行仍可能带有上一帧字形；先擦除旧字形，再绘制当前拼音，
-                    // 避免输入长度变化时首字符/尾字符与旧字形叠加或被残影干扰。
                     eraseUnderlay = true,
+                    alphaMultiplier = 0,
+                )
+                pinyinHintFader.draw(
+                    canvas,
+                    displayLeft + 4f * density,
+                    preeditRect.centerY() - (preeditPaint.ascent() + preeditPaint.descent()) / 2f,
+                    preeditPaint,
                 )
             }
         }
