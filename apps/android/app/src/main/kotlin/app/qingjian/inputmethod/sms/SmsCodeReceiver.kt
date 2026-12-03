@@ -12,6 +12,9 @@ import android.os.Build
 import app.qingjian.inputmethod.mascot.FloatingMascotService
 import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.scan.ScanContent
+import app.qingjian.inputmethod.core.store.ClipboardStore
+import app.qingjian.inputmethod.settings.Settings
+import app.qingjian.inputmethod.clipboard.sync.ClipboardSync
 
 /** 仅在用户开启验证码监测后处理短信；只在本机提取验证码，不上传短信正文。 */
 class SmsCodeReceiver : BroadcastReceiver() {
@@ -39,6 +42,24 @@ class SmsCodeReceiver : BroadcastReceiver() {
         if (code != null) {
             AppLog.info("[SMS_CODE_DIAG] code extracted length=${code.length} messageCount=${messages.size}")
             prefs.edit().putString(KEY_LATEST, code).putLong(KEY_LATEST_AT, System.currentTimeMillis()).apply()
+
+            // SMS_RECEIVED runs even when the IME window/service is not active. Persist the
+            // OTP directly to native clipboard history; ClipboardWatcher only observes changes
+            // while its input-method lifecycle is running.
+            val clipboardSettings = Settings.load(context)
+            if (clipboardSettings.recordClipboard) {
+                runCatching {
+                    ClipboardStore.add(context, code, clipboardSettings.clipboardLimit)
+                }.onSuccess { items ->
+                    AppLog.info("[SMS_CODE_DIAG] clipboard history stored itemCount=${items.size}")
+                    ClipboardSync.changed()
+                }.onFailure {
+                    AppLog.warn("[SMS_CODE_DIAG] clipboard history save failed: ${it.javaClass.simpleName}")
+                }
+            } else {
+                AppLog.info("[SMS_CODE_DIAG] clipboard history skipped: recording disabled in settings")
+            }
+
             runCatching {
                 context.getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("短信验证码", code))
