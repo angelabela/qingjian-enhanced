@@ -102,7 +102,7 @@ class CatalogPanel(
     }
 
     /** Emoji 与颜文字共用同一分类栏；颜文字作为独立分类并入 Emoji 面板。 */
-    private fun sections() = all
+    private fun sections() = if (emojiWorkspace) all + CatalogSection(Catalog.EMOJI, CUSTOM_GIF_CATEGORY, emptyList()) else all
 
     private val section get() = sections().getOrNull(categories.selected)
 
@@ -428,7 +428,12 @@ class CatalogPanel(
             emojiWorkspace && emojiFloatingTabs.contains(x, y) ||
                 y > bottom.top || categoryColumn.contains(x, y) -> categories.indexAt(x, y)?.let {
                 categories.selected = it
-                if (symbols) symbolSection = it else emojiSection = it
+                if (symbols) {
+                    symbolSection = it
+                } else {
+                    emojiSection = it
+                    if (sections().getOrNull(it)?.name == CUSTOM_GIF_CATEGORY) actions.openCustomGifManager()
+                }
                 gridScroll.reset()
             }
 
@@ -590,6 +595,7 @@ class CatalogPanel(
     }
 
     private companion object {
+        const val CUSTOM_GIF_CATEGORY = "自定义GIF"
         const val BOTTOM_DP = 52f
         const val EMOJI_BOTTOM_DP = 58f
         const val BOTTOM_KEY_DP = 60f
