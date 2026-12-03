@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import kotlin.math.roundToInt
 import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
 import app.qingjian.inputmethod.panel.base.PanelView
+import app.qingjian.inputmethod.panel.base.PanelMetrics
 import app.qingjian.inputmethod.panel.base.Tabs
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.settings.page.AppearanceActivity
@@ -276,9 +277,9 @@ class FunctionPanel(
             val result = mutableListOf<AccessibilityElement>()
             val labels = VoicePanel.ANIMATION_STYLE_LABELS
             val rowTop = card.top + ink.dp(42f)
-            val rowStep = ink.dp(64f)
-            val itemHeight = ink.dp(56f)
-            val gapX = ink.dp(7f)
+            val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
+            val itemHeight = ink.dp(PanelMetrics.EFFECT_CARD_HEIGHT_DP)
+            val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
             val cardWidth = (card.width() - ink.dp(20f) - gapX) / 2f
             val viewportBottom = card.bottom - ink.dp(136f)
             labels.forEachIndexed { index, label ->
@@ -335,8 +336,8 @@ class FunctionPanel(
                 "液态霓虹脉冲", "全息扫描光束", "数字矩阵闪烁", "字符跳动弹跳文字",
             )
             val rowTop = card.top + ink.dp(38f)
-            val rowStep = ink.dp(68f)
-            val gapX = ink.dp(7f)
+            val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
+            val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
             val itemWidth = (card.width() - ink.dp(20f) - gapX) / 2f
             val result = labels.mapIndexed { index, label ->
                 val col = index % 2
@@ -345,7 +346,7 @@ class FunctionPanel(
                 val top = rowTop + row * rowStep - effectScroll.offset
                 AccessibilityElement(
                     label + if (selectedAiLoadingStyle == index) "，已选中" else "",
-                    RectF(left, top, left + itemWidth, top + ink.dp(60f)),
+                    RectF(left, top, left + itemWidth, top + ink.dp(PanelMetrics.EFFECT_CARD_HEIGHT_DP)),
                     selected = selectedAiLoadingStyle == index,
                     virtualId = 40000 + index,
                 )
@@ -1163,9 +1164,9 @@ class FunctionPanel(
         ink.textStart(canvas, "仅改变 AI 一键生成时输入框内的等待提示", 11f, palette.gloss,
             card.left + ink.dp(14f), card.top + ink.dp(24f), card.right - ink.dp(12f))
         val rowTop = card.top + ink.dp(38f)
-        val rowStep = ink.dp(68f)
-        val gapX = ink.dp(7f)
-        val itemHeight = ink.dp(60f)
+        val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
+        val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
+        val itemHeight = ink.dp(PanelMetrics.EFFECT_CARD_HEIGHT_DP)
         val itemWidth = (card.width() - ink.dp(20f) - gapX) / 2f
         effectScroll.max = maxOf(((labels.size + 1) / 2) * rowStep - (card.bottom - rowTop - ink.dp(6f)), ink.dp(30f))
         canvas.save()
@@ -1178,11 +1179,11 @@ class FunctionPanel(
             val top = rowTop + row * rowStep
             val bounds = RectF(left, top, left + itemWidth, top + itemHeight)
             val selected = selectedAiLoadingStyle == index
-            ink.round(canvas, bounds, 10f, if (selected) palette.functionalKey else palette.surface)
+            ink.round(canvas, bounds, PanelMetrics.EFFECT_CARD_RADIUS_DP, if (selected) palette.functionalKey else palette.surface)
             ink.fill.style = android.graphics.Paint.Style.STROKE
             ink.fill.strokeWidth = ink.dp(if (selected) 1.3f else 0.65f)
             ink.fill.color = if (selected) palette.brand else palette.faint
-            canvas.drawRoundRect(bounds, ink.dp(10f), ink.dp(10f), ink.fill)
+            canvas.drawRoundRect(bounds, ink.dp(PanelMetrics.EFFECT_CARD_RADIUS_DP), ink.dp(PanelMetrics.EFFECT_CARD_RADIUS_DP), ink.fill)
             ink.fill.style = android.graphics.Paint.Style.FILL
             val swatch = RectF(bounds.left + ink.dp(8f), bounds.top + ink.dp(9f),
                 bounds.right - ink.dp(8f), bounds.top + ink.dp(29f))
