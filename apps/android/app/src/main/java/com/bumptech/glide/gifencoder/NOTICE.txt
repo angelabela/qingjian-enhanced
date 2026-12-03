@@ -1,0 +1,5 @@
+GIF encoder source adapted from Glide's third_party/gif_encoder implementation.
+NeuQuant.java retains its original permissive copyright and license notice.
+AnimatedGifEncoder.java attributes Kevin Weiner / FM Software and includes its reuse notice.
+Glide project license: Apache License 2.0.
+Source: https://github.com/bumptech/glide/tree/master/third_party/gif_encoder

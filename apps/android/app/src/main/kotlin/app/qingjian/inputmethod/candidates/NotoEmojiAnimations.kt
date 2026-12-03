@@ -18,8 +18,8 @@ import java.util.IdentityHashMap
 import com.airbnb.lottie.LottieComposition
 import com.airbnb.lottie.LottieCompositionFactory
 import com.airbnb.lottie.LottieDrawable
-import com.squareup.gifencoder.GifEncoder
-import com.squareup.gifencoder.ImageOptions
+import com.bumptech.glide.gifencoder.AnimatedGifEncoder
+import android.graphics.PorterDuff
 import kotlin.math.roundToInt
 
 /**
@@ -155,12 +155,13 @@ internal class NotoEmojiAnimations(
     }
 
     /**
-     * 把当前离线 Lottie 动画导出成可分享的 GIF。导出在后台线程执行；
-     * GIF 采用白色底图（GIF 编码器不支持 alpha），并限制尺寸/帧数，避免大文件拖慢输入法。
+     * Export the bundled Lottie animation as a transparent 256px GIF.
+     * GIF transparency is binary; an ordered alpha threshold matrix preserves
+     * partial edge coverage as a stable fine pattern instead of adding a white matte.
      */
     fun exportGif(text: String, output: File): Boolean {
         val composition = loadComposition(text) ?: return false
-        val size = 128
+        val size = 256
         val durationMs = composition.duration.coerceAtLeast(800L)
         val frameCount = ((durationMs + 79L) / 80L).toInt().coerceIn(12, 36)
         val drawable = LottieDrawable().apply {
@@ -170,21 +171,41 @@ internal class NotoEmojiAnimations(
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val pixels = IntArray(size * size)
-        val rgb = IntArray(size * size)
+        val bayer4 = intArrayOf(
+            0, 8, 2, 10,
+            12, 4, 14, 6,
+            3, 11, 1, 9,
+            15, 7, 13, 5,
+        )
         return try {
             output.parentFile?.mkdirs()
             FileOutputStream(output).use { stream ->
-                val encoder = GifEncoder(stream, size, size, 0)
-                val options = ImageOptions().setDelay(80L, TimeUnit.MILLISECONDS)
+                val encoder = AnimatedGifEncoder()
+                encoder.setSize(size, size)
+                encoder.setRepeat(0)
+                encoder.setDelay(80)
+                check(encoder.start(stream)) { "GIF encoder could not start" }
                 repeat(frameCount) { frame ->
                     drawable.progress = frame.toFloat() / frameCount.toFloat()
-                    canvas.drawColor(Color.WHITE)
+                    canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
                     drawable.draw(canvas)
                     bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-                    for (index in pixels.indices) rgb[index] = pixels[index] and 0x00FFFFFF
-                    encoder.addImage(rgb, size, options)
+                    for (index in pixels.indices) {
+                        val pixel = pixels[index]
+                        val alpha = pixel ushr 24
+                        val x = index % size
+                        val y = index / size
+                        val threshold = 16 + bayer4[(y and 3) * 4 + (x and 3)] * 14
+                        pixels[index] = if (alpha >= threshold) {
+                            pixel or (0xFF shl 24)
+                        } else {
+                            Color.TRANSPARENT
+                        }
+                    }
+                    bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
+                    check(encoder.addFrame(bitmap)) { "GIF frame encoding failed at $frame" }
                 }
-                encoder.finishEncoding()
+                check(encoder.finish()) { "GIF finalization failed" }
             }
             output.isFile && output.length() > 100L
         } catch (_: Exception) {

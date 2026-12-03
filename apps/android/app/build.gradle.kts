@@ -304,8 +304,7 @@ dependencies {
     implementation("com.belerweb:pinyin4j:2.5.1")
     // 剪贴板文字二维码生成（本机处理，不上传内容）。
     implementation("com.airbnb.android:lottie:6.6.7")
-    // 纯 Java GIF89a 编码器：把本地 Lottie 动画离线导出为可分享 GIF。
-    implementation("com.squareup:gifencoder:0.10.1")
+    // Glide GIF encoder：支持 GIF89a 透明色索引，离线导出 Lottie 动画。
     implementation("com.google.zxing:core:3.5.3")
     // Binary Eye 同源的 ZXing-C++ Android 官方绑定（Apache-2.0）。
     implementation("io.github.zxing-cpp:android:3.1.1")
