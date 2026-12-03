@@ -163,7 +163,9 @@ internal class NotoEmojiAnimations(
         val composition = loadComposition(text) ?: return false
         val size = 256
         val durationMs = composition.duration.coerceAtLeast(800f)
-        val frameCount = (durationMs / 80f).toInt().coerceIn(12, 36)
+        // 40ms/frame ≈ 25fps，明显减少原 80ms/12.5fps 的跳帧；按原动画时长采样。
+        val frameCount = kotlin.math.ceil(durationMs / 40f).toInt().coerceIn(18, 120)
+        val frameDelayMs = (durationMs / frameCount).roundToInt().coerceIn(40, 100)
         val drawable = LottieDrawable().apply {
             setComposition(composition)
             bounds = Rect(0, 0, size, size)
@@ -183,7 +185,7 @@ internal class NotoEmojiAnimations(
                 val encoder = AnimatedGifEncoder()
                 encoder.setSize(size, size)
                 encoder.setRepeat(0)
-                encoder.setDelay(80)
+                encoder.setDelay((frameDelayMs / 10).coerceAtLeast(4))
                 // GIF 只有单色透明索引；显式设置透明键，避免编码器把 alpha=0 像素量化成可见底色。
                 encoder.setTransparent(Color.TRANSPARENT)
                 encoder.setDispose(2)
