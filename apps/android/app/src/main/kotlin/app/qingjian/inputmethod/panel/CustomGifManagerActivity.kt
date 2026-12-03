@@ -200,15 +200,17 @@ class CustomGifManagerActivity : Activity() {
         val params = overlayParams ?: return
         val metrics = resources.displayMetrics
         params.x = x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
-        params.y = y.coerceIn(0, (metrics.heightPixels - dp(80)).coerceAtLeast(0))
+        params.y = y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
         runCatching { windowManager.updateViewLayout(root.parent as View, params) }
     }
 
     private fun resizeOverlay(width: Int, height: Int): Boolean {
         val params = overlayParams ?: return true
         val metrics = resources.displayMetrics
-        params.width = width.coerceIn(dp(280), metrics.widthPixels - dp(16))
-        params.height = height.coerceIn(dp(320), metrics.heightPixels - dp(40))
+        params.width = width.coerceIn(dp(280), (metrics.widthPixels - dp(16)).coerceAtLeast(dp(280)))
+        params.height = height.coerceIn(dp(320), (metrics.heightPixels - dp(40)).coerceAtLeast(dp(320)))
+        params.x = params.x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
+        params.y = params.y.coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
         runCatching { windowManager.updateViewLayout(root.parent as View, params) }
         return true
     }
