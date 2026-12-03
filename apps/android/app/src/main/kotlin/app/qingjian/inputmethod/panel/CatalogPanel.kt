@@ -507,6 +507,7 @@ class CatalogPanel(
                     file.delete()
                     customGifMovies.remove(file.absolutePath)
                     customEmojiItems = CustomGifStore.list(context)
+                    context.sendBroadcast(android.content.Intent(CUSTOM_EMOJI_CHANGED_ACTION).setPackage(context.packageName))
                 } else deleteCustomEmojiMode = false
                 invalidate()
                 return
@@ -529,7 +530,8 @@ class CatalogPanel(
                     symbolSection = it
                 } else {
                     emojiSection = it
-                        }
+                }
+                deleteCustomEmojiMode = false
                 gridScroll.reset()
             }
 
