@@ -33,6 +33,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.candidates.CandidateBarView
+import app.qingjian.inputmethod.candidates.NotoEmojiAnimations
 import app.qingjian.inputmethod.cloud.AiChatGenerator
 import app.qingjian.inputmethod.cloud.CandidateContextReranker
 import app.qingjian.inputmethod.cloud.CloudConfig
@@ -133,6 +134,8 @@ class QingjianInputMethodService :
     // GIF 帧渲染/量化在独立线程运行，绝不占用输入法主线程。
     private val animatedEmojiThread = HandlerThread("qingjian-emoji-export").apply { start() }
     private val animatedEmojiHandler = Handler(animatedEmojiThread.looper)
+    // 表情面板直接点击也走同一套离线 Lottie -> GIF 导出；无预览 View 时不需要 Drawable.Callback。
+    private val panelEmojiExporter by lazy { NotoEmojiAnimations(this, null) }
     private var candidateRerankRunnable: Runnable? = null
     /** 30 秒批量落盘：只写学习表，不重置输入中的组句。 */
     private val learningFlushRunnable = object : Runnable {
@@ -2079,8 +2082,97 @@ class QingjianInputMethodService :
     }
 
     override fun commitText(text: String) {
-        // AI 回复直接提交到宿主输入框。
+        // 表情面板点击不能只提交 Unicode 字符；有本地动画资源时导出 GIF 并交给宿主应用发送。
+        if (panel?.openPanel == PanelKind.EMOJI && trySendAnimatedEmojiText(text)) return
+        // 其他面板（符号、颜文字等）维持原有提交逻辑。
         composer.commitPanelText(text)
+    }
+
+    /** 表情面板的格子点击入口。候选栏选择由 trySendAnimatedEmoji(index) 处理。 */
+    private fun trySendAnimatedEmojiText(text: String): Boolean {
+        val isEmoji = text.codePoints().anyMatch { codePoint ->
+            codePoint in 0x1F000..0x1FAFF ||
+                codePoint in 0x2600..0x27BF ||
+                codePoint in 0x2300..0x23FF ||
+                codePoint in 0x2B00..0x2BFF
+        }
+        if (!isEmoji) return false
+        val editor = currentInputEditorInfo ?: return false
+        val targetPackage = editor.packageName ?: return false
+        val acceptsGifContent = editor.contentMimeTypes?.any {
+            it.equals("image/gif", ignoreCase = true) || it.equals("image/*", ignoreCase = true)
+        } == true
+        val sendProbe = Intent(Intent.ACTION_SEND).setType("image/gif")
+        val canReceiveGifShare = runCatching {
+            packageManager.queryIntentActivities(sendProbe, 0)
+                .any { it.activityInfo?.packageName == targetPackage }
+        }.getOrDefault(false)
+        if (!acceptsGifContent && !canReceiveGifShare && targetPackage != "com.tencent.mm") return false
+
+        val outputDir = ClipboardImageProvider.imageDir(this)
+        if (!outputDir.exists() && !outputDir.mkdirs()) return false
+        val cleanupBefore = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        outputDir.listFiles()?.filter {
+            it.name.startsWith("qj-emoji-") && it.name.endsWith(".gif") && it.lastModified() < cleanupBefore
+        }?.forEach { it.delete() }
+        val output = File(outputDir, "qj-emoji-${System.currentTimeMillis()}.gif")
+        val editorPackageAtStart = targetPackage
+        animatedEmojiHandler.post {
+            val exported = runCatching { panelEmojiExporter.exportGif(text, output) }.getOrDefault(false)
+            Handler(mainLooper).post {
+                if (currentInputEditorInfo?.packageName != editorPackageAtStart) {
+                    output.delete()
+                    return@post
+                }
+                if (!exported) {
+                    AppLog.info("[EMOJI_SEND] panel_export_failed editor=$editorPackageAtStart text=$text")
+                    output.delete()
+                    toast("这个 Emoji 暂无动画素材，已按普通表情发送")
+                    composer.commitPanelText(text)
+                    return@post
+                }
+
+                AppLog.info("[EMOJI_SEND] panel_export_ok editor=$editorPackageAtStart bytes=${output.length()} mime=image/gif")
+                val uri = ClipboardImageProvider.uriOf(output.absolutePath)
+                val connection = currentInputConnection
+                val shouldTryAppShare = canReceiveGifShare || editorPackageAtStart == "com.tencent.mm"
+                val shared = if (shouldTryAppShare) runCatching {
+                    grantUriPermission(editorPackageAtStart, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        setPackage(editorPackageAtStart)
+                        type = "image/gif"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newUri(contentResolver, "青简动画表情", uri)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(share)
+                    true
+                }.getOrDefault(false) else false
+                if (shared) {
+                    AppLog.info("[EMOJI_SEND] panel_mode=app_share editor=$editorPackageAtStart mime=image/gif bytes=${output.length()}")
+                    return@post
+                }
+
+                val committed = if (acceptsGifContent && connection != null) runCatching {
+                    val description = ClipDescription("青简动画表情", arrayOf("image/gif"))
+                    connection.commitContent(
+                        InputContentInfo(uri, description),
+                        InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                        null,
+                    )
+                }.getOrDefault(false) else false
+                if (committed) {
+                    AppLog.info("[EMOJI_SEND] panel_mode=commitContent editor=$editorPackageAtStart mime=image/gif bytes=${output.length()}")
+                    return@post
+                }
+
+                AppLog.info("[EMOJI_SEND] panel_no_transport editor=$editorPackageAtStart shareReceiver=$canReceiveGifShare acceptsContent=$acceptsGifContent")
+                output.delete()
+                toast("当前应用不支持发送 GIF，已按普通表情发送")
+                composer.commitPanelText(text)
+            }
+        }
+        return true
     }
 
     override fun insertAtCursor(text: String) {
