@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.view.MotionEvent
 import app.qingjian.inputmethod.background.DynamicBackgroundActivity
 import app.qingjian.inputmethod.panel.base.PanelView
+import app.qingjian.inputmethod.panel.base.PanelMetrics
 
 /** 独立的按键外观页：按键透明度、磨砂与 26 字母跑马灯集中管理。 */
 @SuppressLint("ViewConstructor")
