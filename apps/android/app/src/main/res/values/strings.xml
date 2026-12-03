@@ -487,4 +487,6 @@
     <string name="candidate_entry_effect_scale">缩放</string>
     <string name="candidate_entry_effect_slide_left">左滑</string>
     <string name="candidate_entry_effect_soft_scale">轻柔缩放</string>
+    <string name="candidate_entry_effect_spring_wave">弹簧波浪</string>
+    <string name="candidate_entry_effect_note">可选候选文字入场动画。弹簧波浪会让新候选弹起、旧候选上浮淡出，并让相同候选平滑移动；快速输入时自动缩短错峰。</string>
 </resources>
