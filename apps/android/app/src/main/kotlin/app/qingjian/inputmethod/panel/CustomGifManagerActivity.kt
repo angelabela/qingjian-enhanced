@@ -361,7 +361,7 @@ class CustomGifManagerActivity : Activity() {
             val fallback = Intent(Intent.ACTION_SEND).apply {
                 type = "image/gif"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newUri(contentResolver, "青简自定义动态表情", uri)
+                clipData = ClipData.newUri(contentResolver, "青简自定义表情", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runCatching { startActivity(Intent.createChooser(fallback, "发送自定义表情")) }
