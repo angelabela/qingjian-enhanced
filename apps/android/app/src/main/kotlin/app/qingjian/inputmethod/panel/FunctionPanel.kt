@@ -1193,9 +1193,9 @@ class FunctionPanel(
             canvas.drawRoundRect(swatch, ink.dp(6f), ink.dp(6f), ink.fill)
             ink.fill.shader = null
             ink.textStart(canvas, label, 10.5f, if (selected) palette.brand else palette.text,
-                bounds.left + ink.dp(7f), bounds.top + ink.dp(43f), bounds.right - ink.dp(5f))
+                bounds.left + ink.dp(7f), bounds.top + ink.dp(40f), bounds.right - ink.dp(5f))
             ink.textStart(canvas, descriptions[index], 9f, palette.gloss,
-                bounds.left + ink.dp(7f), bounds.top + ink.dp(55f), bounds.right - ink.dp(5f))
+                bounds.left + ink.dp(7f), bounds.top + ink.dp(51f), bounds.right - ink.dp(5f))
             if (selected) {
                 ink.fill.color = palette.brand
                 canvas.drawCircle(bounds.right - ink.dp(8f), bounds.top + ink.dp(8f), ink.dp(2.5f), ink.fill)
