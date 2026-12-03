@@ -424,7 +424,7 @@ class FunctionPanel(
                 RectF(card.left + ink.dp(12f), syncY - ink.dp(16f), card.right - ink.dp(12f), syncY + ink.dp(16f)),
                 selected = syncTextEffectsEnabled(), checked = syncTextEffectsEnabled(), virtualId = 50014)
             val rowTop = card.top + ink.dp(254f) - effectScroll.offset
-            val rowStep = ink.dp(64f)
+            val rowStep = ink.dp(PanelMetrics.CONTROL_ROW_DP)
             val itemGap = ink.dp(8f)
             val itemWidth = (card.width() - ink.dp(24f) - itemGap) / 2f
             Settings.TextEffectPreset.entries.forEachIndexed { index, preset ->
@@ -538,7 +538,7 @@ class FunctionPanel(
         val rowStep = ink.dp(64f)
         val itemHeight = ink.dp(56f)
         effectScroll.max = (rows * rowStep - viewportHeight).coerceAtLeast(0f)
-        val gapX = ink.dp(7f)
+        val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
         val cardWidth = (card.width() - ink.dp(20f) - gapX) / 2f
 
         canvas.save()
@@ -1458,7 +1458,7 @@ class FunctionPanel(
             tabs.selected == 0 && aiLoadingEffectPage -> {
                 val rowTop = card.top + ink.dp(38f)
                 val rowStep = ink.dp(68f)
-                val gapX = ink.dp(7f)
+                val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
                 val itemWidth = (card.width() - ink.dp(20f) - gapX) / 2f
                 if (y >= rowTop - effectScroll.offset) {
                     val row = ((y + effectScroll.offset - rowTop) / rowStep).toInt()
@@ -1633,7 +1633,7 @@ class FunctionPanel(
                 val rowTop = card.top + ink.dp(8f + 34f)
                 val rowStep = ink.dp(64f)
                 val viewportBottom = card.bottom - ink.dp(136f)
-                val gapX = ink.dp(7f)
+                val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
                 val cardWidth = (card.width() - ink.dp(20f) - gapX) / 2f
                 if (y in rowTop..viewportBottom) {
                     val column = if (x < card.left + ink.dp(10f) + cardWidth) 0 else 1
