@@ -725,6 +725,7 @@ class KeyboardView(
             loadedKeyImage?.takeIf { !it.isRecycled }?.recycle()
             loadedKeyImage = null
             painter.setKeyBackgroundImage(null)
+            keyEffectPrefs.edit().remove("keyboard_key_image_dominant_color").apply()
             invalidate()
             return
         }
@@ -748,10 +749,65 @@ class KeyboardView(
                 }
                 loadedKeyImage?.takeIf { !it.isRecycled }?.recycle()
                 loadedKeyImage = decoded
-                painter.setKeyBackgroundImage(decoded)
+                if (decoded != null) {
+                    val focus = analyzeKeyImage(decoded)
+                    painter.setKeyBackgroundImage(decoded, focus.first, focus.second)
+                    keyEffectPrefs.edit().putInt("keyboard_key_image_dominant_color", focus.third).apply()
+                } else {
+                    painter.setKeyBackgroundImage(null)
+                }
                 invalidate()
             }
         }, "qingjian-key-image-loader").apply { isDaemon = true }.start()
+    }
+
+    /** 在后台线程对低分辨率采样网格估算视觉焦点与主色，避免输入时做图像分析。 */
+    private fun analyzeKeyImage(bitmap: Bitmap): Triple<Float, Float, Int> {
+        val cols = 24
+        val rows = 16
+        val luminance = Array(rows) { FloatArray(cols) }
+        val saturation = Array(rows) { FloatArray(cols) }
+        var red = 0L
+        var green = 0L
+        var blue = 0L
+        var count = 0L
+        for (y in 0 until rows) for (x in 0 until cols) {
+            val px = ((x + 0.5f) * bitmap.width / cols).toInt().coerceIn(0, bitmap.width - 1)
+            val py = ((y + 0.5f) * bitmap.height / rows).toInt().coerceIn(0, bitmap.height - 1)
+            val color = bitmap.getPixel(px, py)
+            val r = android.graphics.Color.red(color)
+            val g = android.graphics.Color.green(color)
+            val b = android.graphics.Color.blue(color)
+            luminance[y][x] = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255f
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(color, hsv)
+            saturation[y][x] = hsv[1]
+            red += r; green += g; blue += b; count++
+        }
+        var weightSum = 0f
+        var focusX = 0f
+        var focusY = 0f
+        for (y in 0 until rows) for (x in 0 until cols) {
+            val left = luminance[y][(x - 1).coerceAtLeast(0)]
+            val right = luminance[y][(x + 1).coerceAtMost(cols - 1)]
+            val up = luminance[(y - 1).coerceAtLeast(0)][x]
+            val down = luminance[(y + 1).coerceAtMost(rows - 1)][x]
+            val contrast = (kotlin.math.abs(left - right) + kotlin.math.abs(up - down)).coerceIn(0f, 1f)
+            val weight = 0.25f + saturation[y][x] * 0.45f + contrast * 0.30f
+            focusX += (x + 0.5f) / cols * weight
+            focusY += (y + 0.5f) / rows * weight
+            weightSum += weight
+        }
+        val dominant = android.graphics.Color.rgb(
+            (red / count.coerceAtLeast(1)).toInt(),
+            (green / count.coerceAtLeast(1)).toInt(),
+            (blue / count.coerceAtLeast(1)).toInt(),
+        )
+        return Triple(
+            (focusX / weightSum.coerceAtLeast(0.001f)).coerceIn(0.05f, 0.95f),
+            (focusY / weightSum.coerceAtLeast(0.001f)).coerceIn(0.05f, 0.95f),
+            dominant,
+        )
     }
 
     fun setRows(rows: List<List<Key>>, side: Boolean = false) {

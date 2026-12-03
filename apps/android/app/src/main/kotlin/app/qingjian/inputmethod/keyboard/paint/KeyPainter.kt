@@ -41,6 +41,8 @@ class KeyPainter(
     private var keyImageShader: BitmapShader? = null
     private val keyImageMatrix = Matrix()
     private var keyImageBitmap: Bitmap? = null
+    private var keyImageFocusX = 0.5f
+    private var keyImageFocusY = 0.5f
     private var fontTypeface = fontWeight.typeface
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -85,9 +87,11 @@ class KeyPainter(
         customBackgroundColor = backgroundColor
     }
 
-    fun setKeyBackgroundImage(bitmap: Bitmap?) {
-        if (keyImageBitmap === bitmap) return
+    fun setKeyBackgroundImage(bitmap: Bitmap?, focusX: Float = 0.5f, focusY: Float = 0.5f) {
+        if (keyImageBitmap === bitmap && keyImageFocusX == focusX && keyImageFocusY == focusY) return
         keyImageBitmap = bitmap
+        keyImageFocusX = focusX.coerceIn(0f, 1f)
+        keyImageFocusY = focusY.coerceIn(0f, 1f)
         keyImageShader = bitmap?.takeIf { !it.isRecycled }?.let {
             BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
@@ -97,8 +101,12 @@ class KeyPainter(
         val bitmap = keyImageBitmap ?: return
         if (bitmap.isRecycled || canvas.width <= 0 || canvas.height <= 0) return
         val scale = maxOf(canvas.width.toFloat() / bitmap.width, canvas.height.toFloat() / bitmap.height)
-        val dx = (canvas.width - bitmap.width * scale) * 0.5f
-        val dy = (canvas.height - bitmap.height * scale) * 0.5f
+        val scaledWidth = bitmap.width * scale
+        val scaledHeight = bitmap.height * scale
+        val minDx = canvas.width - scaledWidth
+        val minDy = canvas.height - scaledHeight
+        val dx = (canvas.width * 0.5f - keyImageFocusX * scaledWidth).coerceIn(minDx, 0f)
+        val dy = (canvas.height * 0.5f - keyImageFocusY * scaledHeight).coerceIn(minDy, 0f)
         keyImageMatrix.setScale(scale, scale)
         keyImageMatrix.postTranslate(dx, dy)
         val shader = keyImageShader ?: return

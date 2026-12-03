@@ -1680,6 +1680,7 @@ class FunctionPanel(
                 if (restoreCapsule.contains(x, contentY)) {
                     context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE).edit()
                         .remove("toolbar_capsule_custom_color").apply()
+                    context.sendBroadcast(Intent(DynamicBackgroundActivity.ACTION_SETTINGS_CHANGED).setPackage(context.packageName))
                     invalidate()
                     return
                 }
