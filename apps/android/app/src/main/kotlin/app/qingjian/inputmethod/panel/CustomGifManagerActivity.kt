@@ -8,9 +8,12 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
-import android.graphics.Canvas
-import android.graphics.Movie
+import android.graphics.PixelFormat
+import android.media.MediaPlayer
 import android.net.Uri
+import android.provider.Settings
+import android.view.WindowManager
+import android.widget.FrameLayout
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -38,6 +41,12 @@ class CustomGifManagerActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var root: LinearLayout
     private lateinit var videoPreview: VideoView
+    private lateinit var windowManager: WindowManager
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var overlayAttached = false
+    private var permissionSettingsOpened = false
+    private var videoPlayer: MediaPlayer? = null
+    private var videoMuted = true
     private lateinit var status: TextView
     private lateinit var estimate: TextView
     private lateinit var progress: ProgressBar
@@ -54,40 +63,63 @@ class CustomGifManagerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = "自定义表情"
-        buildUi()
-        refreshSaved()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        setContentView(View(this))
+        if (!Settings.canDrawOverlays(this)) {
+            permissionSettingsOpened = true
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        showFloatingWindow()
     }
 
-    private fun buildUi() {
+    override fun onResume() {
+        super.onResume()
+        if (permissionSettingsOpened && !overlayAttached) {
+            if (Settings.canDrawOverlays(this)) showFloatingWindow()
+            else { toast("需要允许青简显示在其他应用上层，才能使用自定义表情浮窗"); finish() }
+        }
+    }
+
+    private fun showFloatingWindow() {
+        if (overlayAttached) return
         val scroll = ScrollView(this)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(24))
-            setBackgroundColor(Color.rgb( twenty(), twenty(), twenty() ))
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(27, 29, 34))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), 0x665F6878)
+            }
         }
-        scroll.addView(root)
-        setContentView(scroll)
-        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        val display = resources.displayMetrics
-        val windowParams = window.attributes
-        windowParams.width = minOf(display.widthPixels - dp(24), dp(520))
-        windowParams.height = minOf(display.heightPixels - dp(72), dp(740))
-        windowParams.gravity = Gravity.CENTER
-        windowParams.dimAmount = 0.28f
-        window.attributes = windowParams
-        root.background = GradientDrawable().apply {
-            setColor(Color.rgb(24, 24, 24))
-            cornerRadius = dp(20).toFloat()
-        }
-
+        scroll.addView(root, ViewGroup.LayoutParams(-1, -1))
         addFloatingHeader()
-        addText("导入已有 GIF，或从本地视频截取片段制作。保存后会自动出现在表情面板的自定义表情分类中。", 14f)
+        addText("导入 GIF，或从本地视频截取片段制作。保存后自动出现在表情面板。", 12f)
         addButton("导入本地 GIF") { chooseGif() }
         addButton("选择本地视频") { chooseVideo() }
 
+        val previewFrame = FrameLayout(this)
         videoPreview = VideoView(this)
-        root.addView(videoPreview, LinearLayout.LayoutParams(-1, dp(190)).apply { topMargin = dp(8) })
+        previewFrame.addView(videoPreview, FrameLayout.LayoutParams(-1, dp(160)))
+        val muteButton = TextView(this).apply {
+            text = "🔇"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply { setColor(0xCC20242B.toInt()); cornerRadius = dp(18).toFloat() }
+            setOnClickListener {
+                videoMuted = !videoMuted
+                videoPlayer?.setVolume(if (videoMuted) 0f else 1f, if (videoMuted) 0f else 1f)
+                text = if (videoMuted) "🔇" else "🔊"
+            }
+        }
+        previewFrame.addView(muteButton, FrameLayout.LayoutParams(dp(44), dp(40), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(8), 0) })
+        root.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(160)).apply { topMargin = dp(8) })
         status = addText("尚未选择视频", 13f)
         startBar = addSeek("开始时间", 0, 1000)
         endBar = addSeek("结束时间", 1000, 1000)
@@ -102,8 +134,8 @@ class CustomGifManagerActivity : Activity() {
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(8) })
         addButton("制作并保存表情") { createGif() }
-        addText("已保存的自定义表情", 18f, true)
-        addText("点选已保存的表情即可尝试插入当前聊天；不支持动态图片的输入框会提供剪贴板回退。", 13f)
+        val resizeHint = TextView(this).apply { text = "↘ 拖动右下角可调整窗口大小"; textSize = 10f; setTextColor(0xFFB8C0CC.toInt()); gravity = Gravity.END; setPadding(0, dp(4), dp(4), 0) }
+        root.addView(resizeHint, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         updateEstimate()
 
         startBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
@@ -111,6 +143,23 @@ class CustomGifManagerActivity : Activity() {
         fpsBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         widthBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         qualityBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
+    }
+
+        val params = WindowManager.LayoutParams(
+            minOf(resources.displayMetrics.widthPixels - dp(24), dp(360)),
+            minOf(resources.displayMetrics.heightPixels - dp(80), dp(500)),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(18)
+            y = dp(90)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        overlayParams = params
+        windowManager.addView(scroll, params)
+        overlayAttached = true
     }
 
     private fun addFloatingHeader() {
@@ -122,31 +171,57 @@ class CustomGifManagerActivity : Activity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(dp(4), dp(8), dp(8), dp(8))
         }
-        var downX = 0f
-        var downY = 0f
-        var originX = 0
-        var originY = 0
+        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(Button(this).apply { text = "完成"; setOnClickListener { closeFloatingWindow() } })
+        root.addView(header, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         title.setOnTouchListener { _, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.rawX; downY = event.rawY
-                    originX = window.attributes.x; originY = window.attributes.y
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val params = window.attributes
-                    params.x = originX + (event.rawX - downX).toInt()
-                    params.y = originY + (event.rawY - downY).toInt()
-                    window.attributes = params
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; originX = overlayParams?.x ?: 0; originY = overlayParams?.y ?: 0; true }
+                MotionEvent.ACTION_MOVE -> { updateOverlayPosition(originX + (event.rawX-downX).toInt(), originY + (event.rawY-downY).toInt()); true }
                 else -> true
             }
         }
-        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(Button(this).apply { text = "完成"; setOnClickListener { finish() } })
-        root.addView(header, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val resize = TextView(this).apply { text = "◢"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        header.addView(resize)
+        var resizeX = 0f; var resizeY = 0f; var resizeW = 0; var resizeH = 0
+        resize.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { resizeX=event.rawX; resizeY=event.rawY; resizeW=overlayParams?.width ?: dp(340); resizeH=overlayParams?.height ?: dp(480); true }
+                MotionEvent.ACTION_MOVE -> resizeOverlay(resizeW+(event.rawX-resizeX).toInt(), resizeH+(event.rawY-resizeY).toInt())
+                else -> true
+            }
+        }
+    }
+
+    private var dragDownX = 0f
+    private var dragDownY = 0f
+    private var dragOriginX = 0
+    private var dragOriginY = 0
+
+    private fun updateOverlayPosition(x: Int, y: Int) {
+        val params = overlayParams ?: return
+        val metrics = resources.displayMetrics
+        params.x = x.coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
+        params.y = y.coerceIn(0, (metrics.heightPixels - dp(80)).coerceAtLeast(0))
+        runCatching { windowManager.updateViewLayout(root.parent as View, params) }
+    }
+
+    private fun resizeOverlay(width: Int, height: Int): Boolean {
+        val params = overlayParams ?: return true
+        val metrics = resources.displayMetrics
+        params.width = width.coerceIn(dp(280), metrics.widthPixels - dp(16))
+        params.height = height.coerceIn(dp(320), metrics.heightPixels - dp(40))
+        runCatching { windowManager.updateViewLayout(root.parent as View, params) }
+        return true
+    }
+
+    private fun closeFloatingWindow() { finish() }
+
+    override fun onDestroy() {
+        if (overlayAttached) runCatching { windowManager.removeView(root.parent as View) }
+        overlayAttached = false
+        videoPlayer = null
+        super.onDestroy()
     }
 
     private fun notifyCustomEmojiChanged() {
@@ -243,7 +318,6 @@ class CustomGifManagerActivity : Activity() {
                     main.post {
                         status.text = if (file != null) "已导入自定义表情：${file.name}" else "导入失败：文件不是有效 GIF 或无法读取"
                         if (file != null) notifyCustomEmojiChanged()
-                        refreshSaved()
                     }
                 }
             }
@@ -251,6 +325,8 @@ class CustomGifManagerActivity : Activity() {
                 videoUri = uri
                 videoPreview.setVideoURI(uri)
                 videoPreview.setOnPreparedListener { player ->
+                    videoPlayer = player
+                    player.setVolume(0f, 0f)
                     durationMs = player.duration.toLong().coerceAtLeast(1L)
                     startBar.progress = 0
                     endBar.progress = 1000
@@ -304,44 +380,8 @@ class CustomGifManagerActivity : Activity() {
                 status.text = if (file != null) "制作完成并已加入自定义表情：${file.name} · ${formatBytes(file.length())}"
                     else "制作失败：请缩短片段或降低尺寸、帧率后重试"
                 if (file != null) notifyCustomEmojiChanged()
-                refreshSaved()
             }
         }
-    }
-
-    private fun refreshSaved() {
-        root.findViewWithTag<android.view.View>(SAVED_LIST_TAG)?.let(root::removeView)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = SAVED_LIST_TAG
-        }
-        val items = CustomGifStore.list(this)
-        if (items.isEmpty()) {
-            list.addView(TextView(this).apply {
-                text = "还没有自定义表情"
-                setTextColor(Color.LTGRAY)
-                setPadding(0, dp(8), 0, dp(8))
-            })
-        } else {
-            items.forEach { item ->
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-                val info = TextView(this).apply {
-                    text = "${item.file.name}\n${formatBytes(item.bytes)}"
-                    setTextColor(Color.WHITE)
-                    textSize = 13f
-                    setPadding(dp(4), dp(8), dp(4), dp(8))
-                }
-                row.addView(GifPreviewView(this, item.file), LinearLayout.LayoutParams(dp(64), dp(64)).apply { rightMargin = dp(8) })
-                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                val send = Button(this).apply {
-                    text = "发送"
-                    setOnClickListener { sendGif(item.file) }
-                }
-                row.addView(send)
-                list.addView(row)
-            }
-        }
-        root.addView(list)
     }
 
     private fun sendGif(file: File) {
@@ -369,28 +409,6 @@ class CustomGifManagerActivity : Activity() {
         }
     }
 
-    private class GifPreviewView(context: android.content.Context, file: File) : View(context) {
-        private val movie = runCatching { Movie.decodeFile(file.absolutePath) }.getOrNull()
-        private val startedAt = SystemClock.uptimeMillis()
-        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val gif = movie ?: return
-            val sourceWidth = gif.width().coerceAtLeast(1)
-            val sourceHeight = gif.height().coerceAtLeast(1)
-            val scale = minOf(width.toFloat() / sourceWidth, height.toFloat() / sourceHeight)
-            canvas.save()
-            canvas.translate((width - sourceWidth * scale) / 2f, (height - sourceHeight * scale) / 2f)
-            canvas.scale(scale, scale)
-            val duration = gif.duration().coerceAtLeast(1)
-            gif.setTime(((SystemClock.uptimeMillis() - startedAt) % duration).toInt())
-            gif.draw(canvas, 0f, 0f, paint)
-            canvas.restore()
-            postInvalidateOnAnimation()
-        }
-    }
-
     private fun formatBytes(bytes: Long): String = when {
         bytes >= 1024L * 1024L -> String.format(Locale.getDefault(), "%.2f MB", bytes / 1024.0 / 1024.0)
         bytes >= 1024L -> String.format(Locale.getDefault(), "%.1f KB", bytes / 1024.0)
@@ -405,6 +423,5 @@ class CustomGifManagerActivity : Activity() {
         const val ACTION_CUSTOM_EMOJI_CHANGED = "app.qingjian.inputmethod.action.CUSTOM_EMOJI_CHANGED"
         private const val REQUEST_GIF = 4101
         private const val REQUEST_VIDEO = 4102
-        private const val SAVED_LIST_TAG = "custom-gif-saved-list"
     }
 }
