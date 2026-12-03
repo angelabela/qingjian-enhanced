@@ -1859,7 +1859,7 @@ class QingjianInputMethodService :
      * 3) 两者都不支持时不拦截原有 Unicode 候选选择。
      */
     private fun trySendAnimatedEmoji(index: Int): Boolean {
-        if (shownPreedit.isNotEmpty()) return false
+        // Emoji 联想本来就可能处于拼音预编辑状态；不能因 shownPreedit 非空而绕过 GIF 发送。
         val candidate = shownCandidates.getOrNull(index) ?: return false
         val bar = panel?.bar ?: return false
         if (!bar.isEmojiCandidate(index)) return false
