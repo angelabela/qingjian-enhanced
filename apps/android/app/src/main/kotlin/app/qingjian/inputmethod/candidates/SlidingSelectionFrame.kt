@@ -36,6 +36,21 @@ internal class SlidingSelectionFrame(
     private val leftAnim = spring { rect.left = it }
     private val rightAnim = spring { rect.right = it }
 
+    /**
+     * Retarget a live spring without resetting its animated value or velocity.
+     * setStartValue() is only valid before an animation starts; using it while
+     * running can leave rapid candidate changes stuck at the previous target.
+     */
+    private fun retarget(animation: SpringAnimation, current: Float, target: Float) {
+        if (animation.isRunning) {
+            animation.animateToFinalPosition(target)
+        } else {
+            animation.setStartValue(current)
+            animation.spring.finalPosition = target
+            animation.start()
+        }
+    }
+
     fun reset() {
         leftAnim.cancel()
         rightAnim.cancel()
@@ -50,6 +65,8 @@ internal class SlidingSelectionFrame(
         if (!initialized) {
             initialized = true
             rect.set(target)
+            lastTargetLeft = target.left
+            lastTargetRight = target.right
             return RectF(rect)
         }
 
@@ -63,12 +80,8 @@ internal class SlidingSelectionFrame(
             val movingRight = targetCenter > currentCenter
             leftAnim.spring.stiffness = if (movingRight) slow else fast
             rightAnim.spring.stiffness = if (movingRight) fast else slow
-            leftAnim.setStartValue(rect.left)
-            leftAnim.spring.finalPosition = targetLeft
-            rightAnim.setStartValue(rect.right)
-            rightAnim.spring.finalPosition = targetRight
-            leftAnim.start()
-            rightAnim.start()
+            retarget(leftAnim, rect.left, targetLeft)
+            retarget(rightAnim, rect.right, targetRight)
         }
 
         // Vertical geometry is not animated: candidate row height and insets stay exact.
