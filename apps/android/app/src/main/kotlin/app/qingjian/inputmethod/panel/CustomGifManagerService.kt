@@ -99,7 +99,12 @@ class CustomGifManagerService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        targetPackage = intent?.getStringExtra(EXTRA_TARGET_PACKAGE) ?: targetPackage
+        targetPackage = intent?.getStringExtra(EXTRA_TARGET_PACKAGE)
+            ?: targetPackage
+            ?: getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_TARGET_PACKAGE, null)
+        targetPackage?.let {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(PREF_TARGET_PACKAGE, it).apply()
+        }
         if (!Settings.canDrawOverlays(this)) {
             startActivity(Intent(this, CustomGifPermissionActivity::class.java)
                 .putExtra(EXTRA_TARGET_PACKAGE, targetPackage)
@@ -108,70 +113,25 @@ class CustomGifManagerService : Service() {
             return START_NOT_STICKY
         }
         showFloatingWindow()
-        return START_NOT_STICKY
+        // 输入法窗口隐藏不应结束制作器；进程被系统回收时允许系统重建服务和悬浮窗。
+        return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun showFloatingWindow() {
-        if (overlayView != null) { if (!overlayAttached) attachOverlay(); return }
-        val scroll = object : ScrollView(this) {
-            private var dragging = false
-            private var directChildGesture = false
-            private var downRawX = 0f
-            private var downRawY = 0f
-            private var originX = 0
-            private var originY = 0
-            private val startLongDrag = Runnable {
-                if (!isTouchInside(previewFrame, downRawX, downRawY) &&
-                    !isTouchInside(resizeHandle, downRawX, downRawY)) {
-                    dragging = true
-                    originX = overlayParams?.x ?: 0
-                    originY = overlayParams?.y ?: 0
-                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                }
-            }
-            override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downRawX = event.rawX
-                        downRawY = event.rawY
-                        dragging = false
-                        directChildGesture = isTouchInside(previewFrame, downRawX, downRawY) ||
-                            isTouchInside(resizeHandle, downRawX, downRawY)
-                        removeCallbacks(startLongDrag)
-                        if (!directChildGesture) postDelayed(startLongDrag, 380L)
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (directChildGesture) return false
-                        if (dragging) return true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        removeCallbacks(startLongDrag)
-                        if (directChildGesture) {
-                            directChildGesture = false
-                            return false
-                        }
-                        if (!dragging) return super.onInterceptTouchEvent(event)
-                    }
-                }
-                return dragging || super.onInterceptTouchEvent(event)
-            }
-            override fun onTouchEvent(event: MotionEvent): Boolean {
-                if (!dragging) return super.onTouchEvent(event)
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_MOVE -> updateOverlayPosition(
-                        originX + (event.rawX - downRawX).toInt(),
-                        originY + (event.rawY - downRawY).toInt(),
-                    )
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        removeCallbacks(startLongDrag)
-                        dragging = false
-                    }
-                }
-                return true
-            }
+        if (overlayView?.isAttachedToWindow == true) {
+            overlayAttached = true
+            return
         }
+        if (overlayView != null) {
+            overlayAttached = false
+            runCatching { (overlayView?.parent as? ViewGroup)?.removeView(overlayView) }
+            overlayView = null
+            overlayParams = null
+        }
+        // 内容区只负责滚动、裁剪和缩放；拖动手势仅绑定到顶部标题栏。
+        val scroll = ScrollView(this)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(10))
@@ -182,18 +142,94 @@ class CustomGifManagerService : Service() {
             }
         }
         scroll.addView(root, ViewGroup.LayoutParams(-1, -1))
+        val titleBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, 0, 0)
+            background = GradientDrawable().apply {
+                setColor(0x332E3540)
+                cornerRadius = dp(10).toFloat()
+            }
+        }
+        val titleText = TextView(this).apply {
+            text = "自定义表情制作"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, 0, 0)
+        }
+        titleBar.addView(titleText, LinearLayout.LayoutParams(0, dp(42), 1f))
         val closeButton = TextView(this).apply {
             text = "×"
-            textSize = 28f
+            textSize = 26f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(dp(8), 0, dp(8), 0)
             setOnClickListener { closeFloatingWindow() }
         }
-        root.addView(closeButton, LinearLayout.LayoutParams(dp(40), dp(36)).apply { gravity = Gravity.END })
-        addText("导入 GIF，或从本地视频截取片段制作。保存后自动出现在表情面板。", 12f)
-        addButton("导入本地 GIF") { chooseGif() }
-        addButton("选择本地视频") { chooseVideo() }
+        titleBar.addView(closeButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        var titleDragging = false
+        var titleDownRawX = 0f
+        var titleDownRawY = 0f
+        var titleOriginX = 0
+        var titleOriginY = 0
+        val beginTitleDrag = Runnable {
+            titleDragging = true
+            titleOriginX = overlayParams?.x ?: 0
+            titleOriginY = overlayParams?.y ?: 0
+            titleBar.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        }
+        titleBar.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    titleDownRawX = event.rawX
+                    titleDownRawY = event.rawY
+                    titleDragging = false
+                    titleBar.removeCallbacks(beginTitleDrag)
+                    titleBar.postDelayed(beginTitleDrag, 260L)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (titleDragging) {
+                        updateOverlayPosition(
+                            titleOriginX + (event.rawX - titleDownRawX).toInt(),
+                            titleOriginY + (event.rawY - titleDownRawY).toInt(),
+                        )
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    titleBar.removeCallbacks(beginTitleDrag)
+                    val wasDragging = titleDragging
+                    titleDragging = false
+                    wasDragging
+                }
+                else -> true
+            }
+        }
+        root.addView(titleBar, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(6) })
+        val importRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        fun compactAction(label: String, action: () -> Unit) = TextView(this).apply {
+            text = label
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(4), dp(7), dp(4), dp(7))
+            background = GradientDrawable().apply {
+                setColor(0xCC343B46.toInt())
+                cornerRadius = dp(9).toFloat()
+            }
+            setOnClickListener { action() }
+        }
+        importRow.addView(compactAction("导入 GIF") { chooseGif() },
+            LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(5) })
+        importRow.addView(compactAction("选择视频") { chooseVideo() },
+            LinearLayout.LayoutParams(0, dp(36), 1f))
+        root.addView(importRow, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
 
         previewFrame = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
         videoPreview = VideoView(this)
@@ -317,7 +353,13 @@ class CustomGifManagerService : Service() {
             visibility = ProgressBar.GONE
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(8) })
-        addButton("制作并保存表情") { createGif() }
+        val makeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        makeRow.addView(compactAction("制作并保存表情") { createGif() },
+            LinearLayout.LayoutParams(-1, dp(38)))
+        root.addView(makeRow, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(4) })
         val resizeRow = FrameLayout(this)
         resizeHandle = TextView(this).apply {
             text = "◢"
@@ -371,11 +413,18 @@ class CustomGifManagerService : Service() {
 
     private fun attachOverlay() {
         val view = overlayView ?: return
-        if (overlayAttached) return
+        if (view.isAttachedToWindow) {
+            overlayAttached = true
+            return
+        }
+        overlayAttached = false
         val params = overlayParams ?: return
         runCatching { windowManager.addView(view, params) }
             .onSuccess { overlayAttached = true }
-            .onFailure { toast("无法显示自定义表情浮窗：请检查悬浮窗权限") }
+            .onFailure {
+                overlayAttached = false
+                toast("无法显示自定义表情浮窗：请检查悬浮窗权限后重新打开")
+            }
     }
 
     private fun updateOverlayPosition(x: Int, y: Int) {
@@ -408,7 +457,7 @@ class CustomGifManagerService : Service() {
     private fun closeFloatingWindow() { stopSelf() }
 
     override fun onDestroy() {
-        if (overlayAttached) runCatching { overlayView?.let(windowManager::removeView) }
+        if (overlayView?.isAttachedToWindow == true) runCatching { overlayView?.let(windowManager::removeViewImmediate) }
         overlayAttached = false
         overlayView = null
         videoPlayer = null
@@ -621,5 +670,7 @@ class CustomGifManagerService : Service() {
         const val PICKER_GIF = "gif"
         const val PICKER_VIDEO = "video"
         const val ACTION_CUSTOM_EMOJI_CHANGED = "app.qingjian.inputmethod.action.CUSTOM_EMOJI_CHANGED"
+        private const val PREFS_NAME = "custom_emoji_manager"
+        private const val PREF_TARGET_PACKAGE = "target_package"
     }
 }
