@@ -117,6 +117,7 @@ class CustomGifManagerService : Service() {
         if (overlayView != null) { if (!overlayAttached) attachOverlay(); return }
         val scroll = object : ScrollView(this) {
             private var dragging = false
+            private var directChildGesture = false
             private var downRawX = 0f
             private var downRawY = 0f
             private var originX = 0
@@ -136,15 +137,21 @@ class CustomGifManagerService : Service() {
                         downRawX = event.rawX
                         downRawY = event.rawY
                         dragging = false
+                        directChildGesture = isTouchInside(previewFrame, downRawX, downRawY) ||
+                            isTouchInside(resizeHandle, downRawX, downRawY)
                         removeCallbacks(startLongDrag)
-                        if (!isTouchInside(previewFrame, downRawX, downRawY) &&
-                            !isTouchInside(resizeHandle, downRawX, downRawY)) {
-                            postDelayed(startLongDrag, 380L)
-                        }
+                        if (!directChildGesture) postDelayed(startLongDrag, 380L)
                     }
-                    MotionEvent.ACTION_MOVE -> if (dragging) return true
+                    MotionEvent.ACTION_MOVE -> {
+                        if (directChildGesture) return false
+                        if (dragging) return true
+                    }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         removeCallbacks(startLongDrag)
+                        if (directChildGesture) {
+                            directChildGesture = false
+                            return false
+                        }
                         if (!dragging) return super.onInterceptTouchEvent(event)
                     }
                 }
