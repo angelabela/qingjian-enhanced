@@ -18,6 +18,8 @@ import android.content.IntentFilter
 import java.io.File
 import android.graphics.RectF
 import android.view.MotionEvent
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import app.qingjian.inputmethod.core.store.Catalog
 import app.qingjian.inputmethod.core.store.CatalogSection
 import app.qingjian.inputmethod.candidates.NotoEmojiAnimations
@@ -261,6 +263,8 @@ class CatalogPanel(
     private var downY = 0f
     private var categorySwipeEligible = false
     private var categorySwipeConsumed = false
+    private var categoryAnimator: ValueAnimator? = null
+    private var categoryIndicatorX = Float.NaN
     private var holdRawX = 0f
     private var tracking = false
     private var animatedHoldItem: String? = null
@@ -641,6 +645,17 @@ class CatalogPanel(
         }
         canvas.save()
         canvas.clipPath(roundedClip)
+        val selectedIndex = categories.selected.coerceIn(0, (widths.size - 1).coerceAtLeast(0))
+        val selectedContentLeft = edgeInset + widths.take(selectedIndex).sum()
+        val selectedScreenLeft = emojiFloatingTabs.left + selectedContentLeft - emojiCategoryScroll.offset
+        if (categoryIndicatorX.isNaN()) categoryIndicatorX = selectedScreenLeft
+        // 选中胶囊独立绘制并由动画驱动，避免分类文字切换时胶囊瞬间跳变。
+        val indicator = RectF(
+            categoryIndicatorX + ink.dp(2f), emojiFloatingTabs.centerY() - ink.dp(14f),
+            categoryIndicatorX + widths.getOrElse(selectedIndex) { 0f } - ink.dp(2f),
+            emojiFloatingTabs.centerY() + ink.dp(14f),
+        )
+        if (!indicator.isEmpty) ink.round(canvas, indicator, 9f, palette.accent)
         var x = emojiFloatingTabs.left + edgeInset - emojiCategoryScroll.offset
         labels.forEachIndexed { index, label ->
             val itemWidth = widths[index]
@@ -649,14 +664,7 @@ class CatalogPanel(
             if (itemRight >= emojiFloatingTabs.left && itemLeft <= emojiFloatingTabs.right) {
                 val centerX = (itemLeft + itemRight) / 2f
                 val centerY = emojiFloatingTabs.centerY()
-                val selected = index == categories.selected
-                if (selected) {
-                    val pill = RectF(
-                        itemLeft + ink.dp(2f), centerY - ink.dp(14f),
-                        itemRight - ink.dp(2f), centerY + ink.dp(14f),
-                    )
-                    ink.round(canvas, pill, 9f, palette.accent)
-                }
+                val selected = index == selectedIndex
                 ink.text(
                     canvas, label, textSize,
                     if (selected) palette.onBrand else palette.text,
@@ -666,6 +674,55 @@ class CatalogPanel(
             x += itemWidth
         }
         canvas.restore()
+    }
+
+    /** 切换分类时同时缓动底部胶囊与分类条滚动位置，确保目标标签完整留在可视区。 */
+    private fun selectEmojiCategory(index: Int) {
+        if (!emojiWorkspace || index !in categories.labels.indices || index == categories.selected) return
+        val labels = categories.labels
+        val textSize = 14f
+        val padding = ink.dp(13f)
+        val edgeInset = ink.dp(10f)
+        val widths = labels.map { ink.measure(it, textSize, bold = true) + padding * 2f }
+        val available = (emojiFloatingTabs.width() - edgeInset * 2f).coerceAtLeast(1f)
+        val maximum = (widths.sum() - available).coerceAtLeast(0f)
+        emojiCategoryScroll.max = maximum
+
+        val oldIndex = categories.selected.coerceIn(0, (widths.size - 1).coerceAtLeast(0))
+        val oldOffset = emojiCategoryScroll.offset
+        val targetStart = widths.take(index).sum()
+        val targetEnd = targetStart + widths[index]
+        val targetOffset = when {
+            targetStart < oldOffset -> targetStart
+            targetEnd > oldOffset + available -> targetEnd - available
+            else -> oldOffset
+        }.coerceIn(0f, maximum)
+        val fromIndicator = emojiFloatingTabs.left + edgeInset + widths.take(oldIndex).sum() - oldOffset
+        val toIndicator = emojiFloatingTabs.left + edgeInset + targetStart - targetOffset
+
+        categoryAnimator?.cancel()
+        categoryAnimator = null
+        categories.selected = index
+        emojiSection = index
+        gridScroll.reset()
+        deleteCustomEmojiMode = false
+
+        val fromOffset = oldOffset
+        var lastOffset = fromOffset
+        categoryAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener { animator ->
+                val fraction = animator.animatedValue as Float
+                val desiredOffset = fromOffset + (targetOffset - fromOffset) * fraction
+                emojiCategoryScroll.drag(desiredOffset - lastOffset)
+                lastOffset = desiredOffset
+                categoryIndicatorX = fromIndicator + (toIndicator - fromIndicator) * fraction
+                invalidate()
+            }
+            start()
+        }
+        invalidate()
     }
 
     private fun drawBottom(canvas: Canvas) {
@@ -712,11 +769,11 @@ class CatalogPanel(
 
             emojiWorkspace && emojiFloatingTabs.contains(x, y) ||
                 y > bottom.top || categoryColumn.contains(x, y) -> categories.indexAt(x, y)?.let {
-                categories.selected = it
-                if (symbols) {
-                    symbolSection = it
+                if (emojiWorkspace) {
+                    selectEmojiCategory(it)
                 } else {
-                    emojiSection = it
+                    categories.selected = it
+                    symbolSection = it
                 }
                 deleteCustomEmojiMode = false
                 gridScroll.reset()
@@ -896,10 +953,7 @@ class CatalogPanel(
                     val next = (categories.selected + if (dx < 0f) 1 else -1)
                         .coerceIn(0, (categories.labels.size - 1).coerceAtLeast(0))
                     if (next != categories.selected) {
-                        categories.selected = next
-                        emojiSection = next
-                        gridScroll.reset()
-                        deleteCustomEmojiMode = false
+                        selectEmojiCategory(next)
                         categorySwipeConsumed = true
                         release()
                         parent?.requestDisallowInterceptTouchEvent(true)
