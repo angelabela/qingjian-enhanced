@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  * 流程：均匀取样帧 → 按用户旋转角度旋转并缩小 → 统计颜色直方图 → 中位切分得到 256 色全局调色板
  *      → 每帧查表转成调色板下标 → GifEncoder 编码。
  *
- * 内存上限：所有帧的总像素控制在约 1200 万以内（约 48MB），最多 120 帧。
+ * 内存上限：总处理像素控制在约 1200 万以内；两遍解码，不缓存整段视频帧，最多 200 帧。
  * 返回 true = 写完；false = 被取消（调用方负责删除临时文件）。
  */
 object GifExporter {
@@ -40,96 +40,132 @@ object GifExporter {
         onProgress: (Float, String) -> Unit,
         isCancelled: () -> Boolean,
     ): Boolean {
+        require(fps in 1..50) { "帧率必须在 1..50 FPS 之间" }
+        require(maxSide in 16..1024) { "输出尺寸超出安全范围" }
+        require(rotation % 90 == 0) { "旋转角度必须是 90 度的整数倍" }
+
         val mmr = MediaMetadataRetriever()
         try {
             mmr.setDataSource(ctx, uri)
-
-            // 以源文件真实时长为边界：短视频不能补长，长视频最多导出 20 秒。
             val sourceDurationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()?.takeIf { it > 0L } ?: Long.MAX_VALUE
             val safeStartMs = startMs.coerceAtLeast(0L)
             require(safeStartMs < sourceDurationMs) { "选区起点超出视频时长" }
-            val safeEndMs = minOf(
-                endMs.coerceAtLeast(safeStartMs + 1L),
-                sourceDurationMs,
-                safeStartMs + 20_000L,
-            )
-            val spanMs = (safeEndMs - safeStartMs).coerceAtLeast(1L)
-            val frames = kotlin.math.ceil(spanMs.toDouble() * fps / 1000.0).toInt().coerceIn(1, MAX_FRAMES)
+            val safeEndMs = minOf(endMs, sourceDurationMs, safeStartMs + 20_000L)
+            require(safeEndMs > safeStartMs) { "视频截取区间无效" }
+            val spanMs = safeEndMs - safeStartMs
+            val frames = kotlin.math.ceil(spanMs.toDouble() * fps / 1000.0).toInt()
+            require(frames in 1..MAX_FRAMES) {
+                "当前设置需要 ${frames} 帧，超过 ${MAX_FRAMES} 帧上限，请缩短片段或降低帧率"
+            }
             val stepMs = spanMs.toDouble() / frames
 
-            // 先取第一帧，确定画面比例（取回来的帧已按视频自带的旋转信息摆正）
-            val first = mmr.getFrameAtTime(safeStartMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
+            if (isCancelled()) return false
+            val first = mmr.getFrameAtTime(safeStartMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
                 ?: throw IllegalStateException("读不到视频画面")
+            val sourceW: Int
+            val sourceH: Int
+            try {
+                sourceW = first.width
+                sourceH = first.height
+            } finally {
+                first.recycle()
+            }
+
             val swap = rotation % 180 != 0
-            val dispW = if (swap) first.height else first.width
-            val dispH = if (swap) first.width else first.height
-            first.recycle()
-
-            var scale = min(1f, maxSide.toFloat() / max(dispW, dispH))
-            val px = frames.toLong() * (dispW * scale).toLong() * (dispH * scale).toLong()
-            if (px > MAX_PIXELS) scale *= sqrt(MAX_PIXELS.toFloat() / px)
-            val outW = max(2, (dispW * scale).roundToInt())
-            val outH = max(2, (dispH * scale).roundToInt())
-            val preW = if (swap) outH else outW        // 旋转之前的尺寸
+            val displayW = if (swap) sourceH else sourceW
+            val displayH = if (swap) sourceW else sourceH
+            var scale = min(1f, maxSide.toFloat() / max(displayW, displayH))
+            var outW = max(2, (displayW * scale).roundToInt())
+            var outH = max(2, (displayH * scale).roundToInt())
+            if (frames.toLong() * outW * outH > MAX_PIXELS) {
+                scale *= sqrt(MAX_PIXELS.toDouble() / (frames.toLong() * outW * outH).toDouble()).toFloat()
+                outW = max(2, (displayW * scale).roundToInt())
+                outH = max(2, (displayH * scale).roundToInt())
+            }
+            while (frames.toLong() * outW * outH > MAX_PIXELS) {
+                if (outW >= outH) outW-- else outH--
+                outW = max(2, outW)
+                outH = max(2, outH)
+            }
+            val preW = if (swap) outH else outW
             val preH = if (swap) outW else outH
+            val histogram = IntArray(32768)
 
-            val hist = IntArray(32768)
-            val framePixels = ArrayList<IntArray>(frames)
-
+            // 第一遍只统计颜色，不缓存整段视频的所有帧，降低低内存设备上的峰值占用。
+            var previous: IntArray? = null
             for (i in 0 until frames) {
                 if (isCancelled()) return false
-                val tUs = (safeStartMs + (stepMs * i).toLong()) * 1000
-                var bmp = fetch(mmr, tUs, preW, preH)
-                if (bmp == null) {
-                    // 个别帧读不到：沿用上一帧，保证时间轴不缺
-                    val last = framePixels.lastOrNull() ?: throw IllegalStateException("读不到视频画面")
-                    framePixels.add(last)
-                } else {
-                    if (rotation != 0) {
-                        val m = Matrix().apply { postRotate(rotation.toFloat()) }
-                        val r = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
-                        if (r !== bmp) bmp.recycle()
-                        bmp = r
-                    }
-                    if (bmp.width != outW || bmp.height != outH) {
-                        val s = Bitmap.createScaledBitmap(bmp, outW, outH, true)
-                        if (s !== bmp) bmp.recycle()
-                        bmp = s
-                    }
-                    val pixels = IntArray(outW * outH)
-                    bmp.getPixels(pixels, 0, outW, 0, 0, outW, outH)
-                    bmp.recycle()
-                    var j = 0
-                    while (j < pixels.size) {              // 隔一个像素统计，够用且更快
-                        hist[binOf(pixels[j])]++
-                        j += 2
-                    }
-                    framePixels.add(pixels)
+                val timeUs = (safeStartMs + (stepMs * i).toLong()) * 1000L
+                val pixels = renderPixels(mmr, timeUs, preW, preH, outW, outH, rotation)
+                    ?: previous ?: throw IllegalStateException("无法读取视频第 ${i + 1} 帧")
+                previous = pixels
+                var p = 0
+                while (p < pixels.size) {
+                    histogram[binOf(pixels[p])]++
+                    p += 2
                 }
-                onProgress((i + 1f) / frames * 0.8f, "读取画面 ${i + 1}/$frames")
+                onProgress((i + 1f) / frames * 0.4f, "分析画面 ${i + 1}/$frames")
             }
 
             if (isCancelled()) return false
-            onProgress(0.8f, "生成调色板")
-            val (palette, lut) = Quantizer.build(hist)
+            onProgress(0.42f, "生成调色板")
+            val (palette, lookup) = Quantizer.build(histogram)
+            val delayCs = (spanMs.toDouble() / frames / 10.0).roundToInt().coerceIn(1, 65535)
+            val outputParent = outFile.parentFile
+            if (outputParent != null && !outputParent.isDirectory && !outputParent.mkdirs() && !outputParent.isDirectory) {
+                throw IllegalStateException("无法创建 GIF 临时目录")
+            }
 
-            // GIF 帧延迟单位是 1/100 秒；按实际区间与帧数计算，保证总时长不被帧数上限压缩。
-            val delayCs = (spanMs.toDouble() / frames / 10.0).roundToInt().coerceAtLeast(1)
-            BufferedOutputStream(FileOutputStream(outFile), 64 * 1024).use { os ->
-                val enc = GifEncoder(os, outW, outH, palette, delayCs)
-                val idx = ByteArray(outW * outH)
-                for ((k, pixels) in framePixels.withIndex()) {
+            // 第二遍重新解码并立即编码单帧；像素缓冲区和索引缓冲区在帧间复用。
+            BufferedOutputStream(FileOutputStream(outFile), 64 * 1024).use { stream ->
+                val encoder = GifEncoder(stream, outW, outH, palette, delayCs)
+                val indices = ByteArray(outW * outH)
+                previous = null
+                for (i in 0 until frames) {
                     if (isCancelled()) return false
-                    for (j in pixels.indices) idx[j] = lut[binOf(pixels[j])]
-                    enc.addFrame(idx)
-                    onProgress(0.8f + 0.2f * (k + 1) / framePixels.size, "编码 ${k + 1}/${framePixels.size}")
+                    val timeUs = (safeStartMs + (stepMs * i).toLong()) * 1000L
+                    val pixels = renderPixels(mmr, timeUs, preW, preH, outW, outH, rotation)
+                        ?: previous ?: throw IllegalStateException("无法读取视频第 ${i + 1} 帧")
+                    previous = pixels
+                    for (p in pixels.indices) indices[p] = lookup[binOf(pixels[p])]
+                    encoder.addFrame(indices)
+                    onProgress(0.42f + 0.58f * (i + 1) / frames, "编码 ${i + 1}/$frames")
                 }
-                enc.finish()
+                if (isCancelled()) return false
+                encoder.finish()
             }
             return true
         } finally {
             mmr.release()
+        }
+    }
+
+    private fun renderPixels(
+        mmr: MediaMetadataRetriever,
+        timeUs: Long,
+        preW: Int,
+        preH: Int,
+        outW: Int,
+        outH: Int,
+        rotation: Int,
+    ): IntArray? {
+        var bitmap = fetch(mmr, timeUs, preW, preH) ?: return null
+        try {
+            if (rotation % 360 != 0) {
+                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                if (rotated !== bitmap) bitmap.recycle()
+                bitmap = rotated
+            }
+            if (bitmap.width != outW || bitmap.height != outH) {
+                val scaled = Bitmap.createScaledBitmap(bitmap, outW, outH, true)
+                if (scaled !== bitmap) bitmap.recycle()
+                bitmap = scaled
+            }
+            return IntArray(outW * outH).also { bitmap.getPixels(it, 0, outW, 0, 0, outW, outH) }
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
     }
 
