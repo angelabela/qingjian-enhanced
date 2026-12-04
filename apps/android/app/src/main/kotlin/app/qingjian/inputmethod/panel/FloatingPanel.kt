@@ -73,12 +73,17 @@ class FloatingFrameView(
 
     private val content = RectF()
     private val closeRect = RectF()
-    private enum class Mode { NONE, DRAG, CLOSE, CONTENT }
+    private enum class Mode { NONE, DRAG, RESIZE, CLOSE, CONTENT }
     private var mode = Mode.NONE
     private var closePressed = false
     private var downRawX = 0f
     private var downRawY = 0f
     private val downRect = Rect()
+    private var resizeLeft = false
+    private var resizeTop = false
+    private var resizeRight = false
+    private var resizeBottom = false
+    private val resizeTouchSize get() = dp(28f)
 
     // 保持硬件加速：TextureView 依赖硬件合成。CLEAR 仅作用于 onDraw 中显式创建的离屏图层。
 
@@ -149,7 +154,19 @@ class FloatingFrameView(
                 downRect.set(windowRect)
                 val x = event.x
                 val y = event.y
+                val edge = resizeTouchSize
+                val nearLeft = x <= edge
+                val nearRight = x >= width - edge
+                val nearTop = y <= edge
+                val nearBottom = y >= height - edge
                 when {
+                    (nearLeft || nearRight) && (nearTop || nearBottom) -> {
+                        mode = Mode.RESIZE
+                        resizeLeft = nearLeft
+                        resizeRight = nearRight
+                        resizeTop = nearTop
+                        resizeBottom = nearBottom
+                    }
                     closeRect.contains(x, y) -> {
                         mode = Mode.CLOSE
                         closePressed = true
@@ -171,6 +188,7 @@ class FloatingFrameView(
                 val dy = (event.rawY - downRawY).toInt()
                 when (mode) {
                     Mode.DRAG -> dragTo(dx, dy)
+                    Mode.RESIZE -> resizeTo(dx, dy)
                     Mode.CLOSE -> {
                         val inside = closeRect.contains(event.x, event.y)
                         if (inside != closePressed) {
@@ -188,7 +206,7 @@ class FloatingFrameView(
                 val isUp = event.actionMasked == MotionEvent.ACTION_UP
                 when (mode) {
                     Mode.CLOSE -> if (isUp && closePressed) onClose?.invoke()
-                    Mode.DRAG -> onGestureEnd?.invoke()
+                    Mode.DRAG, Mode.RESIZE -> onGestureEnd?.invoke()
                     Mode.CONTENT -> contentTouch?.invoke(event, content)
                     Mode.NONE -> Unit
                 }
@@ -199,6 +217,20 @@ class FloatingFrameView(
             }
         }
         return true
+    }
+
+    private fun resizeTo(dx: Int, dy: Int) {
+        val minW = dp(220f).toInt()
+        val minH = dp(180f).toInt()
+        var left = downRect.left
+        var top = downRect.top
+        var right = downRect.right
+        var bottom = downRect.bottom
+        if (resizeLeft) left = (downRect.left + dx).coerceIn(0, right - minW)
+        if (resizeRight) right = (downRect.right + dx).coerceIn(left + minW, screenW)
+        if (resizeTop) top = (downRect.top + dy).coerceIn(0, bottom - minH)
+        if (resizeBottom) bottom = (downRect.bottom + dy).coerceIn(top + minH, screenH)
+        onRectChange?.invoke(Rect(left, top, right, bottom))
     }
 
     private fun dragTo(dx: Int, dy: Int) {
@@ -274,6 +306,33 @@ class FloatingPanelHost(
             onDismiss?.invoke()
         }
         window.showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
+    }
+
+    /** 按视频实际分辨率设置首次浮窗尺寸；保留标题栏高度，视频内容区与源视频同宽高比。 */
+    fun resizeForVideo(videoWidth: Int, videoHeight: Int) {
+        if (!isShowing || videoWidth <= 0 || videoHeight <= 0) return
+        val metrics = context.resources.displayMetrics
+        val maxW = (metrics.widthPixels * 0.92f).toInt()
+        val title = dp(40f).toInt()
+        val maxContentH = (metrics.heightPixels * 0.68f).toInt().coerceAtLeast(dp(180f).toInt())
+        val aspect = videoWidth.toFloat() / videoHeight.toFloat()
+        var contentW = maxW.toFloat()
+        var contentH = contentW / aspect
+        if (contentH > maxContentH) {
+            contentH = maxContentH.toFloat()
+            contentW = contentH * aspect
+        }
+        val minW = dp(220f).toInt()
+        val minH = dp(180f).toInt()
+        val w = contentW.toInt().coerceIn(minW, maxW)
+        val h = (contentH.toInt() + title).coerceIn(minH, metrics.heightPixels)
+        val old = frame.windowRect
+        val left = old.left.coerceIn(0, maxOf(0, metrics.widthPixels - w))
+        val top = old.top.coerceIn(0, maxOf(0, metrics.heightPixels - h))
+        val next = Rect(left, top, left + w, top + h)
+        frame.windowRect.set(next)
+        popup?.update(next.left, next.top, next.width(), next.height())
+        save()
     }
 
     fun dismiss() {
