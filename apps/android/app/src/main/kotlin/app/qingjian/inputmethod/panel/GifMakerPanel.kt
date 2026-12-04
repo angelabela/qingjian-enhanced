@@ -27,6 +27,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -62,7 +63,12 @@ class GifMakerPanel(
     private val worker = Executors.newSingleThreadExecutor()
     private val videoListener: (Uri) -> Unit = { uri -> open(uri) }
 
-    init {
+    private var activated = false
+
+    /** 必须在浮窗已 attach 后调用，避免首次启动时 ExoPlayer 绑定尚未挂载的 TextureView。 */
+    fun activate() {
+        if (activated) return
+        activated = true
         VideoSource.addListener(videoListener)
         VideoSource.takePending()?.let(::open)
     }
@@ -73,7 +79,8 @@ class GifMakerPanel(
 
     fun dispose() {
         close()
-        VideoSource.removeListener(videoListener)
+        if (activated) VideoSource.removeListener(videoListener)
+        activated = false
         worker.shutdownNow()
     }
 
@@ -334,6 +341,12 @@ class GifMakerPanel(
 
     // ------------------------------------------------------------ 绘制
 
+    /** 在 FloatingFrameView 绘制背景前调用，先完成视频层布局与透明区域。 */
+    fun prepareVideoLayout(area: RectF) {
+        videoArea.set(area)
+        updateVideoLayout()
+    }
+
     fun draw(canvas: Canvas, area: RectF) {
         val pad = dp(8f)
         val rowH = dp(44f)
@@ -362,22 +375,18 @@ class GifMakerPanel(
 
         when (state) {
             State.IDLE -> {
-                updateVideoLayout()
                 centerText(canvas, area, "点击选择视频")
                 drawBack(canvas)
             }
             State.LOADING -> {
-                updateVideoLayout()
                 centerText(canvas, area, "正在读取视频…")
                 drawBack(canvas)
             }
             State.FAILED -> {
-                updateVideoLayout()
                 centerText(canvas, area, "视频无法读取，请返回重新选择")
                 drawBack(canvas)
             }
             State.READY, State.GENERATING, State.COMPLETE -> {
-                updateVideoLayout()
                 drawTimeline(canvas, area, infoTop)
                 drawControls(canvas)
                 if (state == State.GENERATING) drawGenerating(canvas, area)
@@ -392,7 +401,8 @@ class GifMakerPanel(
 
     /** 视频层覆盖整个内容区，按比例居中裁切；标题栏由上层 Canvas 单独绘制。 */
     private fun updateVideoLayout() {
-        val ready = (state == State.READY || state == State.GENERATING || state == State.COMPLETE) && vw > 0 && vh > 0
+        // LOADING 阶段也先铺满内容区，视频准备完成后只更新裁切矩阵，不切换到独立预览页。
+        val ready = state != State.IDLE && state != State.FAILED && vw > 0 && vh > 0
         if (!ready) {
             frame.holeRect = null
             return
@@ -403,13 +413,17 @@ class GifMakerPanel(
         val displayH = if (rot % 180 == 0) vh.toFloat() else vw.toFloat()
         val scale = maxOf(areaW / displayW, areaH / displayH)
         val transform = Matrix().apply {
+            // TextureView 的 buffer 坐标以视频尺寸为准；旋转后重新取包围盒，
+            // 再按 max(scaleX, scaleY) 居中裁切，确保内容区没有黑边或未覆盖的底色。
             setRotate(rot.toFloat(), vw / 2f, vh / 2f)
             val rotated = RectF(0f, 0f, vw.toFloat(), vh.toFloat())
             mapRect(rotated)
-            postScale(scale, scale)
+            val cropScale = maxOf(areaW / rotated.width().coerceAtLeast(1f), areaH / rotated.height().coerceAtLeast(1f))
+            postTranslate(-rotated.left, -rotated.top)
+            postScale(cropScale, cropScale)
             postTranslate(
-                (areaW - rotated.width() * scale) / 2f - rotated.left * scale,
-                (areaH - rotated.height() * scale) / 2f - rotated.top * scale,
+                (areaW - rotated.width() * cropScale) / 2f,
+                (areaH - rotated.height() * cropScale) / 2f,
             )
         }
         hole.set(videoArea)
