@@ -5,7 +5,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.inputmethodservice.InputMethodService
+import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -41,7 +42,7 @@ import kotlin.math.sin
  * 依赖：androidx.media3:media3-exoplayer:1.3.1
  */
 class GifMakerPanel(
-    private val service: InputMethodService,
+    private val service: Context,
     private val host: FloatingPanelHost,
     private val dp: (Float) -> Float,
     private val onExit: () -> Unit,
@@ -102,7 +103,8 @@ class GifMakerPanel(
     // 制作进度
     private var progress = 0f
     private var progressText = ""
-    @Volatile private var cancelled = false
+    private var generation = 0L
+    private var generationCancel: AtomicBoolean? = null
 
     // 每次 draw 重新计算的控件位置
     private val backRect = RectF()
@@ -184,7 +186,9 @@ class GifMakerPanel(
 
     /** 离开制作界面或浮窗关闭时调用：释放播放器，撤掉视频层 */
     fun close() {
-        cancelled = true
+        generation++
+        generationCancel?.set(true)
+        generationCancel = null
         playing = false
         frame.removeCallbacks(tick)
         player?.let {
@@ -298,7 +302,9 @@ class GifMakerPanel(
         state = State.GENERATING
         progress = 0f
         progressText = "准备中"
-        cancelled = false
+        val token = ++generation
+        val cancel = AtomicBoolean(false)
+        generationCancel = cancel
 
         val out = GifLibrary.newFile(service)
         val tmpFile = File(out.path + ".tmp")
@@ -309,17 +315,20 @@ class GifMakerPanel(
                 done = GifExporter.export(
                     service, uri, s, e, r, FPS, MAX_SIDE, tmpFile,
                     onProgress = { pr, txt ->
-                        main.post { progress = pr; progressText = txt; frame.invalidate() }
+                        main.post { if (token == generation) { progress = pr; progressText = txt; frame.invalidate() } }
                     },
-                    isCancelled = { cancelled },
+                    isCancelled = { cancel.get() || Thread.currentThread().isInterrupted },
                 )
+                if (cancel.get()) done = false
                 if (done) done = tmpFile.renameTo(out)
+                if (cancel.get()) { out.delete(); done = false }
             } catch (t: Throwable) {
                 error = t.message ?: "未知错误"
             }
             if (!done) tmpFile.delete()
             main.post {
-                if (state != State.GENERATING) return@post   // 期间已经退出
+                if (token != generation || state != State.GENERATING) return@post   // 旧任务不得覆盖新一轮界面状态
+                generationCancel = null
                 if (done) {
                     createdFile = out
                     state = State.COMPLETE
@@ -660,7 +669,7 @@ class GifMakerPanel(
                         player?.volume = if (muted) 0f else 1f
                     }
                     Btn.MAKE -> if (makeRect.contains(x, y)) make()
-                    Btn.CANCEL -> if (cancelRect.contains(x, y)) cancelled = true
+                    Btn.CANCEL -> if (cancelRect.contains(x, y)) generationCancel?.set(true)
                     Btn.NONE -> Unit
                 }
                 frame.invalidate()
