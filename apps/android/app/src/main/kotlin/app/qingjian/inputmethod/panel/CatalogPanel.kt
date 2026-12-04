@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.Drawable
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -95,7 +94,7 @@ class CatalogPanel(
 
     /** API 28+ 使用系统动画 GIF 解码器；解码放后台，限制到 512px，避免在输入法绘制线程解码。 */
     private fun requestCustomGifAnimation(file: File) {
-        if (Build.VERSION.SDK_INT < 28) return
+        if (Build.VERSION.SDK_INT < 28 || !file.isFile || file.length() !in 14L..(25L * 1024L * 1024L)) return
         val path = file.absolutePath
         if (customGifAnimatedPath == path && customGifAnimatedDrawable != null) {
             customGifAnimatedDrawable?.start()
