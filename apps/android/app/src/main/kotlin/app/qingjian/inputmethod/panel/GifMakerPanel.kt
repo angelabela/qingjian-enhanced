@@ -189,6 +189,8 @@ class GifMakerPanel(
         frame.removeCallbacks(tick)
         player?.let {
             it.removeListener(listener)
+            // 主动解除 TextureView 输出目标，避免 SurfaceTexture 被旧播放器继续持有。
+            runCatching { it.clearVideoTextureView(videoView) }
             it.release()
         }
         player = null
@@ -429,7 +431,8 @@ class GifMakerPanel(
         val h = areaH.toInt().coerceAtLeast(1)
         val l = videoArea.left.toInt()
         val t = videoArea.top.toInt()
-        val key = "$w,$h,$l,$t,$rot"
+        // 视频尺寸也属于变换缓存键；某些容器先回调占位尺寸、随后才回调真实尺寸。
+        val key = "$w,$h,$l,$t,$vw,$vh,$rot"
         if (key != lastLayoutKey) {
             lastLayoutKey = key
             frame.post {
