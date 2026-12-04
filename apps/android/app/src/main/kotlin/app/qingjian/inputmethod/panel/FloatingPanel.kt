@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
@@ -42,6 +44,8 @@ class FloatingFrameView(
     private val titleH get() = dp(40f)
 
     private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF01E1B2B.toInt() }
+    // CLEAR 只作用于 FloatingFrameView 自己的离屏层，露出其下方的 TextureView。
+    private val holeClearPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
     private val titleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2C2840.toInt() }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -69,6 +73,11 @@ class FloatingFrameView(
     private var downRawY = 0f
     private val downRect = Rect()
 
+    init {
+        // CLEAR 混合需要独立软件图层，避免清除到 PopupWindow 或其下方的视频 Surface。
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+    }
+
     private fun layoutRects() {
         val w = width.toFloat()
         val h = height.toFloat()
@@ -84,10 +93,10 @@ class FloatingFrameView(
         val w = width.toFloat()
         val h = height.toFloat()
         val radius = dp(14f)
-        canvas.save()
-        holeRect?.let { canvas.clipOutRect(it) }
+        // 先完整绘制不透明面板，再在视频矩形处清空本 View 图层。
+        // 不依赖 clipOutRect 的硬件裁剪路径，避免部分设备上整块内容意外透明。
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, panelPaint)
-        canvas.restore()
+        holeRect?.takeUnless { it.isEmpty }?.let { canvas.drawRect(it, holeClearPaint) }
 
         canvas.save()
         canvas.clipRect(0f, 0f, w, titleH)
