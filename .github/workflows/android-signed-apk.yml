@@ -7,6 +7,7 @@
 # 585: legacy floating tips removal, clipboard search focus/layout, scroll feedback and scan clipboard dedupe.
 name: android-signed-apk
 # Workflow 252: persistent-signature validation for keycap transparency and video-panel fixes.
+# Workflow 1843: custom GIF popup attach ordering, TextureView fill, and aspect-preserving grid previews.
 
 on:
   push:
