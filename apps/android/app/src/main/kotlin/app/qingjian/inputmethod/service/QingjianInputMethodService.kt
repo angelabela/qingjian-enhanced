@@ -2401,7 +2401,7 @@ class QingjianInputMethodService :
                 if (gifMakerPanel === maker) gifMakerPanel = null
                 host.dismiss()
             }
-            maker.openPicker()
+            // 先显示制作浮窗；用户在浮窗内点击“选择视频”再打开系统文件选择器。
         } else {
             maker.dispose()
             gifMakerPanel = null
