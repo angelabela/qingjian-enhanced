@@ -160,16 +160,17 @@ class FloatingFrameView(
                 val nearTop = y <= edge
                 val nearBottom = y >= height - edge
                 when {
+                    // 关闭按钮优先于右上角缩放热区；命中关闭按钮时绝不启动窗口缩放。
+                    closeRect.contains(x, y) -> {
+                        mode = Mode.CLOSE
+                        closePressed = true
+                    }
                     (nearLeft || nearRight) && (nearTop || nearBottom) -> {
                         mode = Mode.RESIZE
                         resizeLeft = nearLeft
                         resizeRight = nearRight
                         resizeTop = nearTop
                         resizeBottom = nearBottom
-                    }
-                    closeRect.contains(x, y) -> {
-                        mode = Mode.CLOSE
-                        closePressed = true
                     }
                     y < titleH -> mode = Mode.DRAG
                     content.contains(x, y) -> {
