@@ -63,8 +63,7 @@ import app.qingjian.inputmethod.keyboard.KeySounds
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.layout.KeyboardLayout
 import app.qingjian.inputmethod.panel.PanelActions
-import app.qingjian.inputmethod.panel.CustomGifManagerService
-import app.qingjian.inputmethod.panel.CustomGifPermissionActivity
+import app.qingjian.inputmethod.panel.FloatingPanelHost
 import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.panel.VoicePanel
 import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
@@ -108,6 +107,8 @@ class QingjianInputMethodService :
     private val phraseTransliterator by lazy { Transliterator.getInstance("Han-Latin; Latin-ASCII") }
     private lateinit var composer: Composer
     private var panel: InputPanel? = null
+    /** 自定义 GIF 编辑器浮窗由输入法服务持有，关闭浮窗不隐藏键盘。 */
+    private var gifFloatingPanel: FloatingPanelHost? = null
     private var hasActiveSelection = false
     private var lastInputEditorPackage: String? = null
     private var lastInputEditorFieldId: Int? = null
@@ -727,6 +728,8 @@ class QingjianInputMethodService :
 
     override fun onDestroy() {
         AppLog.info("ime destroy")
+        gifFloatingPanel?.dismiss()
+        gifFloatingPanel = null
         clipboardWatcher.stop()
         getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipboardPhoneListener)
         contacts.stop()
@@ -2356,27 +2359,33 @@ class QingjianInputMethodService :
     }
 
     override fun openCustomGifManager() {
-        val target = currentInputEditorInfo?.packageName
-        if (android.provider.Settings.canDrawOverlays(this)) {
-            try {
-                val serviceIntent = Intent(this, CustomGifManagerService::class.java)
-                    .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, target)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    startForegroundService(serviceIntent)
-                } else {
-                    startService(serviceIntent)
-                }
-            } catch (error: RuntimeException) {
-                // 启动失败只提示，不让异常沿输入法回调栈传播并终止键盘服务。
-                Toast.makeText(this, "自定义表情窗口启动失败，请稍后重试", Toast.LENGTH_LONG).show()
-            }
-        } else {
-            startActivity(
-                Intent(this, CustomGifPermissionActivity::class.java)
-                    .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, target)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
+        val anchor = panel?.view ?: window?.window?.decorView
+        if (anchor == null || !anchor.isAttachedToWindow) {
+            Toast.makeText(this, "输入法窗口尚未准备好，请稍后重试", Toast.LENGTH_SHORT).show()
+            return
         }
+        val host = gifFloatingPanel ?: FloatingPanelHost(this) { value ->
+            value * resources.displayMetrics.density
+        }.also { gifFloatingPanel = it }
+        host.frame.title = "自定义表情 GIF"
+        host.frame.contentDraw = { canvas, area ->
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = 14f * resources.displayMetrics.density
+            }
+            val secondary = android.graphics.Paint(paint).apply {
+                color = 0xFFB9B4C8.toInt()
+                textSize = 12f * resources.displayMetrics.density
+            }
+            val centerX = area.centerX()
+            val centerY = area.centerY()
+            val title = "GIF 编辑器外壳已就绪"
+            val hint = "下一阶段重写帧处理、编码与存储"
+            canvas.drawText(title, centerX - paint.measureText(title) / 2f, centerY - 6f, paint)
+            canvas.drawText(hint, centerX - secondary.measureText(hint) / 2f, centerY + 22f * resources.displayMetrics.density, secondary)
+        }
+        host.frame.contentTouch = { _, _ -> false }
+        if (host.isShowing) host.dismiss() else host.show(anchor)
     }
 
     private fun onHideKeyboard() {
