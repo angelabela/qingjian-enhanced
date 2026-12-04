@@ -738,12 +738,12 @@ class CatalogPanel(
         if (pressed == null && pressedCustomGif == null) return
         pressed = null
         pressedCustomGif = null
+        customGifAnimationGeneration++
+        customGifAnimatedDrawable?.let { it.stop(); it.callback = null }
+        customGifAnimatedDrawable = null
+        customGifAnimatedPath = null
         if (animatedHoldItem != null) {
             animatedHoldItem = null
-            customGifAnimationGeneration++
-            customGifAnimatedDrawable?.let { it.stop(); it.callback = null }
-            customGifAnimatedDrawable = null
-            customGifAnimatedPath = null
             if (emojiAnimationsDelegate.isInitialized()) emojiAnimations.pauseAll()
         }
         invalidate()
