@@ -1404,6 +1404,17 @@ class QingjianInputMethodService :
     override fun onKey(key: Key) {
         KeySounds.play(this, key)
         if (ClipboardPanel.handleSearchKey(key)) return
+        // 输入标点时先提交候选栏当前高亮项，而不是固定提交首选；随后再由 Composer 上屏标点。
+        val isPunctuation = key is Key.Text && key.text.isNotEmpty() &&
+            key.text.all { !it.isLetterOrDigit() && !it.isWhitespace() }
+        if (isPunctuation && shownPreedit.isNotEmpty() && shownCandidates.isNotEmpty()) {
+            val selectedIndex = (panel?.bar?.selectedCandidateIndex ?: 0)
+                .coerceIn(0, shownCandidates.lastIndex)
+            pendingCandidateCommitIndex = selectedIndex
+            panel?.bar?.animateCandidateCommit(selectedIndex)
+            cancelPendingCandidateRerank()
+            composer.select(originalCandidateIndex(selectedIndex))
+        }
         // 空格优先确认本机结构化记忆候选（若存在），否则沿用首选；清空快照前捕获正确下标。
         if (key is Key.Space && shownCandidates.isNotEmpty()) {
             val structuredIndex = shownCandidates.indexOfFirst { it.structured }
