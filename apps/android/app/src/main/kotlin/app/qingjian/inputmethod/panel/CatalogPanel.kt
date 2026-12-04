@@ -684,6 +684,34 @@ class CatalogPanel(
         canvas.restore()
     }
 
+    /** 内容先淡出，再切换数据源，最后淡入；快速连续切换时从当前显示分类平滑接续。 */
+    private fun animateEmojiContent(index: Int, currentIndex: Int) {
+        if (!emojiWorkspace || index !in categories.labels.indices || index == currentIndex) return
+        categoryFadeAnimator?.cancel()
+        animatedContentCategory = currentIndex
+        categoryContentAlpha = 1f
+        categoryFadeAnimator = ValueAnimator.ofFloat(1f, 0f, 1f).apply {
+            duration = 240L
+            interpolator = DecelerateInterpolator(1.1f)
+            addUpdateListener { animator ->
+                val fraction = animator.animatedFraction
+                if (fraction >= 0.5f && animatedContentCategory != index) {
+                    animatedContentCategory = index
+                    gridScroll.reset()
+                    deleteCustomEmojiMode = false
+                }
+                categoryContentAlpha = animator.animatedValue as Float
+                if (fraction >= 1f) {
+                    animatedContentCategory = -1
+                    categoryContentAlpha = 1f
+                    categoryFadeAnimator = null
+                }
+                invalidate()
+            }
+            start()
+        }
+    }
+
     /** 切换分类时同时缓动底部胶囊与分类条滚动位置，确保目标标签完整留在可视区。 */
     private fun selectEmojiCategory(index: Int) {
         if (!emojiWorkspace || index !in categories.labels.indices || index == categories.selected) return
@@ -712,10 +740,9 @@ class CatalogPanel(
 
         categoryAnimator?.cancel()
         categoryAnimator = null
+        animateEmojiContent(index, oldContentIndex)
         categories.selected = index
         emojiSection = index
-        gridScroll.reset()
-        deleteCustomEmojiMode = false
 
         val fromOffset = oldOffset
         var lastOffset = fromOffset
@@ -955,10 +982,10 @@ class CatalogPanel(
                             hit
                         }
                         if (index in categories.labels.indices && index != categories.selected) {
+                            val currentContent = animatedContentCategory.takeIf { it >= 0 } ?: categories.selected
+                            animateEmojiContent(index, currentContent)
                             categories.selected = index
                             emojiSection = index
-                            gridScroll.reset()
-                            deleteCustomEmojiMode = false
                         }
                         val selectedLeft = ink.dp(10f) + widths.take(categories.selected).sum()
                         categoryIndicatorX = emojiFloatingTabs.left + selectedLeft - emojiCategoryScroll.offset
