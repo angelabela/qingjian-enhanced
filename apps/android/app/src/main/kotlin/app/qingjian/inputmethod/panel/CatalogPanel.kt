@@ -259,6 +259,8 @@ class CatalogPanel(
     private val bubble = RectF()
     private var downX = 0f
     private var downY = 0f
+    private var categorySwipeEligible = false
+    private var categorySwipeConsumed = false
     private var holdRawX = 0f
     private var tracking = false
     private var animatedHoldItem: String? = null
@@ -630,15 +632,16 @@ class CatalogPanel(
 
         val textSize = 14f
         val padding = ink.dp(13f)
+        val edgeInset = ink.dp(10f)
         val widths = labels.map { ink.measure(it, textSize, bold = true) + padding * 2f }
-        val availableWidth = (emojiFloatingTabs.width() - ink.dp(8f)).coerceAtLeast(1f)
-        emojiCategoryScroll.max = (widths.sum() + ink.dp(8f) - availableWidth).coerceAtLeast(0f)
+        val availableWidth = (emojiFloatingTabs.width() - edgeInset * 2f).coerceAtLeast(1f)
+        emojiCategoryScroll.max = (widths.sum() - availableWidth).coerceAtLeast(0f)
         val roundedClip = Path().apply {
             addRoundRect(card, ink.dp(13f), ink.dp(13f), Path.Direction.CW)
         }
         canvas.save()
         canvas.clipPath(roundedClip)
-        var x = emojiFloatingTabs.left + ink.dp(4f) - emojiCategoryScroll.offset
+        var x = emojiFloatingTabs.left + edgeInset - emojiCategoryScroll.offset
         labels.forEachIndexed { index, label ->
             val itemWidth = widths[index]
             val itemLeft = x
@@ -878,12 +881,57 @@ class CatalogPanel(
             return true
         }
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> press(event.x, event.y)
-            MotionEvent.ACTION_MOVE ->
-                if (hypot(event.x - downX, event.y - downY) > ink.dp(SLOP_DP)) release()
+            MotionEvent.ACTION_DOWN -> {
+                categorySwipeEligible = emojiWorkspace && grid.contains(event.x, event.y)
+                categorySwipeConsumed = false
+                press(event.x, event.y)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (categorySwipeConsumed) return true
+                val dx = event.x - downX
+                val dy = event.y - downY
+                val threshold = ink.dp(SLOP_DP)
+                // 只在表情网格区域识别明显的横向手势；竖向移动仍交给原有网格滚动。
+                if (categorySwipeEligible && abs(dx) > threshold && abs(dx) > abs(dy) * 1.2f) {
+                    val next = (categories.selected + if (dx < 0f) 1 else -1)
+                        .coerceIn(0, (categories.labels.size - 1).coerceAtLeast(0))
+                    if (next != categories.selected) {
+                        categories.selected = next
+                        emojiSection = next
+                        gridScroll.reset()
+                        deleteCustomEmojiMode = false
+                        categorySwipeConsumed = true
+                        release()
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        invalidate()
+                        return true
+                    }
+                }
+                if (hypot(dx, dy) > threshold) release()
+            }
+            MotionEvent.ACTION_UP -> {
+                if (categorySwipeConsumed) {
+                    categorySwipeEligible = false
+                    categorySwipeConsumed = false
+                    release()
+                    invalidate()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val consumed = categorySwipeConsumed
+                categorySwipeEligible = false
+                categorySwipeConsumed = false
+                release()
+                if (consumed) return true
+            }
         }
         val handled = super.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) release()
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            categorySwipeEligible = false
+            categorySwipeConsumed = false
+            release()
+        }
         return handled
     }
 
