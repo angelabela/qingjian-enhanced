@@ -40,7 +40,6 @@ class FloatingFrameView(
     private val screenW get() = resources.displayMetrics.widthPixels
     private val screenH get() = resources.displayMetrics.heightPixels
     private val titleH get() = dp(40f)
-    private val cornerHit get() = dp(24f)
 
     private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF01E1B2B.toInt() }
     private val titleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2C2840.toInt() }
@@ -60,21 +59,12 @@ class FloatingFrameView(
         strokeCap = Paint.Cap.ROUND
     }
     private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = dp(2.5f)
-        strokeCap = Paint.Cap.ROUND
-    }
 
     private val content = RectF()
     private val closeRect = RectF()
-    private enum class Mode { NONE, DRAG, RESIZE, CLOSE, CONTENT }
+    private enum class Mode { NONE, DRAG, CLOSE, CONTENT }
     private var mode = Mode.NONE
     private var closePressed = false
-    private var resizeLeft = false
-    private var resizeTop = false
-    private var resizeRight = false
-    private var resizeBottom = false
     private var downRawX = 0f
     private var downRawY = 0f
     private val downRect = Rect()
@@ -83,8 +73,7 @@ class FloatingFrameView(
         val w = width.toFloat()
         val h = height.toFloat()
         content.set(dp(8f), titleH, w - dp(8f), h - dp(8f))
-        // 关闭按钮内缩，避开右上角缩放热区。
-        val right = w - cornerHit
+        val right = w - dp(8f)
         val size = dp(32f)
         closeRect.set(right - size, (titleH - size) / 2f, right, (titleH + size) / 2f)
     }
@@ -127,26 +116,10 @@ class FloatingFrameView(
             halfStroke, halfStroke, w - halfStroke, h - halfStroke,
             radius, radius, borderPaint,
         )
-        drawHandles(canvas, w, h)
-
         canvas.save()
         canvas.clipRect(content)
         contentDraw?.invoke(canvas, content)
         canvas.restore()
-    }
-
-    private fun drawHandles(canvas: Canvas, w: Float, h: Float) {
-        handlePaint.color = if (mode == Mode.RESIZE) 0xDDFFFFFF.toInt() else 0x66FFFFFF
-        val inset = dp(6f)
-        val len = dp(10f)
-        canvas.drawLine(inset, inset + len, inset, inset, handlePaint)
-        canvas.drawLine(inset, inset, inset + len, inset, handlePaint)
-        canvas.drawLine(w - inset - len, inset, w - inset, inset, handlePaint)
-        canvas.drawLine(w - inset, inset, w - inset, inset + len, handlePaint)
-        canvas.drawLine(inset, h - inset - len, inset, h - inset, handlePaint)
-        canvas.drawLine(inset, h - inset, inset + len, h - inset, handlePaint)
-        canvas.drawLine(w - inset - len, h - inset, w - inset, h - inset, handlePaint)
-        canvas.drawLine(w - inset, h - inset - len, w - inset, h - inset, handlePaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -158,18 +131,7 @@ class FloatingFrameView(
                 downRect.set(windowRect)
                 val x = event.x
                 val y = event.y
-                val hitLeft = x < cornerHit
-                val hitRight = x > width - cornerHit
-                val hitTop = y < cornerHit
-                val hitBottom = y > height - cornerHit
                 when {
-                    (hitLeft || hitRight) && (hitTop || hitBottom) -> {
-                        mode = Mode.RESIZE
-                        resizeLeft = hitLeft
-                        resizeRight = hitRight
-                        resizeTop = hitTop
-                        resizeBottom = hitBottom
-                    }
                     closeRect.contains(x, y) -> {
                         mode = Mode.CLOSE
                         closePressed = true
@@ -191,7 +153,6 @@ class FloatingFrameView(
                 val dy = (event.rawY - downRawY).toInt()
                 when (mode) {
                     Mode.DRAG -> dragTo(dx, dy)
-                    Mode.RESIZE -> resizeBy(dx, dy)
                     Mode.CLOSE -> {
                         val inside = closeRect.contains(event.x, event.y)
                         if (inside != closePressed) {
@@ -209,7 +170,7 @@ class FloatingFrameView(
                 val isUp = event.actionMasked == MotionEvent.ACTION_UP
                 when (mode) {
                     Mode.CLOSE -> if (isUp && closePressed) onClose?.invoke()
-                    Mode.DRAG, Mode.RESIZE -> onGestureEnd?.invoke()
+                    Mode.DRAG -> onGestureEnd?.invoke()
                     Mode.CONTENT -> contentTouch?.invoke(event, content)
                     Mode.NONE -> Unit
                 }
@@ -230,22 +191,6 @@ class FloatingFrameView(
         onRectChange?.invoke(Rect(left, top, left + w, top + h))
     }
 
-    private fun resizeBy(dx: Int, dy: Int) {
-        var left = downRect.left
-        var top = downRect.top
-        var right = downRect.right
-        var bottom = downRect.bottom
-
-        // 被按住角的对角保持不动，尺寸限制为最小 220×180dp 且不超出屏幕。
-        if (resizeLeft) left = clampTo(downRect.left + dx, maxOf(0, right - screenW), right - minW)
-        if (resizeRight) right = clampTo(downRect.right + dx, left + minW, minOf(screenW, left + screenW))
-        if (resizeTop) top = clampTo(downRect.top + dy, maxOf(0, bottom - screenH), bottom - minH)
-        if (resizeBottom) bottom = clampTo(downRect.bottom + dy, top + minH, minOf(screenH, top + screenH))
-        onRectChange?.invoke(Rect(left, top, right, bottom))
-    }
-
-    private fun clampTo(value: Int, min: Int, max: Int): Int =
-        value.coerceIn(min, maxOf(min, max))
 }
 
 /** PopupWindow 宿主：仅负责定位、更新窗口尺寸与持久化；始终保持非焦点。 */
@@ -286,7 +231,7 @@ class FloatingPanelHost(
         val content = FrameLayout(context).apply {
             clipChildren = true
             clipToPadding = true
-            addView(videoView, FrameLayout.LayoutParams(1, 1))
+            addView(videoView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         container = content
