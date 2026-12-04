@@ -221,8 +221,10 @@ class FloatingPanelHost(
     val videoView = TextureView(context).apply { visibility = View.GONE; isOpaque = true }
     private var container: FrameLayout? = null
     private var popup: PopupWindow? = null
+    private var dismissing = false
     private val prefs = context.getSharedPreferences("gif_float_panel", Context.MODE_PRIVATE)
     val isShowing: Boolean get() = popup?.isShowing == true
+    var onDismiss: (() -> Unit)? = null
 
     fun show(anchor: View) {
         if (isShowing || !anchor.isAttachedToWindow) return
@@ -257,26 +259,40 @@ class FloatingPanelHost(
             addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         container = content
-        popup = PopupWindow(content, width, height, false).apply {
+        val window = PopupWindow(content, width, height, false).apply {
             isFocusable = false
             isOutsideTouchable = false
             isTouchable = true
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
             isClippingEnabled = false
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
         }
+        popup = window
+        window.setOnDismissListener {
+            if (popup === window) popup = null
+            detachContentViews()
+            onDismiss?.invoke()
+        }
+        window.showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
     }
 
     fun dismiss() {
-        save()
-        popup?.let { window ->
-            runCatching { if (window.isShowing) window.dismiss() }
+        if (dismissing) return
+        dismissing = true
+        try {
+            save()
+            val current = popup
+            popup = null
+            if (current?.isShowing == true) runCatching { current.dismiss() }
+            detachContentViews()
+        } finally {
+            dismissing = false
         }
-        popup = null
+    }
+
+    private fun detachContentViews() {
         videoView.visibility = View.GONE
         frame.holeRect = null
-        // PopupWindow 关闭后 View 仍可能挂在已 dismiss 的 FrameLayout 上，必须显式 detach。
         (videoView.parent as? FrameLayout)?.removeView(videoView)
         (frame.parent as? FrameLayout)?.removeView(frame)
         container = null

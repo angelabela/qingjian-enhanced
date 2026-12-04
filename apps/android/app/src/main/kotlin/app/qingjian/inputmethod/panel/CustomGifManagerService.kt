@@ -60,6 +60,8 @@ class CustomGifManagerService : Service() {
     private var overlayView: View? = null
     private var overlayAttached = false
     private var videoPlayer: MediaPlayer? = null
+    private var gifModule: GifModule? = null
+    private var serviceDestroyed = false
     private var videoMuted = true
     private var rotationDegrees = 0
     private var cropMode = false
@@ -500,6 +502,9 @@ class CustomGifManagerService : Service() {
     private fun closeFloatingWindow() { stopSelf() }
 
     override fun onDestroy() {
+        serviceDestroyed = true
+        gifModule?.close()
+        gifModule = null
         if (overlayView?.isAttachedToWindow == true) runCatching { overlayView?.let(windowManager::removeViewImmediate) }
         overlayAttached = false
         overlayView = null
@@ -578,7 +583,28 @@ class CustomGifManagerService : Service() {
     }
 
     private fun chooseVideo() {
-        startPicker(PICKER_VIDEO, "video/*")
+        val anchor = overlayView
+        if (anchor == null || !anchor.isAttachedToWindow) {
+            toast("浮窗尚未就绪，请稍后重试")
+            return
+        }
+        gifModule?.close()
+        anchor.visibility = View.INVISIBLE
+        val moduleRef = arrayOfNulls<GifModule>(1)
+        val module = GifModule(this, anchor, { value -> dp(value.toInt()).toFloat() }) {
+            if (!serviceDestroyed) anchor.visibility = View.VISIBLE
+            if (gifModule === moduleRef[0]) gifModule = null
+        }
+        moduleRef[0] = module
+        gifModule = module
+        if (!module.show()) {
+            module.close()
+            gifModule = null
+            anchor.visibility = View.VISIBLE
+            toast("无法打开视频制作浮窗，请重新打开自定义表情")
+            return
+        }
+        module.openPicker()
     }
 
     private fun startPicker(kind: String, mime: String) {
