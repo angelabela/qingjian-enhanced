@@ -587,11 +587,11 @@ class VideoToGifEditor(
         const val MIN_MS = 500L
         const val MAX_MS = 20_000L
         private const val ACCENT = 0xFFFF5CC8.toInt()
+        private const val VIDEO_PICKER_REQUEST_CODE = 7319
     }
 
     private enum class State { IDLE, LOADING, READY, GENERATING, COMPLETE, FAILED }
     private enum class Btn { NONE, BACK, PLAY, ROTATE, MUTE, MAKE, CANCEL }
-    private companion object { const val VIDEO_PICKER_REQUEST_CODE = 7319 }
 
     private val frame get() = host.frame
     private val videoView get() = host.videoView
