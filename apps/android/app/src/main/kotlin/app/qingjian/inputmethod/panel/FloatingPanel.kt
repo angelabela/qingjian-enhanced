@@ -328,7 +328,7 @@ class FloatingPanelHost(
             }.getOrElse { context }
         } else context
     }
-    private val windowManager = overlayWindowContext.getSystemService(WindowManager::class.java)
+    private val windowManager = overlayWindowContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var container: FrameLayout? = null
     private var popup: PopupWindow? = null
     private var overlayParams: WindowManager.LayoutParams? = null

@@ -80,10 +80,13 @@ internal class CandidateFusionAnimator(private val density: Float) {
         val paint = styles.paint(role)
         val totalWidth = (track.cells.sumOf { it.width(now).toDouble() } +
             track.ghosts.sumOf { it.width(now).toDouble() }).toFloat()
-        if (totalWidth <= 0.01f) return true
-        val scale = minOf(1f, maxTextWidth / totalWidth.coerceAtLeast(1f),
-            (rect.width() - 2f * density).coerceAtLeast(1f) / totalWidth.coerceAtLeast(1f))
-        val origin = rect.centerX() - totalWidth * scale / 2f
+        val targetLayoutWidth = (track.cells.sumOf { it.widthTo.toDouble() } +
+            track.ghosts.sumOf { it.widthFrom.toDouble() }).toFloat()
+        if (totalWidth <= 0.01f || targetLayoutWidth <= 0.01f) return true
+        val scale = minOf(1f, maxTextWidth / targetLayoutWidth.coerceAtLeast(1f),
+            (rect.width() - 2f * density).coerceAtLeast(1f) / targetLayoutWidth.coerceAtLeast(1f))
+        // 起点锚定最终文字布局，避免整体居中随动画宽度变化而让未变化的字左右漂移。
+        val origin = rect.centerX() - targetLayoutWidth * scale / 2f
         val baseline = rect.centerY() - (paint.ascent() + paint.descent()) / 2f
         var x = origin
         track.cells.forEach { cell ->
