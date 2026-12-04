@@ -301,15 +301,16 @@ class CustomGifManagerActivity : Activity() {
         }
         val rotateButton = control("↻") {
             rotationDegrees = (rotationDegrees + 90) % 360
-            videoPreview.rotation = rotationDegrees.toFloat()
-            videoPreview.post {
+            // 对预览容器整体做旋转，视频画面与裁剪框同步变换，避免 SurfaceView 单独旋转不可见。
+            previewFrame.post {
                 val w = previewFrame.width.toFloat().coerceAtLeast(1f)
                 val h = previewFrame.height.toFloat().coerceAtLeast(1f)
-                val sx = if (rotationDegrees % 180 == 0) 1f else h / w
-                val sy = if (rotationDegrees % 180 == 0) 1f else w / h
-                videoPreview.scaleX = sx
-                videoPreview.scaleY = sy
-                videoPreview.invalidate()
+                previewFrame.pivotX = w / 2f
+                previewFrame.pivotY = h / 2f
+                previewFrame.rotation = rotationDegrees.toFloat()
+                previewFrame.scaleX = if (rotationDegrees % 180 == 0) 1f else h / w
+                previewFrame.scaleY = if (rotationDegrees % 180 == 0) 1f else w / h
+                previewFrame.invalidate()
                 cropOverlay.invalidate()
                 status.text = "预览旋转：" + rotationDegrees + "°"
             }
@@ -579,6 +580,7 @@ class CustomGifManagerActivity : Activity() {
                 if (endBar.progress < value) endBar.progress = value
             }
             if (seekBar == endBar && endBar.progress < startBar.progress) endBar.progress = startBar.progress
+            if (seekBar == startBar || seekBar == endBar) updateTimeLabels(durationMs)
             changed()
         }
         override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
@@ -621,30 +623,52 @@ class CustomGifManagerActivity : Activity() {
             }
             REQUEST_VIDEO -> {
                 videoUri = uri
-                videoPreview.setVideoURI(uri)
+                durationMs = 0L
+                videoEnded = false
+                startBar.progress = 0
+                endBar.progress = 1000
+                startBar.isEnabled = false
+                endBar.isEnabled = false
+                updateTimeLabels(0L)
+                status.text = "视频已导入，正在读取时长…"
+                // 必须先注册监听，再设置 URI，避免快速准备完成时错过回调。
+                videoPreview.setOnCompletionListener {
+                    videoEnded = true
+                    playButton.text = "↻"
+                }
                 videoPreview.setOnPreparedListener { player ->
                     videoPlayer = player
                     player.setVolume(if (videoMuted) 0f else 1f, if (videoMuted) 0f else 1f)
-                    videoEnded = false
-                    playButton.text = "Ⅱ"
-                    videoPreview.setOnCompletionListener {
-                        videoEnded = true
-                        playButton.text = "↻"
-                    }
                     durationMs = player.duration.toLong().coerceAtLeast(1L)
-                    startBar.max = 1000; endBar.max = 1000
+                    startBar.max = 1000
+                    endBar.max = 1000
                     startBar.progress = 0
                     endBar.progress = 1000
-                    startBar.isEnabled = true; endBar.isEnabled = true
-                    (startBar.parent as? LinearLayout)?.let { p -> (p.getChildAt(p.indexOfChild(startBar) - 1) as? TextView)?.text = "开始时间：0.0s" }
-                    (endBar.parent as? LinearLayout)?.let { p -> (p.getChildAt(p.indexOfChild(endBar) - 1) as? TextView)?.text = "结束时间：${String.format(Locale.getDefault(), "%.1f", durationMs / 1000.0)}s" }
-                    status.text = "视频时长：${String.format(Locale.getDefault(), "%.1f", durationMs / 1000.0)} 秒"
+                    startBar.isEnabled = true
+                    endBar.isEnabled = true
+                    updateTimeLabels(durationMs)
+                    status.text = "视频时长：" + String.format(Locale.getDefault(), "%.1f", durationMs / 1000.0) + " 秒"
                     updateEstimate()
+                    playButton.text = "Ⅱ"
                     videoPreview.start()
                 }
+                videoPreview.setVideoURI(uri)
             }
         }
         attachOverlay()
+    }
+
+    private fun updateTimeLabels(duration: Long) {
+        val safeDuration = duration.coerceAtLeast(0L)
+        fun update(bar: SeekBar, title: String) {
+            val value = safeDuration * bar.progress / 1000L
+            val parent = bar.parent as? LinearLayout ?: return
+            val index = parent.indexOfChild(bar)
+            (parent.getChildAt(index - 1) as? TextView)?.text =
+                title + "：" + String.format(Locale.getDefault(), "%.1f", value / 1000.0) + "s"
+        }
+        update(startBar, "开始时间")
+        update(endBar, "结束时间")
     }
 
     private fun updateEstimate() {
