@@ -845,40 +845,45 @@ class CatalogPanel(
         val item = pressed
         val customFile = pressedCustomGif
         if (item == null && customFile == null) return
-        val bubbleWidth = maxOf(pressedCell.width() * 1.55f, ink.dp(58f)).coerceAtMost(width.toFloat())
-        val bubbleHeight = maxOf(pressedCell.height() * 1.15f, ink.dp(48f))
-        val gap = ink.dp(7f)
-        // 预览气泡放在手指左右侧；仅在侧边空间不足时才贴近边缘，不再压在手指正下方。
-        val preferredLeft = if (pressedCell.centerX() < width / 2f)
-            pressedCell.right + gap else pressedCell.left - bubbleWidth - gap
-        val left = preferredLeft.coerceIn(0f, (width - bubbleWidth).coerceAtLeast(0f))
-        val top = (pressedCell.centerY() - bubbleHeight / 2f).coerceIn(0f, (height - bubbleHeight).coerceAtLeast(0f))
-        bubble.set(left, top, left + bubbleWidth, top + bubbleHeight)
-        bubble.offset(0f, ink.density)
+        val gap = ink.dp(6f)
         if (customFile != null) {
-            // 自定义 GIF 长按预览只绘制原始动画内容，不铺设气泡背景、白框或阴影。
             requestCustomGifPreview(customFile)
-            val content = RectF(bubble.left + ink.dp(5f), bubble.top + ink.dp(5f),
-                bubble.right - ink.dp(5f), bubble.bottom - ink.dp(5f))
-            val animated = if (customGifAnimatedPath == customFile.absolutePath) customGifAnimatedDrawable as? AnimatedImageDrawable else null
+            val animated = if (customGifAnimatedPath == customFile.absolutePath)
+                customGifAnimatedDrawable as? AnimatedImageDrawable else null
+            val preview = customGifPreviews[customFile.absolutePath]
+            val sourceW = animated?.intrinsicWidth?.takeIf { it > 0 } ?: preview?.width ?: 1
+            val sourceH = animated?.intrinsicHeight?.takeIf { it > 0 } ?: preview?.height ?: 1
+            val maxW = min(width.toFloat() - ink.dp(16f), maxOf(pressedCell.width() * 1.8f, ink.dp(96f)))
+            val maxH = min(height.toFloat() * 0.42f, maxOf(pressedCell.height() * 1.8f, ink.dp(96f)))
+            val scale = min(maxW / sourceW, maxH / sourceH).coerceAtLeast(0.01f)
+            val previewW = sourceW * scale
+            val previewH = sourceH * scale
+            val left = (pressedCell.centerX() - previewW / 2f).coerceIn(ink.dp(4f), width - previewW - ink.dp(4f))
+            val above = pressedCell.top - previewH - gap
+            val top = if (above >= ink.dp(4f)) above else
+                (pressedCell.bottom + gap).coerceAtMost(height - previewH - ink.dp(4f))
+            bubble.set(left, top, left + previewW, top + previewH)
+            val target = RectF(bubble)
             if (animated != null) {
-                val target = fitCenter(animated.intrinsicWidth.coerceAtLeast(1), animated.intrinsicHeight.coerceAtLeast(1), content)
                 animated.bounds = android.graphics.Rect(target.left.toInt(), target.top.toInt(), target.right.toInt(), target.bottom.toInt())
                 if (!animated.isRunning) animated.start()
                 animated.draw(canvas)
+                postInvalidateOnAnimation()
+            } else if (preview != null && !preview.isRecycled) {
+                keyPaint.isFilterBitmap = true
+                canvas.drawBitmap(preview, null, target, keyPaint)
+                requestCustomGifAnimation(customFile)
             } else {
-                val preview = customGifPreviews[customFile.absolutePath]
-                if (preview != null && !preview.isRecycled) {
-                    keyPaint.isFilterBitmap = true
-                    canvas.drawBitmap(preview, null, fitCenter(preview.width, preview.height, content), keyPaint)
-                } else {
-                    ink.text(canvas, "GIF", 18f, palette.text, bubble.centerX(), bubble.centerY())
-                }
+                ink.text(canvas, "GIF", 18f, palette.text, bubble.centerX(), bubble.centerY())
                 requestCustomGifAnimation(customFile)
             }
         } else if (item != null) {
+            val bubbleWidth = maxOf(pressedCell.width() * 1.55f, ink.dp(58f)).coerceAtMost(width.toFloat())
+            val bubbleHeight = maxOf(pressedCell.height() * 1.15f, ink.dp(48f))
+            val left = (pressedCell.centerX() - bubbleWidth / 2f).coerceIn(0f, (width - bubbleWidth).coerceAtLeast(0f))
+            val top = (pressedCell.top - bubbleHeight - gap).coerceAtLeast(0f)
+            bubble.set(left, top, left + bubbleWidth, top + bubbleHeight)
             ink.round(canvas, bubble, 12f, palette.keyShadow)
-            bubble.offset(0f, -ink.density)
             ink.round(canvas, bubble, 12f, palette.surface)
             val animated = animatedHoldItem == item && !symbols && emojiAnimations.draw(canvas, item, bubble)
             if (animated) postInvalidateOnAnimation()
