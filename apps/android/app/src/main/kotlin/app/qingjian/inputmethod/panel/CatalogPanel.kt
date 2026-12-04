@@ -740,7 +740,7 @@ class CatalogPanel(
         pressed = null
         pressedCustomGif = null
         customGifAnimationGeneration++
-        customGifAnimatedDrawable?.let { it.stop(); it.callback = null }
+        customGifAnimatedDrawable?.let { (it as? AnimatedImageDrawable)?.stop(); it.callback = null }
         customGifAnimatedDrawable = null
         customGifAnimatedPath = null
         if (animatedHoldItem != null) {
