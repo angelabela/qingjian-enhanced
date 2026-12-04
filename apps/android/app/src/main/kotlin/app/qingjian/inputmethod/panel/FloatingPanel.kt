@@ -200,7 +200,7 @@ class FloatingPanelHost(
 ) {
     val frame = FloatingFrameView(context, dp)
     /** ExoPlayer 渲染目标，位于 Canvas 浮窗内容层下方。 */
-    val videoView = TextureView(context).apply { visibility = View.GONE; isOpaque = false }
+    val videoView = TextureView(context).apply { visibility = View.GONE; isOpaque = true }
     private var container: FrameLayout? = null
     private var popup: PopupWindow? = null
     private val prefs = context.getSharedPreferences("gif_float_panel", Context.MODE_PRIVATE)
