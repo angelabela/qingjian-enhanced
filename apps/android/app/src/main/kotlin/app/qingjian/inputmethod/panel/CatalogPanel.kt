@@ -686,8 +686,16 @@ class CatalogPanel(
 
     /** 内容先淡出，再切换数据源，最后淡入；快速连续切换时从当前显示分类平滑接续。 */
     private fun animateEmojiContent(index: Int, currentIndex: Int) {
-        if (!emojiWorkspace || index !in categories.labels.indices || index == currentIndex) return
+        if (!emojiWorkspace || index !in categories.labels.indices) return
         categoryFadeAnimator?.cancel()
+        categoryFadeAnimator = null
+        if (index == currentIndex) {
+            // 手指快速反向拖回当前内容分类时，取消尚未完成的淡入淡出，避免结束时跳回旧目标。
+            animatedContentCategory = -1
+            categoryContentAlpha = 1f
+            invalidate()
+            return
+        }
         animatedContentCategory = currentIndex
         categoryContentAlpha = 1f
         categoryFadeAnimator = ValueAnimator.ofFloat(1f, 0f, 1f).apply {
