@@ -33,6 +33,12 @@ class FloatingFrameView(
     var contentDraw: ((Canvas, RectF) -> Unit)? = null
     /** TextureView 视频层对应的透明镂空区域（浮窗本地坐标）。 */
     var holeRect: RectF? = null
+        set(value) {
+            val next = value?.let(::RectF)
+            if (field == next) return
+            field = next
+            invalidate()
+        }
     var contentTouch: ((MotionEvent, RectF) -> Boolean)? = null
 
     /** 屏幕坐标窗口矩形，由宿主同步。 */
@@ -74,10 +80,7 @@ class FloatingFrameView(
     private var downRawY = 0f
     private val downRect = Rect()
 
-    init {
-        // CLEAR 混合需要独立软件图层，避免清除到 PopupWindow 或其下方的视频 Surface。
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-    }
+    // 保持硬件加速：TextureView 依赖硬件合成。CLEAR 仅作用于 onDraw 中显式创建的离屏图层。
 
     private fun layoutRects() {
         val w = width.toFloat()
@@ -97,10 +100,12 @@ class FloatingFrameView(
         // 先让内容控制器同步 TextureView 尺寸和镂空矩形，再绘制背景；
         // 否则首次 READY 帧会先画背景、后设置 holeRect，导致视频区域仍被面板盖住。
         contentPrepare?.invoke(content)
-        // 先完整绘制不透明面板，再在视频矩形处清空本 View 图层。
-        // 不依赖 clipOutRect 的硬件裁剪路径，避免部分设备上整块内容意外透明。
+        // 在独立离屏层中绘制面板并 CLEAR 视频窗口；恢复图层后透明区域露出下方 TextureView。
+        // 不要把整个 FrameView 强制设为 SOFTWARE layer，否则会破坏 TextureView 的硬件合成。
+        val panelLayer = canvas.saveLayer(0f, 0f, w, h, null)
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, panelPaint)
         holeRect?.takeUnless { it.isEmpty }?.let { canvas.drawRect(it, holeClearPaint) }
+        canvas.restoreToCount(panelLayer)
 
         canvas.save()
         canvas.clipRect(0f, 0f, w, titleH)
@@ -241,6 +246,10 @@ class FloatingPanelHost(
         }
         frame.onGestureEnd = { save() }
 
+        // PopupWindow dismiss 不会自动清除子 View 的 parent；重开时必须先从旧容器解绑。
+        (videoView.parent as? FrameLayout)?.removeView(videoView)
+        (frame.parent as? FrameLayout)?.removeView(frame)
+
         val content = FrameLayout(context).apply {
             clipChildren = true
             clipToPadding = true
@@ -267,6 +276,9 @@ class FloatingPanelHost(
         popup = null
         videoView.visibility = View.GONE
         frame.holeRect = null
+        // PopupWindow 关闭后 View 仍可能挂在已 dismiss 的 FrameLayout 上，必须显式 detach。
+        (videoView.parent as? FrameLayout)?.removeView(videoView)
+        (frame.parent as? FrameLayout)?.removeView(frame)
         container = null
     }
 
