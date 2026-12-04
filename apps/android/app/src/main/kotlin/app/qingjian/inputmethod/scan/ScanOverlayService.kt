@@ -1241,8 +1241,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
     private fun applyScanCaptureQuality(builder: ImageAnalysis.Builder) {
         Camera2Interop.Extender(builder)
             .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-            .setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY)
-            .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY)
+            // 分析流优先低延迟；预览/拍照流仍保留高画质配置。
+            .setCaptureRequestOption(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_FAST)
+            .setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST)
     }
 
     private fun closeMlKitClients() {
@@ -1329,9 +1330,18 @@ class ScanOverlayService : Service(), LifecycleOwner {
             val cameraPreview = previewBuilder.build().also {
                 it.setSurfaceProvider(preview.surfaceProvider)
             }
+            // 扫码分析不再跟随相机最高 2K/4K 分辨率：1280×960 足以解码常见二维码与一维码，
+            // 同时降低每帧 YUV 读取、ZXing-C++ 与 ML Kit 的处理成本；预览和拍照仍保留最高画质。
+            val analysisResolution = ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                    ResolutionStrategy(
+                        android.util.Size(1280, 960),
+                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                    ),
+                )
+                .build()
             val analysisBuilder = ImageAnalysis.Builder()
-                // 使用设备支持的最高分析分辨率；只保留最新帧，避免队列堆积。
-                .setResolutionSelector(maxResolution)
+                .setResolutionSelector(analysisResolution)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             applyScanCaptureQuality(analysisBuilder)
             val analysis = analysisBuilder.build()
@@ -1488,7 +1498,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
                 .addUseCase(capture)
                 .build()
             camera = provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, cameraUseCases)
-            scanDiag("camera bound lens=back viewport=window:" + previewWidth + "x" + previewHeight + " preview=highest analysis=highest capture=highest")
+            scanDiag("camera bound lens=back viewport=window:" + previewWidth + "x" + previewHeight + " preview=highest analysis=1280x960 capture=highest")
             cameraWarmupUntil = android.os.SystemClock.elapsedRealtime() + CAMERA_WARMUP_MS
             // 对准用户实际调整的扫描框中心触发一次主动对焦；之后仍保持连续自动对焦。
             preview.post {
@@ -2017,6 +2027,6 @@ class ScanOverlayService : Service(), LifecycleOwner {
         private const val MAX_TRACKED_CODES = 128
         private const val CAMERA_WARMUP_MS = 300L
         private const val STABLE_HIT_WINDOW_MS = 1_500L
-        private const val STABLE_HIT_COUNT = 2
+        private const val STABLE_HIT_COUNT = 1
     }
 }

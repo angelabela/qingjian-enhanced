@@ -38,7 +38,8 @@ class CandidateStrip(
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
         entryEffect = nextEntryEffect.coerceIn(0, 7)
-        if (previousEffect in 6..7 && entryEffect !in 6..7) candidateAnimator.clear()
+        if (previousEffect in 6..7 && entryEffect !in 6..7) { candidateAnimator.clear(); fusionAnimator.clear() }
+        if (previousEffect != 7 && entryEffect == 7) fusionAnimator.clear()
         if (entryEffect in 6..7) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
@@ -158,6 +159,7 @@ class CandidateStrip(
     }
 
     private val candidateAnimator = CandidateAnimator(density)
+    private val fusionAnimator = CandidateFusionAnimator(density)
 
     /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
     private fun springTargets(frame: StripImage): List<CandidateAnimator.Target> {
@@ -232,7 +234,7 @@ class CandidateStrip(
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
-        get() = entryEffect in 6..7 && candidateAnimator.isRunning()
+        get() = when (entryEffect) { 6 -> candidateAnimator.isRunning(); 7 -> fusionAnimator.isRunning(); else -> false }
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
     fun isEmojiCandidate(index: Int): Boolean {
@@ -277,7 +279,8 @@ class CandidateStrip(
         if (this.preedit != preedit) pinyinHintFader.set(preedit)
         this.preedit = preedit
         this.candidates = candidates
-        if (changed && entryEffect in 6..7 && candidates.isEmpty()) candidateAnimator.update(emptyList(), fusion = entryEffect == 7)
+        if (changed && entryEffect == 6 && candidates.isEmpty()) candidateAnimator.update(emptyList())
+        if (changed && entryEffect == 7 && candidates.isEmpty()) fusionAnimator.clear()
         if (changed) {
             // 只记录形似输入残片的候选（字母混数字/分隔符），用于定位脏候选来源；
             // 不记录普通中文句子，避免日志收集大量用户输入内容。
@@ -364,7 +367,8 @@ class CandidateStrip(
 
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
-        if (entryEffect in 6..7) return candidateAnimator.advance()
+        if (entryEffect == 6) return candidateAnimator.advance()
+        if (entryEffect == 7) return fusionAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * revealStaggerMs
@@ -441,8 +445,9 @@ class CandidateStrip(
         // 本地候选缺少主矩形属于布局协议错误，不能降级伪装成云候选补充项。
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
-        if (entryEffect in 6..7) candidateAnimator.update(springTargets(image), fusion = entryEffect == 7)
-        else candidateAnimator.clear()
+        if (entryEffect == 6) candidateAnimator.update(springTargets(image)) else candidateAnimator.clear()
+        if (entryEffect == 7) fusionAnimator.update(candidates.mapIndexed { index, candidate -> index to candidate.text }.toMap(), textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE))
+        else fusionAnimator.clear()
         lastAcceptedFrameId = image.frameId
         awaitingCandidateFrame = false
         cachedExtraCandidates = null
@@ -877,7 +882,7 @@ class CandidateStrip(
         if (image == null) {
             // 新候选布局帧尚未到达时保持空白，不使用备用矩形绘制不完整候选行。
             drawFallback(canvas, scrollX, contentViewWidth)
-            if (entryEffect in 6..7) drawSpringExiting(canvas, scrollX, contentViewWidth)
+            if (entryEffect == 6) drawSpringExiting(canvas, scrollX, contentViewWidth)
             applyLeftFade(canvas, scrollX, contentViewWidth)
             canvas.restoreToCount(layer)
             return
@@ -888,7 +893,7 @@ class CandidateStrip(
             canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, fill)
         }
         val shift = if (top == 0) ((barHeight - image.height) / 2).coerceAtLeast(0f) else 0f
-        if (entryEffect in 6..7) drawSpringExiting(canvas, scrollX, contentViewWidth)
+        if (entryEffect == 6) drawSpringExiting(canvas, scrollX, contentViewWidth)
         val springTransforms = HashMap<Int, CandidateAnimator.Transform>()
         val springOccurrences = HashMap<String, Int>()
         // 选中/首选高亮统一由 CandidateBarView 绘制，确保同一时刻只有一个高亮层。
@@ -906,7 +911,7 @@ class CandidateStrip(
             }
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
-            val springTransform = if (entryEffect in 6..7) candidateAnimator.transform(candidate.text, occurrence) else null
+            val springTransform = if (entryEffect == 6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) {
                 springTransforms[index] = springTransform
                 applySpringTransform(canvas, candidateRect, springTransform)
@@ -918,12 +923,18 @@ class CandidateStrip(
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
             if (!animated) {
-                textStyles.drawReplacing(
-                    canvas, candidate.text, candidateRect, role,
-                    eraseUnderlay = false,
-                    alphaMultiplier = if (springTransform != null) (springTransform.alpha * 255f).roundToInt() else candidateRevealAlpha(index),
-                    maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
+                val maxTextWidth = minOf(contentViewWidth / 3f, 180f * density)
+                val fused = entryEffect == 7 && fusionAnimator.drawCandidate(
+                    canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
                 )
+                if (!fused) {
+                    textStyles.drawReplacing(
+                        canvas, candidate.text, candidateRect, role,
+                        eraseUnderlay = false,
+                        alphaMultiplier = if (springTransform != null) (springTransform.alpha * 255f).roundToInt() else candidateRevealAlpha(index),
+                        maxTextWidth = maxTextWidth,
+                    )
+                }
             }
             canvas.restoreToCount(revealSave)
         }

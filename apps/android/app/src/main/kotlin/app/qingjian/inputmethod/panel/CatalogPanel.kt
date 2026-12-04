@@ -863,7 +863,10 @@ class CatalogPanel(
             val row = ((y - grid.top + gridScroll.offset) / height).toInt()
             val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, columns - 1)
             val index = row * columns + column
-            if (index == 0) actions.openCustomGifManager()
+            if (index == 0) {
+                android.util.Log.i("QJ_CUSTOM_GIF", "custom GIF add cell tapped x=$x y=$y grid=${grid.width()}x${grid.height()} attached=$isAttachedToWindow")
+                actions.openCustomGifManager()
+            }
             else customEmojiItems.getOrNull(index - 1)?.file?.absolutePath?.let(actions::commitCustomGif)
             return
         }

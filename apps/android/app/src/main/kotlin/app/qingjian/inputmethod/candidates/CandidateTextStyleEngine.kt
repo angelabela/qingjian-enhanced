@@ -172,12 +172,15 @@ class CandidateTextStyleEngine(
         eraseUnderlay: Boolean = true,
         alphaMultiplier: Int = 255,
         maxTextWidth: Float? = null,
+        blurRadiusPx: Float = 0f,
     ) {
         if (text.isEmpty() || rect.isEmpty) return
         val paint = paint(role)
         val x = rect.centerX()
         val originalSize = paint.textSize
         val originalAlpha = paint.alpha
+        val originalMaskFilter = paint.maskFilter
+        paint.maskFilter = blurRadiusPx.takeIf { it > 0f }?.let { android.graphics.BlurMaskFilter(it, android.graphics.BlurMaskFilter.Blur.NORMAL) }
         paint.alpha = (originalAlpha * transitionAlpha * alphaMultiplier.coerceIn(0, 255) / 65_025).coerceIn(0, 255)
         // 词组可能比单字宽很多：在当前候选格内等比缩小文字，避免裁掉半个字。
         // 文字必须完整落在候选格内：同时按宽度和高度缩放，不再设置 62% 的硬下限，
@@ -354,6 +357,7 @@ class CandidateTextStyleEngine(
         paint.shader = null
         paint.textSize = originalSize
         paint.alpha = originalAlpha
+        paint.maskFilter = originalMaskFilter
         canvas.restore()
     }
 }

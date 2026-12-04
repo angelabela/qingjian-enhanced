@@ -323,7 +323,12 @@ class FloatingPanelHost(
     var onDismiss: (() -> Unit)? = null
 
     fun show(anchor: View) {
-        if (isShowing || !anchor.isAttachedToWindow) return
+        if (isShowing) {
+            android.util.Log.w("QJ_CUSTOM_GIF", "show skipped: host already showing")
+            return
+        }
+        check(anchor.isAttachedToWindow) { "GIF anchor detached before Window attach" }
+        android.util.Log.i("QJ_CUSTOM_GIF", "host show begin anchor=${anchor.javaClass.simpleName} token=${anchor.windowToken != null} overlayPermission=${Settings.canDrawOverlays(context)}")
         dismissNotified = false
         val metrics = context.resources.displayMetrics
         val minW = dp(220f).toInt()
@@ -415,7 +420,14 @@ class FloatingPanelHost(
                 notifyDismissed()
             }
             android.util.Log.i("QJ_CUSTOM_GIF", "floating window attach mode=popup anchor=" + anchor.javaClass.simpleName + " attached=" + anchor.isAttachedToWindow)
-            window.showAtLocation(anchor.rootView, Gravity.TOP or Gravity.START, x, y)
+            try {
+                window.showAtLocation(anchor.rootView, Gravity.TOP or Gravity.START, x, y)
+                android.util.Log.i("QJ_CUSTOM_GIF", "PopupWindow showAtLocation returned isShowing=${window.isShowing}")
+            } catch (error: Throwable) {
+                popup = null
+                android.util.Log.e("QJ_CUSTOM_GIF", "PopupWindow showAtLocation failed token=${anchor.rootView.windowToken != null}", error)
+                throw error
+            }
         }
     }
 
