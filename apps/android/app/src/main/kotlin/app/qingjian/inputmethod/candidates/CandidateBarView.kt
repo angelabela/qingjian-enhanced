@@ -491,18 +491,12 @@ class CandidateBarView(
     private var popupIndex = -1
     /** 空格左右滑动时临时预选的候选；抬手提交，滑动过程只更新高亮。 */
     private var gestureSelectionIndex = -1
-    /** 弹簧波浪候选换组时，若同一词仍存在，选中框继续追踪这个词而不是重置到首项。 */
-    private var retainedSelectionText: String? = null
-
-    /** 当前候选栏选中项；候选换组时优先保持同一词，气泡/手势预选仍有更高优先级。 */
+    /** 当前选中项：仅用户主动横滑或打开译词气泡时离开首选项。 */
     val selectedCandidateIndex: Int
         get() {
             if (gestureSelectionIndex in strip.candidates.indices) return gestureSelectionIndex
             if (popupIndex in strip.candidates.indices) return popupIndex
-            val retained = retainedSelectionText?.let { text ->
-                strip.candidates.indexOfFirst { it.text == text }
-            } ?: -1
-            return retained.takeIf { it in strip.candidates.indices } ?: strip.firstDisplayableCandidateIndex
+            return strip.firstDisplayableCandidateIndex
         }
 
     /** 气泡里「删除」那一项的下标；这个候选删不了时为 -1。 */
@@ -590,9 +584,6 @@ class CandidateBarView(
             // 新的候选组才重新进入闲置计时；仅浏览/滚动同一组候选不会触发自动消失。
             suppressIdleFadeForCurrentCandidates = false
         }
-        val previousSelectedText = if (candidateEntryEffect == 6) {
-            strip.candidates.getOrNull(selectedCandidateIndex)?.text
-        } else null
         // 只有删除键明确请求、且候选栏原本没有拼音时，空帧才走候选渐隐。
         // 正常输入过程中候选自然消失必须立即清空，不能触发工具栏渐显动画。
         val fadeOutToToolbar = backspaceCandidateFadeRequested &&
@@ -608,11 +599,8 @@ class CandidateBarView(
         // 新候选帧到来时重置高亮跟踪；后续手势选中变化由 drawCandidatePulse 实时跟随。
         activePulseIndex = -1
         activePulseStartedAt = 0L
-        // 新候选布局到达时不重置选中框弹簧：它需要从旧位置连续追踪新帧中的同一词。
-        if (candidates.isEmpty()) {
-            selectionFrameMotion.reset()
-            retainedSelectionText = null
-        }
+        // 候选帧变化时重置选中框弹簧；无手势时高亮固定锚定首选项，不追踪候选文字的入场位移。
+        selectionFrameMotion.reset()
         lastShownPreedit = preedit
         lastShownCandidates = candidates.toList()
         gestureSelectionIndex = -1
@@ -626,9 +614,6 @@ class CandidateBarView(
             if (fadeOutToToolbar) previousCandidates else candidates,
             animateCandidates && !fadeOutToToolbar,
         )
-        retainedSelectionText = previousSelectedText?.takeIf { oldText ->
-            candidateEntryEffect == 6 && candidates.any { it.text == oldText }
-        }
         strip.onCandidatesChanged()
         idleFadeStartedAt = if (fadeOutToToolbar) android.os.SystemClock.uptimeMillis() else 0L
         if (fadeOutToToolbar) {
@@ -1029,17 +1014,21 @@ class CandidateBarView(
             return
         }
         // 弹簧波浪期间，高亮框同步跟随当前候选的平移与缩放，避免先出现固定框、文字再追上来。
-        strip.springSelectionTransform(index)?.let { transform ->
-            val baseCenterX = rect.centerX()
-            val baseCenterY = rect.centerY()
-            val dy = transform.offsetY
-            val scale = transform.scale.coerceIn(0.5f, 1.15f)
-            rect.set(
-                transform.centerX + (rect.left - baseCenterX) * scale,
-                baseCenterY + dy + (rect.top - baseCenterY) * scale,
-                transform.centerX + (rect.right - baseCenterX) * scale,
-                baseCenterY + dy + (rect.bottom - baseCenterY) * scale,
-            )
+        // 只有用户主动横滑预选时，选中框才跟随弹簧波浪候选变换；
+        // 闲置状态固定在首选项的基础布局矩形，不随候选文字入场动画左右漂移。
+        if (gestureSelectionIndex in strip.candidates.indices && index == gestureSelectionIndex) {
+            strip.springSelectionTransform(index)?.let { transform ->
+                val baseCenterX = rect.centerX()
+                val baseCenterY = rect.centerY()
+                val dy = transform.offsetY
+                val scale = transform.scale.coerceIn(0.5f, 1.15f)
+                rect.set(
+                    transform.centerX + (rect.left - baseCenterX) * scale,
+                    baseCenterY + dy + (rect.top - baseCenterY) * scale,
+                    transform.centerX + (rect.right - baseCenterX) * scale,
+                    baseCenterY + dy + (rect.bottom - baseCenterY) * scale,
+                )
+            }
         }
         // 选中框的左右边缘采用胶囊同款不对称双弹簧；仅替换视觉矩形。
         val movingRect = selectionFrameMotion.update(rect)
