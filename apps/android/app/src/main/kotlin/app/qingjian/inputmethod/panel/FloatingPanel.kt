@@ -224,6 +224,7 @@ class FloatingPanelHost(
     private var dismissing = false
     private val prefs = context.getSharedPreferences("gif_float_panel", Context.MODE_PRIVATE)
     val isShowing: Boolean get() = popup?.isShowing == true
+    var onDismiss: (() -> Unit)? = null
 
     fun show(anchor: View) {
         if (isShowing || !anchor.isAttachedToWindow) return
@@ -270,6 +271,7 @@ class FloatingPanelHost(
         window.setOnDismissListener {
             if (popup === window) popup = null
             detachContentViews()
+            onDismiss?.invoke()
         }
         window.showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
     }
