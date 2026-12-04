@@ -38,7 +38,7 @@ class CandidateStrip(
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
         entryEffect = nextEntryEffect.coerceIn(0, 7)
-        if (previousEffect == 6 && entryEffect !in 6..7) candidateAnimator.clear()
+        if (previousEffect in 6..7 && entryEffect !in 6..7) candidateAnimator.clear()
         if (entryEffect in 6..7) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
@@ -150,7 +150,7 @@ class CandidateStrip(
 
     /** 当前候选的选中框同步使用弹簧位移/缩放；仅供绘制，不参与命中区域。 */
     fun springSelectionTransform(index: Int): SelectionVisualTransform? {
-        if (entryEffect != 6) return null
+        if (entryEffect !in 6..7) return null
         val candidate = candidates.getOrNull(index) ?: return null
         val occurrence = candidates.take(index).count { it.text == candidate.text }
         val transform = candidateAnimator.transform(candidate.text, occurrence) ?: return null
@@ -232,7 +232,7 @@ class CandidateStrip(
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
-        get() = entryEffect == 6 && candidateAnimator.isRunning()
+        get() = entryEffect in 6..7 && candidateAnimator.isRunning()
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
     fun isEmojiCandidate(index: Int): Boolean {
@@ -277,7 +277,7 @@ class CandidateStrip(
         if (this.preedit != preedit) pinyinHintFader.set(preedit)
         this.preedit = preedit
         this.candidates = candidates
-        if (changed && entryEffect == 6 && candidates.isEmpty()) candidateAnimator.update(emptyList())
+        if (changed && entryEffect in 6..7 && candidates.isEmpty()) candidateAnimator.update(emptyList(), fusion = entryEffect == 7)
         if (changed) {
             // 只记录形似输入残片的候选（字母混数字/分隔符），用于定位脏候选来源；
             // 不记录普通中文句子，避免日志收集大量用户输入内容。
@@ -294,7 +294,7 @@ class CandidateStrip(
         cachedExtraWidths = null
         cachedExtraLayout = null
         cachedExtraLayout = null
-        if (entryEffect == 6) {
+        if (entryEffect in 6..7) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         } else if (animateReveal && changed && entryEffect != 5 && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
@@ -324,7 +324,7 @@ class CandidateStrip(
     }
 
     private fun candidateRevealAlpha(index: Int): Int {
-        if (entryEffect == 6) return 255
+        if (entryEffect in 6..7) return 255
         val progress = candidateRevealProgress(index)
         return (progress * 255f).roundToInt().coerceIn(0, 255)
     }
@@ -332,7 +332,7 @@ class CandidateStrip(
     /** 候选从右侧轻微位移并渐入，最终精确落回原布局位置。 */
     private fun candidateRevealOffset(index: Int): Float {
         val distance = (1f - candidateRevealProgress(index)) * CANDIDATE_REVEAL_OFFSET_DP * density
-        return when (entryEffect.coerceIn(0, 6)) {
+        return when (entryEffect.coerceIn(0, 7)) {
             0 -> distance
             3 -> -distance
             else -> 0f
@@ -364,7 +364,7 @@ class CandidateStrip(
 
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
-        if (entryEffect == 6) return candidateAnimator.advance()
+        if (entryEffect in 6..7) return candidateAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * revealStaggerMs
@@ -441,7 +441,7 @@ class CandidateStrip(
         // 本地候选缺少主矩形属于布局协议错误，不能降级伪装成云候选补充项。
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
-        if (entryEffect == 6) candidateAnimator.update(springTargets(image))
+        if (entryEffect in 6..7) candidateAnimator.update(springTargets(image), fusion = entryEffect == 7)
         else candidateAnimator.clear()
         lastAcceptedFrameId = image.frameId
         awaitingCandidateFrame = false
@@ -877,7 +877,7 @@ class CandidateStrip(
         if (image == null) {
             // 新候选布局帧尚未到达时保持空白，不使用备用矩形绘制不完整候选行。
             drawFallback(canvas, scrollX, contentViewWidth)
-            if (entryEffect == 6) drawSpringExiting(canvas, scrollX, contentViewWidth)
+            if (entryEffect in 6..7) drawSpringExiting(canvas, scrollX, contentViewWidth)
             applyLeftFade(canvas, scrollX, contentViewWidth)
             canvas.restoreToCount(layer)
             return
@@ -888,7 +888,7 @@ class CandidateStrip(
             canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, fill)
         }
         val shift = if (top == 0) ((barHeight - image.height) / 2).coerceAtLeast(0f) else 0f
-        if (entryEffect == 6) drawSpringExiting(canvas, scrollX, contentViewWidth)
+        if (entryEffect in 6..7) drawSpringExiting(canvas, scrollX, contentViewWidth)
         val springTransforms = HashMap<Int, CandidateAnimator.Transform>()
         val springOccurrences = HashMap<String, Int>()
         // 选中/首选高亮统一由 CandidateBarView 绘制，确保同一时刻只有一个高亮层。
@@ -906,7 +906,7 @@ class CandidateStrip(
             }
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
-            val springTransform = if (entryEffect == 6) candidateAnimator.transform(candidate.text, occurrence) else null
+            val springTransform = if (entryEffect in 6..7) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) {
                 springTransforms[index] = springTransform
                 applySpringTransform(canvas, candidateRect, springTransform)
