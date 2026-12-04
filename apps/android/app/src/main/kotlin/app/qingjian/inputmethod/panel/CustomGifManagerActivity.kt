@@ -136,7 +136,7 @@ class CustomGifManagerActivity : Activity() {
                         dragging = false
                         removeCallbacks(startLongDrag)
                         if (!isTouchInside(previewFrame, downRawX, downRawY) &&
-                            !isTouchInside(resizeHandle, downRawX, downRawY)) {
+                            resizeHandle?.let { isTouchInside(it, downRawX, downRawY) } != true) {
                             postDelayed(startLongDrag, 380L)
                         }
                     }
