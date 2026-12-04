@@ -43,11 +43,15 @@ object GifExporter {
         try {
             mmr.setDataSource(ctx, uri)
 
-            val frames = (((endMs - startMs) * fps) / 1000f).roundToInt().coerceIn(2, MAX_FRAMES)
-            val stepMs = (endMs - startMs).toFloat() / frames
+            // 编码器再做一道硬限制，避免调用方传入超过 20 秒的选区。
+            val safeStartMs = startMs.coerceAtLeast(0L)
+            val safeEndMs = min(endMs.coerceAtLeast(safeStartMs + 1L), safeStartMs + 20_000L)
+            val spanMs = (safeEndMs - safeStartMs).coerceAtLeast(1L)
+            val frames = ((spanMs * fps) / 1000f).roundToInt().coerceIn(2, MAX_FRAMES)
+            val stepMs = spanMs.toFloat() / frames
 
             // 先取第一帧，确定画面比例（取回来的帧已按视频自带的旋转信息摆正）
-            val first = mmr.getFrameAtTime(startMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
+            val first = mmr.getFrameAtTime(safeStartMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
                 ?: throw IllegalStateException("读不到视频画面")
             val swap = rotation % 180 != 0
             val dispW = if (swap) first.height else first.width
@@ -67,7 +71,7 @@ object GifExporter {
 
             for (i in 0 until frames) {
                 if (isCancelled()) return false
-                val tUs = (startMs + (stepMs * i).toLong()) * 1000
+                val tUs = (safeStartMs + (stepMs * i).toLong()) * 1000
                 var bmp = fetch(mmr, tUs, preW, preH)
                 if (bmp == null) {
                     // 个别帧读不到：沿用上一帧，保证时间轴不缺
