@@ -3,6 +3,8 @@ package app.qingjian.inputmethod.panel
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -589,6 +591,7 @@ class VideoToGifEditor(
 
     private enum class State { IDLE, LOADING, READY, GENERATING, COMPLETE, FAILED }
     private enum class Btn { NONE, BACK, PLAY, ROTATE, MUTE, MAKE, CANCEL }
+    private companion object { const val VIDEO_PICKER_REQUEST_CODE = 7319 }
 
     private val frame get() = host.frame
     private val videoView get() = host.videoView
@@ -609,7 +612,40 @@ class VideoToGifEditor(
     }
 
     fun openPicker() {
-        service.startActivity(Intent(service, VideoPickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (disposed) return
+        val intent = Intent(service, VideoPickerActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        // GIF 管理器运行在前台 Service + TYPE_APPLICATION_OVERLAY 中，没有 Activity 窗口。
+        // Android 14+ 会限制 Service 直接 startActivity；通过用户点击触发的 PendingIntent
+        // 显式声明创建方/发送方的 BAL 许可，确保系统文件选择器能够从悬浮窗打开。
+        val pendingIntent = PendingIntent.getActivity(
+            service,
+            VIDEO_PICKER_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val options = ActivityOptions.makeBasic().apply {
+            if (Build.VERSION.SDK_INT >= 34) {
+                setPendingIntentCreatorBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+            }
+            if (Build.VERSION.SDK_INT >= 35) {
+                setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+            }
+        }
+        runCatching {
+            pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
+        }.onFailure { error ->
+            android.util.Log.e(
+                "QJ_CUSTOM_GIF",
+                "video picker launch failed: ${error.javaClass.simpleName}: ${error.message}",
+                error,
+            )
+            Toast.makeText(service, "无法打开视频选择器，请重试", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun dispose() {
