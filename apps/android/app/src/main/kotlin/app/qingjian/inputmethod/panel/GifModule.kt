@@ -24,6 +24,7 @@ internal class GifModule(
         host.show(anchor)
         if (!host.isShowing) return false
 
+        host.onDismiss = { close() }
         host.frame.title = "视频制作 GIF"
         host.frame.contentPrepare = panel::prepareVideoLayout
         host.frame.contentDraw = panel::draw
