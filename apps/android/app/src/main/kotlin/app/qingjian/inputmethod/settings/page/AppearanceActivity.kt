@@ -73,13 +73,14 @@ class AppearanceActivity : PageActivity() {
         )
     }
 
+    // 与 CandidateStrip 的编号一致：0–4 为入场动画，5 无动画，6 弹簧波浪，7 新旧字词融合。
     private fun candidateEntryEffectLabels(): List<String> = listOf(
-        R.string.candidate_entry_effect_none,
         R.string.candidate_entry_effect_fade_slide,
         R.string.candidate_entry_effect_rise,
         R.string.candidate_entry_effect_scale,
         R.string.candidate_entry_effect_slide_left,
         R.string.candidate_entry_effect_soft_scale,
+        R.string.candidate_entry_effect_none,
         R.string.candidate_entry_effect_spring_wave,
         R.string.candidate_entry_effect_fusion,
     ).map(::getString)
