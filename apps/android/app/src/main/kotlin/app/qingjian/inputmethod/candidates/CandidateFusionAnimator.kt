@@ -2,14 +2,16 @@ package app.qingjian.inputmethod.candidates
 
 import android.graphics.Canvas
 import android.graphics.RectF
-import android.graphics.Paint
 import android.os.SystemClock
 import kotlin.math.roundToInt
 
 /**
- * 「新旧字词融合」逐字状态机：
- * 相同位置的相同字保持静止；被替换的旧字上浮、淡出并模糊，新字从下方浮起并清晰。
- * 只改变 Canvas 绘制，不改变候选布局、Rust hit rect 或候选选择下标。
+ * 「新旧字词融合」逐字原位交叉淡化。
+ *
+ * 同一候选相同位置的相同字符不重播动画；替换字符在同一中心点交叉淡化，
+ * 不做平移或缩放。新增/删除字符只改变对应字格宽度，并在 450ms 内平滑伸缩。
+ *
+ * 这里只改变 Canvas 绘制，不改候选布局快照、Rust hit rect 或候选选择下标。
  */
 internal class CandidateFusionAnimator(private val density: Float) {
     private class Cell(
@@ -21,31 +23,51 @@ internal class CandidateFusionAnimator(private val density: Float) {
         var widthTo: Float,
     ) {
         fun progress(now: Long): Float {
-            val t = ((now - startedAt - delayMs).toFloat() / DURATION_MS).coerceIn(0f, 1f)
+            val t = ((now - startedAt - delayMs).toFloat() / DURATION_MS)
+                .coerceIn(0f, 1f)
+            // easeOutCubic：开头柔和进入，结尾自然收稳。
             return 1f - (1f - t) * (1f - t) * (1f - t)
         }
-        fun width(now: Long): Float = widthFrom + (widthTo - widthFrom) * progress(now)
+
+        fun width(now: Long): Float {
+            val p = progress(now)
+            return widthFrom + (widthTo - widthFrom) * p
+        }
     }
+
     private class Track {
         var text: String = ""
         val cells = ArrayList<Cell>()
         val ghosts = ArrayList<Cell>()
     }
+
     private val tracks = HashMap<Int, Track>()
 
-    fun update(texts: Map<Int, String>, measurePaint: (Int) -> Paint, now: Long = SystemClock.uptimeMillis()) {
+    fun update(
+        texts: Map<Int, String>,
+        measurePaint: (Int) -> android.graphics.Paint,
+        now: Long = SystemClock.uptimeMillis(),
+    ) {
         val keep = texts.keys
-        tracks.keys.toList().filter { it !in keep }.forEach { tracks.remove(it) }
+        tracks.keys.toList().filter { it !in keep }.forEach(tracks::remove)
+
         texts.forEach { (index, text) ->
             val track = tracks.getOrPut(index) { Track() }
             if (track.text == text) return@forEach
+
             val chars = splitCodePoints(text)
             chars.forEachIndexed { position, char ->
                 val cell = track.cells.getOrNull(position)
                 val targetWidth = measurePaint(index).measureText(char)
                 when {
-                    cell == null -> track.cells.add(Cell(char, null, now, position * STAGGER_MS, 0f, targetWidth))
+                    cell == null -> {
+                        // 新字符从透明状态原位显现，同时把字格从 0 宽平滑展开。
+                        track.cells.add(
+                            Cell(char, null, now, position * STAGGER_MS, 0f, targetWidth),
+                        )
+                    }
                     cell.current != char -> {
+                        // 中断中的动画从当前可见宽度接续，不突然跳回旧宽度。
                         val currentWidth = cell.width(now)
                         cell.old = cell.current
                         cell.current = char
@@ -56,10 +78,15 @@ internal class CandidateFusionAnimator(private val density: Float) {
                     }
                 }
             }
+
+            // 末尾删除的字符作为 ghost 留在原候选末尾淡出，宽度同步收缩。
             while (track.cells.size > chars.size) {
                 val cell = track.cells.removeAt(track.cells.lastIndex)
-                val width = cell.width(now)
-                track.ghosts.add(0, Cell(null, cell.current, now, 0L, width, 0f))
+                val currentWidth = cell.width(now)
+                track.ghosts.add(
+                    0,
+                    Cell(null, cell.current, now, 0L, currentWidth, 0f),
+                )
             }
             track.text = text
         }
@@ -77,45 +104,71 @@ internal class CandidateFusionAnimator(private val density: Float) {
     ): Boolean {
         val track = tracks[index] ?: return false
         if (track.text != text || rect.isEmpty) return false
-        val paint = styles.paint(role)
-        val totalWidth = (track.cells.sumOf { it.width(now).toDouble() } +
-            track.ghosts.sumOf { it.width(now).toDouble() }).toFloat()
-        val targetLayoutWidth = (track.cells.sumOf { it.widthTo.toDouble() } +
-            track.ghosts.sumOf { it.widthFrom.toDouble() }).toFloat()
+
+        val totalWidth = (
+            track.cells.sumOf { it.width(now).toDouble() } +
+                track.ghosts.sumOf { it.width(now).toDouble() }
+            ).toFloat()
+        val targetLayoutWidth = (
+            track.cells.sumOf { it.widthTo.toDouble() } +
+                track.ghosts.sumOf { it.widthFrom.toDouble() }
+            ).toFloat()
+
         if (totalWidth <= 0.01f || targetLayoutWidth <= 0.01f) return true
-        val scale = minOf(1f, maxTextWidth / targetLayoutWidth.coerceAtLeast(1f),
-            (rect.width() - 2f * density).coerceAtLeast(1f) / targetLayoutWidth.coerceAtLeast(1f))
-        // 起点锚定最终文字布局，避免整体居中随动画宽度变化而让未变化的字左右漂移。
+
+        // 以最终文字宽度确定缩放比例和起点；动画期间只伸缩字格，不缩放字形。
+        val scale = minOf(
+            1f,
+            maxTextWidth / targetLayoutWidth.coerceAtLeast(1f),
+            (rect.width() - 2f * density).coerceAtLeast(1f) /
+                targetLayoutWidth.coerceAtLeast(1f),
+        )
         val origin = rect.centerX() - targetLayoutWidth * scale / 2f
+        val paint = styles.paint(role)
         val baseline = rect.centerY() - (paint.ascent() + paint.descent()) / 2f
         var x = origin
+
         track.cells.forEach { cell ->
-            val p = cell.progress(now)
-            val width = cell.width(now) * scale
-            val current = cell.current
-            val old = cell.old
-            if (old != null && p < 1f) {
-                val oldWidth = cell.widthFrom * scale
-                drawGlyph(canvas, styles, old, role, x + oldWidth / 2f,
-                    baseline - p * 14f * density, oldWidth, rect, (255f * (1f - p)).roundToInt(),
-                    p * 7f * density)
+            val progress = cell.progress(now)
+            val animatedWidth = cell.width(now) * scale
+            // 新旧字符共用同一个中心点，彻底去掉旧版的上下浮动和缩放感。
+            val centerX = x + animatedWidth / 2f
+
+            cell.old?.let { old ->
+                if (progress < 1f) {
+                    drawGlyph(
+                        canvas, styles, old, role, centerX, baseline,
+                        cell.widthFrom * scale, rect,
+                        (255f * (1f - progress)).roundToInt(),
+                        if (blurEnabled) progress * MAX_BLUR_DP * density else 0f,
+                    )
+                }
             }
-            if (current != null) {
-                val targetWidth = cell.widthTo * scale
-                drawGlyph(canvas, styles, current, role, x + width / 2f,
-                    baseline + (1f - p) * 14f * density, targetWidth, rect,
-                    (255f * p).roundToInt(), (1f - p) * 7f * density)
+            cell.current?.let { current ->
+                drawGlyph(
+                    canvas, styles, current, role, centerX, baseline,
+                    cell.widthTo * scale, rect,
+                    (255f * progress).roundToInt(),
+                    if (blurEnabled) (1f - progress) * MAX_BLUR_DP * density else 0f,
+                )
             }
-            x += width
+            x += animatedWidth
         }
+
         track.ghosts.forEach { cell ->
-            val p = cell.progress(now)
-            val width = cell.width(now) * scale
-            val old = cell.old ?: return@forEach
-            drawGlyph(canvas, styles, old, role, x + width / 2f,
-                baseline - p * 14f * density, cell.widthFrom * scale, rect,
-                (255f * (1f - p)).roundToInt(), p * 7f * density)
-            x += width
+            val progress = cell.progress(now)
+            val animatedWidth = cell.width(now) * scale
+            val centerX = x + animatedWidth / 2f
+            val old = cell.old
+            if (old != null && progress < 1f) {
+                drawGlyph(
+                    canvas, styles, old, role, centerX, baseline,
+                    cell.widthFrom * scale, rect,
+                    (255f * (1f - progress)).roundToInt(),
+                    if (blurEnabled) progress * MAX_BLUR_DP * density else 0f,
+                )
+            }
+            x += animatedWidth
         }
         return true
     }
@@ -130,28 +183,33 @@ internal class CandidateFusionAnimator(private val density: Float) {
         width: Float,
         parent: RectF,
         alpha: Int,
-        blur: Float,
+        blurRadiusPx: Float,
     ) {
         if (alpha <= 0 || width <= 0.01f) return
         val paint = styles.paint(role)
-        val charHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
-        val charRect = RectF(
+        val glyphHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
+        val glyphRect = RectF(
             centerX - width / 2f - density,
-            baseline - charHeight / 2f - density,
+            baseline - glyphHeight / 2f - density,
             centerX + width / 2f + density,
-            baseline + charHeight / 2f + density,
+            baseline + glyphHeight / 2f + density,
         )
-        charRect.top = maxOf(parent.top, charRect.top)
-        charRect.bottom = minOf(parent.bottom, charRect.bottom)
+        glyphRect.top = maxOf(parent.top, glyphRect.top)
+        glyphRect.bottom = minOf(parent.bottom, glyphRect.bottom)
+
         styles.drawReplacing(
-            canvas, glyph, charRect, role,
+            canvas,
+            glyph,
+            glyphRect,
+            role,
             eraseUnderlay = false,
             alphaMultiplier = alpha,
             maxTextWidth = width + 2f * density,
-            blurRadiusPx = blur,
+            blurRadiusPx = blurRadiusPx,
         )
     }
 
+    /** 清理完成的旧字并判断是否还需要下一帧重绘。 */
     fun advance(now: Long = SystemClock.uptimeMillis()): Boolean {
         tracks.values.forEach { track ->
             track.cells.forEach { cell ->
@@ -162,9 +220,11 @@ internal class CandidateFusionAnimator(private val density: Float) {
         return isRunning(now)
     }
 
-    fun isRunning(now: Long = SystemClock.uptimeMillis()): Boolean = tracks.values.any { track ->
-        track.cells.any { it.old != null || it.progress(now) < 1f } || track.ghosts.isNotEmpty()
-    }
+    fun isRunning(now: Long = SystemClock.uptimeMillis()): Boolean =
+        tracks.values.any { track ->
+            track.cells.any { it.old != null || it.progress(now) < 1f } ||
+                track.ghosts.isNotEmpty()
+        }
 
     fun clear() = tracks.clear()
 
@@ -182,5 +242,8 @@ internal class CandidateFusionAnimator(private val density: Float) {
     private companion object {
         const val DURATION_MS = 450L
         const val STAGGER_MS = 50L
+        const val MAX_BLUR_DP = 0.8f
+        // 与参考实现一致，默认关闭模糊，避免低端设备额外的离屏绘制开销。
+        const val blurEnabled = false
     }
 }
