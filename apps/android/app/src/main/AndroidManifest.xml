@@ -100,14 +100,6 @@
         </service>
         <activity android:name=".service.SmartActionActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Sheet" />
         <activity android:name=".scan.BarcodeScannerActivity" android:exported="false" />
-        <activity android:name=".scan.v2.ScannerV2EntryActivity" android:exported="false" android:excludeFromRecents="true" />
-        <service android:name=".scan.v2.ScannerV2OverlayService" android:exported="false" android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-visible camera-free floating scanner V2 preview" />
-        </service>
-        <service
-            android:name=".scan.v2.ScannerV2CameraForegroundService"
-            android:exported="false"
-            android:foregroundServiceType="camera" />
         <activity android:name=".scan.WifiJoinActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.Qingjian.Transparent" />
         <service
             android:name=".scan.ScanOverlayService"
