@@ -11,6 +11,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.PopupWindow
+import android.widget.FrameLayout
+import android.view.TextureView
 
 /**
  * Canvas 自绘浮窗框架。窗口几何由 FloatingPanelHost 管理，内容由上层通过绘制/触摸钩子接入。
@@ -26,6 +28,8 @@ class FloatingFrameView(
     var onRectChange: ((Rect) -> Unit)? = null
     var onGestureEnd: (() -> Unit)? = null
     var contentDraw: ((Canvas, RectF) -> Unit)? = null
+    /** TextureView 视频层对应的透明镂空区域（浮窗本地坐标）。 */
+    var holeRect: RectF? = null
     var contentTouch: ((MotionEvent, RectF) -> Boolean)? = null
 
     /** 屏幕坐标窗口矩形，由宿主同步。 */
@@ -91,7 +95,10 @@ class FloatingFrameView(
         val w = width.toFloat()
         val h = height.toFloat()
         val radius = dp(14f)
+        canvas.save()
+        holeRect?.let { canvas.clipOutRect(it) }
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, panelPaint)
+        canvas.restore()
 
         canvas.save()
         canvas.clipRect(0f, 0f, w, titleH)
@@ -247,6 +254,9 @@ class FloatingPanelHost(
     private val dp: (Float) -> Float,
 ) {
     val frame = FloatingFrameView(context, dp)
+    /** ExoPlayer 渲染目标，位于 Canvas 浮窗内容层下方。 */
+    val videoView = TextureView(context).apply { visibility = View.GONE; isOpaque = false }
+    private var container: FrameLayout? = null
     private var popup: PopupWindow? = null
     private val prefs = context.getSharedPreferences("gif_float_panel", Context.MODE_PRIVATE)
     val isShowing: Boolean get() = popup?.isShowing == true
@@ -273,7 +283,14 @@ class FloatingPanelHost(
         }
         frame.onGestureEnd = { save() }
 
-        popup = PopupWindow(frame, width, height, false).apply {
+        val content = FrameLayout(context).apply {
+            clipChildren = true
+            clipToPadding = true
+            addView(videoView, FrameLayout.LayoutParams(1, 1))
+            addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        container = content
+        popup = PopupWindow(content, width, height, false).apply {
             isFocusable = false
             isOutsideTouchable = false
             isTouchable = true
@@ -290,6 +307,9 @@ class FloatingPanelHost(
             runCatching { if (window.isShowing) window.dismiss() }
         }
         popup = null
+        videoView.visibility = View.GONE
+        frame.holeRect = null
+        container = null
     }
 
     private fun save() {
