@@ -347,8 +347,9 @@ class GifMakerPanel(
         var x = area.left + pad
         backRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f)
         playRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f)
-        rotRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f)
-        muteRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f)
+        rotRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f)
+        // 静音独立放在预览区右上角，窄窗口下也不会与“制作 GIF”按钮重叠。
+        muteRect.set(area.right - pad - btn, area.top + pad, area.right - pad, area.top + pad + btn)
         val mw = dp(104f)
         val mh = dp(38f)
         makeRect.set(area.right - pad - mw, rowCy - mh / 2f, area.right - pad, rowCy + mh / 2f)
