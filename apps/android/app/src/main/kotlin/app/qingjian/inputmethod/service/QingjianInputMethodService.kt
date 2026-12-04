@@ -111,6 +111,7 @@ class QingjianInputMethodService :
     /** 自定义 GIF 编辑器浮窗由输入法服务持有，关闭浮窗不隐藏键盘。 */
     private var gifFloatingPanel: FloatingPanelHost? = null
     private var gifMakerPanel: GifMakerPanel? = null
+    @Volatile private var gifManagerOpening = false
     private var hasActiveSelection = false
     private var lastInputEditorPackage: String? = null
     private var lastInputEditorFieldId: Int? = null
@@ -2368,44 +2369,62 @@ class QingjianInputMethodService :
             Toast.makeText(this, "输入法窗口尚未准备好，请稍后重试", Toast.LENGTH_SHORT).show()
             return
         }
-        val host = gifFloatingPanel ?: FloatingPanelHost(this) { value ->
-            value * resources.displayMetrics.density
-        }.also { gifFloatingPanel = it }
-
-        if (host.isShowing) {
-            gifMakerPanel?.dispose()
+        val existingHost = gifFloatingPanel
+        if (existingHost?.isShowing == true) {
+            runCatching { gifMakerPanel?.dispose() }
             gifMakerPanel = null
-            host.dismiss()
+            existingHost.dismiss()
             return
         }
-
-        val maker = GifMakerPanel(
-            service = this,
-            host = host,
-            dp = { value -> value * resources.displayMetrics.density },
-            onExit = {
-                gifMakerPanel?.dispose()
-                gifMakerPanel = null
-                host.dismiss()
-            },
-        )
-        gifMakerPanel = maker
-        host.frame.title = "制作 GIF"
-        host.frame.contentDraw = { canvas, area -> maker.draw(canvas, area) }
-        host.frame.contentTouch = { event, area -> maker.onTouch(event, area) }
-        host.show(anchor)
-        if (host.isShowing) {
-            // 标题栏关闭按钮也必须释放 ExoPlayer 和后台导出线程。
-            host.frame.onClose = {
-                maker.dispose()
-                if (gifMakerPanel === maker) gifMakerPanel = null
-                host.dismiss()
+        // 点击回调仍在输入面板的触摸分发栈内；把 PopupWindow 创建延后到当前事件结束，
+        // 避免同一帧内替换窗口层级导致输入法 View detach / WindowManager 异常。
+        if (gifManagerOpening) return
+        gifManagerOpening = true
+        anchor.post {
+            gifManagerOpening = false
+            if (!anchor.isAttachedToWindow) {
+                Toast.makeText(this, "输入法窗口已切换，请重新点击添加", Toast.LENGTH_SHORT).show()
+                return@post
             }
-            // 先显示制作浮窗；用户在浮窗内点击“选择视频”再打开系统文件选择器。
-        } else {
-            maker.dispose()
-            gifMakerPanel = null
-            Toast.makeText(this, "无法显示 GIF 制作窗口", Toast.LENGTH_SHORT).show()
+            var maker: GifMakerPanel? = null
+            var host: FloatingPanelHost? = null
+            try {
+                host = gifFloatingPanel ?: FloatingPanelHost(this) { value ->
+                    value * resources.displayMetrics.density
+                }.also { gifFloatingPanel = it }
+                host.show(anchor)
+                check(host.isShowing) { "PopupWindow 未能显示" }
+
+                // 必须先 show/attach TextureView，再创建 ExoPlayer 并绑定 Surface。
+                maker = GifMakerPanel(
+                    service = this,
+                    host = host,
+                    dp = { value -> value * resources.displayMetrics.density },
+                    onExit = {
+                        runCatching { gifMakerPanel?.dispose() }
+                        gifMakerPanel = null
+                        host.dismiss()
+                    },
+                )
+                gifMakerPanel = maker
+                host.frame.title = "制作 GIF"
+                host.frame.contentPrepare = { area -> maker.prepareVideoLayout(area) }
+                host.frame.contentDraw = { canvas, area -> maker.draw(canvas, area) }
+                host.frame.contentTouch = { event, area -> maker.onTouch(event, area) }
+                host.frame.onClose = {
+                    runCatching { maker.dispose() }
+                    if (gifMakerPanel === maker) gifMakerPanel = null
+                    host.dismiss()
+                }
+                maker.activate()
+                host.frame.invalidate()
+            } catch (error: Throwable) {
+                android.util.Log.e("QJ_CUSTOM_GIF", "unable to open floating GIF maker", error)
+                runCatching { maker?.dispose() }
+                runCatching { host?.dismiss() }
+                gifMakerPanel = null
+                Toast.makeText(this, "无法打开 GIF 制作窗口，请查看 qingjian 日志", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
