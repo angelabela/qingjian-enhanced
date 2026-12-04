@@ -441,7 +441,7 @@ class GifMakerPanel(
         canvas.drawText(text, area.centerX() - w / 2f, area.centerY(), textPaint)
     }
 
-    /** 视频层覆盖整个内容区，按比例居中裁切；标题栏由上层 Canvas 单独绘制。 */
+    /** 视频层覆盖整个内容区，等比完整容纳；标题栏由上层 Canvas 单独绘制。 */
     private fun updateVideoLayout() {
         // LOADING 阶段也先铺满内容区，视频准备完成后只更新裁切矩阵，不切换到独立预览页。
         val ready = state != State.IDLE && state != State.FAILED && vw > 0 && vh > 0
@@ -452,17 +452,17 @@ class GifMakerPanel(
         val areaW = videoArea.width().coerceAtLeast(1f)
         val areaH = videoArea.height().coerceAtLeast(1f)
         val transform = Matrix().apply {
-            // TextureView 的 buffer 坐标以视频尺寸为准；旋转后重新取包围盒，
-            // 再按 max(scaleX, scaleY) 居中裁切，确保内容区没有黑边或未覆盖的底色。
+            // TextureView 的 buffer 坐标以视频尺寸为准；先应用视频旋转，再按较小缩放比完整容纳。
+            // 使用 min 而不是 max：完整保留视频四边，不裁剪、不拉伸，空余区域显示浮窗底色。
             setRotate(rot.toFloat(), vw / 2f, vh / 2f)
             val rotated = RectF(0f, 0f, vw.toFloat(), vh.toFloat())
             mapRect(rotated)
-            val cropScale = maxOf(areaW / rotated.width().coerceAtLeast(1f), areaH / rotated.height().coerceAtLeast(1f))
+            val fitScale = minOf(areaW / rotated.width().coerceAtLeast(1f), areaH / rotated.height().coerceAtLeast(1f))
             postTranslate(-rotated.left, -rotated.top)
-            postScale(cropScale, cropScale)
+            postScale(fitScale, fitScale)
             postTranslate(
-                (areaW - rotated.width() * cropScale) / 2f,
-                (areaH - rotated.height() * cropScale) / 2f,
+                (areaW - rotated.width() * fitScale) / 2f,
+                (areaH - rotated.height() * fitScale) / 2f,
             )
         }
         hole.set(videoArea)
