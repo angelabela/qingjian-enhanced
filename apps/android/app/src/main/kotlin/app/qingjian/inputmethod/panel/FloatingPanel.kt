@@ -28,8 +28,14 @@ class FloatingFrameView(
     var onRectChange: ((Rect) -> Unit)? = null
     var onGestureEnd: (() -> Unit)? = null
     var contentDraw: ((Canvas, RectF) -> Unit)? = null
-    /** TextureView 视频层对应的透明镂空区域（浮窗本地坐标）。 */
+    /** TextureView 视频层对应的透明镂空区域（浮窗本地坐标）。始终复制外部 RectF，避免复用对象导致变更检测失效。 */
     var holeRect: RectF? = null
+        set(value) {
+            val next = value?.let(::RectF)
+            if (field == next) return
+            field = next
+            invalidate()
+        }
     var contentTouch: ((MotionEvent, RectF) -> Boolean)? = null
 
     /** 屏幕坐标窗口矩形，由宿主同步。 */
@@ -203,6 +209,8 @@ class FloatingPanelHost(
     val videoView = TextureView(context).apply { visibility = View.GONE; isOpaque = true }
     private var container: FrameLayout? = null
     private var popup: PopupWindow? = null
+    /** 浮窗关闭时通知内容控制器释放视频等资源。 */
+    var onDismiss: (() -> Unit)? = null
     private val prefs = context.getSharedPreferences("gif_float_panel", Context.MODE_PRIVATE)
     val isShowing: Boolean get() = popup?.isShowing == true
 
@@ -228,6 +236,10 @@ class FloatingPanelHost(
         }
         frame.onGestureEnd = { save() }
 
+        // PopupWindow dismiss 后子 View 仍保留旧 parent；重开前主动解绑，防止重复 addView 崩溃。
+        (videoView.parent as? FrameLayout)?.removeView(videoView)
+        (frame.parent as? FrameLayout)?.removeView(frame)
+
         val content = FrameLayout(context).apply {
             clipChildren = true
             clipToPadding = true
@@ -235,7 +247,7 @@ class FloatingPanelHost(
             addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         container = content
-        popup = PopupWindow(content, width, height, false).apply {
+        val newPopup = PopupWindow(content, width, height, false).apply {
             isFocusable = false
             isOutsideTouchable = false
             isTouchable = true
@@ -244,16 +256,20 @@ class FloatingPanelHost(
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
         }
+        popup = newPopup
     }
 
     fun dismiss() {
         save()
-        popup?.let { window ->
-            runCatching { if (window.isShowing) window.dismiss() }
-        }
+        val oldPopup = popup
         popup = null
+        runCatching { if (oldPopup?.isShowing == true) oldPopup.dismiss() }
+        // 先通知内容层停止播放器，再从旧容器移除两个子 View，确保下一次 show 可安全复用。
+        runCatching { onDismiss?.invoke() }
         videoView.visibility = View.GONE
         frame.holeRect = null
+        (videoView.parent as? FrameLayout)?.removeView(videoView)
+        (frame.parent as? FrameLayout)?.removeView(frame)
         container = null
     }
 
