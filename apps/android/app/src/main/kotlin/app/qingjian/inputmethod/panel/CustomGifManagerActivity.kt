@@ -121,7 +121,7 @@ class CustomGifManagerActivity : Activity() {
             private var originY = 0
             private val startLongDrag = Runnable {
                 if (!isTouchInside(previewFrame, downRawX, downRawY) &&
-                    !isTouchInside(resizeHandle, downRawX, downRawY)) {
+                    false) {
                     dragging = true
                     originX = overlayParams?.x ?: 0
                     originY = overlayParams?.y ?: 0
@@ -173,6 +173,7 @@ class CustomGifManagerActivity : Activity() {
             }
         }
         scroll.addView(root, ViewGroup.LayoutParams(-1, -1))
+        scroll.background = GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(18).toFloat() }
         scroll.clipToOutline = true
         val closeButton = TextView(this).apply {
             text = "×"
@@ -337,7 +338,7 @@ class CustomGifManagerActivity : Activity() {
                 updateEstimate()
             }
         }
-        root.addView(widthModeButton, root.indexOfChild(widthLabel).coerceAtLeast(0).let { LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT) })
+        root.addView(widthModeButton, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         widthBar.visibility = View.GONE
         widthLabel?.visibility = View.GONE
         qualityBar = addSeek("画质（越低文件越小）", 40, 65)
@@ -349,7 +350,7 @@ class CustomGifManagerActivity : Activity() {
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(8) })
         addButton("制作并保存表情") { createGif() }
-remove resize icon        updateEstimate()
+        updateEstimate()
 
         startBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
         endBar.setOnSeekBarChangeListener(seekListener { updateEstimate() })
@@ -638,6 +639,12 @@ remove resize icon        updateEstimate()
         progress.visibility = ProgressBar.VISIBLE
         progress.progress = 0
         status.text = "正在制作 GIF…"
+        val sourceCrop = when (rotationDegrees) {
+            90 -> floatArrayOf(cropTop, 1f - cropRight, cropBottom, 1f - cropLeft)
+            180 -> floatArrayOf(1f - cropRight, 1f - cropBottom, 1f - cropLeft, 1f - cropTop)
+            270 -> floatArrayOf(1f - cropBottom, cropLeft, 1f - cropTop, cropRight)
+            else -> floatArrayOf(cropLeft, cropTop, cropRight, cropBottom)
+        }
         val settings = CustomGifStore.VideoSettings(
             startMs = start,
             endMs = end,
@@ -645,10 +652,10 @@ remove resize icon        updateEstimate()
             width = if (customWidthMode) widthBar.progress + 160 else 360,
             quality = qualityBar.progress + 20,
             rotationDegrees = rotationDegrees,
-            cropLeft = cropLeft,
-            cropTop = cropTop,
-            cropRight = cropRight,
-            cropBottom = cropBottom,
+            cropLeft = sourceCrop[0],
+            cropTop = sourceCrop[1],
+            cropRight = sourceCrop[2],
+            cropBottom = sourceCrop[3],
         )
         thread(name = "qingjian-gif-encoder") {
             val file = CustomGifStore.createFromVideo(this, source, settings) { value ->
