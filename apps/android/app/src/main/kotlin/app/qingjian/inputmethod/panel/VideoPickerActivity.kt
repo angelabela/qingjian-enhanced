@@ -25,7 +25,7 @@ class VideoPickerActivity : ComponentActivity() {
             // 可能在 Activity 退出后失去访问权，表现为浮窗一直停在“读取视频”。
             runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
+            } // Photo Picker 对部分 Uri 不支持持久授权，失败时保留系统授予的临时读取权限。
             VideoSource.publish(uri)
         }
         finish()
@@ -49,8 +49,14 @@ object VideoSource {
     private val listeners = LinkedHashSet<(Uri) -> Unit>()
     private var pending: Uri? = null
 
-    fun addListener(l: (Uri) -> Unit) { listeners += l }
-    fun removeListener(l: (Uri) -> Unit) { listeners -= l }
+    fun addListener(l: (Uri) -> Unit) {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "VideoSource listener must be changed on main thread" }
+        listeners += l
+    }
+    fun removeListener(l: (Uri) -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) listeners -= l
+        else main.post { listeners -= l }
+    }
 
     fun publish(uri: Uri) {
         val deliver = {
