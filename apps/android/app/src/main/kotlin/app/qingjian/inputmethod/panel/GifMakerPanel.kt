@@ -65,6 +65,7 @@ class GifMakerPanel(
     private val videoListener: (Uri) -> Unit = { uri -> open(uri) }
 
     private var activated = false
+    private var videoWindowSized = false
 
     /** 必须在浮窗已 attach 后调用，避免首次启动时 ExoPlayer 绑定尚未挂载的 TextureView。 */
     fun activate() {
@@ -159,6 +160,7 @@ class GifMakerPanel(
         durationMs = 0L; vw = 0; vh = 0
         startMs = 0L; endMs = 0L; posMs = 0L
         rot = 0; playing = false; ended = false
+        videoWindowSized = false
         createdFile = null
         pressed = Btn.NONE; drag = 0
         lastLayoutKey = ""
@@ -255,6 +257,11 @@ class GifMakerPanel(
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             vw = videoSize.width
             vh = videoSize.height
+            // 首次拿到真实视频尺寸时，浮窗按视频宽高比调整；后续用户四角缩放不再被播放器回调覆盖。
+            if (vw > 0 && vh > 0 && !videoWindowSized) {
+                videoWindowSized = true
+                host.resizeForVideo(vw, vh)
+            }
             frame.invalidate()
         }
 
@@ -390,10 +397,12 @@ class GifMakerPanel(
     }
 
     fun draw(canvas: Canvas, area: RectF) {
-        val pad = dp(8f)
-        val rowH = dp(44f)
-        val btn = dp(40f)
-        val gap = dp(4f)
+        // 窗口越窄，操作控件越紧凑；布局始终在窗口内，不让按钮互相覆盖。
+        val uiScale = (area.width() / dp(340f)).coerceIn(0.72f, 1f)
+        val pad = dp(8f) * uiScale
+        val rowH = dp(44f) * uiScale
+        val btn = dp(40f) * uiScale
+        val gap = dp(4f) * uiScale
         val infoH = dp(20f)
         tlH = dp(36f)
 
@@ -404,13 +413,13 @@ class GifMakerPanel(
 
         val rowCy = controlsTop + rowH / 2f
         var x = area.left + pad
-        backRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f)
-        playRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f)
+        backRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f) * uiScale
+        playRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f) * uiScale
         rotRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f)
         // 静音独立放在预览区右上角，窄窗口下也不会与“制作 GIF”按钮重叠。
         muteRect.set(area.right - pad - btn, area.top + pad, area.right - pad, area.top + pad + btn)
-        val mw = dp(104f)
-        val mh = dp(38f)
+        val mw = dp(104f) * uiScale
+        val mh = dp(38f) * uiScale
         makeRect.set(area.right - pad - mw, rowCy - mh / 2f, area.right - pad, rowCy + mh / 2f)
         trackL = area.left + pad + dp(12f)
         trackR = area.right - pad - dp(12f)
