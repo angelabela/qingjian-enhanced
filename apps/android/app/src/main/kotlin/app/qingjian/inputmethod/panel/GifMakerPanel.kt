@@ -61,7 +61,10 @@ class GifMakerPanel(
     private val worker = Executors.newSingleThreadExecutor()
     private val videoListener: (Uri) -> Unit = { uri -> open(uri) }
 
-    init { VideoSource.addListener(videoListener) }
+    init {
+        VideoSource.addListener(videoListener)
+        VideoSource.takePending()?.let(::open)
+    }
 
     fun openPicker() {
         service.startActivity(Intent(service, VideoPickerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
