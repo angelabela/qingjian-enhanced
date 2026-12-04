@@ -1,0 +1,47 @@
+package app.qingjian.inputmethod.panel
+
+import android.content.Context
+import android.view.View
+
+/**
+ * 视频转 GIF 模块的唯一生命周期所有者。
+ *
+ * 由 CustomGifManagerService 持有；负责先挂载浮窗，再激活视频选择结果监听，
+ * 并在关闭时按“取消任务 → 释放播放器 → 关闭 PopupWindow”的顺序清理。
+ */
+internal class GifModule(
+    context: Context,
+    private val anchor: View,
+    dp: (Float) -> Float,
+    private val onClosed: () -> Unit,
+) {
+    private val host = FloatingPanelHost(context, dp)
+    private val panel = GifMakerPanel(context, host, dp) { close() }
+    private var closed = false
+
+    fun show(): Boolean {
+        if (closed || !anchor.isAttachedToWindow) return false
+        host.show(anchor)
+        if (!host.isShowing) return false
+
+        host.frame.title = "视频制作 GIF"
+        host.frame.contentPrepare = panel::prepareVideoLayout
+        host.frame.contentDraw = panel::draw
+        host.frame.contentTouch = panel::onTouch
+        host.frame.onClose = { close() }
+        panel.activate()
+        return true
+    }
+
+    fun openPicker() {
+        if (!closed && host.isShowing) panel.openPicker()
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        panel.dispose()
+        host.dismiss()
+        onClosed()
+    }
+}
