@@ -793,7 +793,7 @@ class InputPanel(
     )
     // 候选栏与拼音位图始终透出统一面板背景，避免单独绘制第二层底色。
     val candidateEntryEffect = Settings.preferences(context)
-        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 6)
+        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 7)
     val bar = CandidateBarView(context, palette, settings.candidateFontSize / 20f, stripSource, settings.toolbar, barListener,
         settings.candidateFontWeight, true, candidateTextStyleConfig, candidateEntryEffect).apply {
         setBackgroundColor(Color.TRANSPARENT)
