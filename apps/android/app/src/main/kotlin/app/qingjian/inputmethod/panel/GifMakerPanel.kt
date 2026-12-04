@@ -177,11 +177,30 @@ class GifMakerPanel(
             topMargin = 0
         }
         p.volume = if (muted) 0f else 1f
-        p.setVideoTextureView(videoView)
         p.addListener(listener)
         p.setMediaItem(MediaItem.fromUri(uri))
-        p.prepare()
+        // 等 TextureView 完成首轮测量再绑定 Surface，避免首次打开时用 0×0/占位尺寸创建视频输出。
+        videoView.post { bindPlayerWhenReady(p) }
         frame.invalidate()
+    }
+
+    private fun bindPlayerWhenReady(p: ExoPlayer, attempts: Int = 0) {
+        if (player !== p) return
+        if (videoView.width <= 0 || videoView.height <= 0) {
+            if (attempts < 8) {
+                videoView.postOnAnimation { bindPlayerWhenReady(p, attempts + 1) }
+                return
+            }
+        }
+        runCatching {
+            p.setVideoTextureView(videoView)
+            p.prepare()
+        }.onFailure {
+            if (player === p) {
+                state = State.FAILED
+                frame.invalidate()
+            }
+        }
     }
 
     /** 离开制作界面或浮窗关闭时调用：释放播放器，撤掉视频层 */
