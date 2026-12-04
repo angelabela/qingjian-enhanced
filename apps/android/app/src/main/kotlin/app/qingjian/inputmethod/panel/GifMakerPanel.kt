@@ -62,6 +62,7 @@ class GifMakerPanel(
     private val videoListener: (Uri) -> Unit = { uri -> open(uri) }
 
     init {
+        host.onDismiss = { close() }
         VideoSource.addListener(videoListener)
         VideoSource.takePending()?.let(::open)
     }
@@ -73,6 +74,7 @@ class GifMakerPanel(
     fun dispose() {
         close()
         VideoSource.removeListener(videoListener)
+        if (host.onDismiss != null) host.onDismiss = null
         worker.shutdownNow()
     }
 
