@@ -6,7 +6,7 @@ import android.view.View
 /**
  * 视频转 GIF 模块的唯一生命周期所有者。
  *
- * 由 CustomGifManagerService 持有；负责先挂载浮窗，再激活视频选择结果监听，
+ * 由 CustomGifManagerService 持有；视频转 GIF 浮窗、Canvas 框架和编辑控制器统一由新实现承载，
  * 并在关闭时按“取消任务 → 释放播放器 → 关闭 PopupWindow”的顺序清理。
  */
 internal class GifModule(
@@ -15,8 +15,8 @@ internal class GifModule(
     dp: (Float) -> Float,
     private val onClosed: () -> Unit,
 ) {
-    private val host = FloatingPanelHost(context, dp)
-    private val panel = GifMakerPanel(context, host, dp) { close() }
+    private val host = VideoToGifFloatingWindow(context, dp)
+    private val panel = VideoToGifEditor(context, host, dp) { close() }
     private var closed = false
 
     fun show(): Boolean {
