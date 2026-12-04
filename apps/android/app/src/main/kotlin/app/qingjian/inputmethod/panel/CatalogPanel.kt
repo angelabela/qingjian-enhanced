@@ -119,7 +119,7 @@ class CatalogPanel(
                     drawable?.stop()
                     return@post
                 }
-                customGifAnimatedDrawable?.let { it.stop(); it.callback = null }
+                customGifAnimatedDrawable?.let { (it as? AnimatedImageDrawable)?.stop(); it.callback = null }
                 customGifAnimatedDrawable = drawable
                 drawable?.let {
                     it.callback = this@CatalogPanel
