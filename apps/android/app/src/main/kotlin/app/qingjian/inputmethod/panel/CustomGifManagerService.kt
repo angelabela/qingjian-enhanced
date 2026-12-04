@@ -590,11 +590,12 @@ class CustomGifManagerService : Service() {
         }
         gifModule?.close()
         anchor.visibility = View.INVISIBLE
-        lateinit var module: GifModule
-        module = GifModule(this, anchor, { value -> dp(value.toInt()).toFloat() }) {
+        val moduleRef = arrayOfNulls<GifModule>(1)
+        val module = GifModule(this, anchor, { value -> dp(value.toInt()).toFloat() }) {
             if (!serviceDestroyed) anchor.visibility = View.VISIBLE
-            if (gifModule === module) gifModule = null
+            if (gifModule === moduleRef[0]) gifModule = null
         }
+        moduleRef[0] = module
         gifModule = module
         if (!module.show()) {
             module.close()
