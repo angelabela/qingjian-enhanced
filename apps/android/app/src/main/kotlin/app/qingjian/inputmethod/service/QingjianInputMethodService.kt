@@ -1774,6 +1774,27 @@ class QingjianInputMethodService :
             return
         }
 
+        if (action == KeyboardView.EditShortcut.PASTE) {
+            // 纯文本粘贴直接提交到当前 InputConnection，避免部分宿主（微信等）
+            // 在 performContextMenuAction(paste) 时短暂切换焦点并触发 IME 窗口闪现。
+            val connection = currentInputConnection
+            val clipText = runCatching {
+                getSystemService(ClipboardManager::class.java)
+                    ?.primaryClip
+                    ?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)
+                    ?.coerceToText(this)
+                    ?.toString()
+            }.getOrNull()
+            if (connection != null && !clipText.isNullOrEmpty()) {
+                val pasted = runCatching { connection.commitText(clipText, 1) }.getOrDefault(false)
+                if (pasted) {
+                    composer.invalidateEditHistory()
+                    return
+                }
+            }
+        }
+
         val actionId = when (action) {
             KeyboardView.EditShortcut.SELECT_ALL -> android.R.id.selectAll
             KeyboardView.EditShortcut.CUT -> android.R.id.cut
