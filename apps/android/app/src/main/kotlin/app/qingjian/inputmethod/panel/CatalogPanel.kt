@@ -60,6 +60,8 @@ class CatalogPanel(
     // and could take down the whole IME process on malformed/large user GIFs.
     // Decode only the first frame off the UI thread; the original GIF file is still sent unchanged.
     private val customGifPreviews = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
+    private val customGifCellAnimations = LinkedHashMap<String, AnimatedImageDrawable>(16, 0.75f, true)
+    private val customGifCellAnimationLoading = mutableSetOf<String>()
     private val customGifPreviewLoading = mutableSetOf<String>()
     private val customGifPreviewFailed = mutableSetOf<String>()
     private var customGifPreviewGeneration = 0
@@ -85,6 +87,9 @@ class CatalogPanel(
         customGifAnimatedDrawable?.let { (it as? AnimatedImageDrawable)?.stop(); it.callback = null }
         customGifAnimatedDrawable = null
         customGifAnimatedPath = null
+        customGifCellAnimations.values.forEach { it.stop(); it.callback = null }
+        customGifCellAnimations.clear()
+        customGifCellAnimationLoading.clear()
         customGifAnimationGeneration++
         customGifPreviewGeneration++
         customGifPreviewLoading.clear()
@@ -126,6 +131,50 @@ class CatalogPanel(
                     it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                     it.start()
                 }
+                invalidate()
+            }
+        }
+    }
+
+    /** 自定义 GIF 网格也使用系统动画解码器；每个可见项目独立播放，解码始终在后台线程。 */
+    @androidx.annotation.RequiresApi(28)
+    private fun requestCustomGifCellAnimation(file: File) {
+        if (!file.isFile || file.length() !in 14L..(25L * 1024L * 1024L)) return
+        val path = file.absolutePath
+        customGifCellAnimations[path]?.let { if (!it.isRunning) it.start(); return }
+        if (!customGifCellAnimationLoading.add(path)) return
+        val generation = customGifPreviewGeneration
+        customGifPreviewExecutor.execute {
+            val drawable = runCatching {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                    val w = info.size.width.coerceAtLeast(1)
+                    val h = info.size.height.coerceAtLeast(1)
+                    val scale = min(1f, 256f / maxOf(w, h))
+                    decoder.setTargetSize((w * scale).roundToInt().coerceAtLeast(1), (h * scale).roundToInt().coerceAtLeast(1))
+                } as? AnimatedImageDrawable
+            }.getOrNull()
+            customGifPreviewHandler.post {
+                customGifCellAnimationLoading.remove(path)
+                if (generation != customGifPreviewGeneration || !isAttachedToWindow) {
+                    drawable?.stop()
+                    return@post
+                }
+                if (drawable == null) {
+                    invalidate()
+                    return@post
+                }
+                drawable.callback = this@CatalogPanel
+                drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                customGifCellAnimations[path] = drawable
+                while (customGifCellAnimations.size > 12) {
+                    val eldest = customGifCellAnimations.entries.iterator()
+                    if (!eldest.hasNext()) break
+                    val old = eldest.next()
+                    eldest.remove()
+                    old.value.stop()
+                    old.value.callback = null
+                }
+                drawable.start()
                 invalidate()
             }
         }
@@ -483,14 +532,22 @@ class CatalogPanel(
         }
         val source = file ?: return
         val content = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
-        requestCustomGifPreview(source)
-        val preview = customGifPreviews[source.absolutePath]
-        if (preview != null && !preview.isRecycled) {
-            keyPaint.isFilterBitmap = true
-            canvas.drawBitmap(preview, null, fitCenter(preview.width, preview.height, content), keyPaint)
+        if (Build.VERSION.SDK_INT >= 28) requestCustomGifCellAnimation(source)
+        val animated = if (Build.VERSION.SDK_INT >= 28) customGifCellAnimations[source.absolutePath] else null
+        if (animated != null) {
+            animated.bounds = android.graphics.Rect(content.left.toInt(), content.top.toInt(), content.right.toInt(), content.bottom.toInt())
+            if (!animated.isRunning) animated.start()
+            animated.draw(canvas)
         } else {
-            ink.text(canvas, if (source.absolutePath in customGifPreviewFailed) "GIF" else "…", 20f,
-                palette.text, content.centerX(), content.centerY())
+            requestCustomGifPreview(source)
+            val preview = customGifPreviews[source.absolutePath]
+            if (preview != null && !preview.isRecycled) {
+                keyPaint.isFilterBitmap = true
+                canvas.drawBitmap(preview, null, fitCenter(preview.width, preview.height, content), keyPaint)
+            } else {
+                ink.text(canvas, if (source.absolutePath in customGifPreviewFailed) "GIF" else "…", 20f,
+                    palette.text, content.centerX(), content.centerY())
+            }
         }
         if (showDelete) {
             val cx = bounds.right - ink.dp(5f)
