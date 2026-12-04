@@ -52,8 +52,8 @@ class GifMakerPanel(
         private const val ACCENT = 0xFFFF5CC8.toInt()
     }
 
-    private enum class State { IDLE, LOADING, READY, GENERATING, FAILED }
-    private enum class Btn { NONE, BACK, PLAY, ROTATE, MAKE, CANCEL }
+    private enum class State { IDLE, LOADING, READY, GENERATING, COMPLETE, FAILED }
+    private enum class Btn { NONE, BACK, PLAY, ROTATE, MUTE, MAKE, CANCEL }
 
     private val frame get() = host.frame
     private val videoView get() = host.videoView
@@ -85,6 +85,8 @@ class GifMakerPanel(
     private var rot = 0                    // 用户旋转角度：0 / 90 / 180 / 270
     private var playing = false
     private var ended = false
+    private var muted = false
+    private var createdFile: File? = null
 
     // 制作进度
     private var progress = 0f
@@ -95,6 +97,7 @@ class GifMakerPanel(
     private val backRect = RectF()
     private val playRect = RectF()
     private val rotRect = RectF()
+    private val muteRect = RectF()
     private val makeRect = RectF()
     private val cancelRect = RectF()
     private val videoArea = RectF()
@@ -143,11 +146,24 @@ class GifMakerPanel(
         durationMs = 0L; vw = 0; vh = 0
         startMs = 0L; endMs = 0L; posMs = 0L
         rot = 0; playing = false; ended = false
+        createdFile = null
         pressed = Btn.NONE; drag = 0
         lastLayoutKey = ""
 
         val p = ExoPlayer.Builder(service).build()
         player = p
+        // 先让 TextureView 进入可见且有尺寸的状态，再绑定 ExoPlayer；否则它在 GONE/1×1 时
+        // 可能拿不到 SurfaceTexture，导致 STATE_READY/视频尺寸回调无法驱动后续布局。
+        videoView.visibility = View.VISIBLE
+        videoView.rotation = 0f
+        videoView.layoutParams = (videoView.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)).apply {
+            width = FrameLayout.LayoutParams.MATCH_PARENT
+            height = FrameLayout.LayoutParams.MATCH_PARENT
+            leftMargin = 0
+            topMargin = 0
+        }
+        p.volume = if (muted) 0f else 1f
         p.setVideoTextureView(videoView)
         p.addListener(listener)
         p.setMediaItem(MediaItem.fromUri(uri))
@@ -292,9 +308,13 @@ class GifMakerPanel(
             main.post {
                 if (state != State.GENERATING) return@post   // 期间已经退出
                 if (done) {
+                    createdFile = out
+                    state = State.COMPLETE
+                    progress = 1f
+                    progressText = "制作完成"
                     GifLibrary.notifyChanged(service)
                     Toast.makeText(service, "已保存到 GIF 面板", Toast.LENGTH_SHORT).show()
-                    exit()
+                    frame.invalidate()
                 } else {
                     state = State.READY
                     Toast.makeText(
@@ -327,7 +347,8 @@ class GifMakerPanel(
         var x = area.left + pad
         backRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f)
         playRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f)
-        rotRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f)
+        rotRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f); x += btn + dp(6f)
+        muteRect.set(x, rowCy - btn / 2f, x + btn, rowCy + btn / 2f)
         val mw = dp(104f)
         val mh = dp(38f)
         makeRect.set(area.right - pad - mw, rowCy - mh / 2f, area.right - pad, rowCy + mh / 2f)
@@ -350,7 +371,7 @@ class GifMakerPanel(
                 centerText(canvas, area, "视频无法读取，请返回重新选择")
                 drawBack(canvas)
             }
-            State.READY, State.GENERATING -> {
+            State.READY, State.GENERATING, State.COMPLETE -> {
                 updateVideoLayout()
                 drawTimeline(canvas, area, infoTop)
                 drawControls(canvas)
@@ -366,7 +387,7 @@ class GifMakerPanel(
 
     /** 计算视频显示区域（按旋转后的比例居中等比缩放），设置镂空和 TextureView 位置 */
     private fun updateVideoLayout() {
-        val ready = (state == State.READY || state == State.GENERATING) && vw > 0 && vh > 0
+        val ready = (state == State.READY || state == State.GENERATING || state == State.COMPLETE) && vw > 0 && vh > 0
         if (!ready) {
             frame.holeRect = null
             return
@@ -407,7 +428,8 @@ class GifMakerPanel(
         // 文字信息
         val frames = (((endMs - startMs) * FPS) / 1000f).roundToInt().coerceIn(2, 120)
         val left = "${fmt(startMs)} – ${fmt(endMs)}"
-        val right = String.format(Locale.US, "%.1f 秒 · 约 %d 帧", (endMs - startMs) / 1000f, frames)
+        val right = if (state == State.COMPLETE) "已保存 · ${formatBytes(createdFile?.length() ?: 0L)}" else
+            String.format(Locale.US, "%.1f 秒 · 约 %d 帧", (endMs - startMs) / 1000f, frames)
         val baseY = infoTop + dp(15f)
         canvas.drawText(left, trackL, baseY, subTextPaint)
         canvas.drawText(right, trackR - subTextPaint.measureText(right), baseY, subTextPaint)
@@ -455,11 +477,14 @@ class GifMakerPanel(
         circle(canvas, rotRect, pressed == Btn.ROTATE)
         drawRotateIcon(canvas, rotRect.centerX(), rotRect.centerY())
 
+        circle(canvas, muteRect, pressed == Btn.MUTE)
+        drawMuteIcon(canvas, muteRect.centerX(), muteRect.centerY(), muted)
+
         val r = makeRect.height() / 2f
         selPaint.alpha = if (pressed == Btn.MAKE) 200 else 255
         canvas.drawRoundRect(makeRect, r, r, selPaint)
         selPaint.alpha = 255
-        val label = "制作 GIF"
+        val label = if (state == State.COMPLETE) "再次制作" else "制作 GIF"
         canvas.drawText(
             label, makeRect.centerX() - textPaint.measureText(label) / 2f,
             makeRect.centerY() + dp(4.5f), textPaint
@@ -480,6 +505,33 @@ class GifMakerPanel(
 
     private fun circle(canvas: Canvas, r: RectF, isPressed: Boolean) {
         canvas.drawCircle(r.centerX(), r.centerY(), r.width() / 2f, if (isPressed) btnPressPaint else btnPaint)
+    }
+
+    private fun drawMuteIcon(c: Canvas, cx: Float, cy: Float, isMuted: Boolean) {
+        val d = dp(7f)
+        path.reset()
+        path.moveTo(cx - d, cy - d * 0.45f)
+        path.lineTo(cx - d * 0.35f, cy - d * 0.45f)
+        path.lineTo(cx + d * 0.45f, cy - d)
+        path.lineTo(cx + d * 0.45f, cy + d)
+        path.lineTo(cx - d * 0.35f, cy + d * 0.45f)
+        path.lineTo(cx - d, cy + d * 0.45f)
+        path.close()
+        c.drawPath(path, iconFill)
+        if (isMuted) {
+            c.drawLine(cx + d * 0.7f, cy - d * 0.8f, cx + d * 1.5f, cy + d * 0.8f, iconPaint)
+            c.drawLine(cx + d * 1.5f, cy - d * 0.8f, cx + d * 0.7f, cy + d * 0.8f, iconPaint)
+        } else {
+            tmp.set(cx + d * 0.45f, cy - d * 0.7f, cx + d * 1.8f, cy + d * 0.7f)
+            c.drawArc(tmp, -55f, 110f, false, iconPaint)
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes <= 0L -> "0 B"
+        bytes < 1024L -> "$bytes B"
+        bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024f)
+        else -> String.format(Locale.US, "%.2f MB", bytes / (1024f * 1024f))
     }
 
     private fun drawRotateIcon(c: Canvas, cx: Float, cy: Float) {
@@ -547,6 +599,7 @@ class GifMakerPanel(
                         state != State.READY -> Unit
                         playRect.contains(x, y) -> pressed = Btn.PLAY
                         rotRect.contains(x, y) -> pressed = Btn.ROTATE
+                        muteRect.contains(x, y) -> pressed = Btn.MUTE
                         makeRect.contains(x, y) -> pressed = Btn.MAKE
                         durationMs > 0 && y >= tlTop - dp(8f) && y <= tlTop + tlH + dp(8f) -> {
                             val dS = abs(x - xOf(startMs))
@@ -571,9 +624,13 @@ class GifMakerPanel(
                 pressed = Btn.NONE
                 drag = 0
                 when (b) {
-                    Btn.BACK -> if (backRect.contains(x, y)) { if (state == State.IDLE) openPicker() else exit() }
+                    Btn.BACK -> if (backRect.contains(x, y)) openPicker()
                     Btn.PLAY -> if (playRect.contains(x, y)) togglePlay()
                     Btn.ROTATE -> if (rotRect.contains(x, y)) rotate()
+                    Btn.MUTE -> if (muteRect.contains(x, y)) {
+                        muted = !muted
+                        player?.volume = if (muted) 0f else 1f
+                    }
                     Btn.MAKE -> if (makeRect.contains(x, y)) make()
                     Btn.CANCEL -> if (cancelRect.contains(x, y)) cancelled = true
                     Btn.NONE -> Unit
