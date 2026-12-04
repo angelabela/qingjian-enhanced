@@ -446,10 +446,19 @@ class CandidateStrip(
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
         if (entryEffect == 6) candidateAnimator.update(springTargets(image)) else candidateAnimator.clear()
-        if (entryEffect == 7) fusionAnimator.update(candidates.mapIndexed { index, candidate -> index to candidate.text }.toMap()) { index ->
-            textStyles.paint(if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE)
+        if (entryEffect == 7) {
+            fusionAnimator.update(
+                texts = candidates.mapIndexed { index, candidate -> index to candidate.text }.toMap(),
+                measurePaint = { candidateIndex ->
+                    textStyles.paint(
+                        if (candidateIndex == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                        else CandidateTextStyleEngine.Role.CANDIDATE,
+                    )
+                },
+            )
+        } else {
+            fusionAnimator.clear()
         }
-        else fusionAnimator.clear()
         lastAcceptedFrameId = image.frameId
         awaitingCandidateFrame = false
         cachedExtraCandidates = null
