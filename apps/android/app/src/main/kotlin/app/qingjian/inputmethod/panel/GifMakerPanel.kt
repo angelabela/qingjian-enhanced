@@ -409,9 +409,6 @@ class GifMakerPanel(
         }
         val areaW = videoArea.width().coerceAtLeast(1f)
         val areaH = videoArea.height().coerceAtLeast(1f)
-        val displayW = if (rot % 180 == 0) vw.toFloat() else vh.toFloat()
-        val displayH = if (rot % 180 == 0) vh.toFloat() else vw.toFloat()
-        val scale = maxOf(areaW / displayW, areaH / displayH)
         val transform = Matrix().apply {
             // TextureView 的 buffer 坐标以视频尺寸为准；旋转后重新取包围盒，
             // 再按 max(scaleX, scaleY) 居中裁切，确保内容区没有黑边或未覆盖的底色。
