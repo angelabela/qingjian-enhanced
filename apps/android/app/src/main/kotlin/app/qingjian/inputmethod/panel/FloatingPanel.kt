@@ -6,12 +6,16 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.PixelFormat
+import android.os.Build
+import android.provider.Settings
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.PopupWindow
 import android.widget.FrameLayout
 import android.view.TextureView
@@ -274,11 +278,14 @@ class FloatingPanelHost(
         frame.updateBackgroundColor(color)
         videoView.setBackgroundColor(color)
     }
+    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var container: FrameLayout? = null
     private var popup: PopupWindow? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var overlayAttached = false
     private var dismissing = false
     private val prefs = context.getSharedPreferences("gif_float_panel", Context.MODE_PRIVATE)
-    val isShowing: Boolean get() = popup?.isShowing == true
+    val isShowing: Boolean get() = overlayAttached || popup?.isShowing == true
     var onDismiss: (() -> Unit)? = null
 
     fun show(anchor: View) {
@@ -299,7 +306,7 @@ class FloatingPanelHost(
         frame.onClose = { dismiss() }
         frame.onRectChange = { rect ->
             frame.windowRect.set(rect)
-            popup?.update(rect.left, rect.top, rect.width(), rect.height())
+            updateWindow(rect)
         }
         frame.onGestureEnd = { save() }
 
@@ -315,21 +322,53 @@ class FloatingPanelHost(
             addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         container = content
-        val window = PopupWindow(content, width, height, false).apply {
-            isFocusable = false
-            isOutsideTouchable = false
-            isTouchable = true
-            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-            isClippingEnabled = false
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        // IME 浮动键盘的 Window token 在部分系统上不能可靠地承载 PopupWindow 子窗口。
+        // 已授权悬浮窗时改用独立 TYPE_APPLICATION_OVERLAY，避免依赖 IME decor 的 token；
+        // 未授权时仍保留原 PopupWindow 路径，不额外强制用户授予权限。
+        val useOverlay = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            Settings.canDrawOverlays(context)
+        if (useOverlay) {
+            val params = WindowManager.LayoutParams(
+                width,
+                height,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                this.x = x
+                this.y = y
+            }
+            runCatching { windowManager.addView(content, params) }
+                .onSuccess {
+                    overlayParams = params
+                    overlayAttached = true
+                    android.util.Log.i("QJ_CUSTOM_GIF", "floating window attached mode=application_overlay x=$x y=$y w=$width h=$height")
+                }
+                .onFailure { error ->
+                    android.util.Log.w("QJ_CUSTOM_GIF", "application overlay attach failed; fallback to PopupWindow", error)
+                }
         }
-        popup = window
-        window.setOnDismissListener {
-            if (popup === window) popup = null
-            detachContentViews()
-            onDismiss?.invoke()
+        if (!overlayAttached) {
+            val window = PopupWindow(content, width, height, false).apply {
+                isFocusable = false
+                isOutsideTouchable = false
+                isTouchable = true
+                inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+                isClippingEnabled = false
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            }
+            popup = window
+            window.setOnDismissListener {
+                if (popup === window) popup = null
+                detachContentViews()
+                onDismiss?.invoke()
+            }
+            android.util.Log.i("QJ_CUSTOM_GIF", "floating window attach mode=popup anchor=" + anchor.javaClass.simpleName + " attached=" + anchor.isAttachedToWindow)
+            window.showAtLocation(anchor.rootView, Gravity.TOP or Gravity.START, x, y)
         }
-        window.showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
     }
 
     /** 按视频实际分辨率设置首次浮窗尺寸；保留标题栏高度，视频内容区与源视频同宽高比。 */
@@ -355,7 +394,7 @@ class FloatingPanelHost(
         val top = old.top.coerceIn(0, maxOf(0, metrics.heightPixels - h))
         val next = Rect(left, top, left + w, top + h)
         frame.windowRect.set(next)
-        popup?.update(next.left, next.top, next.width(), next.height())
+        updateWindow(next)
         save()
     }
 
@@ -364,12 +403,39 @@ class FloatingPanelHost(
         dismissing = true
         try {
             save()
-            val current = popup
-            popup = null
-            if (current?.isShowing == true) runCatching { current.dismiss() }
-            detachContentViews()
+            if (overlayAttached) {
+                overlayAttached = false
+                overlayParams = null
+                val view = container
+                if (view?.isAttachedToWindow == true) {
+                    runCatching { windowManager.removeViewImmediate(view) }
+                }
+                detachContentViews()
+                val callback = onDismiss
+                onDismiss = null
+                callback?.invoke()
+            } else {
+                val current = popup
+                popup = null
+                if (current?.isShowing == true) runCatching { current.dismiss() }
+                detachContentViews()
+            }
         } finally {
             dismissing = false
+        }
+    }
+
+    private fun updateWindow(rect: Rect) {
+        if (overlayAttached) {
+            val params = overlayParams ?: return
+            params.x = rect.left
+            params.y = rect.top
+            params.width = rect.width()
+            params.height = rect.height()
+            runCatching { container?.let { windowManager.updateViewLayout(it, params) } }
+                .onFailure { android.util.Log.e("QJ_CUSTOM_GIF", "floating overlay update failed", it) }
+        } else {
+            popup?.update(rect.left, rect.top, rect.width(), rect.height())
         }
     }
 
