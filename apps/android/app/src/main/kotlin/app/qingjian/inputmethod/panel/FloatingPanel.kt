@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
+import android.animation.ValueAnimator
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -20,6 +21,15 @@ import android.widget.PopupWindow
 import android.widget.FrameLayout
 import android.view.TextureView
 import app.qingjian.inputmethod.theme.Palette
+
+/** GIF 浮窗初始化不能因主题 JNI 暂时不可用而失败；返回值固定为不透明 ARGB。 */
+private fun resolveGifPanelThemeColor(context: Context): Int {
+    val color = runCatching { Palette.of(context).board }.getOrElse { error ->
+        android.util.Log.e("QJ_CUSTOM_GIF", "theme palette unavailable; use fallback background", error)
+        0xFF2C2840.toInt()
+    }
+    return Color.rgb(Color.red(color), Color.green(color), Color.blue(color))
+}
 
 /**
  * Canvas 自绘浮窗框架。窗口几何由 FloatingPanelHost 管理，内容由上层通过绘制/触摸钩子接入。
@@ -55,11 +65,34 @@ class FloatingFrameView(
     private val screenH get() = resources.displayMetrics.heightPixels
     private val titleH get() = dp(40f)
 
-    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Palette.of(context).board }
-    /** 更新浮窗不透明底色：无视频时使用主题色，有视频时使用当前画面的代表色。 */
-    fun updateBackgroundColor(color: Int) {
-        panelPaint.color = Color.rgb(Color.red(color), Color.green(color), Color.blue(color))
-        invalidate()
+    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = resolveGifPanelThemeColor(context) }
+    private var backgroundAnimator: ValueAnimator? = null
+
+    /** 背景色始终强制不透明；主题配色 JNI 暂不可用时回退到稳定的深色底板，不能阻断浮窗创建。 */
+    fun updateBackgroundColor(color: Int, animate: Boolean = true) {
+        val target = Color.rgb(Color.red(color), Color.green(color), Color.blue(color))
+        backgroundAnimator?.cancel()
+        if (!animate || !isAttachedToWindow) {
+            panelPaint.color = target
+            invalidate()
+            return
+        }
+        val start = panelPaint.color
+        if (start == target) return
+        backgroundAnimator = ValueAnimator.ofArgb(start, target).apply {
+            duration = 260L
+            addUpdateListener {
+                panelPaint.color = it.animatedValue as Int
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        backgroundAnimator?.cancel()
+        backgroundAnimator = null
+        super.onDetachedFromWindow()
     }
 
     // CLEAR 只作用于 FloatingFrameView 自己的离屏层，露出其下方的 TextureView。
@@ -262,7 +295,7 @@ class FloatingPanelHost(
 ) {
     val frame = FloatingFrameView(context, dp)
     /** ExoPlayer 渲染目标，位于 Canvas 浮窗内容层下方。 */
-    private val themeBackgroundColor = Palette.of(context).board
+    private val themeBackgroundColor = resolveGifPanelThemeColor(context)
     val videoView = TextureView(context).apply {
         visibility = View.GONE
         isOpaque = true
@@ -275,8 +308,8 @@ class FloatingPanelHost(
     }
 
     fun setVideoBackdropColor(color: Int) {
-        frame.updateBackgroundColor(color)
-        videoView.setBackgroundColor(color)
+        frame.updateBackgroundColor(color, animate = true)
+        videoView.setBackgroundColor(Color.rgb(Color.red(color), Color.green(color), Color.blue(color)))
     }
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var container: FrameLayout? = null
