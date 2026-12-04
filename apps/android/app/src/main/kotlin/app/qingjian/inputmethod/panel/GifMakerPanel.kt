@@ -608,6 +608,7 @@ class GifMakerPanel(
                 } else {
                     when {
                         backRect.contains(x, y) -> pressed = Btn.BACK
+                        (state == State.IDLE || state == State.FAILED) && videoArea.contains(x, y) -> pressed = Btn.BACK
                         state != State.READY && state != State.COMPLETE -> Unit
                         playRect.contains(x, y) -> pressed = Btn.PLAY
                         rotRect.contains(x, y) -> pressed = Btn.ROTATE
@@ -636,7 +637,8 @@ class GifMakerPanel(
                 pressed = Btn.NONE
                 drag = 0
                 when (b) {
-                    Btn.BACK -> if (backRect.contains(x, y)) openPicker()
+                    Btn.BACK -> if (backRect.contains(x, y) ||
+                        ((state == State.IDLE || state == State.FAILED) && videoArea.contains(x, y))) openPicker()
                     Btn.PLAY -> if (playRect.contains(x, y)) togglePlay()
                     Btn.ROTATE -> if (rotRect.contains(x, y)) rotate()
                     Btn.MUTE -> if (muteRect.contains(x, y)) {
