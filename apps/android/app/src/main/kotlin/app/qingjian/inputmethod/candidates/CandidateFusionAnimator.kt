@@ -49,7 +49,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
         now: Long = SystemClock.uptimeMillis(),
     ) {
         val keep = texts.keys
-        tracks.keys.toList().filter { it !in keep }.forEach(tracks::remove)
+        tracks.keys.toList().filter { it !in keep }.forEach { tracks.remove(it) }
 
         texts.forEach { (index, text) ->
             val track = tracks.getOrPut(index) { Track() }
