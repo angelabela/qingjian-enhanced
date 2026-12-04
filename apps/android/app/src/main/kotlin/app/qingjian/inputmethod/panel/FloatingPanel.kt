@@ -311,7 +311,24 @@ class FloatingPanelHost(
         frame.updateBackgroundColor(color, animate = true)
         videoView.setBackgroundColor(Color.rgb(Color.red(color), Color.green(color), Color.blue(color)))
     }
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    /**
+     * Android 11+ 的 TYPE_APPLICATION_OVERLAY 应从 display-associated WindowContext 获取 WindowManager。
+     * 直接使用 IME Service Context 在部分 ROM 上会出现 addView 被系统拒绝或窗口不显示。
+     */
+    private val overlayWindowContext: Context by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val displayManager = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+                val display = displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                    ?: error("default display unavailable for GIF overlay")
+                context.createDisplayContext(display)
+                    .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+            }.onFailure {
+                android.util.Log.e("QJ_CUSTOM_GIF", "unable to create overlay WindowContext; fallback to service context", it)
+            }.getOrElse { context }
+        } else context
+    }
+    private val windowManager = overlayWindowContext.getSystemService(WindowManager::class.java)
     private var container: FrameLayout? = null
     private var popup: PopupWindow? = null
     private var overlayParams: WindowManager.LayoutParams? = null

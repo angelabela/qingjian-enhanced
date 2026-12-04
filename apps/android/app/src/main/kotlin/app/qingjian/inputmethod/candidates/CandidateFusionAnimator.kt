@@ -33,7 +33,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
     }
     private val tracks = HashMap<Int, Track>()
 
-    fun update(texts: Map<Int, String>, measurePaint: Paint, now: Long = SystemClock.uptimeMillis()) {
+    fun update(texts: Map<Int, String>, measurePaint: (Int) -> Paint, now: Long = SystemClock.uptimeMillis()) {
         val keep = texts.keys
         tracks.keys.toList().filter { it !in keep }.forEach { tracks.remove(it) }
         texts.forEach { (index, text) ->
@@ -42,7 +42,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
             val chars = splitCodePoints(text)
             chars.forEachIndexed { position, char ->
                 val cell = track.cells.getOrNull(position)
-                val targetWidth = measurePaint.measureText(char)
+                val targetWidth = measurePaint(index).measureText(char)
                 when {
                     cell == null -> track.cells.add(Cell(char, null, now, position * STAGGER_MS, 0f, targetWidth))
                     cell.current != char -> {
