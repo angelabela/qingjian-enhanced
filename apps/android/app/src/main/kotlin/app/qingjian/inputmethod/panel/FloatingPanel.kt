@@ -72,7 +72,7 @@ class FloatingFrameView(
     private fun layoutRects() {
         val w = width.toFloat()
         val h = height.toFloat()
-        content.set(dp(8f), titleH, w - dp(8f), h - dp(8f))
+        content.set(0f, titleH, w, h)
         val right = w - dp(8f)
         val size = dp(32f)
         closeRect.set(right - size, (titleH - size) / 2f, right, (titleH + size) / 2f)
