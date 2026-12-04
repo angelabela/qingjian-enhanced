@@ -267,6 +267,9 @@ class CatalogPanel(
     private var categoryBarMoved = false
     private var categoryBarLastX = 0f
     private var categoryAnimator: ValueAnimator? = null
+    private var categoryFadeAnimator: ValueAnimator? = null
+    private var animatedContentCategory = -1
+    private var categoryContentAlpha = 1f
     private var categoryIndicatorX = Float.NaN
     private var holdRawX = 0f
     private var tracking = false
@@ -298,7 +301,9 @@ class CatalogPanel(
     /** Emoji 与颜文字共用同一分类栏；颜文字作为独立分类并入 Emoji 面板。 */
     private fun sections() = if (emojiWorkspace) all + CatalogSection(Catalog.EMOJI, CUSTOM_EMOJI_CATEGORY, emptyList()) else all
 
-    private val section get() = sections().getOrNull(categories.selected)
+    private val section get() = sections().getOrNull(
+        if (emojiWorkspace && animatedContentCategory >= 0) animatedContentCategory else categories.selected
+    )
 
     private fun bottomTabsContain(x: Float, y: Float) = emojiFloatingTabs.contains(x, y)
 
@@ -490,7 +495,7 @@ class CatalogPanel(
             columns >= 5 -> 22f
             else -> 16f
         }
-        canvas.save()
+        canvas.saveLayerAlpha(grid, (categoryContentAlpha * 255f).toInt().coerceIn(0, 255))
         canvas.clipRect(grid)
         val first = (gridScroll.offset / rowHeight).toInt()
         val last = ((gridScroll.offset + grid.height()) / rowHeight).toInt()
@@ -692,6 +697,8 @@ class CatalogPanel(
         emojiCategoryScroll.max = maximum
 
         val oldIndex = categories.selected.coerceIn(0, (widths.size - 1).coerceAtLeast(0))
+        val oldContentIndex = (animatedContentCategory.takeIf { it >= 0 } ?: oldIndex)
+            .coerceIn(0, (widths.size - 1).coerceAtLeast(0))
         val oldOffset = emojiCategoryScroll.offset
         val targetStart = widths.take(index).sum()
         val targetEnd = targetStart + widths[index]
