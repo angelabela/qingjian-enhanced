@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 
 /**
@@ -18,9 +17,10 @@ import androidx.activity.result.contract.ActivityResultContracts
  */
 class VideoPickerActivity : ComponentActivity() {
 
-    private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            // 保留系统选择器授予的读取权限；不支持持久化的系统会安全回退为临时授权。
+            // 文件选择器直接返回所选视频 Uri，不再进入 Photo Picker 的媒体预览/二次确认流程。
+            // 保留系统授予的持久读取权限，供悬浮窗内 ExoPlayer 与 GIF 导出器直接使用。
             // 必须在跳板 Activity finish 前保留 URI 读取授权；否则服务里的 ExoPlayer / GIF 导出器
             // 可能在 Activity 退出后失去访问权，表现为浮窗一直停在“读取视频”。
             runCatching {
@@ -34,7 +34,7 @@ class VideoPickerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            picker.launch(arrayOf("video/*"))
         }
     }
 }
