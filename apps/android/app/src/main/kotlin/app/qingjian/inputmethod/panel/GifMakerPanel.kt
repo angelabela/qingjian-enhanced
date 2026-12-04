@@ -306,7 +306,12 @@ class GifMakerPanel(
         val cancel = AtomicBoolean(false)
         generationCancel = cancel
 
-        val out = GifLibrary.newFile(service)
+        val out = runCatching { GifLibrary.newFile(service) }.getOrElse {
+            state = State.READY
+            Toast.makeText(service, "无法创建 GIF 文件：${it.message ?: "存储不可用"}", Toast.LENGTH_SHORT).show()
+            frame.invalidate()
+            return
+        }
         val tmpFile = File(out.path + ".tmp")
         worker.execute {
             var done = false
