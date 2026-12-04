@@ -287,6 +287,8 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.0")
     // 260：持续相机预览与本机条码识别（不上传扫描内容）
     implementation("androidx.activity:activity:1.10.1")
+    // GIF 制作浮窗视频预览使用 TextureView，避免 SurfaceView 与 Canvas 覆盖冲突。
+    implementation("androidx.media3:media3-exoplayer:1.3.1")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
