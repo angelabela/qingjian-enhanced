@@ -2423,8 +2423,16 @@ class QingjianInputMethodService :
         // 面板 View 正在重建时，回退到仍附着的 IME decorView，避免使用已 detach 的锚点。
         // 优先使用输入法 Window 的 decor 根视图；面板重建/切换时 panel.view 可能仍短暂 attached，
         // 但它的 Window token 正在解绑，PopupWindow 会创建失败或被系统立即移除。
-        val anchor = window?.window?.decorView?.takeIf { it.isAttachedToWindow }
-            ?: panel?.view?.rootView?.takeIf { it.isAttachedToWindow }
+        val imeDecor = window?.window?.decorView
+        val panelRoot = panel?.view?.rootView
+        val anchor = imeDecor?.takeIf { it.isAttachedToWindow }
+            ?: panelRoot?.takeIf { it.isAttachedToWindow }
+        android.util.Log.i(
+            "QJ_CUSTOM_GIF",
+            "open requested imeDecorAttached=${imeDecor?.isAttachedToWindow} panelRootAttached=${panelRoot?.isAttachedToWindow} " +
+                "anchor=${anchor?.javaClass?.simpleName} token=${anchor?.windowToken != null} " +
+                "overlayPermission=${android.provider.Settings.canDrawOverlays(this)}",
+        )
         if (anchor == null) {
             Toast.makeText(this, "输入法窗口尚未准备好，请稍后重试", Toast.LENGTH_SHORT).show()
             return
@@ -2447,9 +2455,15 @@ class QingjianInputMethodService :
         anchor.post {
             gifManagerOpening = false
             if (!anchor.isAttachedToWindow) {
+                android.util.Log.w("QJ_CUSTOM_GIF", "open aborted: anchor detached before post")
                 Toast.makeText(this, "输入法窗口已切换，请重新点击添加", Toast.LENGTH_SHORT).show()
                 return@post
             }
+            android.util.Log.i(
+                "QJ_CUSTOM_GIF",
+                "show attempt anchorRoot=${anchor.rootView.javaClass.simpleName} token=${anchor.rootView.windowToken != null} " +
+                    "width=${anchor.rootView.width} height=${anchor.rootView.height}",
+            )
             var maker: GifMakerPanel? = null
             var host: FloatingPanelHost? = null
             try {
@@ -2463,7 +2477,8 @@ class QingjianInputMethodService :
                 activeHost.frame.contentTouch = null
                 activeHost.frame.holeRect = null
                 activeHost.show(anchor.rootView)
-                check(activeHost.isShowing) { "PopupWindow 未能显示（IME decor anchor=${anchor.javaClass.simpleName}）" }
+                android.util.Log.i("QJ_CUSTOM_GIF", "show result isShowing=${activeHost.isShowing}")
+                check(activeHost.isShowing) { "GIF 浮窗未能显示（IME decor anchor=${anchor.javaClass.simpleName}）" }
 
                 // 必须先 show/attach TextureView，再创建 ExoPlayer 并绑定 Surface。
                 val createdMaker = GifMakerPanel(
