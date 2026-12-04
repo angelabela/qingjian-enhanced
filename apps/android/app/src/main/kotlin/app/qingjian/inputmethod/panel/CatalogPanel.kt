@@ -857,23 +857,23 @@ class CatalogPanel(
         if (customFile != null) {
             // 自定义 GIF 长按预览只绘制原始动画内容，不铺设气泡背景、白框或阴影。
             requestCustomGifPreview(customFile)
-            val preview = customGifPreviews[customFile.absolutePath]
-            if (preview != null && !preview.isRecycled) {
-                val content = RectF(bubble.left + ink.dp(5f), bubble.top + ink.dp(5f),
-                    bubble.right - ink.dp(5f), bubble.bottom - ink.dp(5f))
-                val animated = if (customGifAnimatedPath == customFile.absolutePath) customGifAnimatedDrawable else null
-                if (animated != null) {
-                    val target = fitCenter(animated.intrinsicWidth.coerceAtLeast(1), animated.intrinsicHeight.coerceAtLeast(1), content)
-                    animated.bounds = android.graphics.Rect(target.left.toInt(), target.top.toInt(), target.right.toInt(), target.bottom.toInt())
-                    if (!animated.isRunning) animated.start()
-                    animated.draw(canvas)
-                } else {
+            val content = RectF(bubble.left + ink.dp(5f), bubble.top + ink.dp(5f),
+                bubble.right - ink.dp(5f), bubble.bottom - ink.dp(5f))
+            val animated = if (customGifAnimatedPath == customFile.absolutePath) customGifAnimatedDrawable else null
+            if (animated != null) {
+                val target = fitCenter(animated.intrinsicWidth.coerceAtLeast(1), animated.intrinsicHeight.coerceAtLeast(1), content)
+                animated.bounds = android.graphics.Rect(target.left.toInt(), target.top.toInt(), target.right.toInt(), target.bottom.toInt())
+                if (!animated.isRunning) animated.start()
+                animated.draw(canvas)
+            } else {
+                val preview = customGifPreviews[customFile.absolutePath]
+                if (preview != null && !preview.isRecycled) {
                     keyPaint.isFilterBitmap = true
                     canvas.drawBitmap(preview, null, fitCenter(preview.width, preview.height, content), keyPaint)
-                    requestCustomGifAnimation(customFile)
+                } else {
+                    ink.text(canvas, "GIF", 18f, palette.text, bubble.centerX(), bubble.centerY())
                 }
-            } else {
-                ink.text(canvas, "GIF", 18f, palette.text, bubble.centerX(), bubble.centerY())
+                requestCustomGifAnimation(customFile)
             }
         } else if (item != null) {
             ink.round(canvas, bubble, 12f, palette.keyShadow)
