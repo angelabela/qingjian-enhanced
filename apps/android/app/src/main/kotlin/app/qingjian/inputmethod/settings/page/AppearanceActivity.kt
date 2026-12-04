@@ -41,19 +41,6 @@ class AppearanceActivity : PageActivity() {
                 listOf(fontControls(settings)),
                 footer = getString(R.string.font_weight_note),
             ),
-            ui.group(
-                null,
-                ui.picker(
-                    R.string.candidate_entry_effect_title,
-                    candidateEntryEffectLabels()[prefs.getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 7)],
-                    candidateEntryEffectLabels(),
-                    prefs.getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 7),
-                ) { index ->
-                    prefs.edit().putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
-                    rebuild()
-                },
-                footer = R.string.candidate_entry_effect_note,
-            ),
             ui.sectionTitle(R.string.section_theme),
             themeGrid(settings, dark),
             ui.group(
@@ -72,18 +59,6 @@ class AppearanceActivity : PageActivity() {
 
         )
     }
-
-    // 与 CandidateStrip 的编号一致：0–4 为入场动画，5 无动画，6 弹簧波浪，7 新旧字词融合。
-    private fun candidateEntryEffectLabels(): List<String> = listOf(
-        R.string.candidate_entry_effect_fade_slide,
-        R.string.candidate_entry_effect_rise,
-        R.string.candidate_entry_effect_scale,
-        R.string.candidate_entry_effect_slide_left,
-        R.string.candidate_entry_effect_soft_scale,
-        R.string.candidate_entry_effect_none,
-        R.string.candidate_entry_effect_spring_wave,
-        R.string.candidate_entry_effect_fusion,
-    ).map(::getString)
 
     /** 当前主题、外观与已保存文字设置下的候选条和键盘预览。 */
     private fun preview(settings: Settings, dark: Boolean): View {

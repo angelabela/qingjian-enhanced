@@ -448,9 +448,9 @@ class FunctionPanel(
                 )
             }
             val entryTop = selectionTop + ink.dp(150f)
-            val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪")
+            val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "新旧字词融合")
             val selectedEntry = Settings.preferences(context)
-                .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 6)
+                .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 7)
             val entryGap = ink.dp(6f)
             val entryWidth = (card.width() - ink.dp(24f) - entryGap * 2f) / 3f
             entryLabels.forEachIndexed { index, label ->
@@ -1102,8 +1102,8 @@ class FunctionPanel(
         val entryTop = selectionTop + ink.dp(150f)
         ink.textStart(canvas, "候选文字入场效果", 11f, palette.text,
             card.left + ink.dp(14f), entryTop + ink.dp(10f), card.right - ink.dp(14f))
-        val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪")
-        val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 6)
+        val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "新旧字词融合")
+        val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 7)
         val entryGap = ink.dp(6f)
         val entryWidth = (card.width() - ink.dp(24f) - entryGap * 2f) / 3f
         entryLabels.forEachIndexed { index, label ->
@@ -1690,7 +1690,7 @@ class FunctionPanel(
                     val col = ((x - (card.left + ink.dp(12f))) / (width + gap)).toInt()
                     val row = ((contentY - (entryTop + ink.dp(18f))) / ink.dp(30f)).toInt()
                     val index = row * 3 + col
-                    if (col in 0..2 && row in 0..2 && index in 0..6) {
+                    if (col in 0..2 && row in 0..2 && index in 0..7) {
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
                         actions.refreshTextEffects()

@@ -1827,7 +1827,28 @@ class QingjianInputMethodService :
             composer.invalidateEditHistory()
         }
     }
-    override fun onKeyChoice(text: String) = composer.onKeyChoice(text)
+    override fun onKeyChoice(text: String) {
+        // 字母键上滑选标点走 onKeyChoice，而不是 onKey；先确认候选栏当前高亮的字词，不能让 Composer 直接 selectFirst() 上屏拼音。
+        val isPunctuation = text.isNotEmpty() &&
+            text.all { !it.isLetterOrDigit() && !it.isWhitespace() }
+        if (isPunctuation && shownPreedit.isNotEmpty() && shownCandidates.isNotEmpty()) {
+            val selectedIndex = (panel?.bar?.selectedCandidateIndex ?: 0)
+                .coerceIn(0, shownCandidates.lastIndex)
+            pendingCandidateCommitIndex = selectedIndex
+            panel?.bar?.animateCandidateCommit(selectedIndex)
+            cancelPendingCandidateRerank()
+            val target = currentInputConnection
+            target?.beginBatchEdit()
+            try {
+                composer.select(originalCandidateIndex(selectedIndex))
+                composer.onKeyChoice(text)
+            } finally {
+                target?.endBatchEdit()
+            }
+            return
+        }
+        composer.onKeyChoice(text)
+    }
 
     override fun onLanguageChoice(index: Int) = composer.chooseLanguage(Language.entries[index])
 
@@ -1867,14 +1888,8 @@ class QingjianInputMethodService :
         spaceCandidateSwipeIndex = -1
         panel?.bar?.setGestureSelection(-1)
         if (commit && selected in shownCandidates.indices) {
-            if (handwritingCandidates != null) {
-                onSelect(selected)
-            } else {
-                pendingCandidateCommitIndex = selected
-                panel?.bar?.animateCandidateCommit(selected)
-                cancelPendingCandidateRerank()
-                composer.select(originalCandidateIndex(selected))
-            }
+            // 与点按共用提交入口；动画 Emoji 会在这里导出并发送，不能绕过 trySendAnimatedEmoji。
+            onSelect(selected)
         }
     }
 
@@ -2406,8 +2421,10 @@ class QingjianInputMethodService :
 
     override fun openCustomGifManager() {
         // 面板 View 正在重建时，回退到仍附着的 IME decorView，避免使用已 detach 的锚点。
-        val anchor = panel?.view?.takeIf { it.isAttachedToWindow }
-            ?: window?.window?.decorView?.takeIf { it.isAttachedToWindow }
+        // 优先使用输入法 Window 的 decor 根视图；面板重建/切换时 panel.view 可能仍短暂 attached，
+        // 但它的 Window token 正在解绑，PopupWindow 会创建失败或被系统立即移除。
+        val anchor = window?.window?.decorView?.takeIf { it.isAttachedToWindow }
+            ?: panel?.view?.rootView?.takeIf { it.isAttachedToWindow }
         if (anchor == null) {
             Toast.makeText(this, "输入法窗口尚未准备好，请稍后重试", Toast.LENGTH_SHORT).show()
             return
@@ -2445,8 +2462,8 @@ class QingjianInputMethodService :
                 activeHost.frame.contentDraw = null
                 activeHost.frame.contentTouch = null
                 activeHost.frame.holeRect = null
-                activeHost.show(anchor)
-                check(activeHost.isShowing) { "PopupWindow 未能显示" }
+                activeHost.show(anchor.rootView)
+                check(activeHost.isShowing) { "PopupWindow 未能显示（IME decor anchor=${anchor.javaClass.simpleName}）" }
 
                 // 必须先 show/attach TextureView，再创建 ExoPlayer 并绑定 Surface。
                 val createdMaker = GifMakerPanel(
