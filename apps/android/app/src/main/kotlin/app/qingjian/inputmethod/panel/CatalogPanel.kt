@@ -421,6 +421,7 @@ class CatalogPanel(
             ink.text(canvas, "添加", 11f, palette.text, bounds.centerX(), bounds.bottom - ink.dp(8f))
             return
         }
+        val source = file ?: return
         val content = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
         requestCustomGifPreview(source)
         val preview = customGifPreviews[source.absolutePath]
