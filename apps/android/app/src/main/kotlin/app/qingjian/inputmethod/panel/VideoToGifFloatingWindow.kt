@@ -956,7 +956,7 @@ class VideoToGifEditor(
 
     // ------------------------------------------------------------ 绘制
 
-    /** 在 FloatingFrameView 绘制背景前调用，先完成视频层布局与透明区域。 */
+    /** 在 VideoToGifFrameView 绘制背景前调用，先完成视频层布局与透明区域。 */
     fun prepareVideoLayout(area: RectF) {
         videoArea.set(area)
         updateVideoLayout()
