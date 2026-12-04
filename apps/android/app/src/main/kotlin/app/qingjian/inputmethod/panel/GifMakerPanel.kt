@@ -596,7 +596,7 @@ class GifMakerPanel(
                 } else {
                     when {
                         backRect.contains(x, y) -> pressed = Btn.BACK
-                        state != State.READY -> Unit
+                        state != State.READY && state != State.COMPLETE -> Unit
                         playRect.contains(x, y) -> pressed = Btn.PLAY
                         rotRect.contains(x, y) -> pressed = Btn.ROTATE
                         muteRect.contains(x, y) -> pressed = Btn.MUTE
