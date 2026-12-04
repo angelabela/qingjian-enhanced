@@ -29,6 +29,7 @@ class FloatingFrameView(
     var onClose: (() -> Unit)? = null
     var onRectChange: ((Rect) -> Unit)? = null
     var onGestureEnd: (() -> Unit)? = null
+    var contentPrepare: ((RectF) -> Unit)? = null
     var contentDraw: ((Canvas, RectF) -> Unit)? = null
     /** TextureView 视频层对应的透明镂空区域（浮窗本地坐标）。 */
     var holeRect: RectF? = null
@@ -93,6 +94,9 @@ class FloatingFrameView(
         val w = width.toFloat()
         val h = height.toFloat()
         val radius = dp(14f)
+        // 先让内容控制器同步 TextureView 尺寸和镂空矩形，再绘制背景；
+        // 否则首次 READY 帧会先画背景、后设置 holeRect，导致视频区域仍被面板盖住。
+        contentPrepare?.invoke(content)
         // 先完整绘制不透明面板，再在视频矩形处清空本 View 图层。
         // 不依赖 clipOutRect 的硬件裁剪路径，避免部分设备上整块内容意外透明。
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, panelPaint)
