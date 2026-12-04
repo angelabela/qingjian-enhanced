@@ -2389,35 +2389,42 @@ class QingjianInputMethodService :
             var maker: GifMakerPanel? = null
             var host: FloatingPanelHost? = null
             try {
-                host = gifFloatingPanel ?: FloatingPanelHost(this) { value ->
+                val activeHost = gifFloatingPanel ?: FloatingPanelHost(this) { value ->
                     value * resources.displayMetrics.density
                 }.also { gifFloatingPanel = it }
-                host.show(anchor)
-                check(host.isShowing) { "PopupWindow 未能显示" }
+                host = activeHost
+                // 旧窗口关闭后不保留指向已释放 maker 的绘制闭包。
+                activeHost.frame.contentPrepare = null
+                activeHost.frame.contentDraw = null
+                activeHost.frame.contentTouch = null
+                activeHost.frame.holeRect = null
+                activeHost.show(anchor)
+                check(activeHost.isShowing) { "PopupWindow 未能显示" }
 
                 // 必须先 show/attach TextureView，再创建 ExoPlayer 并绑定 Surface。
-                maker = GifMakerPanel(
+                val createdMaker = GifMakerPanel(
                     service = this,
-                    host = host,
+                    host = activeHost,
                     dp = { value -> value * resources.displayMetrics.density },
                     onExit = {
                         runCatching { gifMakerPanel?.dispose() }
                         gifMakerPanel = null
-                        host.dismiss()
+                        activeHost.dismiss()
                     },
                 )
-                gifMakerPanel = maker
-                host.frame.title = "制作 GIF"
-                host.frame.contentPrepare = { area -> maker.prepareVideoLayout(area) }
-                host.frame.contentDraw = { canvas, area -> maker.draw(canvas, area) }
-                host.frame.contentTouch = { event, area -> maker.onTouch(event, area) }
-                host.frame.onClose = {
-                    runCatching { maker.dispose() }
-                    if (gifMakerPanel === maker) gifMakerPanel = null
-                    host.dismiss()
+                maker = createdMaker
+                gifMakerPanel = createdMaker
+                activeHost.frame.title = "制作 GIF"
+                activeHost.frame.contentPrepare = { area -> createdMaker.prepareVideoLayout(area) }
+                activeHost.frame.contentDraw = { canvas, area -> createdMaker.draw(canvas, area) }
+                activeHost.frame.contentTouch = { event, area -> createdMaker.onTouch(event, area) }
+                activeHost.frame.onClose = {
+                    runCatching { createdMaker.dispose() }
+                    if (gifMakerPanel === createdMaker) gifMakerPanel = null
+                    activeHost.dismiss()
                 }
-                maker.activate()
-                host.frame.invalidate()
+                createdMaker.activate()
+                activeHost.frame.invalidate()
             } catch (error: Throwable) {
                 android.util.Log.e("QJ_CUSTOM_GIF", "unable to open floating GIF maker", error)
                 runCatching { maker?.dispose() }
