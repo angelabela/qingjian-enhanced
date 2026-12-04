@@ -71,6 +71,7 @@
         </service>
         <activity android:name=".panel.CustomGifPermissionActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Transparent" android:excludeFromRecents="true" android:taskAffinity="" />
         <activity android:name=".panel.CustomGifPickerActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Transparent" android:excludeFromRecents="true" android:taskAffinity="" />
+        <activity android:name=".panel.VideoPickerActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Transparent" android:excludeFromRecents="true" android:taskAffinity="" />
 
         <activity
             android:name=".settings.home.MainActivity"
