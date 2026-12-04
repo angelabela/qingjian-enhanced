@@ -37,9 +37,9 @@ class CandidateStrip(
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
-        entryEffect = nextEntryEffect.coerceIn(0, 6)
-        if (previousEffect == 6 && entryEffect != 6) candidateAnimator.clear()
-        if (entryEffect == 6) {
+        entryEffect = nextEntryEffect.coerceIn(0, 7)
+        if (previousEffect == 6 && entryEffect !in 6..7) candidateAnimator.clear()
+        if (entryEffect in 6..7) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         }
@@ -226,6 +226,9 @@ class CandidateStrip(
     }
 
     private var textFadeActive = false
+    private var revealDurationMs = TEXT_FADE_DURATION_MS
+    private var revealStaggerMs = CANDIDATE_REVEAL_STAGGER_MS
+    private var lastCandidateChangeAt = 0L
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
@@ -295,7 +298,13 @@ class CandidateStrip(
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         } else if (animateReveal && changed && entryEffect != 5 && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
-            textFadeStartedAt = android.os.SystemClock.uptimeMillis()
+            val now = android.os.SystemClock.uptimeMillis()
+            val interval = if (lastCandidateChangeAt == 0L) Long.MAX_VALUE else now - lastCandidateChangeAt
+            val rapidTyping = interval in 0L..180L
+            revealDurationMs = if (rapidTyping) 105L else 170L
+            revealStaggerMs = if (rapidTyping) 7L else 22L
+            lastCandidateChangeAt = now
+            textFadeStartedAt = now
             textFadeActive = true
         } else if (!animateReveal || entryEffect == 5) {
             // AI 重排只调整既有候选顺序，不再重播第二轮逐字淡入，避免用户感觉候选刷新两遍。
@@ -308,9 +317,9 @@ class CandidateStrip(
     private fun candidateRevealProgress(index: Int): Float {
         if (!textFadeActive) return 1f
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
-        val staggeredElapsed = elapsed - index.coerceAtLeast(0) * CANDIDATE_REVEAL_STAGGER_MS
+        val staggeredElapsed = elapsed - index.coerceAtLeast(0) * revealStaggerMs
         if (staggeredElapsed <= 0L) return 0f
-        val fraction = (staggeredElapsed.toFloat() / TEXT_FADE_DURATION_MS).coerceIn(0f, 1f)
+        val fraction = (staggeredElapsed.toFloat() / revealDurationMs).coerceIn(0f, 1f)
         return 1f - (1f - fraction) * (1f - fraction) * (1f - fraction)
     }
 
@@ -358,8 +367,8 @@ class CandidateStrip(
         if (entryEffect == 6) return candidateAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
-        val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * CANDIDATE_REVEAL_STAGGER_MS
-        if (elapsed >= TEXT_FADE_DURATION_MS + staggerEnd) {
+        val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * revealStaggerMs
+        if (elapsed >= revealDurationMs + staggerEnd) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
             return false

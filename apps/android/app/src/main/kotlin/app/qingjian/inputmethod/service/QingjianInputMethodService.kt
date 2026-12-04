@@ -1413,7 +1413,16 @@ class QingjianInputMethodService :
             pendingCandidateCommitIndex = selectedIndex
             panel?.bar?.animateCandidateCommit(selectedIndex)
             cancelPendingCandidateRerank()
-            composer.select(originalCandidateIndex(selectedIndex))
+            // 把当前高亮词与随后标点放进同一批编辑，确保顺序为“词语 + 标点”。
+            val target = currentInputConnection
+            target?.beginBatchEdit()
+            try {
+                composer.select(originalCandidateIndex(selectedIndex))
+                composer.onKey(key)
+            } finally {
+                target?.endBatchEdit()
+            }
+            return
         }
         // 空格优先确认本机结构化记忆候选（若存在），否则沿用首选；清空快照前捕获正确下标。
         if (key is Key.Space && shownCandidates.isNotEmpty()) {
@@ -2396,17 +2405,23 @@ class QingjianInputMethodService :
     }
 
     override fun openCustomGifManager() {
-        val anchor = panel?.view ?: window?.window?.decorView
-        if (anchor == null || !anchor.isAttachedToWindow) {
+        // 面板 View 正在重建时，回退到仍附着的 IME decorView，避免使用已 detach 的锚点。
+        val anchor = panel?.view?.takeIf { it.isAttachedToWindow }
+            ?: window?.window?.decorView?.takeIf { it.isAttachedToWindow }
+        if (anchor == null) {
             Toast.makeText(this, "输入法窗口尚未准备好，请稍后重试", Toast.LENGTH_SHORT).show()
             return
         }
         val existingHost = gifFloatingPanel
         if (existingHost?.isShowing == true) {
+            // 旧逻辑只关闭窗口并 return，造成首次点击无可见反馈；现在清理后在本次点击中重建。
             runCatching { gifMakerPanel?.dispose() }
             gifMakerPanel = null
+            existingHost.frame.contentPrepare = null
+            existingHost.frame.contentDraw = null
+            existingHost.frame.contentTouch = null
+            existingHost.frame.holeRect = null
             existingHost.dismiss()
-            return
         }
         // 点击回调仍在输入面板的触摸分发栈内；把 PopupWindow 创建延后到当前事件结束，
         // 避免同一帧内替换窗口层级导致输入法 View detach / WindowManager 异常。

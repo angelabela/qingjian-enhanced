@@ -698,9 +698,10 @@ class CatalogPanel(
         }
         animatedContentCategory = currentIndex
         categoryContentAlpha = 1f
-        categoryFadeAnimator = ValueAnimator.ofFloat(1f, 0f, 1f).apply {
-            duration = 240L
-            interpolator = DecelerateInterpolator(1.1f)
+        // 先完整淡出，在全透明帧切换内容，再完整淡入，确保分类变化清晰可见。
+        categoryFadeAnimator = ValueAnimator.ofFloat(1f, 0f, 0f, 1f).apply {
+            duration = 360L
+            interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { animator ->
                 val fraction = animator.animatedFraction
                 if (fraction >= 0.5f && animatedContentCategory != index) {

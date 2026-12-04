@@ -919,6 +919,7 @@ class KeyboardView(
             if (alpha <= 0 || !glowEnabled) iterator.remove()
         }
         if (pressGlowStates.values.any { it.releasedAt != 0L } && glowEnabled) postInvalidateOnAnimation()
+        val physicalPressEnabled = keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
         for (slot in slots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
@@ -928,7 +929,15 @@ class KeyboardView(
                         (230f * (1f - progress)).toInt()
                     }
                 } ?: 0
-            painter.drawKey(canvas, slot, down = pressed.containsValue(slot), pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor)
+            val down = pressed.containsValue(slot)
+            val keySave = canvas.save()
+            if (physicalPressEnabled && down) {
+                val depth = resources.displayMetrics.density * 2.2f
+                canvas.translate(0f, depth)
+                canvas.scale(0.965f, 0.965f, slot.bounds.centerX(), slot.bounds.centerY())
+            }
+            painter.drawKey(canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor)
+            canvas.restoreToCount(keySave)
             painter.drawGestureHints(
                 canvas, slot,
                 gestureHintLabel(slot.key, upward = true),

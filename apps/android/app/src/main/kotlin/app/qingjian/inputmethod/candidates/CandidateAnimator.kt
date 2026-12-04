@@ -40,7 +40,7 @@ internal class CandidateAnimator(private val density: Float) {
     private var staggerDisabledUntil = 0L
 
     /** 仅在新布局帧通过上层校验后调用；x 是候选绘制矩形中心点。 */
-    fun update(targets: List<Target>, now: Long = android.os.SystemClock.uptimeMillis()) {
+    fun update(targets: List<Target>, now: Long = android.os.SystemClock.uptimeMillis(), fusion: Boolean = false) {
         val interval = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
         if (interval >= 0L && interval < 80L) staggerDisabledUntil = now + 240L
         val useStagger = now >= staggerDisabledUntil
@@ -55,7 +55,7 @@ internal class CandidateAnimator(private val density: Float) {
             val cell = active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
                 leaving.remove(it)
                 it.exiting = false
-            } ?: newCell(key, target.text, target.centerX, now, target.payload)
+            } ?: newCell(key, target.text, target.centerX, now, target.payload, fusion)
             cell.payload = target.payload
             cell.targetX = target.centerX
             cell.targetY = 0f
@@ -68,9 +68,9 @@ internal class CandidateAnimator(private val density: Float) {
 
         active.values.forEach { cell ->
             cell.exiting = true
-            cell.targetY = -8f * density
+            cell.targetY = if (fusion) 0f else -8f * density
             cell.targetAlpha = 0f
-            cell.targetScale = 0.95f
+            cell.targetScale = if (fusion) 0.98f else 0.95f
             cell.delayUntil = now
             leaving.add(cell)
         }
@@ -79,12 +79,14 @@ internal class CandidateAnimator(private val density: Float) {
         while (leaving.size > MAX_EXITING) leaving.removeAt(0)
     }
 
-    private fun newCell(key: String, text: String, centerX: Float, now: Long, payload: Any?) = Cell(
+    private fun newCell(
+        key: String, text: String, centerX: Float, now: Long, payload: Any?, fusion: Boolean,
+    ) = Cell(
         key, text,
         Spring(centerX, 380f, 24f),
-        Spring(10f * density, 420f, 26f),
+        Spring(if (fusion) 0f else 10f * density, 420f, 26f),
         Spring(0f, 380f, 2f * sqrt(380f)),
-        Spring(0.9f, 420f, 2f * sqrt(420f)),
+        Spring(if (fusion) 1.08f else 0.9f, 420f, 2f * sqrt(420f)),
         centerX, 0f, 1f, 1f, now, payload = payload,
     )
 
