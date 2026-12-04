@@ -15,6 +15,7 @@ import android.view.View
 import android.widget.PopupWindow
 import android.widget.FrameLayout
 import android.view.TextureView
+import app.qingjian.inputmethod.theme.Palette
 
 /**
  * Canvas 自绘浮窗框架。窗口几何由 FloatingPanelHost 管理，内容由上层通过绘制/触摸钩子接入。
@@ -50,7 +51,13 @@ class FloatingFrameView(
     private val screenH get() = resources.displayMetrics.heightPixels
     private val titleH get() = dp(40f)
 
-    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF01E1B2B.toInt() }
+    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Palette.of(context).board }
+    /** 更新浮窗不透明底色：无视频时使用主题色，有视频时使用当前画面的代表色。 */
+    fun updateBackgroundColor(color: Int) {
+        panelPaint.color = Color.rgb(Color.red(color), Color.green(color), Color.blue(color))
+        invalidate()
+    }
+
     // CLEAR 只作用于 FloatingFrameView 自己的离屏层，露出其下方的 TextureView。
     private val holeClearPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
     private val titleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2C2840.toInt() }
@@ -251,7 +258,22 @@ class FloatingPanelHost(
 ) {
     val frame = FloatingFrameView(context, dp)
     /** ExoPlayer 渲染目标，位于 Canvas 浮窗内容层下方。 */
-    val videoView = TextureView(context).apply { visibility = View.GONE; isOpaque = true }
+    private val themeBackgroundColor = Palette.of(context).board
+    val videoView = TextureView(context).apply {
+        visibility = View.GONE
+        isOpaque = true
+        setBackgroundColor(themeBackgroundColor)
+    }
+
+    fun resetVideoBackdropColor() {
+        frame.updateBackgroundColor(themeBackgroundColor)
+        videoView.setBackgroundColor(themeBackgroundColor)
+    }
+
+    fun setVideoBackdropColor(color: Int) {
+        frame.updateBackgroundColor(color)
+        videoView.setBackgroundColor(color)
+    }
     private var container: FrameLayout? = null
     private var popup: PopupWindow? = null
     private var dismissing = false
@@ -286,6 +308,7 @@ class FloatingPanelHost(
         (frame.parent as? FrameLayout)?.removeView(frame)
 
         val content = FrameLayout(context).apply {
+            setBackgroundColor(themeBackgroundColor)
             clipChildren = true
             clipToPadding = true
             addView(videoView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
