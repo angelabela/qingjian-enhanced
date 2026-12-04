@@ -64,6 +64,7 @@ import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.layout.KeyboardLayout
 import app.qingjian.inputmethod.panel.PanelActions
 import app.qingjian.inputmethod.panel.FloatingPanelHost
+import app.qingjian.inputmethod.panel.GifMakerPanel
 import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.panel.VoicePanel
 import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
@@ -109,6 +110,7 @@ class QingjianInputMethodService :
     private var panel: InputPanel? = null
     /** 自定义 GIF 编辑器浮窗由输入法服务持有，关闭浮窗不隐藏键盘。 */
     private var gifFloatingPanel: FloatingPanelHost? = null
+    private var gifMakerPanel: GifMakerPanel? = null
     private var hasActiveSelection = false
     private var lastInputEditorPackage: String? = null
     private var lastInputEditorFieldId: Int? = null
@@ -728,6 +730,8 @@ class QingjianInputMethodService :
 
     override fun onDestroy() {
         AppLog.info("ime destroy")
+        gifMakerPanel?.dispose()
+        gifMakerPanel = null
         gifFloatingPanel?.dismiss()
         gifFloatingPanel = null
         clipboardWatcher.stop()
@@ -2367,25 +2371,42 @@ class QingjianInputMethodService :
         val host = gifFloatingPanel ?: FloatingPanelHost(this) { value ->
             value * resources.displayMetrics.density
         }.also { gifFloatingPanel = it }
-        host.frame.title = "自定义表情 GIF"
-        host.frame.contentDraw = { canvas, area ->
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.WHITE
-                textSize = 14f * resources.displayMetrics.density
-            }
-            val secondary = android.graphics.Paint(paint).apply {
-                color = 0xFFB9B4C8.toInt()
-                textSize = 12f * resources.displayMetrics.density
-            }
-            val centerX = area.centerX()
-            val centerY = area.centerY()
-            val title = "GIF 编辑器外壳已就绪"
-            val hint = "下一阶段重写帧处理、编码与存储"
-            canvas.drawText(title, centerX - paint.measureText(title) / 2f, centerY - 6f, paint)
-            canvas.drawText(hint, centerX - secondary.measureText(hint) / 2f, centerY + 22f * resources.displayMetrics.density, secondary)
+
+        if (host.isShowing) {
+            gifMakerPanel?.dispose()
+            gifMakerPanel = null
+            host.dismiss()
+            return
         }
-        host.frame.contentTouch = { _, _ -> false }
-        if (host.isShowing) host.dismiss() else host.show(anchor)
+
+        val maker = GifMakerPanel(
+            service = this,
+            host = host,
+            dp = { value -> value * resources.displayMetrics.density },
+            onExit = {
+                gifMakerPanel?.dispose()
+                gifMakerPanel = null
+                host.dismiss()
+            },
+        )
+        gifMakerPanel = maker
+        host.frame.title = "制作 GIF"
+        host.frame.contentDraw = { canvas, area -> maker.draw(canvas, area) }
+        host.frame.contentTouch = { event, area -> maker.onTouch(event, area) }
+        host.show(anchor)
+        if (host.isShowing) {
+            // 标题栏关闭按钮也必须释放 ExoPlayer 和后台导出线程。
+            host.frame.onClose = {
+                maker.dispose()
+                if (gifMakerPanel === maker) gifMakerPanel = null
+                host.dismiss()
+            }
+            maker.openPicker()
+        } else {
+            maker.dispose()
+            gifMakerPanel = null
+            Toast.makeText(this, "无法显示 GIF 制作窗口", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun onHideKeyboard() {
