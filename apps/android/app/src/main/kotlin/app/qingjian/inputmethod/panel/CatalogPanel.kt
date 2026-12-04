@@ -535,7 +535,15 @@ class CatalogPanel(
         if (Build.VERSION.SDK_INT >= 28) requestCustomGifCellAnimation(source)
         val animated = if (Build.VERSION.SDK_INT >= 28) customGifCellAnimations[source.absolutePath] else null
         if (animated != null) {
-            animated.bounds = android.graphics.Rect(content.left.toInt(), content.top.toInt(), content.right.toInt(), content.bottom.toInt())
+            val animatedBounds = fitCenter(
+                animated.intrinsicWidth.takeIf { it > 0 } ?: 1,
+                animated.intrinsicHeight.takeIf { it > 0 } ?: 1,
+                content,
+            )
+            animated.bounds = android.graphics.Rect(
+                animatedBounds.left.toInt(), animatedBounds.top.toInt(),
+                animatedBounds.right.toInt(), animatedBounds.bottom.toInt(),
+            )
             if (!animated.isRunning) animated.start()
             animated.draw(canvas)
         } else {
