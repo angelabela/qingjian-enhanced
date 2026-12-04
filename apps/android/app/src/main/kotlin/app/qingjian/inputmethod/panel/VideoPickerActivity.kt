@@ -21,9 +21,10 @@ class VideoPickerActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             // 低版本系统退回到 OPEN_DOCUMENT 时可以申请持久权限；Photo Picker 不支持，忽略异常
-            try {
+            // 必须在跳板 Activity finish 前保留 URI 读取授权；否则服务里的 ExoPlayer / GIF 导出器
+            // 可能在 Activity 退出后失去访问权，表现为浮窗一直停在“读取视频”。
+            runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {
             }
             VideoSource.publish(uri)
         }
@@ -52,10 +53,11 @@ object VideoSource {
     fun removeListener(l: (Uri) -> Unit) { listeners -= l }
 
     fun publish(uri: Uri) {
-        main.post {
+        val deliver = {
             if (listeners.isEmpty()) pending = uri
-            else listeners.toList().forEach { it(uri) }
+            else listeners.toList().forEach { listener -> runCatching { listener(uri) } }
         }
+        if (Looper.myLooper() == Looper.getMainLooper()) deliver() else main.post(deliver)
     }
 
     fun takePending(): Uri? {
