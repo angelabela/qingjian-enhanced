@@ -61,6 +61,7 @@ class CustomGifManagerService : Service() {
     private var overlayAttached = false
     private var videoPlayer: MediaPlayer? = null
     private var gifModule: GifModule? = null
+    private var serviceDestroyed = false
     private var videoMuted = true
     private var rotationDegrees = 0
     private var cropMode = false
@@ -501,6 +502,7 @@ class CustomGifManagerService : Service() {
     private fun closeFloatingWindow() { stopSelf() }
 
     override fun onDestroy() {
+        serviceDestroyed = true
         gifModule?.close()
         gifModule = null
         if (overlayView?.isAttachedToWindow == true) runCatching { overlayView?.let(windowManager::removeViewImmediate) }
@@ -590,11 +592,12 @@ class CustomGifManagerService : Service() {
         anchor.visibility = View.INVISIBLE
         lateinit var module: GifModule
         module = GifModule(this, anchor, { value -> dp(value.toInt()).toFloat() }) {
-            if (!isDestroyed) anchor.visibility = View.VISIBLE
+            if (!serviceDestroyed) anchor.visibility = View.VISIBLE
             if (gifModule === module) gifModule = null
         }
         gifModule = module
         if (!module.show()) {
+            module.close()
             gifModule = null
             anchor.visibility = View.VISIBLE
             toast("无法打开视频制作浮窗，请重新打开自定义表情")
