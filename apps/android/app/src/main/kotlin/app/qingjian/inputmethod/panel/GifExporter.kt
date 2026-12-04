@@ -25,7 +25,8 @@ import kotlin.math.sqrt
  */
 object GifExporter {
     private const val MAX_PIXELS = 12_000_000L
-    private const val MAX_FRAMES = 120
+    // 20 秒 × 10 FPS = 200 帧；旧的 120 帧上限会把 20 秒素材压成约 12 秒。 
+    private const val MAX_FRAMES = 200
 
     fun export(
         ctx: Context,
@@ -43,12 +44,19 @@ object GifExporter {
         try {
             mmr.setDataSource(ctx, uri)
 
-            // 编码器再做一道硬限制，避免调用方传入超过 20 秒的选区。
+            // 以源文件真实时长为边界：短视频不能补长，长视频最多导出 20 秒。
+            val sourceDurationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()?.takeIf { it > 0L } ?: Long.MAX_VALUE
             val safeStartMs = startMs.coerceAtLeast(0L)
-            val safeEndMs = min(endMs.coerceAtLeast(safeStartMs + 1L), safeStartMs + 20_000L)
+            require(safeStartMs < sourceDurationMs) { "选区起点超出视频时长" }
+            val safeEndMs = minOf(
+                endMs.coerceAtLeast(safeStartMs + 1L),
+                sourceDurationMs,
+                safeStartMs + 20_000L,
+            )
             val spanMs = (safeEndMs - safeStartMs).coerceAtLeast(1L)
-            val frames = ((spanMs * fps) / 1000f).roundToInt().coerceIn(2, MAX_FRAMES)
-            val stepMs = spanMs.toFloat() / frames
+            val frames = kotlin.math.ceil(spanMs.toDouble() * fps / 1000.0).toInt().coerceIn(1, MAX_FRAMES)
+            val stepMs = spanMs.toDouble() / frames
 
             // 先取第一帧，确定画面比例（取回来的帧已按视频自带的旋转信息摆正）
             val first = mmr.getFrameAtTime(safeStartMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
@@ -106,7 +114,8 @@ object GifExporter {
             onProgress(0.8f, "生成调色板")
             val (palette, lut) = Quantizer.build(hist)
 
-            val delayCs = (100f / fps).roundToInt().coerceAtLeast(2)
+            // GIF 帧延迟单位是 1/100 秒；按实际区间与帧数计算，保证总时长不被帧数上限压缩。
+            val delayCs = (spanMs.toDouble() / frames / 10.0).roundToInt().coerceAtLeast(1)
             BufferedOutputStream(FileOutputStream(outFile), 64 * 1024).use { os ->
                 val enc = GifEncoder(os, outW, outH, palette, delayCs)
                 val idx = ByteArray(outW * outH)
