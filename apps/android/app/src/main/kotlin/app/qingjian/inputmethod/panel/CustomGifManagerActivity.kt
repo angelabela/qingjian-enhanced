@@ -71,6 +71,19 @@ class CustomGifManagerActivity : Activity() {
     private var cropOrigin = RectF()
     private var cropTouchX = 0f
     private var cropTouchY = 0f
+    private var cropLongPressActive = false
+    private val cropLongPressRunnable = Runnable {
+        // 长按当前选区内部时切换为重新框选模式；后续 MOVE 从按下点开始绘制新选区。
+        cropLongPressActive = true
+        cropDragMode = 0
+        cropOrigin.set(cropTouchX, cropTouchY, cropTouchX, cropTouchY)
+        cropLeft = cropTouchX / cropOverlay.width.coerceAtLeast(1)
+        cropTop = cropTouchY / cropOverlay.height.coerceAtLeast(1)
+        cropRight = cropLeft
+        cropBottom = cropTop
+        cropOverlay.invalidate()
+        status.text = "拖动以重新框选裁剪区域"
+    }
     private var customWidthMode = false
     private var videoEnded = false
     private lateinit var status: TextView
