@@ -20,7 +20,7 @@ class VideoPickerActivity : ComponentActivity() {
 
     private val picker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            // 低版本系统退回到 OPEN_DOCUMENT 时可以申请持久权限；Photo Picker 不支持，忽略异常
+            // 保留系统选择器授予的读取权限；不支持持久化的系统会安全回退为临时授权。
             // 必须在跳板 Activity finish 前保留 URI 读取授权；否则服务里的 ExoPlayer / GIF 导出器
             // 可能在 Activity 退出后失去访问权，表现为浮窗一直停在“读取视频”。
             runCatching {
@@ -57,7 +57,7 @@ object VideoSource {
             if (listeners.isEmpty()) pending = uri
             else listeners.toList().forEach { listener -> runCatching { listener(uri) } }
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) deliver() else main.post(deliver)
+        if (Looper.myLooper() == Looper.getMainLooper()) deliver() else main.post { deliver() }
     }
 
     fun takePending(): Uri? {
