@@ -155,6 +155,7 @@ class GifMakerPanel(
 
     fun open(uri: Uri) {
         close()
+        host.resetVideoBackdropColor()
         srcUri = uri
         state = State.LOADING
         durationMs = 0L; vw = 0; vh = 0
@@ -252,6 +253,36 @@ class GifMakerPanel(
                 ended = true
             }
             frame.invalidate()
+        }
+
+        override fun onRenderedFirstFrame() {
+            // 首帧进入 TextureView 后采样缩略图中心画面，作为视频周围留白与浮窗底色。
+            videoView.post {
+                val bitmap = runCatching { videoView.getBitmap(16, 16) }.getOrNull() ?: return@post
+                try {
+                    var red = 0L
+                    var green = 0L
+                    var blue = 0L
+                    var count = 0L
+                    for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+                        val pixel = bitmap.getPixel(x, y)
+                        if (android.graphics.Color.alpha(pixel) < 16) continue
+                        red += android.graphics.Color.red(pixel)
+                        green += android.graphics.Color.green(pixel)
+                        blue += android.graphics.Color.blue(pixel)
+                        count++
+                    }
+                    if (count > 0L && player != null) {
+                        host.setVideoBackdropColor(android.graphics.Color.rgb(
+                            (red / count).toInt(),
+                            (green / count).toInt(),
+                            (blue / count).toInt(),
+                        ))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
