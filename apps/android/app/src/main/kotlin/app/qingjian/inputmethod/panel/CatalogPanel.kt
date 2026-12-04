@@ -263,6 +263,9 @@ class CatalogPanel(
     private var downY = 0f
     private var categorySwipeEligible = false
     private var categorySwipeConsumed = false
+    private var categoryBarTracking = false
+    private var categoryBarMoved = false
+    private var categoryBarLastX = 0f
     private var categoryAnimator: ValueAnimator? = null
     private var categoryIndicatorX = Float.NaN
     private var holdRawX = 0f
@@ -913,6 +916,95 @@ class CatalogPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // 分类条采用同一条手势链路驱动滚动偏移、选中索引和内容页，避免只移动胶囊。
+        if (categoryBarTracking || (event.actionMasked == MotionEvent.ACTION_DOWN &&
+                emojiWorkspace && emojiFloatingTabs.contains(event.x, event.y))) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    categoryAnimator?.cancel()
+                    categoryAnimator = null
+                    categoryBarTracking = true
+                    categoryBarMoved = false
+                    categoryBarLastX = event.x
+                    downX = event.x
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!categoryBarTracking) return true
+                    val dx = event.x - categoryBarLastX
+                    if (kotlin.math.abs(event.x - downX) > ink.dp(SLOP_DP)) categoryBarMoved = true
+                    if (categoryBarMoved) {
+                        emojiCategoryScroll.drag(-dx)
+                        categoryBarLastX = event.x
+                        val widths = categories.labels.map {
+                            ink.measure(it, 14f, bold = true) + ink.dp(26f)
+                        }
+                        val contentX = event.x - emojiFloatingTabs.left + emojiCategoryScroll.offset - ink.dp(10f)
+                        var cursor = 0f
+                        val index = widths.indexOfFirst { width ->
+                            val hit = contentX >= cursor && contentX < cursor + width
+                            cursor += width
+                            hit
+                        }
+                        if (index in categories.labels.indices && index != categories.selected) {
+                            categories.selected = index
+                            emojiSection = index
+                            gridScroll.reset()
+                            deleteCustomEmojiMode = false
+                        }
+                        val selectedLeft = ink.dp(10f) + widths.take(categories.selected).sum()
+                        categoryIndicatorX = emojiFloatingTabs.left + selectedLeft - emojiCategoryScroll.offset
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!categoryBarMoved) {
+                        val widths = categories.labels.map {
+                            ink.measure(it, 14f, bold = true) + ink.dp(26f)
+                        }
+                        val contentX = event.x - emojiFloatingTabs.left + emojiCategoryScroll.offset - ink.dp(10f)
+                        var cursor = 0f
+                        val index = widths.indexOfFirst { width ->
+                            val hit = contentX >= cursor && contentX < cursor + width
+                            cursor += width
+                            hit
+                        }
+                        if (index in categories.labels.indices) selectEmojiCategory(index)
+                    } else {
+                        val widths = categories.labels.map {
+                            ink.measure(it, 14f, bold = true) + ink.dp(26f)
+                        }
+                        val target = emojiFloatingTabs.left + ink.dp(10f) +
+                            widths.take(categories.selected).sum() - emojiCategoryScroll.offset
+                        val start = categoryIndicatorX
+                        ValueAnimator.ofFloat(start, target).apply {
+                            duration = 150L
+                            interpolator = DecelerateInterpolator()
+                            addUpdateListener { animator ->
+                                categoryIndicatorX = animator.animatedValue as Float
+                                invalidate()
+                            }
+                            start()
+                        }
+                    }
+                    categoryBarTracking = false
+                    categoryBarMoved = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    categoryBarTracking = false
+                    categoryBarMoved = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    invalidate()
+                    return true
+                }
+            }
+            return true
+        }
         if (popup.showing) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
