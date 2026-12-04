@@ -438,7 +438,7 @@ class GifMakerPanel(
 
     private fun drawTimeline(canvas: Canvas, area: RectF, infoTop: Float) {
         // 文字信息
-        val frames = (((endMs - startMs) * FPS) / 1000f).roundToInt().coerceIn(2, 120)
+        val frames = (((endMs - startMs) * FPS) / 1000f).roundToInt().coerceIn(1, 200)
         val left = "${fmt(startMs)} – ${fmt(endMs)}"
         val right = if (state == State.COMPLETE) "已保存 · ${formatBytes(createdFile?.length() ?: 0L)}" else
             String.format(Locale.US, "%.1f 秒 · 约 %d 帧", (endMs - startMs) / 1000f, frames)
