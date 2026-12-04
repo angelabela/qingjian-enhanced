@@ -187,10 +187,11 @@ class GifMakerPanel(
     private fun bindPlayerWhenReady(p: ExoPlayer, attempts: Int = 0) {
         if (player !== p) return
         if (videoView.width <= 0 || videoView.height <= 0) {
-            if (attempts < 8) {
+            if (attempts < 30) {
                 videoView.postOnAnimation { bindPlayerWhenReady(p, attempts + 1) }
             } else {
                 p.removeListener(listener)
+                runCatching { p.clearVideoTextureView(videoView) }
                 p.release()
                 player = null
                 state = State.FAILED
