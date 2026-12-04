@@ -1667,6 +1667,21 @@ class ScanOverlayService : Service(), LifecycleOwner {
         })
     }
 
+    /** 扫描框移动/调整后把自动对焦与测光点重新放到当前识别区域中心。 */
+    private fun focusOnScanArea() {
+        if (shuttingDown || !::preview.isInitialized || !::scanArea.isInitialized) return
+        val activeCamera = camera ?: return
+        runCatching {
+            val roi = scanArea.boundsInView()
+            val point = preview.meteringPointFactory.createPoint(roi.centerX(), roi.centerY())
+            val action = FocusMeteringAction.Builder(point)
+                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                .build()
+            activeCamera.cameraControl.startFocusAndMetering(action)
+            scanDiag("scan area focus requested center=${roi.centerX().toInt()},${roi.centerY().toInt()}")
+        }.onFailure { android.util.Log.w(TAG, "Scan-area autofocus request failed", it) }
+    }
+
     private fun toggleTorch() {
         val activeCamera = camera ?: return
         if (!activeCamera.cameraInfo.hasFlashUnit()) {
@@ -1995,7 +2010,10 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (touchInScanArea && !verticalZoomGesture) saveRect()
+                    if (touchInScanArea && !verticalZoomGesture) {
+                        saveRect()
+                        focusOnScanArea()
+                    }
                     touchInScanArea = false
                     verticalZoomGesture = false
                     return true
