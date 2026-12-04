@@ -113,55 +113,10 @@ class CustomGifManagerActivity : Activity() {
 
     private fun showFloatingWindow() {
         if (overlayAttached) return
-        val scroll = object : ScrollView(this) {
-            private var dragging = false
-            private var downRawX = 0f
-            private var downRawY = 0f
-            private var originX = 0
-            private var originY = 0
-            private val startLongDrag = Runnable {
-                if (!isTouchInside(previewFrame, downRawX, downRawY) &&
-                    false) {
-                    dragging = true
-                    originX = overlayParams?.x ?: 0
-                    originY = overlayParams?.y ?: 0
-                    performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                }
-            }
-            override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downRawX = event.rawX
-                        downRawY = event.rawY
-                        dragging = false
-                        removeCallbacks(startLongDrag)
-                        if (!isTouchInside(previewFrame, downRawX, downRawY) &&
-                            resizeHandle?.let { isTouchInside(it, downRawX, downRawY) } != true) {
-                            postDelayed(startLongDrag, 380L)
-                        }
-                    }
-                    MotionEvent.ACTION_MOVE -> if (dragging) return true
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        removeCallbacks(startLongDrag)
-                        if (!dragging) return super.onInterceptTouchEvent(event)
-                    }
-                }
-                return dragging || super.onInterceptTouchEvent(event)
-            }
-            override fun onTouchEvent(event: MotionEvent): Boolean {
-                if (!dragging) return super.onTouchEvent(event)
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_MOVE -> updateOverlayPosition(
-                        originX + (event.rawX - downRawX).toInt(),
-                        originY + (event.rawY - downRawY).toInt(),
-                    )
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        removeCallbacks(startLongDrag)
-                        dragging = false
-                    }
-                }
-                return true
-            }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            clipToPadding = true
         }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -175,15 +130,56 @@ class CustomGifManagerActivity : Activity() {
         scroll.addView(root, ViewGroup.LayoutParams(-1, -1))
         scroll.background = GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(18).toFloat() }
         scroll.clipToOutline = true
+        scroll.clipChildren = true
+        scroll.clipToPadding = true
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, 0, dp(4))
+        }
+        val headerTitle = TextView(this).apply {
+            text = "制作 GIF"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        header.addView(headerTitle, LinearLayout.LayoutParams(0, dp(40), 1f))
         val closeButton = TextView(this).apply {
             text = "×"
-            textSize = 28f
+            textSize = 26f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(dp(8), 0, dp(8), 0)
             setOnClickListener { closeFloatingWindow() }
         }
-        root.addView(closeButton, LinearLayout.LayoutParams(dp(40), dp(36)).apply { gravity = Gravity.END })
+        header.addView(closeButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        var headerDownX = 0f
+        var headerDownY = 0f
+        var headerOriginX = 0
+        var headerOriginY = 0
+        headerTitle.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    headerDownX = event.rawX; headerDownY = event.rawY
+                    headerOriginX = overlayParams?.x ?: 0; headerOriginY = overlayParams?.y ?: 0
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(event.rawX - headerDownX) > dp(3) ||
+                        kotlin.math.abs(event.rawY - headerDownY) > dp(3)) {
+                        updateOverlayPosition(
+                            headerOriginX + (event.rawX - headerDownX).toInt(),
+                            headerOriginY + (event.rawY - headerDownY).toInt(),
+                        )
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
+        }
+        root.addView(header, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         addText("导入 GIF，或从本地视频截取片段制作。保存后自动出现在表情面板。", 12f)
         addButton("导入本地 GIF") { chooseGif() }
         addButton("选择本地视频") { chooseVideo() }
@@ -212,15 +208,18 @@ class CustomGifManagerActivity : Activity() {
             }
         }.apply { visibility = View.GONE }
         previewFrame.addView(cropOverlay, FrameLayout.LayoutParams(-1, dp(160)))
-        cropOverlay.setOnTouchListener { _, event ->
+        cropOverlay.setOnTouchListener { view, event ->
             if (!cropMode) return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    main.removeCallbacks(cropLongPressRunnable)
+                    cropLongPressActive = false
                     cropTouchX = event.x.coerceIn(0f, cropOverlay.width.toFloat())
                     cropTouchY = event.y.coerceIn(0f, cropOverlay.height.toFloat())
                     cropOrigin = RectF(cropLeft * cropOverlay.width, cropTop * cropOverlay.height,
                         cropRight * cropOverlay.width, cropBottom * cropOverlay.height)
-                    val edge = dp(26).toFloat()
+                    val edge = dp(30).toFloat()
                     cropDragMode = when {
                         cropOrigin.width() < dp(12) || cropOrigin.height() < dp(12) -> 0
                         kotlin.math.abs(cropTouchX - cropOrigin.left) < edge && kotlin.math.abs(cropTouchY - cropOrigin.top) < edge -> 2
@@ -230,35 +229,54 @@ class CustomGifManagerActivity : Activity() {
                         cropOrigin.contains(cropTouchX, cropTouchY) -> 1
                         else -> 0
                     }
-                    cropDownX = cropTouchX; cropDownY = cropTouchY
+                    cropDownX = cropTouchX
+                    cropDownY = cropTouchY
+                    if (cropDragMode == 1) main.postDelayed(cropLongPressRunnable, ViewConfiguration.getLongPressTimeout().toLong())
                     if (cropDragMode == 0) cropOrigin.set(cropTouchX, cropTouchY, cropTouchX, cropTouchY)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val x = event.x.coerceIn(0f, cropOverlay.width.toFloat())
                     val y = event.y.coerceIn(0f, cropOverlay.height.toFloat())
-                    val dx = x - cropDownX; val dy = y - cropDownY
+                    if (!cropLongPressActive && cropDragMode == 1 &&
+                        (kotlin.math.abs(x - cropDownX) > dp(8) || kotlin.math.abs(y - cropDownY) > dp(8))) {
+                        main.removeCallbacks(cropLongPressRunnable)
+                    }
+                    val dx = x - cropDownX
+                    val dy = y - cropDownY
                     val rect = RectF(cropOrigin)
                     when (cropDragMode) {
-                        0 -> { rect.right = x; rect.bottom = y; if (x < cropDownX) { rect.left = x; rect.right = cropDownX } else rect.left = cropDownX; if (y < cropDownY) { rect.top = y; rect.bottom = cropDownY } else rect.top = cropDownY }
-                        1 -> { rect.offset(dx, dy); if (rect.left < 0f) rect.offset(-rect.left, 0f); if (rect.top < 0f) rect.offset(0f, -rect.top); if (rect.right > cropOverlay.width) rect.offset(cropOverlay.width - rect.right, 0f); if (rect.bottom > cropOverlay.height) rect.offset(0f, cropOverlay.height - rect.bottom) }
+                        0 -> rect.set(minOf(cropDownX, x), minOf(cropDownY, y), maxOf(cropDownX, x), maxOf(cropDownY, y))
+                        1 -> {
+                            rect.offset(dx, dy)
+                            if (rect.left < 0f) rect.offset(-rect.left, 0f)
+                            if (rect.top < 0f) rect.offset(0f, -rect.top)
+                            if (rect.right > cropOverlay.width) rect.offset(cropOverlay.width - rect.right, 0f)
+                            if (rect.bottom > cropOverlay.height) rect.offset(0f, cropOverlay.height - rect.bottom)
+                        }
                         2 -> { rect.left = x; rect.top = y }
                         3 -> { rect.right = x; rect.top = y }
                         4 -> { rect.left = x; rect.bottom = y }
                         5 -> { rect.right = x; rect.bottom = y }
                     }
-                    cropLeft = rect.left.coerceIn(0f, cropOverlay.width.toFloat()) / cropOverlay.width.coerceAtLeast(1)
-                    cropTop = rect.top.coerceIn(0f, cropOverlay.height.toFloat()) / cropOverlay.height.coerceAtLeast(1)
-                    cropRight = rect.right.coerceIn(0f, cropOverlay.width.toFloat()) / cropOverlay.width.coerceAtLeast(1)
-                    cropBottom = rect.bottom.coerceIn(0f, cropOverlay.height.toFloat()) / cropOverlay.height.coerceAtLeast(1)
+                    val left = minOf(rect.left, rect.right).coerceIn(0f, cropOverlay.width.toFloat())
+                    val top = minOf(rect.top, rect.bottom).coerceIn(0f, cropOverlay.height.toFloat())
+                    val right = maxOf(rect.left, rect.right).coerceIn(0f, cropOverlay.width.toFloat())
+                    val bottom = maxOf(rect.top, rect.bottom).coerceIn(0f, cropOverlay.height.toFloat())
+                    cropLeft = left / cropOverlay.width.coerceAtLeast(1)
+                    cropTop = top / cropOverlay.height.coerceAtLeast(1)
+                    cropRight = right / cropOverlay.width.coerceAtLeast(1)
+                    cropBottom = bottom / cropOverlay.height.coerceAtLeast(1)
                     cropOverlay.invalidate()
                     true
                 }
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    main.removeCallbacks(cropLongPressRunnable)
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
                     if (cropRight - cropLeft < 0.05f || cropBottom - cropTop < 0.05f) {
                         cropLeft = 0f; cropTop = 0f; cropRight = 1f; cropBottom = 1f
                         status.text = "选区太小，已恢复完整画面"
-                    } else status.text = "选区已更新，可拖动选区内部移动或拖动四角调整大小"
+                    } else status.text = "选区已更新，可长按画面重新框选，或拖动四角调整大小"
                     cropOverlay.invalidate()
                     updateEstimate()
                     true
@@ -287,10 +305,13 @@ class CustomGifManagerActivity : Activity() {
             videoPreview.post {
                 val w = previewFrame.width.toFloat().coerceAtLeast(1f)
                 val h = previewFrame.height.toFloat().coerceAtLeast(1f)
-                if (rotationDegrees % 180 != 0) { videoPreview.scaleX = h / w; videoPreview.scaleY = w / h }
-                else { videoPreview.scaleX = 1f; videoPreview.scaleY = 1f }
+                val sx = if (rotationDegrees % 180 == 0) 1f else h / w
+                val sy = if (rotationDegrees % 180 == 0) 1f else w / h
+                videoPreview.scaleX = sx
+                videoPreview.scaleY = sy
                 videoPreview.invalidate()
                 cropOverlay.invalidate()
+                status.text = "预览旋转：" + rotationDegrees + "°"
             }
         }
         val cropButton = control("裁剪区域") { button ->
@@ -370,14 +391,22 @@ class CustomGifManagerActivity : Activity() {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         overlayParams = params
-        val windowFrame = FrameLayout(this).apply { clipChildren = true; clipToPadding = true }
+        val windowFrame = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(27, 29, 34))
+                cornerRadius = dp(18).toFloat()
+            }
+            clipToOutline = true
+        }
         windowFrame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         fun cornerHandle(gravity: Int, horizontalSign: Int, verticalSign: Int) {
             val handle = View(this).apply {
-                background = GradientDrawable().apply { setColor(0xCC8A96A8.toInt()); cornerRadius = dp(4).toFloat() }
+                setBackgroundColor(Color.TRANSPARENT)
                 contentDescription = "拖动窗口角落调整大小"
             }
-            windowFrame.addView(handle, FrameLayout.LayoutParams(dp(22), dp(22), gravity))
+            windowFrame.addView(handle, FrameLayout.LayoutParams(dp(38), dp(38), gravity))
             var downX = 0f; var downY = 0f; var startW = 0; var startH = 0; var startLeft = 0; var startTop = 0
             handle.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
@@ -386,13 +415,17 @@ class CustomGifManagerActivity : Activity() {
                         val dx = ((event.rawX - downX) * horizontalSign).toInt()
                         val dy = ((event.rawY - downY) * verticalSign).toInt()
                         val minW = dp(240); val minH = dp(260)
-                        val maxW = resources.displayMetrics.widthPixels - dp(12)
-                        val maxH = resources.displayMetrics.heightPixels - dp(48)
+                        val screenW = resources.displayMetrics.widthPixels
+                        val screenH = resources.displayMetrics.heightPixels
+                        val maxW = (screenW - if (horizontalSign > 0) startLeft else 0).coerceAtLeast(minW)
+                        val maxH = (screenH - if (verticalSign > 0) startTop else 0).coerceAtLeast(minH)
                         val newW = (startW + dx).coerceIn(minW, maxW)
                         val newH = (startH + dy).coerceIn(minH, maxH)
                         params.width = newW; params.height = newH
-                        if (horizontalSign < 0) params.x = (startLeft + startW - newW).coerceAtLeast(0)
-                        if (verticalSign < 0) params.y = (startTop + startH - newH).coerceAtLeast(0)
+                        params.x = if (horizontalSign < 0) (startLeft + startW - newW).coerceIn(0, screenW - newW)
+                            else startLeft.coerceIn(0, screenW - newW)
+                        params.y = if (verticalSign < 0) (startTop + startH - newH).coerceIn(0, screenH - newH)
+                            else startTop.coerceIn(0, screenH - newH)
                         runCatching { windowManager.updateViewLayout(windowFrame, params) }
                         true
                     }
