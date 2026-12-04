@@ -71,6 +71,7 @@ on:
       - fix/custom-gif-category-native-crash-20261204
       - fix/custom-gif-preview-video-overlay-20s-20261204
       - fix/custom-gif-float-crash-fill-ratio-20261204
+      - fix/custom-gif-rebuild-20261204
     paths:
       - '.github/workflows/android-signed-apk.yml'
       - 'apps/android/**'
