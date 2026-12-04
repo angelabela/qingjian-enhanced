@@ -36,6 +36,7 @@ class GifEncoder(
 
     init {
         require(w in 1..65535 && h in 1..65535) { "GIF 尺寸必须在 1..65535 之间" }
+        require(w.toLong() * h.toLong() <= Int.MAX_VALUE) { "GIF 像素数量超出可编码范围" }
         require(palette.isNotEmpty() && palette.size <= 256) { "调色板必须包含 1..256 种颜色" }
         require(delayCs in 1..65535) { "帧延迟超出 GIF 格式范围" }
         out.write("GIF89a".toByteArray(Charsets.US_ASCII))
@@ -58,7 +59,7 @@ class GifEncoder(
 
     fun addFrame(indices: ByteArray) {
         check(!finished) { "GIF 编码器已经结束" }
-        require(indices.size == w * h) { "帧像素数量与 GIF 尺寸不一致" }
+        require(indices.size.toLong() == w.toLong() * h.toLong()) { "帧像素数量与 GIF 尺寸不一致" }
         // 图形控制扩展：处理方式 1（不清除），帧延迟，无透明色
         out.write(0x21); out.write(0xF9); out.write(4); out.write(0x04)
         writeShort(delayCs)
