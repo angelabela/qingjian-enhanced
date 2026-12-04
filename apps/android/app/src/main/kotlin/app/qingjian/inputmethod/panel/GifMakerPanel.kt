@@ -65,11 +65,12 @@ class GifMakerPanel(
     private val videoListener: (Uri) -> Unit = { uri -> open(uri) }
 
     private var activated = false
+    private var disposed = false
     private var videoWindowSized = false
 
     /** 必须在浮窗已 attach 后调用，避免首次启动时 ExoPlayer 绑定尚未挂载的 TextureView。 */
     fun activate() {
-        if (activated) return
+        if (activated || disposed) return
         activated = true
         VideoSource.addListener(videoListener)
         VideoSource.takePending()?.let(::open)
@@ -80,6 +81,8 @@ class GifMakerPanel(
     }
 
     fun dispose() {
+        if (disposed) return
+        disposed = true
         close()
         if (activated) VideoSource.removeListener(videoListener)
         activated = false

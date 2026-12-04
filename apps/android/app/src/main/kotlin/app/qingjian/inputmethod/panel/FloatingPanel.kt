@@ -284,12 +284,14 @@ class FloatingPanelHost(
     private var overlayParams: WindowManager.LayoutParams? = null
     private var overlayAttached = false
     private var dismissing = false
+    private var dismissNotified = false
     private val prefs = context.getSharedPreferences("gif_float_panel", Context.MODE_PRIVATE)
     val isShowing: Boolean get() = overlayAttached || popup?.isShowing == true
     var onDismiss: (() -> Unit)? = null
 
     fun show(anchor: View) {
         if (isShowing || !anchor.isAttachedToWindow) return
+        dismissNotified = false
         val metrics = context.resources.displayMetrics
         val minW = dp(220f).toInt()
         val minH = dp(180f).toInt()
@@ -322,6 +324,19 @@ class FloatingPanelHost(
             addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         container = content
+        // 独立悬浮窗可能被系统/ROM 在服务仍存活时移除；不能只依赖主动 dismiss 回调。
+        content.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) {
+                if (!dismissing && overlayAttached && container === content) {
+                    android.util.Log.w("QJ_CUSTOM_GIF", "application overlay detached externally")
+                    overlayAttached = false
+                    overlayParams = null
+                    detachContentViews()
+                    notifyDismissed()
+                }
+            }
+        })
         // IME 浮动键盘的 Window token 在部分系统上不能可靠地承载 PopupWindow 子窗口。
         // 已授权悬浮窗时改用独立 TYPE_APPLICATION_OVERLAY，避免依赖 IME decor 的 token；
         // 未授权时仍保留原 PopupWindow 路径，不额外强制用户授予权限。
@@ -364,7 +379,7 @@ class FloatingPanelHost(
             window.setOnDismissListener {
                 if (popup === window) popup = null
                 detachContentViews()
-                onDismiss?.invoke()
+                notifyDismissed()
             }
             android.util.Log.i("QJ_CUSTOM_GIF", "floating window attach mode=popup anchor=" + anchor.javaClass.simpleName + " attached=" + anchor.isAttachedToWindow)
             window.showAtLocation(anchor.rootView, Gravity.TOP or Gravity.START, x, y)
@@ -411,18 +426,23 @@ class FloatingPanelHost(
                     runCatching { windowManager.removeViewImmediate(view) }
                 }
                 detachContentViews()
-                val callback = onDismiss
-                onDismiss = null
-                callback?.invoke()
+                notifyDismissed()
             } else {
                 val current = popup
                 popup = null
                 if (current?.isShowing == true) runCatching { current.dismiss() }
                 detachContentViews()
+                notifyDismissed()
             }
         } finally {
             dismissing = false
         }
+    }
+
+    private fun notifyDismissed() {
+        if (dismissNotified) return
+        dismissNotified = true
+        onDismiss?.invoke()
     }
 
     private fun updateWindow(rect: Rect) {

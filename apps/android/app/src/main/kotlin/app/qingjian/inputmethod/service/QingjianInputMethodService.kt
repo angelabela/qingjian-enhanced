@@ -2420,9 +2420,13 @@ class QingjianInputMethodService :
     }
 
     override fun openCustomGifManager() {
+        // 点击防抖必须覆盖整个异步创建过程；不能在 post 回调开始时提前释放锁，
+        // 否则连续点击会排入多个 show 任务，互相 dismiss/重建窗口。
+        if (gifManagerOpening) {
+            android.util.Log.i("QJ_CUSTOM_GIF", "open ignored: another open operation is pending")
+            return
+        }
         // 面板 View 正在重建时，回退到仍附着的 IME decorView，避免使用已 detach 的锚点。
-        // 优先使用输入法 Window 的 decor 根视图；面板重建/切换时 panel.view 可能仍短暂 attached，
-        // 但它的 Window token 正在解绑，PopupWindow 会创建失败或被系统立即移除。
         val imeDecor = window?.window?.decorView
         val panelRoot = panel?.view?.rootView
         val anchor = imeDecor?.takeIf { it.isAttachedToWindow }
@@ -2437,45 +2441,42 @@ class QingjianInputMethodService :
             Toast.makeText(this, "输入法窗口尚未准备好，请稍后重试", Toast.LENGTH_SHORT).show()
             return
         }
-        val existingHost = gifFloatingPanel
-        if (existingHost?.isShowing == true) {
-            // 旧逻辑只关闭窗口并 return，造成首次点击无可见反馈；现在清理后在本次点击中重建。
-            runCatching { gifMakerPanel?.dispose() }
-            gifMakerPanel = null
-            existingHost.frame.contentPrepare = null
-            existingHost.frame.contentDraw = null
-            existingHost.frame.contentTouch = null
-            existingHost.frame.holeRect = null
-            existingHost.dismiss()
-        }
-        // 点击回调仍在输入面板的触摸分发栈内；把 PopupWindow 创建延后到当前事件结束，
-        // 避免同一帧内替换窗口层级导致输入法 View detach / WindowManager 异常。
-        if (gifManagerOpening) return
+
         gifManagerOpening = true
-        anchor.post {
-            gifManagerOpening = false
-            if (!anchor.isAttachedToWindow) {
-                android.util.Log.w("QJ_CUSTOM_GIF", "open aborted: anchor detached before post")
-                Toast.makeText(this, "输入法窗口已切换，请重新点击添加", Toast.LENGTH_SHORT).show()
-                return@post
-            }
-            android.util.Log.i(
-                "QJ_CUSTOM_GIF",
-                "show attempt anchorRoot=${anchor.rootView.javaClass.simpleName} token=${anchor.rootView.windowToken != null} " +
-                    "width=${anchor.rootView.width} height=${anchor.rootView.height}",
-            )
+        // 已有窗口时先统一走 dismiss；onDismiss 会负责释放 maker、清空服务引用。
+        gifFloatingPanel?.takeIf { it.isShowing }?.dismiss()
+
+        val posted = anchor.post {
             var maker: GifMakerPanel? = null
             var host: FloatingPanelHost? = null
             try {
+                if (!anchor.isAttachedToWindow) {
+                    android.util.Log.w("QJ_CUSTOM_GIF", "open aborted: anchor detached before post")
+                    Toast.makeText(this, "输入法窗口已切换，请重新点击添加", Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+                android.util.Log.i(
+                    "QJ_CUSTOM_GIF",
+                    "show attempt anchorRoot=${anchor.rootView.javaClass.simpleName} token=${anchor.rootView.windowToken != null} " +
+                        "width=${anchor.rootView.width} height=${anchor.rootView.height}",
+                )
+
                 val activeHost = gifFloatingPanel ?: FloatingPanelHost(this) { value ->
                     value * resources.displayMetrics.density
                 }.also { gifFloatingPanel = it }
                 host = activeHost
-                // 旧窗口关闭后不保留指向已释放 maker 的绘制闭包。
-                activeHost.frame.contentPrepare = null
-                activeHost.frame.contentDraw = null
-                activeHost.frame.contentTouch = null
-                activeHost.frame.holeRect = null
+                activeHost.onDismiss = {
+                    val dismissedMaker = gifMakerPanel
+                    gifMakerPanel = null
+                    if (dismissedMaker != null) {
+                        runCatching { dismissedMaker.dispose() }
+                            .onFailure { android.util.Log.w("QJ_CUSTOM_GIF", "maker dispose after window dismiss failed", it) }
+                    }
+                    if (gifFloatingPanel === activeHost) gifFloatingPanel = null
+                    android.util.Log.i("QJ_CUSTOM_GIF", "floating window dismissed; maker released")
+                }
+
+                // show() 内部会优先尝试独立悬浮窗；只有授权/系统窗口不可用时才回退 PopupWindow。
                 activeHost.show(anchor.rootView)
                 android.util.Log.i("QJ_CUSTOM_GIF", "show result isShowing=${activeHost.isShowing}")
                 check(activeHost.isShowing) { "GIF 浮窗未能显示（IME decor anchor=${anchor.javaClass.simpleName}）" }
@@ -2485,11 +2486,7 @@ class QingjianInputMethodService :
                     service = this,
                     host = activeHost,
                     dp = { value -> value * resources.displayMetrics.density },
-                    onExit = {
-                        runCatching { gifMakerPanel?.dispose() }
-                        gifMakerPanel = null
-                        activeHost.dismiss()
-                    },
+                    onExit = { activeHost.dismiss() },
                 )
                 maker = createdMaker
                 gifMakerPanel = createdMaker
@@ -2497,20 +2494,24 @@ class QingjianInputMethodService :
                 activeHost.frame.contentPrepare = { area -> createdMaker.prepareVideoLayout(area) }
                 activeHost.frame.contentDraw = { canvas, area -> createdMaker.draw(canvas, area) }
                 activeHost.frame.contentTouch = { event, area -> createdMaker.onTouch(event, area) }
-                activeHost.frame.onClose = {
-                    runCatching { createdMaker.dispose() }
-                    if (gifMakerPanel === createdMaker) gifMakerPanel = null
-                    activeHost.dismiss()
-                }
+                activeHost.frame.onClose = { activeHost.dismiss() }
                 createdMaker.activate()
                 activeHost.frame.invalidate()
             } catch (error: Throwable) {
                 android.util.Log.e("QJ_CUSTOM_GIF", "unable to open floating GIF maker", error)
                 runCatching { maker?.dispose() }
                 runCatching { host?.dismiss() }
-                gifMakerPanel = null
+                if (gifMakerPanel === maker) gifMakerPanel = null
+                if (gifFloatingPanel === host) gifFloatingPanel = null
                 Toast.makeText(this, "无法打开 GIF 制作窗口，请查看 qingjian 日志", Toast.LENGTH_SHORT).show()
+            } finally {
+                gifManagerOpening = false
             }
+        }
+        if (!posted) {
+            gifManagerOpening = false
+            Toast.makeText(this, "输入法窗口暂不可用，请重新点击添加", Toast.LENGTH_SHORT).show()
+            android.util.Log.w("QJ_CUSTOM_GIF", "open aborted: anchor.post rejected")
         }
     }
 
