@@ -21,17 +21,22 @@ internal class GifModule(
 
     fun show(): Boolean {
         if (closed || !anchor.isAttachedToWindow) return false
-        host.show(anchor)
-        if (!host.isShowing) return false
+        return runCatching {
+            host.show(anchor)
+            if (!host.isShowing) return@runCatching false
 
-        host.onDismiss = { close() }
-        host.frame.title = "视频制作 GIF"
-        host.frame.contentPrepare = panel::prepareVideoLayout
-        host.frame.contentDraw = panel::draw
-        host.frame.contentTouch = panel::onTouch
-        host.frame.onClose = { close() }
-        panel.activate()
-        return true
+            host.onDismiss = { close() }
+            host.frame.title = "视频制作 GIF"
+            host.frame.contentPrepare = panel::prepareVideoLayout
+            host.frame.contentDraw = panel::draw
+            host.frame.contentTouch = panel::onTouch
+            host.frame.onClose = { close() }
+            panel.activate()
+            true
+        }.getOrElse {
+            host.dismiss()
+            false
+        }
     }
 
     fun openPicker() {
