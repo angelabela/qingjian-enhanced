@@ -189,8 +189,14 @@ class GifMakerPanel(
         if (videoView.width <= 0 || videoView.height <= 0) {
             if (attempts < 8) {
                 videoView.postOnAnimation { bindPlayerWhenReady(p, attempts + 1) }
-                return
+            } else {
+                p.removeListener(listener)
+                p.release()
+                player = null
+                state = State.FAILED
+                frame.invalidate()
             }
+            return
         }
         runCatching {
             p.setVideoTextureView(videoView)
