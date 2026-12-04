@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -70,7 +71,7 @@ class CatalogPanel(
     private var deleteCustomEmojiMode = false
     private var pressedCustomGif: File? = null
     private var customGifAnimatedPath: String? = null
-    private var customGifAnimatedDrawable: AnimatedImageDrawable? = null
+    private var customGifAnimatedDrawable: Drawable? = null
     private var customGifAnimationGeneration = 0
     private val customEmojiReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: android.content.Intent?) {
@@ -81,7 +82,7 @@ class CatalogPanel(
     }
 
     private fun clearCustomGifPreviews() {
-        customGifAnimatedDrawable?.let { it.stop(); it.callback = null }
+        customGifAnimatedDrawable?.let { (it as? AnimatedImageDrawable)?.stop(); it.callback = null }
         customGifAnimatedDrawable = null
         customGifAnimatedPath = null
         customGifAnimationGeneration++
@@ -93,11 +94,12 @@ class CatalogPanel(
     }
 
     /** API 28+ 使用系统动画 GIF 解码器；解码放后台，限制到 512px，避免在输入法绘制线程解码。 */
+    @androidx.annotation.RequiresApi(28)
     private fun requestCustomGifAnimation(file: File) {
         if (Build.VERSION.SDK_INT < 28 || !file.isFile || file.length() !in 14L..(25L * 1024L * 1024L)) return
         val path = file.absolutePath
         if (customGifAnimatedPath == path && customGifAnimatedDrawable != null) {
-            customGifAnimatedDrawable?.start()
+            (customGifAnimatedDrawable as? AnimatedImageDrawable)?.start()
             return
         }
         if (customGifAnimatedPath == path) return
@@ -858,7 +860,7 @@ class CatalogPanel(
             requestCustomGifPreview(customFile)
             val content = RectF(bubble.left + ink.dp(5f), bubble.top + ink.dp(5f),
                 bubble.right - ink.dp(5f), bubble.bottom - ink.dp(5f))
-            val animated = if (customGifAnimatedPath == customFile.absolutePath) customGifAnimatedDrawable else null
+            val animated = if (customGifAnimatedPath == customFile.absolutePath) customGifAnimatedDrawable as? AnimatedImageDrawable else null
             if (animated != null) {
                 val target = fitCenter(animated.intrinsicWidth.coerceAtLeast(1), animated.intrinsicHeight.coerceAtLeast(1), content)
                 animated.bounds = android.graphics.Rect(target.left.toInt(), target.top.toInt(), target.right.toInt(), target.bottom.toInt())
