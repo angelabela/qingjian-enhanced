@@ -1,6 +1,7 @@
 package app.qingjian.inputmethod.panel
 
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -48,7 +49,7 @@ class GifMakerPanel(
         const val FPS = 10
         const val MAX_SIDE = 320
         const val MIN_MS = 500L
-        const val MAX_MS = 10_000L
+        const val MAX_MS = 20_000L
         private const val ACCENT = 0xFFFF5CC8.toInt()
     }
 
@@ -344,7 +345,7 @@ class GifMakerPanel(
         val controlsTop = area.bottom - pad - rowH
         tlTop = controlsTop - gap - tlH
         val infoTop = tlTop - infoH
-        videoArea.set(area.left + pad, area.top + pad, area.right - pad, infoTop - gap)
+        videoArea.set(area)
 
         val rowCy = controlsTop + rowH / 2f
         var x = area.left + pad
@@ -389,40 +390,47 @@ class GifMakerPanel(
         canvas.drawText(text, area.centerX() - w / 2f, area.centerY(), textPaint)
     }
 
-    /** 计算视频显示区域（按旋转后的比例居中等比缩放），设置镂空和 TextureView 位置 */
+    /** 视频层覆盖整个内容区，按比例居中裁切；标题栏由上层 Canvas 单独绘制。 */
     private fun updateVideoLayout() {
         val ready = (state == State.READY || state == State.GENERATING || state == State.COMPLETE) && vw > 0 && vh > 0
         if (!ready) {
             frame.holeRect = null
             return
         }
-        val rw = if (rot % 180 == 0) vw else vh
-        val rh = if (rot % 180 == 0) vh else vw
-        val f = min(videoArea.width() / rw, videoArea.height() / rh)
-        if (f <= 0f) return
-        val cx = videoArea.centerX()
-        val cy = videoArea.centerY()
-        hole.set(cx - rw * f / 2f, cy - rh * f / 2f, cx + rw * f / 2f, cy + rh * f / 2f)
+        val areaW = videoArea.width().coerceAtLeast(1f)
+        val areaH = videoArea.height().coerceAtLeast(1f)
+        val displayW = if (rot % 180 == 0) vw.toFloat() else vh.toFloat()
+        val displayH = if (rot % 180 == 0) vh.toFloat() else vw.toFloat()
+        val scale = maxOf(areaW / displayW, areaH / displayH)
+        val transform = Matrix().apply {
+            setRotate(rot.toFloat(), vw / 2f, vh / 2f)
+            val rotated = RectF(0f, 0f, vw.toFloat(), vh.toFloat())
+            mapRect(rotated)
+            postScale(scale, scale)
+            postTranslate(
+                (areaW - rotated.width() * scale) / 2f - rotated.left * scale,
+                (areaH - rotated.height() * scale) / 2f - rotated.top * scale,
+            )
+        }
+        hole.set(videoArea)
         frame.holeRect = hole
-
-        // TextureView 按未旋转的尺寸摆放，再用 View.rotation 绕中心转，转完刚好落在镂空区域里
-        val dw = (vw * f).toInt()
-        val dh = (vh * f).toInt()
-        val l = (cx - dw / 2f).toInt()
-        val t = (cy - dh / 2f).toInt()
-        val key = "$dw,$dh,$l,$t,$rot"
+        val w = areaW.toInt().coerceAtLeast(1)
+        val h = areaH.toInt().coerceAtLeast(1)
+        val l = videoArea.left.toInt()
+        val t = videoArea.top.toInt()
+        val key = "$w,$h,$l,$t,$rot"
         if (key != lastLayoutKey) {
             lastLayoutKey = key
-            val r = rot
             frame.post {
                 val lp = (videoView.layoutParams as? FrameLayout.LayoutParams)
-                    ?: FrameLayout.LayoutParams(dw, dh)
-                lp.width = dw
-                lp.height = dh
+                    ?: FrameLayout.LayoutParams(w, h)
+                lp.width = w
+                lp.height = h
                 lp.leftMargin = l
                 lp.topMargin = t
                 videoView.layoutParams = lp
-                videoView.rotation = r.toFloat()
+                videoView.rotation = 0f
+                videoView.setTransform(transform)
                 videoView.visibility = View.VISIBLE
             }
         }
