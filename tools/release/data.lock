@@ -1,3 +1,4 @@
 # 产品数据版本，data-bundle.sh 写、data-fetch.sh 读；不要手改
-tag = data-v10
-qingjian-data.tar.gz = 62cf2b43eb49c86065544a2008b2121b065c0d30e47c12d08932c8ac30f53ab6
+# data-v11 是从历史成功签名 APK 恢复的运行时数据包，非原 data-v10 压缩包。
+tag = data-v11
+qingjian-data.tar.gz = dea9e512b07964f19b07a870f882168caba4c803913da2e7fc403761ac30041e

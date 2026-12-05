@@ -8,7 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOCK="$ROOT/tools/release/data.lock"
 OUT="$ROOT/target/release-data"
-REPO="qingjian-team/qingjian"
+REPO="angelabela/qingjian-enhanced"
 ASSETS=(qingjian-data.tar.gz)
 cd "$ROOT"
 
