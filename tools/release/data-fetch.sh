@@ -9,6 +9,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LOCK="$ROOT/tools/release/data.lock"
 OUT="$ROOT/target/release-data"
 REPO="angelabela/qingjian-enhanced"
+# data-v11 is an immutable runtime-data recovery bundle rebuilt from successful APK 1963.
 ASSETS=(qingjian-data.tar.gz)
 cd "$ROOT"
 
