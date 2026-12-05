@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Canvas
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -130,6 +132,12 @@ class CatalogPanel(
         }
     }
     private val customAnimationThumbLoads = ConcurrentHashMap.newKeySet<String>()
+    private val customAnimationNativeLoads = ConcurrentHashMap.newKeySet<String>()
+    private val customAnimationNativeCache = object : LruCache<String, Drawable>(32) {
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: Drawable, newValue: Drawable?) {
+            if (newValue !== oldValue) (oldValue as? AnimatedImageDrawable)?.stop()
+        }
+    }
     private val customAnimationThumbErrors = ConcurrentHashMap<String, String>()
     private val customAnimationStartTimes = ConcurrentHashMap<String, Long>()
     private var deleteAnimationPath: String? = null
@@ -359,7 +367,11 @@ class CatalogPanel(
         lines.take(5).forEachIndexed { index, line ->
             customAnimationInfoPaint.textSize = ink.dp(if (index == 0) 13f else 11.5f)
             customAnimationInfoPaint.typeface = if (index == 0) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
-            canvas.drawText(line.take(52), left, baseline, customAnimationInfoPaint)
+            val maxWidth = customAnimationInfoBounds.width() - ink.dp(28f)
+            canvas.save()
+            canvas.clipRect(left, baseline - ink.dp(15f), customAnimationInfoBounds.right - ink.dp(12f), baseline + ink.dp(4f))
+            canvas.drawText(ellipsizeInfoLine(line, maxWidth, customAnimationInfoPaint), left, baseline, customAnimationInfoPaint)
+            canvas.restore()
             baseline += ink.dp(18f)
         }
         customAnimationInfoPaint.textSize = ink.dp(10f)
@@ -848,7 +860,31 @@ class CatalogPanel(
         val preview = RectF(cell.left + ink.dp(4f), cell.top + ink.dp(4f),
             cell.right - ink.dp(4f), cell.bottom - ink.dp(23f))
         val sequence = customAnimationSequenceCache.get(key)
-        if (sequence != null) {
+        val native = customAnimationNativeCache.get(key)
+        if (native != null) {
+            native.bounds = android.graphics.Rect(preview.left.toInt(), preview.top.toInt(), preview.right.toInt(), preview.bottom.toInt())
+            native.draw(canvas)
+        } else if (android.os.Build.VERSION.SDK_INT >= 28 && customAnimationNativeLoads.add(key)) {
+            CUSTOM_THUMB_EXECUTOR.execute {
+                val decoded = runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) }.getOrNull()
+                post {
+                    if (decoded != null && file.isFile) {
+                        decoded.callback = this
+                        decoded.bounds = android.graphics.Rect(0, 0, preview.width().toInt().coerceAtLeast(1), preview.height().toInt().coerceAtLeast(1))
+                        if (decoded is AnimatedImageDrawable) {
+                            decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                            decoded.start()
+                        }
+                        customAnimationNativeCache.put(key, decoded)
+                    }
+                    customAnimationNativeLoads.remove(key)
+                    invalidate()
+                }
+            }
+            val thumb = customAnimationThumbCache.get(key)
+            if (thumb != null) drawAnimationBitmap(canvas, thumb, preview)
+            else ink.text(canvas, "加载 ${file.extension.uppercase()}", 10f, palette.faint, preview.centerX(), preview.centerY())
+        } else if (sequence != null) {
             val total = sequence.totalDurationMs.coerceAtLeast(1L)
             val started = customAnimationStartTimes.putIfAbsent(key, SystemClock.uptimeMillis())
                 ?: customAnimationStartTimes[key] ?: SystemClock.uptimeMillis()
@@ -921,17 +957,25 @@ class CatalogPanel(
         CUSTOM_THUMB_EXECUTOR.execute {
             val metadata = runCatching { AnimationDecoderRegistry.inspect(file) }.getOrNull()
             val info = if (metadata == null) {
-                "${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n无法读取动画帧信息"
+                "文件名：${file.name}\n格式：${file.extension.uppercase()}\n${formatCustomAnimationSize(file.length())} · 无法读取动画帧信息"
             } else {
                 val duration = metadata.totalDurationMs.coerceAtLeast(1L)
                 val fps = metadata.frameCount * 1000.0 / duration.toDouble()
                 val fpsText = String.format(java.util.Locale.ROOT, "%.1f FPS", fps)
                 val seconds = String.format(java.util.Locale.ROOT, "%.2f 秒", duration / 1000.0)
-                "${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n${metadata.width}×${metadata.height} · ${metadata.frameCount} 帧\n$fpsText · $seconds"
+                "文件名：${file.name}\n格式：${file.extension.uppercase()}\n${formatCustomAnimationSize(file.length())} · ${metadata.width}×${metadata.height}\n${metadata.frameCount} 帧 · $fpsText · $seconds"
             }
             post { if (file.isFile) { customAnimationInfoText = info; invalidate(); notifyAccessibilityContentChanged() } }
         }
     }
+    private fun ellipsizeInfoLine(value: String, maxWidth: Float, paint: Paint): String {
+        if (paint.measureText(value) <= maxWidth) return value
+        val suffix = "…"
+        var end = value.length
+        while (end > 0 && paint.measureText(value.substring(0, end) + suffix) > maxWidth) end--
+        return value.substring(0, end) + suffix
+    }
+
     private fun formatCustomAnimationSize(bytes: Long): String = when {
         bytes >= 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.2f MB", bytes / (1024f * 1024f))
         bytes >= 1024L -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024f)
