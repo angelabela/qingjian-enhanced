@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.MotionEvent
 import android.view.TextureView
+import android.view.View
 import android.view.Surface
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -214,11 +215,14 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         drawSectionLabel(canvas, "视频预览", previewBounds.top - ink.dp(10f))
         ink.round(canvas, previewBounds, 10f, palette.surface)
         previewBitmap?.takeIf { !it.isRecycled }?.let { bitmap ->
-            val scale = minOf(previewBounds.width() / bitmap.width, previewBounds.height() / bitmap.height)
+            // 预览画面只占上方区域，底部独立留给播放/静音/选区按钮，TextureView 不会盖住控件。
+            val imageArea = RectF(previewBounds.left + ink.dp(4f), previewBounds.top + ink.dp(4f),
+                previewBounds.right - ink.dp(4f), previewBounds.bottom - ink.dp(36f))
+            val scale = minOf(imageArea.width() / bitmap.width, imageArea.height() / bitmap.height)
             val drawWidth = bitmap.width * scale
             val drawHeight = bitmap.height * scale
-            val target = RectF(previewBounds.centerX() - drawWidth / 2f, previewBounds.centerY() - drawHeight / 2f,
-                previewBounds.centerX() + drawWidth / 2f, previewBounds.centerY() + drawHeight / 2f)
+            val target = RectF(imageArea.centerX() - drawWidth / 2f, imageArea.centerY() - drawHeight / 2f,
+                imageArea.centerX() + drawWidth / 2f, imageArea.centerY() + drawHeight / 2f)
             previewImageBounds.set(target)
             if (!previewPlaying) canvas.drawBitmap(bitmap, null, target, null)
             cropRegion?.let { canvas.drawRect(cropRectFor(it, target), cropBorderPaint) }
@@ -320,7 +324,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             }
             MotionEvent.ACTION_MOVE -> {
                 if (cropDragging) { updateCropSelection(event.x, event.y + contentScroll.offset); return true }
-                if (timelineDragThumb != 0) { updateTimelineDrag(event.x); return true }
+                if (timelineDragThumb != 0) {
+                    if (timelineDragThumb == 2 && event.eventTime - event.downTime >= 320L) {
+                        timelineDragThumb = 3
+                    }
+                    updateTimelineDrag(event.x)
+                    return true
+                }
             }
             MotionEvent.ACTION_UP -> if (cropDragging) {
                 updateCropSelection(event.x, event.y + contentScroll.offset)
@@ -681,8 +691,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         // MediaPlayer 将解码后的视频帧直接送入 TextureView 的 Surface；
         // 此处只检查选段终点，不再每 90ms 重建 Retriever 抽一张静态图。
-        updatePreviewTextureBounds()
-        invalidate()
         previewHandler.postDelayed(previewTick, 33L)
     }
 
