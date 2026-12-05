@@ -50,6 +50,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var videoMaxDimension = prefs.getInt(KEY_VIDEO_SIZE, 420).coerceIn(320, 480)
     private var clipStartSeconds = prefs.getInt(KEY_CLIP_START, 0).coerceIn(0, 19)
     private var clipEndSeconds = prefs.getInt(KEY_CLIP_END, 0).coerceAtLeast(0)
+    private var sourceDurationSeconds = 0
     private var previewBitmap: Bitmap? = null
     private var previewSourcePath: String? = null
     private var previewRequestKey: String? = null
@@ -59,6 +60,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     @Volatile private var progressStage = "准备中"
     private var selectedSourcePath: String? = null
     private var contentBottom = 0f
+
+    private data class VideoPreviewResult(val bitmap: Bitmap, val startSeconds: Int, val endSeconds: Int, val durationSeconds: Int)
 
     override fun onBack() = actions.openPanel(PanelKind.EMOJI)
 
@@ -403,12 +406,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     retriever.setDataSource(file.absolutePath)
                     val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                         ?.toLongOrNull()?.takeIf { it > 0L } ?: error("无法读取视频时长")
-                    val maximumSeconds = (durationMs / 1000L).toInt().coerceIn(1, 20)
+                    val maximumSeconds = kotlin.math.ceil(durationMs / 1000.0).toInt().coerceAtLeast(1)
                     val startSeconds = requestedStart.coerceIn(0, maximumSeconds - 1)
                     val endSeconds = if (requestedEnd > startSeconds) {
-                        requestedEnd.coerceIn(startSeconds + 1, maximumSeconds)
+                        requestedEnd.coerceIn(startSeconds + 1, minOf(maximumSeconds, startSeconds + 20))
                     } else {
-                        (startSeconds + requestedDuration).coerceIn(startSeconds + 1, maximumSeconds)
+                        (startSeconds + requestedDuration).coerceIn(startSeconds + 1, minOf(maximumSeconds, startSeconds + 20))
                     }
                     val original = retriever.getFrameAtTime(
                         startSeconds * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST,
@@ -422,24 +425,27 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             true,
                         ).also { if (it !== original) original.recycle() }
                     } else original
-                    Triple(bitmap, startSeconds, endSeconds)
+                    VideoPreviewResult(bitmap, startSeconds, endSeconds, maximumSeconds)
                 } finally {
                     runCatching { retriever.release() }
                 }
             }.getOrNull()
             post {
                 if (selectedSourcePath == file.absolutePath && previewRequestKey == requestKey) {
-                    decoded?.let { (bitmap, startSeconds, endSeconds) ->
+                    decoded?.let { preview ->
                         previewBitmap?.takeIf { !it.isRecycled }?.recycle()
-                        previewBitmap = bitmap
+                        previewBitmap = preview.bitmap
                         previewSourcePath = file.absolutePath
+                        sourceDurationSeconds = preview.durationSeconds
+                        val startSeconds = preview.startSeconds
+                        val endSeconds = preview.endSeconds
                         clipStartSeconds = startSeconds
                         clipEndSeconds = endSeconds
                         prefs.edit().putInt(KEY_CLIP_START, startSeconds).putInt(KEY_CLIP_END, endSeconds).apply()
                     }
                     invalidate()
                     notifyAccessibilityContentChanged()
-                } else decoded?.first?.takeIf { !it.isRecycled }?.recycle()
+                } else decoded?.bitmap?.takeIf { !it.isRecycled }?.recycle()
             }
         }
     }
