@@ -3,6 +3,15 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
+// Gradle Test tasks own testLogging; keep this outside Android's UnitTestOptions DSL.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showStandardStreams = true
+    }
+}
+
 // 仓库根（ime/）：Rust workspace 与随包数据都从这里取。
 val repoRoot = rootDir.resolve("../..").canonicalFile
 val nativeLibs = layout.buildDirectory.dir("native/jniLibs")
@@ -65,13 +74,6 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all {
-            testLogging {
-                events("failed")
-                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-                showStandardStreams = true
-            }
-        }
     }
 
     sourceSets["main"].apply {
