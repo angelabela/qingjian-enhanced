@@ -25,13 +25,14 @@ class ApngAnimationEncoder : AnimationEncoder {
         options: AnimationEncodeOptions,
     ) {
         validateAnimationSequence(sequence, options)
+        val boundedOutput = LimitedAnimationOutputStream(output, options.maxOutputBytes)
         val firstPng = encodePngFrame(sequence.frames.first().bitmap)
         val firstHeader = firstPng.ihdr
         validateCanvasHeader(firstHeader, sequence.width, sequence.height)
 
-        output.write(PNG_SIGNATURE)
-        writeChunk(output, "IHDR", firstHeader)
-        writeChunk(output, "acTL", controlChunk(sequence.frames.size, sequence.loopCount))
+        boundedOutput.write(PNG_SIGNATURE)
+        writeChunk(boundedOutput, "IHDR", firstHeader)
+        writeChunk(boundedOutput, "acTL", controlChunk(sequence.frames.size, sequence.loopCount))
 
         var sequenceNumber = 0L
         sequence.frames.forEachIndexed { index, frame ->
@@ -40,20 +41,20 @@ class ApngAnimationEncoder : AnimationEncoder {
                 throw IOException("APNG frames must use identical PNG color format and dimensions")
             }
 
-            writeChunk(output, "fcTL", frameControlChunk(sequenceNumber++, sequence.width, sequence.height, frame.durationMs))
+            writeChunk(boundedOutput, "fcTL", frameControlChunk(sequenceNumber++, sequence.width, sequence.height, frame.durationMs))
             png.idatChunks.forEach { compressed ->
                 if (index == 0) {
-                    writeChunk(output, "IDAT", compressed)
+                    writeChunk(boundedOutput, "IDAT", compressed)
                 } else {
                     val frameData = ByteArray(compressed.size + 4)
                     putUInt32(frameData, 0, sequenceNumber++)
                     System.arraycopy(compressed, 0, frameData, 4, compressed.size)
-                    writeChunk(output, "fdAT", frameData)
+                    writeChunk(boundedOutput, "fdAT", frameData)
                 }
             }
         }
-        writeChunk(output, "IEND", ByteArray(0))
-        output.flush()
+        writeChunk(boundedOutput, "IEND", ByteArray(0))
+        boundedOutput.flush()
     }
 
     private fun encodePngFrame(source: Bitmap): PngFrame {

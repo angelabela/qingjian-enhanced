@@ -70,6 +70,33 @@ internal fun validateAnimationSequence(
     }
 }
 
+internal class LimitedAnimationOutputStream(
+    private val target: OutputStream,
+    private val maxBytes: Int,
+) : OutputStream() {
+    private var written = 0L
+
+    override fun write(value: Int) {
+        ensureCapacity(1)
+        target.write(value)
+        written++
+    }
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        ensureCapacity(length)
+        target.write(buffer, offset, length)
+        written += length
+    }
+
+    override fun flush() = target.flush()
+
+    private fun ensureCapacity(additional: Int) {
+        require(additional >= 0 && written + additional <= maxBytes.toLong()) {
+            "Animation output exceeds ${maxBytes / (1024 * 1024)} MB limit"
+        }
+    }
+}
+
 /**
  * Adapter for the GIF encoder already shipped with Qingjian.
  *
@@ -85,6 +112,7 @@ class GifAnimationEncoder : AnimationEncoder {
         options: AnimationEncodeOptions,
     ) {
         validateSequence(sequence, options)
+        val boundedOutput = LimitedAnimationOutputStream(output, options.maxOutputBytes)
         val encoder = AnimatedGifEncoder()
         encoder.setSize(sequence.width, sequence.height)
         encoder.setQuality(options.gifSamplingInterval)
@@ -94,7 +122,7 @@ class GifAnimationEncoder : AnimationEncoder {
         var started = false
         var failure: Throwable? = null
         try {
-            if (!encoder.start(output)) {
+            if (!encoder.start(boundedOutput)) {
                 throw IOException("Could not start GIF encoder")
             }
             started = true
