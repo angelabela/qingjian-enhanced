@@ -282,6 +282,10 @@ tasks.named("preBuild") {
 
 
 dependencies {
+    // Format decoders for imported GIF, Animated WebP and APNG sources (Apache-2.0).
+    implementation("com.github.penfeizhou.android.animation:gif:3.0.5")
+    implementation("com.github.penfeizhou.android.animation:awebp:3.0.5")
+    implementation("com.github.penfeizhou.android.animation:apng:3.0.5")
     testImplementation("junit:junit:4.13.2")
     // 本地 AI：LiteRT-LM 0.19.0 支持 Qwen3-0.6B INT4 的 Android GPU/CPU 推理。
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.0")

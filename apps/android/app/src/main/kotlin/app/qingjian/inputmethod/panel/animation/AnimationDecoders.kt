@@ -1,0 +1,243 @@
+package app.qingjian.inputmethod.panel.animation
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import com.github.penfeizhou.animation.apng.decode.APNGDecoder
+import com.github.penfeizhou.animation.decode.FrameSeqDecoder
+import com.github.penfeizhou.animation.gif.decode.GifDecoder
+import com.github.penfeizhou.animation.loader.FileLoader
+import com.github.penfeizhou.animation.webp.decode.WebPDecoder
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+data class AnimationDecodeOptions(
+    val maxFrameCount: Int = 180,
+    val maxCanvasPixels: Long = 2_097_152L,
+    val maxDimension: Int = 2048,
+    val maxSourceBytes: Long = 64L * 1024L * 1024L,
+    val timeoutSeconds: Long = 90,
+) {
+    init {
+        require(maxFrameCount in 1..240)
+        require(maxCanvasPixels in 1..4_194_304L)
+        require(maxDimension in 1..4096)
+        require(maxSourceBytes in 1..(128L * 1024L * 1024L))
+        require(timeoutSeconds in 1..300)
+    }
+}
+
+/** Decodes GIF, Animated WebP, APNG, and still PNG into complete composited canvas frames. */
+interface AnimationDecoder {
+    fun canDecode(file: File): Boolean
+
+    /** Must run on a worker thread; frame rendering is collected from the decoder's worker. */
+    @Throws(IOException::class)
+    fun decode(file: File, options: AnimationDecodeOptions = AnimationDecodeOptions()): AnimationFrameSequence
+}
+
+object AnimationDecoderRegistry {
+    private val decoders: List<AnimationDecoder> = listOf(
+        GifSequenceDecoder(),
+        WebPSequenceDecoder(),
+        ApngSequenceDecoder(),
+    )
+
+    fun decoderFor(file: File): AnimationDecoder =
+        decoders.firstOrNull { it.canDecode(file) }
+            ?: throw IllegalArgumentException("Unsupported animation file: ${file.name}")
+
+    fun decode(file: File, options: AnimationDecodeOptions = AnimationDecodeOptions()): AnimationFrameSequence {
+        require(file.isFile) { "Animation source file does not exist" }
+        require(file.length() <= options.maxSourceBytes) { "Animation source file is too large" }
+        return decoderFor(file).decode(file, options)
+    }
+}
+
+private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
+    protected abstract fun createDecoder(
+        file: File,
+        listener: FrameSeqDecoder.RenderListener,
+    ): CapturingDecoder
+
+    override fun decode(file: File, options: AnimationDecodeOptions): AnimationFrameSequence {
+        require(file.isFile) { "Animation source file does not exist" }
+        require(file.length() <= options.maxSourceBytes) { "Animation source file is too large" }
+
+        lateinit var decoder: CapturingDecoder
+        val latch = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+        var frameWidth = 0
+        var frameHeight = 0
+        var frameCount = 0
+        var loopCount = 0
+        var durations = IntArray(0)
+        val captured = AtomicReference<Array<AnimationFrame?>>(emptyArray())
+        val completed = BooleanArray(1)
+
+        val listener = object : FrameSeqDecoder.RenderListener {
+            override fun onStart() = Unit
+
+            override fun onRender(buffer: ByteBuffer) {
+                try {
+                    val index = decoder.frameIndex
+                    val target = captured.get()
+                    if (index !in target.indices || target[index] != null) return
+                    val bitmap = Bitmap.createBitmap(frameWidth, frameHeight, Bitmap.Config.ARGB_8888)
+                    val pixels = buffer.duplicate()
+                    pixels.rewind()
+                    bitmap.copyPixelsFromBuffer(pixels)
+                    target[index] = AnimationFrame(bitmap, durations[index].coerceAtLeast(1))
+                    if (target.all { it != null } && !completed[0]) {
+                        completed[0] = true
+                        decoder.stop()
+                        latch.countDown()
+                    }
+                } catch (error: Throwable) {
+                    failure.compareAndSet(null, error)
+                    if (!completed[0]) {
+                        completed[0] = true
+                        runCatching { decoder.stop() }
+                        latch.countDown()
+                    }
+                }
+            }
+
+            override fun onEnd() {
+                latch.countDown()
+            }
+        }
+
+        decoder = createDecoder(file, listener)
+        val bounds: Rect = try {
+            decoder.bounds
+        } catch (error: Throwable) {
+            runCatching { decoder.stop() }
+            throw IOException("Could not read animation header", error)
+        }
+        frameWidth = bounds.width()
+        frameHeight = bounds.height()
+        frameCount = decoder.frameCount
+        if (frameWidth <= 0 || frameHeight <= 0 || frameCount <= 0) {
+            decoder.stop()
+            throw IOException("Animation has no decodable frames")
+        }
+        if (frameWidth > options.maxDimension || frameHeight > options.maxDimension ||
+            frameWidth.toLong() * frameHeight.toLong() > options.maxCanvasPixels
+        ) {
+            decoder.stop()
+            throw IOException("Animation dimensions exceed the safe decoding limit")
+        }
+        if (frameCount > options.maxFrameCount) {
+            decoder.stop()
+            throw IOException("Animation has $frameCount frames; limit is ${options.maxFrameCount}")
+        }
+
+        durations = IntArray(frameCount) { index ->
+            decoder.frame(index)?.frameDuration?.coerceAtLeast(1) ?: 100
+        }
+        loopCount = decoder.loopCountValue()
+        captured.set(arrayOfNulls(frameCount))
+
+        try {
+            decoder.start()
+            if (!latch.await(options.timeoutSeconds, TimeUnit.SECONDS)) {
+                decoder.stop()
+                throw IOException("Animation decoding timed out")
+            }
+            failure.get()?.let { throw IOException("Animation frame decoding failed", it) }
+            val frames = captured.get().mapIndexed { index, frame ->
+                frame ?: throw IOException("Animation decoder omitted frame $index")
+            }
+            return AnimationFrameSequence(frameWidth, frameHeight, frames, loopCount.coerceAtLeast(0))
+        } catch (error: InterruptedException) {
+            Thread.currentThread().interrupt()
+            decoder.stop()
+            recycleCaptured(captured.get())
+            throw IOException("Animation decoding was interrupted", error)
+        } catch (error: Throwable) {
+            decoder.stop()
+            recycleCaptured(captured.get())
+            if (error is IOException) throw error
+            throw IOException("Animation decoding failed", error)
+        }
+    }
+
+    private fun recycleCaptured(frames: Array<AnimationFrame?>) {
+        frames.forEach { frame ->
+            frame?.bitmap?.takeIf { !it.isRecycled }?.recycle()
+        }
+    }
+}
+
+private interface CapturingDecoder {
+    val bounds: Rect
+    val frameCount: Int
+    val frameIndex: Int
+    fun frame(index: Int): com.github.penfeizhou.animation.decode.Frame<*, *>?
+    fun loopCountValue(): Int
+    fun start()
+    fun stop()
+}
+
+private class CapturingGifDecoder(file: File, listener: FrameSeqDecoder.RenderListener) :
+    GifDecoder(FileLoader(file.absolutePath), listener), CapturingDecoder {
+    override val bounds: Rect get() = getBounds()
+    override val frameCount: Int get() = getFrameCount()
+    override val frameIndex: Int get() = getFrameIndex()
+    override fun frame(index: Int) = getFrame(index)
+    override fun loopCountValue() = getLoopCount()
+}
+
+private class CapturingWebPDecoder(file: File, listener: FrameSeqDecoder.RenderListener) :
+    WebPDecoder(FileLoader(file.absolutePath), listener), CapturingDecoder {
+    override val bounds: Rect get() = getBounds()
+    override val frameCount: Int get() = getFrameCount()
+    override val frameIndex: Int get() = getFrameIndex()
+    override fun frame(index: Int) = getFrame(index)
+    override fun loopCountValue() = getLoopCount()
+}
+
+private class CapturingApngDecoder(file: File, listener: FrameSeqDecoder.RenderListener) :
+    APNGDecoder(FileLoader(file.absolutePath), listener), CapturingDecoder {
+    override val bounds: Rect get() = getBounds()
+    override val frameCount: Int get() = getFrameCount()
+    override val frameIndex: Int get() = getFrameIndex()
+    override fun frame(index: Int) = getFrame(index)
+    override fun loopCountValue() = getLoopCount()
+}
+
+private class GifSequenceDecoder : FrameSequenceDecoderAdapter() {
+    override fun canDecode(file: File): Boolean = file.extension.equals("gif", true) ||
+        file.inputStream().use { input -> input.readNBytes(6).decodeToString().startsWith("GIF8") }
+
+    override fun createDecoder(file: File, listener: FrameSeqDecoder.RenderListener): CapturingDecoder =
+        CapturingGifDecoder(file, listener)
+}
+
+private class WebPSequenceDecoder : FrameSequenceDecoderAdapter() {
+    override fun canDecode(file: File): Boolean = file.extension.equals("webp", true) ||
+        file.inputStream().use { input ->
+            val header = input.readNBytes(12)
+            header.size == 12 && header.copyOfRange(0, 4).decodeToString() == "RIFF" &&
+                header.copyOfRange(8, 12).decodeToString() == "WEBP"
+        }
+
+    override fun createDecoder(file: File, listener: FrameSeqDecoder.RenderListener): CapturingDecoder =
+        CapturingWebPDecoder(file, listener)
+}
+
+private class ApngSequenceDecoder : FrameSequenceDecoderAdapter() {
+    override fun canDecode(file: File): Boolean = file.extension.equals("png", true) ||
+        file.inputStream().use { input ->
+            input.readNBytes(8).contentEquals(byteArrayOf(
+                0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+            ))
+        }
+
+    override fun createDecoder(file: File, listener: FrameSeqDecoder.RenderListener): CapturingDecoder =
+        CapturingApngDecoder(file, listener)
+}
