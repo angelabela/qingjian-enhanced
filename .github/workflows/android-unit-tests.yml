@@ -17,20 +17,8 @@ jobs:
   android-unit-tests:
     runs-on: ubuntu-26.04
     timeout-minutes: 40
-    env:
-      NDK_VERSION: 29.0.13599879
-      CARGO_TERM_COLOR: always
-      CARGO_HTTP_MULTIPLEXING: "false"
-      CARGO_NET_RETRY: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: 1.96.0
-          targets: aarch64-linux-android
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Use JDK 21
         run: |
@@ -41,11 +29,13 @@ jobs:
           fi
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
 
-      - name: Install Android NDK and cargo-ndk
+      - name: Install Android SDK platform
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" > /dev/null
-          cargo install cargo-ndk --version 4.1.2 --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > apps/android/local.properties
+
+      - name: Fetch and verify repository-owned Android assets
+        run: bash tools/release/android-assets-fetch.sh
 
       - name: Run Android Kotlin unit tests
         working-directory: apps/android
