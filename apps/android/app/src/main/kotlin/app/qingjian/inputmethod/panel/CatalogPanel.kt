@@ -806,6 +806,8 @@ class CatalogPanel(
             if (sequence.frames.size > 1 && (sequence.loopCount == 0 || elapsed < total * sequence.loopCount)) postInvalidateOnAnimation()
         } else {
             if (customAnimationThumbLoads.add(key)) {
+                // Start the animation clock when decoding is requested, not after the full frame sequence loads.
+                customAnimationStartTimes.putIfAbsent(key, SystemClock.uptimeMillis())
                 CUSTOM_THUMB_EXECUTOR.execute {
                     val decoded = runCatching {
                         val sequence = AnimationDecoderRegistry.decode(
