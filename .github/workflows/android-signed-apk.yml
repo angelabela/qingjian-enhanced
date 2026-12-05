@@ -132,6 +132,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/release/data-fetch.sh
 
+      - name: Fetch repository-owned Android runtime assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release/android-assets-fetch.sh
+
       - name: Build APK with the persistent release key
         env:
           KEYSTORE_BASE64: ${{ secrets.QINGJIAN_ANDROID_KEYSTORE }}
