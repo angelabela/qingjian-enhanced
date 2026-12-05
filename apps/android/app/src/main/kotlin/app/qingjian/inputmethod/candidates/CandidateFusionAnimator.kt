@@ -56,7 +56,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
             if (track.text == text) return@forEach
 
             val chars = splitCodePoints(text)
-            chars.forEach { char ->
+            chars.forEachIndexed { position, char ->
                 val cell = track.cells.getOrNull(position)
                 val targetWidth = measurePaint(index).measureText(char)
                 when {
