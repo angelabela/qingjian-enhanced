@@ -52,6 +52,12 @@ class CustomAnimationPickerActivity : Activity() {
         if (resultCode == RESULT_OK) data?.data?.let { uri ->
             val video = intent.getBooleanExtra(EXTRA_VIDEO, false)
             val saved = runCatching { copyIntoPrivateStorage(uri, video) }.getOrNull()
+            if (saved != null) {
+                getSharedPreferences("custom_animations", MODE_PRIVATE).edit().apply {
+                    if (video) putString("last_imported_video_path", saved.absolutePath)
+                    else putString("last_imported_animation_path", saved.absolutePath)
+                }.apply()
+            }
             val message = if (saved != null) "已导入：${saved.name}" else "导入失败，文件可能过大或无法读取"
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
