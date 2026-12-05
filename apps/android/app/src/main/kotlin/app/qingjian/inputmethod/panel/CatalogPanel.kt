@@ -815,6 +815,8 @@ class CatalogPanel(
         val removed = runCatching { file.delete() }.getOrDefault(false)
         if (removed) {
             customAnimationThumbCache.remove(file.absolutePath)?.takeUnless { it.isRecycled }?.recycle()
+            (customAnimationNativeCache.remove(file.absolutePath) as? AnimatedImageDrawable)?.stop()
+            customAnimationNativeLoads.remove(file.absolutePath)
             customAnimationThumbErrors.remove(file.absolutePath)
             customAnimationSequenceCache.remove(file.absolutePath)
             customAnimationStartTimes.remove(file.absolutePath)
@@ -867,7 +869,18 @@ class CatalogPanel(
         } else if (android.os.Build.VERSION.SDK_INT >= 28) {
             if (customAnimationNativeLoads.add(key)) {
                 CUSTOM_THUMB_EXECUTOR.execute {
-                    val decoded = runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) }.getOrNull()
+                    val decoded = runCatching {
+                        ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                            val sourceWidth = info.size.width.coerceAtLeast(1)
+                            val sourceHeight = info.size.height.coerceAtLeast(1)
+                            val scale = minOf(1f, 128f / maxOf(sourceWidth, sourceHeight).toFloat())
+                            decoder.setTargetSize(
+                                (sourceWidth * scale).roundToInt().coerceAtLeast(1),
+                                (sourceHeight * scale).roundToInt().coerceAtLeast(1),
+                            )
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        }
+                    }.getOrNull()
                     post {
                         if (decoded != null && file.isFile) {
                             decoded.callback = this
