@@ -130,6 +130,7 @@ class CatalogPanel(
     }
     private val customAnimationThumbLoads = ConcurrentHashMap.newKeySet<String>()
     private val customAnimationStartTimes = ConcurrentHashMap<String, Long>()
+    private var deleteAnimationPath: String? = null
     private val customAnimationThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     // Emoji 分类条使用可见的独立绘制路径；保留 Tabs 的命中/无障碍布局和同一滚动状态。
@@ -298,7 +299,7 @@ class CatalogPanel(
                         virtualId = 10000 + categories.selected * 10000 + index)
                     if (customAnimationCategory && index > 0) {
                         val file = customFiles.getOrNull(index - 1)
-                        if (file != null) elements += AccessibilityElement(
+                        if (file != null && deleteAnimationPath == file.absolutePath) elements += AccessibilityElement(
                             "删除自定义动画 ${file.name}",
                             customAnimationDeleteRect(RectF(cellBounds).apply { inset(ink.dp(6f), ink.dp(6f)) }),
                             virtualId = 20000 + categories.selected * 10000 + index,
@@ -638,6 +639,18 @@ class CatalogPanel(
         return item
     }
 
+    private fun customAnimationFileAt(x: Float, y: Float): File? {
+        if (!grid.contains(x, y) || !emojiWorkspace || section?.name != CUSTOM_EMOJI_CATEGORY) return null
+        val count = columns()
+        val cellWidth = grid.width() / count
+        val cellHeight = rowHeight(count)
+        if (cellWidth <= 0f || cellHeight <= 0f) return null
+        val row = ((y - grid.top + gridScroll.offset) / cellHeight).toInt()
+        val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, count - 1)
+        val index = row * count + column
+        return if (index <= 0) null else customAnimationFiles().getOrNull(index - 1)
+    }
+
     private fun tapGrid(x: Float, y: Float) {
         if (emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY) {
             val columnCount = columns()
@@ -657,9 +670,11 @@ class CatalogPanel(
                     grid.left + cellWidth * (column + 1),
                     grid.top + (row + 1) * cellHeight - gridScroll.offset,
                 ).apply { inset(ink.dp(6f), ink.dp(6f)) }
-                if (customAnimationDeleteRect(cell).contains(x, y)) {
+                if (deleteAnimationPath == file.absolutePath && customAnimationDeleteRect(cell).contains(x, y)) {
+                    deleteAnimationPath = null
                     deleteCustomAnimation(file)
                 } else {
+                    deleteAnimationPath = null
                     actions.commitImage(file.absolutePath)
                 }
             }
@@ -781,9 +796,11 @@ class CatalogPanel(
         }
         ink.text(canvas, file.nameWithoutExtension, 9f, palette.text, cell.centerX(),
             cell.bottom - ink.dp(7f), maxWidth = cell.width() - ink.dp(6f))
-        val delete = customAnimationDeleteRect(cell)
-        ink.round(canvas, delete, 7f, 0xCC9B3030.toInt())
-        ink.text(canvas, "×", 13f, 0xFFFFFFFF.toInt(), delete.centerX(), delete.centerY(), bold = true)
+        if (deleteAnimationPath == key) {
+            val delete = customAnimationDeleteRect(cell)
+            ink.round(canvas, delete, 7f, 0xCC9B3030.toInt())
+            ink.text(canvas, "×", 13f, 0xFFFFFFFF.toInt(), delete.centerX(), delete.centerY(), bold = true)
+        }
     }
 
     private fun drawAnimationBitmap(canvas: Canvas, bitmap: Bitmap, target: RectF) {
@@ -804,6 +821,7 @@ class CatalogPanel(
 
     /** 手指落下就在格子上方放大显示这一格：手指挡住的看得见。 */
     private fun press(x: Float, y: Float) {
+        deleteAnimationPath = null
         pressed = itemAt(x, y, pressedCell)
         downX = x
         downY = y
@@ -822,6 +840,16 @@ class CatalogPanel(
 
     /** 长按：弹出这一格的气泡，能接肤色的 emoji 排出五档，滑到哪个抬手上屏哪个。 */
     override fun onHold(x: Float, y: Float, rawX: Float) {
+        if (emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY) {
+            customAnimationFileAt(x, y)?.let { file ->
+                deleteAnimationPath = file.absolutePath
+                pressed = null
+                Haptics.hold(context)
+                invalidate()
+                notifyAccessibilityContentChanged()
+                return
+            }
+        }
         val item = pressed ?: return
         Haptics.hold(context)
         holdRawX = rawX
