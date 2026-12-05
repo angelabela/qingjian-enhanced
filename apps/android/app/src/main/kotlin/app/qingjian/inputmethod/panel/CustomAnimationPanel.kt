@@ -224,6 +224,74 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         canvas.restore()
     }
 
+    private fun drawTimeline(canvas: Canvas) {
+        if (timelineBounds.isEmpty) return
+        val duration = sourceDurationSeconds.coerceAtLeast(1)
+        val cy = timelineBounds.centerY()
+        val left = timelineBounds.left + ink.dp(5f)
+        val right = timelineBounds.right - ink.dp(5f)
+        val width = (right - left).coerceAtLeast(1f)
+        val startX = left + width * clipStartSeconds.coerceIn(0, duration).toFloat() / duration
+        val endX = left + width * clipEndSeconds.coerceIn(0, duration).toFloat() / duration
+        timelineTrackPaint.color = palette.faint
+        timelineSelectedPaint.color = palette.accent
+        timelineThumbPaint.color = palette.surface
+        timelineThumbBorderPaint.color = palette.accent
+        canvas.drawRoundRect(RectF(left, cy - ink.dp(3f), right, cy + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineTrackPaint)
+        canvas.drawRoundRect(RectF(startX, cy - ink.dp(3f), endX, cy + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineSelectedPaint)
+        canvas.drawCircle(startX, cy, ink.dp(8f), timelineThumbPaint)
+        canvas.drawCircle(startX, cy, ink.dp(8f), timelineThumbBorderPaint)
+        canvas.drawCircle(endX, cy, ink.dp(8f), timelineThumbPaint)
+        canvas.drawCircle(endX, cy, ink.dp(8f), timelineThumbBorderPaint)
+    }
+
+    private fun timelineValueAt(x: Float): Int {
+        val duration = sourceDurationSeconds.coerceAtLeast(1)
+        val left = timelineBounds.left + ink.dp(5f)
+        val width = (timelineBounds.width() - ink.dp(10f)).coerceAtLeast(1f)
+        return (((x - left) / width).coerceIn(0f, 1f) * duration).toInt()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val contentY = event.y + contentScroll.offset
+                if (!isProcessing && sourceDurationSeconds > 0 && timelineBounds.contains(event.x, contentY)) {
+                    val duration = sourceDurationSeconds.coerceAtLeast(1)
+                    val left = timelineBounds.left + ink.dp(5f)
+                    val width = (timelineBounds.width() - ink.dp(10f)).coerceAtLeast(1f)
+                    val startX = left + width * clipStartSeconds.toFloat() / duration
+                    val endX = left + width * clipEndSeconds.toFloat() / duration
+                    timelineDragThumb = if (kotlin.math.abs(event.x - startX) <= kotlin.math.abs(event.x - endX)) 1 else 2
+                    updateTimelineDrag(event.x)
+                    return true
+                }
+            }
+            MotionEvent.ACTION_MOVE -> if (timelineDragThumb != 0) { updateTimelineDrag(event.x); return true }
+            MotionEvent.ACTION_UP -> if (timelineDragThumb != 0) {
+                updateTimelineDrag(event.x)
+                timelineDragThumb = 0
+                prefs.edit().putInt(KEY_CLIP_START, clipStartSeconds).putInt(KEY_CLIP_END, clipEndSeconds).apply()
+                selectedSource()?.takeIf(::isVideo)?.let(::loadVideoPreview)
+                notifyAccessibilityContentChanged()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> if (timelineDragThumb != 0) { timelineDragThumb = 0; return true }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun updateTimelineDrag(x: Float) {
+        val value = timelineValueAt(x)
+        val maximum = sourceDurationSeconds.coerceAtLeast(1)
+        if (timelineDragThumb == 1) {
+            clipStartSeconds = value.coerceIn(0, (clipEndSeconds - 1).coerceAtLeast(0))
+            if (clipEndSeconds - clipStartSeconds > 20) clipEndSeconds = clipStartSeconds + 20
+        } else if (timelineDragThumb == 2) {
+            clipEndSeconds = value.coerceIn(clipStartSeconds + 1, minOf(maximum, clipStartSeconds + 20))
+        }
+        invalidate()
+    }
     private fun drawSectionLabel(canvas: Canvas, label: String, baseline: Float) {
         canvas.save()
         canvas.clipRect(viewport.left, viewport.top, viewport.right, viewport.bottom)
