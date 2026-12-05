@@ -37,13 +37,17 @@ object CustomAnimationProcessor {
         var sequence: AnimationFrameSequence? = null
 
         try {
-            sequence = AnimationDecoderRegistry.decode(source, decodeOptions)
+            val decoded = AnimationDecoderRegistry.decode(source, decodeOptions)
+            sequence = decoded
             FileOutputStream(temporary).use { fileOutput ->
-                BufferedOutputStream(fileOutput).use { output ->
-                    AnimationEncoderRegistry.encode(formatId, sequence, output, encodeOptions)
+                val output = BufferedOutputStream(fileOutput)
+                try {
+                    AnimationEncoderRegistry.encode(formatId, decoded, output, encodeOptions)
                     output.flush()
+                    fileOutput.fd.sync()
+                } finally {
+                    output.close()
                 }
-                fileOutput.fd.sync()
             }
             if (!temporary.isFile || temporary.length() <= 0L) {
                 throw IOException("Animation encoder produced an empty file")
