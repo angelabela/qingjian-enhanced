@@ -413,7 +413,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             add(AccessibilityElement("输出格式 Animated WebP", visible(formatWebp), selected = outputFormat == FORMAT_WEBP, virtualId = 4102))
             add(AccessibilityElement("输出格式 GIF", visible(formatGif), selected = outputFormat == FORMAT_GIF, virtualId = 4103))
             add(AccessibilityElement("输出格式 APNG", visible(formatApng), selected = outputFormat == FORMAT_APNG, virtualId = 4104))
-            add(AccessibilityElement("选择视频转换区域", visible(cropButtonBounds), selected = cropRegion != null, virtualId = 4162))
+            add(AccessibilityElement("选择视频转换区域", visible(cropButtonBounds),
+                selected = cropRegion != null, enabled = previewBitmap != null, virtualId = 4162))
+            add(AccessibilityElement(if (previewMuted) "取消视频静音" else "静音视频预览",
+                visible(muteButtonBounds), selected = previewMuted, enabled = previewBitmap != null, virtualId = 4163))
+            add(AccessibilityElement(if (previewPlaying) "暂停视频预览" else "播放视频预览",
+                visible(playButtonBounds), selected = previewPlaying, enabled = previewBitmap != null, virtualId = 4164))
             add(AccessibilityElement("视频截取起点", visible(timelineBounds),
                 enabled = sourceDurationSeconds > 0, rangeMin = 0f,
                 rangeMax = sourceDurationSeconds.toFloat(), rangeCurrent = clipStartSeconds.toFloat(),
