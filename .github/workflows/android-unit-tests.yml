@@ -49,4 +49,4 @@ jobs:
 
       - name: Run Android Kotlin unit tests
         working-directory: apps/android
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+        run: ./gradlew :app:testDebugUnitTest -x :app:cargoNdk --no-daemon --console=plain
