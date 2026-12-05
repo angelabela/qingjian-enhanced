@@ -52,7 +52,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var videoDurationSeconds = prefs.getInt(KEY_VIDEO_DURATION, 3).coerceIn(2, 20)
     private var videoFps = prefs.getInt(KEY_VIDEO_FPS, 8).coerceIn(6, 25)
     private var videoMaxDimension = prefs.getInt(KEY_VIDEO_SIZE, 420).coerceIn(320, 480)
-    private var clipStartSeconds = prefs.getInt(KEY_CLIP_START, 0).coerceIn(0, 19)
+    private var clipStartSeconds = prefs.getInt(KEY_CLIP_START, 0).coerceAtLeast(0)
     private var clipEndSeconds = prefs.getInt(KEY_CLIP_END, 0).coerceAtLeast(0)
     private var sourceDurationSeconds = 0
     private var previewBitmap: Bitmap? = null
