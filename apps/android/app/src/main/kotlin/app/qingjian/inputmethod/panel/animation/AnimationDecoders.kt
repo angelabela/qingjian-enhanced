@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference
 data class AnimationDecodeOptions(
     val maxFrameCount: Int = 180,
     val maxCanvasPixels: Long = 2_097_152L,
+    val maxTotalFrameBytes: Long = 64L * 1024L * 1024L,
     val maxDimension: Int = 2048,
     val maxSourceBytes: Long = 64L * 1024L * 1024L,
     val timeoutSeconds: Long = 90,
@@ -24,6 +25,7 @@ data class AnimationDecodeOptions(
     init {
         require(maxFrameCount in 1..240)
         require(maxCanvasPixels in 1..4_194_304L)
+        require(maxTotalFrameBytes in 1..(128L * 1024L * 1024L))
         require(maxDimension in 1..4096)
         require(maxSourceBytes in 1..(128L * 1024L * 1024L))
         require(timeoutSeconds in 1..300)
@@ -134,6 +136,11 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
         if (frameCount > options.maxFrameCount) {
             decoder.stop()
             throw IOException("Animation has $frameCount frames; limit is ${options.maxFrameCount}")
+        }
+        val estimatedFrameBytes = frameWidth.toLong() * frameHeight.toLong() * 4L * frameCount
+        if (estimatedFrameBytes > options.maxTotalFrameBytes) {
+            decoder.stop()
+            throw IOException("Animation frames require ${estimatedFrameBytes / (1024L * 1024L)} MB; memory limit is ${options.maxTotalFrameBytes / (1024L * 1024L)} MB")
         }
 
         durations = IntArray(frameCount) { index ->

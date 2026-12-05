@@ -15,6 +15,7 @@ data class AnimationEncodeOptions(
     val maxOutputBytes: Int = MAX_OUTPUT_BYTES,
     val maxFrameCount: Int = MAX_FRAME_COUNT,
     val maxCanvasPixels: Long = MAX_CANVAS_PIXELS,
+    val maxTotalFrameBytes: Long = MAX_TOTAL_FRAME_BYTES,
     val maxDimension: Int = MAX_DIMENSION,
 ) {
     init {
@@ -23,6 +24,7 @@ data class AnimationEncodeOptions(
         require(maxOutputBytes in 1..HARD_MAX_OUTPUT_BYTES) { "Unsupported output size limit" }
         require(maxFrameCount in 1..HARD_MAX_FRAME_COUNT) { "Unsupported frame limit" }
         require(maxCanvasPixels in 1..HARD_MAX_CANVAS_PIXELS) { "Unsupported canvas pixel limit" }
+        require(maxTotalFrameBytes in 1..HARD_MAX_TOTAL_FRAME_BYTES) { "Unsupported total frame memory limit" }
         require(maxDimension in 1..HARD_MAX_DIMENSION) { "Unsupported canvas dimension limit" }
     }
 
@@ -33,9 +35,11 @@ data class AnimationEncodeOptions(
         private const val HARD_MAX_OUTPUT_BYTES = 64 * 1024 * 1024
         const val MAX_FRAME_COUNT = 180
         const val MAX_CANVAS_PIXELS = 2_097_152L
+        const val MAX_TOTAL_FRAME_BYTES = 64L * 1024L * 1024L
         const val MAX_DIMENSION = 2048
         private const val HARD_MAX_FRAME_COUNT = 240
         private const val HARD_MAX_CANVAS_PIXELS = 4_194_304L
+        private const val HARD_MAX_TOTAL_FRAME_BYTES = 128L * 1024L * 1024L
         private const val HARD_MAX_DIMENSION = 4096
     }
 }
@@ -62,8 +66,12 @@ internal fun validateAnimationSequence(
     require(sequence.width <= options.maxDimension && sequence.height <= options.maxDimension) {
         "Animation dimensions exceed ${options.maxDimension}px"
     }
+    val totalBitmapBytes = sequence.width.toLong() * sequence.height.toLong() * 4L * sequence.frames.size
     require(sequence.width.toLong() * sequence.height.toLong() <= options.maxCanvasPixels) {
         "Animation canvas exceeds ${options.maxCanvasPixels} pixels"
+    }
+    require(totalBitmapBytes <= options.maxTotalFrameBytes) {
+        "Animation frames require ${totalBitmapBytes / (1024L * 1024L)} MB; memory limit is ${options.maxTotalFrameBytes / (1024L * 1024L)} MB"
     }
     sequence.frames.forEachIndexed { index, frame ->
         require(!frame.bitmap.isRecycled) { "Animation frame $index has been recycled" }
