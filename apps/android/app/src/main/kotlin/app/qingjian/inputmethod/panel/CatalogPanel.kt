@@ -853,33 +853,18 @@ class CatalogPanel(
     }
 
     private fun showCustomAnimationInfo(file: File) {
-        customAnimationSequenceCache.get(file.absolutePath)?.let { sequence ->
-            val duration = sequence.totalDurationMs.coerceAtLeast(1L)
-            val fps = sequence.frames.size * 1000.0 / duration.toDouble()
-            val fpsText = String.format(java.util.Locale.ROOT, "%.1f FPS", fps)
-            val seconds = String.format(java.util.Locale.ROOT, "%.2f 秒", duration / 1000.0)
-            actions.toast("${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n${sequence.width}×${sequence.height} · ${sequence.frames.size} 帧\n$fpsText · $seconds")
-            return
-        }
         CUSTOM_THUMB_EXECUTOR.execute {
-            val sequence = runCatching {
-                AnimationDecoderRegistry.decode(file, AnimationDecodeOptions(
-                    maxFrameCount = 24, sampleExcessFrames = true,
-                    maxCanvasPixels = 4_194_304L, maxTotalFrameBytes = 64L * 1024L * 1024L,
-                    maxDimension = 2048,
-                ))
-            }.getOrNull()
-            val info = if (sequence == null) {
+            val metadata = runCatching { AnimationDecoderRegistry.inspect(file) }.getOrNull()
+            val info = if (metadata == null) {
                 "${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n无法读取动画帧信息"
             } else {
-                val duration = sequence.totalDurationMs.coerceAtLeast(1L)
-                val fps = sequence.frames.size * 1000.0 / duration.toDouble()
+                val duration = metadata.totalDurationMs.coerceAtLeast(1L)
+                val fps = metadata.frameCount * 1000.0 / duration.toDouble()
                 val fpsText = String.format(java.util.Locale.ROOT, "%.1f FPS", fps)
                 val seconds = String.format(java.util.Locale.ROOT, "%.2f 秒", duration / 1000.0)
-                "${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n${sequence.width}×${sequence.height} · ${sequence.frames.size} 帧\n$fpsText · $seconds"
+                "${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n${metadata.width}×${metadata.height} · ${metadata.frameCount} 帧\n$fpsText · $seconds"
             }
-            sequence?.frames?.forEach { frame -> frame.bitmap.takeUnless { it.isRecycled }?.recycle() }
-            post { actions.toast(info) }
+            post { if (file.isFile) actions.toast(info) }
         }
     }
     private fun formatCustomAnimationSize(bytes: Long): String = when {
