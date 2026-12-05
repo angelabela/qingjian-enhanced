@@ -29,8 +29,8 @@ jobs:
         run: |
           cargo metadata --format-version 1 --locked > "$RUNNER_TEMP/cargo-metadata.json"
           python3 - <<'PY'
-          import json, pathlib, shutil
-          data = json.loads(pathlib.Path("$RUNNER_TEMP/cargo-metadata.json").read_text())
+          import json, pathlib, shutil, os
+          data = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"], "cargo-metadata.json").read_text())
           matches = [
               p for p in data["packages"]
               if p["name"] == "cosmic-text"
