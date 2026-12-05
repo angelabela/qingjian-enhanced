@@ -640,32 +640,40 @@ class VideoToGifEditor(
     }
 
     fun openPicker() {
-        if (disposed) return
-        val intent = Intent(service, VideoPickerActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        // GIF 管理器运行在前台 Service + TYPE_APPLICATION_OVERLAY 中，没有 Activity 窗口。
-        // Android 14+ 会限制 Service 直接 startActivity；通过用户点击触发的 PendingIntent
-        // 显式声明创建方/发送方的 BAL 许可，确保系统文件选择器能够从悬浮窗打开。
-        val pendingIntent = PendingIntent.getActivity(
-            service,
-            VIDEO_PICKER_REQUEST_CODE,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        android.util.Log.i(
+            "QJ_CUSTOM_GIF",
+            "openPicker begin disposed=$disposed hostShowing=${host.isShowing} thread=${Thread.currentThread().name} sdk=${Build.VERSION.SDK_INT}",
         )
-        val options = ActivityOptions.makeBasic().apply {
-            if (Build.VERSION.SDK_INT >= 34) {
-                setPendingIntentCreatorBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                )
-            }
-            if (Build.VERSION.SDK_INT >= 35) {
-                setPendingIntentBackgroundActivityStartMode(
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                )
-            }
+        if (disposed) {
+            android.util.Log.w("QJ_CUSTOM_GIF", "openPicker aborted: editor disposed")
+            return
         }
         runCatching {
+            val intent = Intent(service, VideoPickerActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            // GIF 管理器运行在前台 Service + TYPE_APPLICATION_OVERLAY 中，没有 Activity 窗口。
+            // Android 14+ 会限制 Service 直接 startActivity；通过 PendingIntent 显式声明 BAL 许可。
+            val pendingIntent = PendingIntent.getActivity(
+                service,
+                VIDEO_PICKER_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val options = ActivityOptions.makeBasic().apply {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    setPendingIntentCreatorBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    )
+                }
+                if (Build.VERSION.SDK_INT >= 35) {
+                    setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    )
+                }
+            }
+            android.util.Log.i("QJ_CUSTOM_GIF", "sending video picker PendingIntent")
             pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
+            android.util.Log.i("QJ_CUSTOM_GIF", "video picker PendingIntent.send returned successfully")
         }.onFailure { error ->
             android.util.Log.e(
                 "QJ_CUSTOM_GIF",
