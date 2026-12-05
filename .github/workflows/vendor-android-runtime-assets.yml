@@ -1,0 +1,58 @@
+name: vendor-android-runtime-assets
+
+on:
+  push:
+    branches:
+      - fix/custom-gif-float-crash-fill-ratio-20261204
+    paths:
+      - '.github/workflows/vendor-android-runtime-assets.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Download the verified signed APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk"
+          gh run download 47485762698 --repo "$GITHUB_REPOSITORY" \
+            --name qingjian-android-signed --dir "$RUNNER_TEMP/apk"
+          APK="$RUNNER_TEMP/apk/qingjian-android-signed.apk"
+          test -s "$APK"
+          unzip -tq "$APK"
+
+      - name: Extract Android runtime resources
+        run: |
+          APK="$RUNNER_TEMP/apk/qingjian-android-signed.apk"
+          OUT="$RUNNER_TEMP/extracted"
+          mkdir -p "$OUT"
+          unzip -q "$APK" 'assets/noto-emoji/*' 'assets/data/handwriting/*' -d "$OUT"
+          test -s "$OUT/assets/noto-emoji/catalog-ids.txt"
+          test -s "$OUT/assets/noto-emoji/LICENSE.txt"
+          test -s "$OUT/assets/data/handwriting/ochw_model_fp16.safetensors"
+          test -s "$OUT/assets/data/handwriting/char_index.json"
+          N=$(find "$OUT/assets/noto-emoji" -maxdepth 1 -name '*.json' | wc -l)
+          test "$N" -ge 500
+          tar -C "$OUT/assets" -czf "$RUNNER_TEMP/qingjian-android-runtime-assets.tar.gz" noto-emoji data/handwriting
+          sha256sum "$RUNNER_TEMP/qingjian-android-runtime-assets.tar.gz"
+          echo "Noto animation JSON files: $N"
+
+      - name: Publish repository-owned runtime asset release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view android-runtime-assets-v1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && {
+            echo "android-runtime-assets-v1 already exists; refusing to overwrite it." >&2
+            exit 1
+          }
+          gh release create android-runtime-assets-v1 \
+            "$RUNNER_TEMP/qingjian-android-runtime-assets.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Qingjian Android Runtime Assets v1" \
+            --notes "Repository-owned runtime asset bundle recovered from verified signed Android APK artifact 47485762698. Includes Google Noto Emoji Lottie animations with CC BY 4.0 attribution and the ochwpro MIT handwriting model and character index. Runtime does not download these assets from upstream projects."
