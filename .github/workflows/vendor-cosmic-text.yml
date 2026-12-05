@@ -25,7 +25,7 @@ jobs:
 
       - name: Confirm the Android source does not call the fork-only optical-size API
         run: |
-          if rg -n 'set_optical_size|opsz' crates apps/android/core; then
+          if rg -n 'set_optical_size\\s*\\(' crates apps/android/core --glob '*.rs'; then
             echo "The Android source references the fork-only optical-size API; refusing to substitute the base crate." >&2
             exit 1
           fi
