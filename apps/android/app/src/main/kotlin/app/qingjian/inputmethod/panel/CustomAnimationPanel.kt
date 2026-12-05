@@ -39,8 +39,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val timelineSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val timelineThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val timelineThumbBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ink.dp(2f) }
-    private val sourceRows = ArrayList<Pair<File, RectF>>()
-    private val sourceDeleteBounds = HashMap<String, RectF>()
     private val contentScroll: ScrollState = scrollable(
         horizontal = false, friction = 0.018f, elastic = true,
         contains = { x, y -> viewport.contains(x, y) },
@@ -48,7 +46,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private val prefs = context.getSharedPreferences("custom_animations", Context.MODE_PRIVATE)
     private var outputFormat = prefs.getString(KEY_OUTPUT_FORMAT, FORMAT_WEBP) ?: FORMAT_WEBP
-    private var videoDurationSeconds = prefs.getInt(KEY_VIDEO_DURATION, 3).coerceIn(1, 20)
     private var videoFps = prefs.getInt(KEY_VIDEO_FPS, 10).let { value -> value.takeIf { it in fpsOptions } ?: 10 }
     private var videoMaxDimension = prefs.getInt(KEY_VIDEO_SIZE, 420).coerceIn(320, 480)
     private var clipStartSeconds = prefs.getInt(KEY_CLIP_START, 0).coerceAtLeast(0)
@@ -88,8 +85,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun layoutContent(panelWidth: Int = width) {
         if (panelWidth <= 0) return
-        sourceRows.clear()
-        sourceDeleteBounds.clear()
         val margin = ink.dp(16f)
         val gap = ink.dp(10f)
         val top = headerHeight + margin
@@ -125,17 +120,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewBounds.set(margin, previewTop, panelWidth - margin, previewTop + ink.dp(132f))
         val clipTop = previewBounds.bottom + ink.dp(28f)
         timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(42f))
-        val listTop = timelineBounds.bottom + ink.dp(42f)
-        val rowHeight = ink.dp(38f)
-        files.take(MAX_VISIBLE_SOURCES).forEachIndexed { index, file ->
-            val rowTop = listTop + ink.dp(12f) + index * rowHeight
-            val row = RectF(margin, rowTop, panelWidth - margin, rowTop + rowHeight - ink.dp(4f))
-            sourceRows += file to row
-            if (isVideo(file)) {
-                sourceDeleteBounds[file.absolutePath] = RectF(row.right - ink.dp(38f), row.top, row.right, row.bottom)
-            }
-        }
-        val processTop = listTop + ink.dp(16f) + minOf(files.size, MAX_VISIBLE_SOURCES) * rowHeight
+        // Source paths are internal conversion inputs; the maker no longer exposes a file-label list.
+        val processTop = timelineBounds.bottom + ink.dp(42f)
         processBounds.set(margin, processTop, panelWidth - margin, processTop + ink.dp(64f))
         progressBounds.set(processBounds.left + ink.dp(12f), processBounds.bottom - ink.dp(13f),
             processBounds.right - ink.dp(12f), processBounds.bottom - ink.dp(8f))
@@ -179,29 +165,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
         drawTimeline(canvas)
 
-        val files = sourceFiles()
-        drawSectionLabel(canvas, "已导入源文件（${files.size}）", timelineBounds.bottom + ink.dp(30f))
-        if (files.isEmpty()) {
-            ink.textStart(canvas, "先导入动画文件或选择视频", 12f, palette.faint,
-                importAnimation.left, formatWebp.bottom + ink.dp(58f), width - ink.dp(32f))
-        }
-        sourceRows.forEach { (file, bounds) ->
-            val selected = selectedSourcePath == file.absolutePath
-            ink.round(canvas, bounds, 9f, if (selected) palette.accent else palette.surface)
-            val type = if (isVideo(file)) "视频" else file.extension.uppercase()
-            canvas.save()
-            canvas.clipRect(bounds)
-            val sizeLabel = formatFileSize(file.length())
-            val deleteBounds = sourceDeleteBounds[file.absolutePath]
-            ink.textStart(canvas, "[$type]  $sizeLabel", 12f, if (selected) palette.onBrand else palette.text,
-                bounds.left + ink.dp(12f), bounds.centerY(), (deleteBounds?.left ?: bounds.right) - ink.dp(8f))
-            deleteBounds?.let { remove ->
-                ink.round(canvas, remove, 8f, if (selected) palette.onBrand else palette.board)
-                ink.text(canvas, "×", 18f, if (selected) palette.accent else palette.text,
-                    remove.centerX(), remove.centerY(), bold = true)
-            }
-            canvas.restore()
-        }
         val canConvert = selectedSource() != null && !isProcessing
         ink.round(canvas, processBounds, 13f, if (canConvert || isProcessing) palette.accent else palette.surface)
         ink.text(canvas,
@@ -352,14 +315,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 enabled = sourceDurationSeconds > 0, rangeMin = 1f,
                 rangeMax = sourceDurationSeconds.toFloat(), rangeCurrent = clipEndSeconds.toFloat(),
                 onSetProgress = { value -> updateClipRange(clipStartSeconds, value.toInt()) }, virtualId = 4161))
-            sourceRows.forEachIndexed { i, (file, bounds) ->
-                add(AccessibilityElement("选择源文件，${formatFileSize(file.length())}", visible(bounds),
-                    selected = selectedSourcePath == file.absolutePath, virtualId = 4110 + i))
-                sourceDeleteBounds[file.absolutePath]?.let { remove ->
-                    add(AccessibilityElement("删除历史视频，${formatFileSize(file.length())}", visible(remove),
-                        enabled = !isProcessing, virtualId = 4190 + i))
-                }
-            }
             add(AccessibilityElement(if (isProcessing) "动画转换进度 ${progressPercent}%" else "转换并添加到自定义表情",
                 visible(processBounds), enabled = selectedSource() != null && !isProcessing, virtualId = 4120))
         }
@@ -379,42 +334,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             formatApng.contains(x, contentY) -> selectFormat(FORMAT_APNG)
 
             processBounds.contains(x, contentY) -> convertSelected()
-            else -> {
-                val removeEntry = sourceRows.firstOrNull { (file, _) ->
-                    sourceDeleteBounds[file.absolutePath]?.contains(x, contentY) == true
-                }
-                if (removeEntry != null) {
-                    deleteHistorySource(removeEntry.first)
-                } else {
-                    sourceRows.firstOrNull { it.second.contains(x, contentY) }?.let { row ->
-                        selectedSourcePath = row.first.absolutePath
-                        invalidate()
-                        notifyAccessibilityContentChanged()
-                    }
-                }
-            }
+            else -> Unit
         }
-    }
-
-    private fun deleteHistorySource(file: File) {
-        if (isProcessing || !isVideo(file)) return
-        val wasSelected = selectedSourcePath == file.absolutePath
-        val deleted = runCatching { file.delete() }.getOrDefault(false)
-        if (!deleted && file.exists()) {
-            actions.toast("无法删除历史视频")
-            return
-        }
-        if (wasSelected) {
-            selectedSourcePath = null
-            previewRequestKey = null
-            previewSourcePath = null
-            previewBitmap?.takeIf { !it.isRecycled }?.recycle()
-            previewBitmap = null
-        }
-        layoutContent(width)
-        invalidate()
-        notifyAccessibilityContentChanged()
-        actions.toast("已移除历史视频")
     }
 
     private fun formatFileSize(bytes: Long): String = when {
@@ -448,7 +369,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (!file.isFile || !isVideo(file)) return
         val requestedStart = clipStartSeconds
         val requestedEnd = clipEndSeconds
-        val requestedDuration = videoDurationSeconds
+        val requestedDuration = DEFAULT_CLIP_SECONDS
         val requestKey = "${file.absolutePath}:${requestedStart}:${requestedEnd}:${requestedDuration}"
         if (previewRequestKey == requestKey) return
         previewRequestKey = requestKey
@@ -505,8 +426,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun sourceFiles(): List<File> =
         sourceDirectory.walkTopDown().maxDepth(2).filter { file ->
-            file.isFile && !file.name.endsWith(".part", true) &&
-                file.extension.lowercase() in SOURCE_EXTENSIONS
+            file.isFile && !file.name.endsWith(".part", true) && isVideo(file)
         }.sortedByDescending { it.lastModified() }.toList()
 
     private fun selectedSource(): File? {
@@ -590,7 +510,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     companion object {
         private const val KEY_OUTPUT_FORMAT = "output_format"
-        private const val KEY_VIDEO_DURATION = "video_duration_seconds"
         private const val KEY_VIDEO_FPS = "video_frames_per_second"
         private const val KEY_VIDEO_SIZE = "video_max_dimension"
         private const val KEY_CLIP_START = "video_clip_start_seconds"
@@ -598,7 +517,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         private const val FORMAT_WEBP = "animated_webp"
         private const val FORMAT_GIF = "gif"
         private const val FORMAT_APNG = "apng"
-        private const val MAX_VISIBLE_SOURCES = 5
+        private const val DEFAULT_CLIP_SECONDS = 3
         private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "3gp", "3gpp", "mkv", "avi")
         private val SOURCE_EXTENSIONS = VIDEO_EXTENSIONS + setOf("gif", "webp", "png", "apng")
         private val CONVERSION_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
