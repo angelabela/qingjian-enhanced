@@ -26,6 +26,7 @@ import app.qingjian.inputmethod.panel.base.ScrollState
 import app.qingjian.inputmethod.theme.Palette
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /** 自定义动画工作区：导入、视频采样参数、格式选择与统一编码。 */
 class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelActions, headerHeight: Float) :
