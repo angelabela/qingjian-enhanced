@@ -1,0 +1,131 @@
+name: Recover and republish product data
+
+on:
+  push:
+    branches:
+      - fix/custom-gif-float-crash-fill-ratio-20261204
+    paths:
+      - .github/workflows/recover-product-data.yml
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: recover-product-data-v11
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Download the last successful signed APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47404721357 \
+            --repo "$GITHUB_REPOSITORY" \
+            --name qingjian-android-signed \
+            --dir "$RUNNER_TEMP/apk-artifact"
+          APK="$RUNNER_TEMP/apk-artifact/qingjian-android-signed.apk"
+          test -s "$APK"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Recover and validate runtime product data
+        id: bundle
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/recovered"
+          mkdir -p "$ROOT/apk" "$ROOT/data/generated/dicts" "$ROOT/data/models/hanzhang-tongbian"
+          unzip -q "$APK" 'assets/data/*' -d "$ROOT/apk"
+          SRC="$ROOT/apk/assets/data"
+          for f in dict.qj lm.qj english.tsv glossary-de.qj glossary-en.qj glossary-es.qj glossary-ja.qj glossary-vi.qj glossary-zh.qj; do
+            test -s "$SRC/$f" || { echo "APK 缺少运行时数据：$f" >&2; exit 1; }
+            cp "$SRC/$f" "$ROOT/data/generated/$f"
+          done
+          test -d "$SRC/dicts"
+          cp "$SRC"/dicts/*.qj "$ROOT/data/generated/dicts/"
+          MODEL="$SRC/hanzhang-tongbian-small.qjm"
+          test -s "$MODEL"
+          cp "$MODEL" "$ROOT/data/models/hanzhang-tongbian/hanzhang-tongbian-small.qjm"
+          MODEL_SHA="$(sha256sum "$ROOT/data/models/hanzhang-tongbian/hanzhang-tongbian-small.qjm" | awk '{print $1}')"
+          EXPECTED_MODEL_SHA="4eabcb140b1833ac8bc7afb4f71d3a9ad8db0d9c8073c1890ec96644b6bef973"
+          test "$MODEL_SHA" = "$EXPECTED_MODEL_SHA" || { echo "模型 SHA256 不匹配：$MODEL_SHA" >&2; exit 1; }
+          FILE_COUNT="$(find "$ROOT/data" -type f | wc -l)"
+          test "$FILE_COUNT" -eq 22 || { echo "数据文件数量异常：$FILE_COUNT（预期22）" >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/release"
+          tar --sort=name --mtime='UTC 2026-12-04' --owner=0 --group=0 --numeric-owner -cf - -C "$ROOT" data | gzip -n > "$RUNNER_TEMP/release/qingjian-data.tar.gz"
+          DATA_SHA="$(sha256sum "$RUNNER_TEMP/release/qingjian-data.tar.gz" | awk '{print $1}')"
+          echo "data_sha=$DATA_SHA" >> "$GITHUB_OUTPUT"
+          echo "model_sha=$MODEL_SHA" >> "$GITHUB_OUTPUT"
+          echo "Recovered $FILE_COUNT files; model SHA256 verified."
+
+      - name: Publish immutable data-v11 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=data-v11
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$TAG 已存在，拒绝覆盖不可变数据版本。" >&2
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
+          This immutable product-data bundle was reconstructed from the signed APK
+          produced by successful workflow run 47404721357 on
+          fix/custom-gif-float-crash-fill-ratio-20261204.
+
+          It contains the 22 runtime data files staged into the APK, including the
+          dictionary, language model, glossaries, domain dictionaries, English
+          table, and Hanzhang Tongbian model. The model SHA-256 was checked against
+          the successful build record. This is a recovery bundle, not a byte-for-byte
+          copy of the unavailable original data-v10 archive.
+          EOF
+          gh release create "$TAG" "$RUNNER_TEMP/release/qingjian-data.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "青简产品数据 data-v11（历史 APK 恢复）" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --prerelease
+          mkdir -p "$RUNNER_TEMP/verify"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern qingjian-data.tar.gz --dir "$RUNNER_TEMP/verify"
+          ACTUAL="$(sha256sum "$RUNNER_TEMP/verify/qingjian-data.tar.gz" | awk '{print $1}')"
+          EXPECTED="${{ steps.bundle.outputs.data_sha }}"
+          test "$ACTUAL" = "$EXPECTED" || { echo "Release 资产回读校验失败：$ACTUAL != $EXPECTED" >&2; exit 1; }
+          echo "Release asset verified: $ACTUAL"
+
+      - name: Point the data fetcher at this repository and lock data-v11
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/release/qingjian-data.tar.gz" <<'PY'
+          import hashlib, pathlib, sys
+          archive = pathlib.Path(sys.argv[1])
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          lock = pathlib.Path("tools/release/data.lock")
+          lock.write_text(
+              "# 产品数据版本，data-bundle.sh 写、data-fetch.sh 读；不要手改\n"
+              "# data-v11 是从历史成功签名 APK 恢复的运行时数据包，非原 data-v10 压缩包。\n"
+              "tag = data-v11\n"
+              f"qingjian-data.tar.gz = {digest}\n",
+              encoding="utf-8",
+          )
+          fetcher = pathlib.Path("tools/release/data-fetch.sh")
+          source = fetcher.read_text(encoding="utf-8")
+          old = 'REPO="qingjian-team/qingjian"'
+          new = 'REPO="angelabela/qingjian-enhanced"'
+          if old not in source:
+              raise SystemExit("data-fetch.sh 中未找到预期的上游仓库配置，拒绝盲目修改")
+          fetcher.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print(f"data-v11 SHA256: {digest}")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tools/release/data.lock tools/release/data-fetch.sh
+          git commit -m "chore(data): restore product bundle as data-v11"
+          git push origin "HEAD:$GITHUB_REF_NAME"
