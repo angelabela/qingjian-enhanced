@@ -190,6 +190,8 @@ private class CapturingGifDecoder(file: File, listener: FrameSeqDecoder.RenderLi
     override val frameIndex: Int get() = getFrameIndex()
     override fun frame(index: Int) = getFrame(index)
     override fun loopCountValue() = getLoopCount()
+    override fun start() = super.start()
+    override fun stop() = super.stop()
 }
 
 private class CapturingWebPDecoder(file: File, listener: FrameSeqDecoder.RenderListener) :
@@ -199,6 +201,8 @@ private class CapturingWebPDecoder(file: File, listener: FrameSeqDecoder.RenderL
     override val frameIndex: Int get() = getFrameIndex()
     override fun frame(index: Int) = getFrame(index)
     override fun loopCountValue() = getLoopCount()
+    override fun start() = super.start()
+    override fun stop() = super.stop()
 }
 
 private class CapturingApngDecoder(file: File, listener: FrameSeqDecoder.RenderListener) :
@@ -208,6 +212,8 @@ private class CapturingApngDecoder(file: File, listener: FrameSeqDecoder.RenderL
     override val frameIndex: Int get() = getFrameIndex()
     override fun frame(index: Int) = getFrame(index)
     override fun loopCountValue() = getLoopCount()
+    override fun start() = super.start()
+    override fun stop() = super.stop()
 }
 
 private class GifSequenceDecoder : FrameSequenceDecoderAdapter() {

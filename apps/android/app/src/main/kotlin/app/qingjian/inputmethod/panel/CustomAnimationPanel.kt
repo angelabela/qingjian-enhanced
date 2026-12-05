@@ -57,6 +57,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         formatApng.set(formatGif.right + gap, formatTop, panelWidth - margin, formatTop + ink.dp(46f))
 
         val files = sourceFiles()
+        if (selectedSourcePath == null || files.none { it.absolutePath == selectedSourcePath }) {
+            selectedSourcePath = files.firstOrNull()?.absolutePath
+        }
         val listTop = formatWebp.bottom + ink.dp(42f)
         val rowHeight = ink.dp(38f)
         files.take(MAX_VISIBLE_SOURCES).forEachIndexed { index, file ->
@@ -184,6 +187,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             return
         }
         if (isProcessing) return
+        val selectedFormat = outputFormat
         isProcessing = true
         invalidate()
         CONVERSION_EXECUTOR.execute {
@@ -191,7 +195,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 CustomAnimationProcessor.convert(
                     source = source,
                     outputDirectory = File(animationDirectory, "library"),
-                    formatId = outputFormat,
+                    formatId = selectedFormat,
                 )
             }
             post {
