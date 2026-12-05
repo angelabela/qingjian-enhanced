@@ -64,7 +64,6 @@ import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.layout.KeyboardLayout
 import app.qingjian.inputmethod.panel.PanelActions
 import app.qingjian.inputmethod.panel.PanelKind
-import app.qingjian.inputmethod.panel.CustomGifManagerService
 import app.qingjian.inputmethod.panel.VoicePanel
 import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
 import app.qingjian.inputmethod.panel.editor.FloatingEditor
@@ -2410,24 +2409,6 @@ class QingjianInputMethodService :
         )
     }
 
-    override fun openCustomGifManager() {
-        // GIF 浮窗统一交给 CustomGifManagerService / GifModule 管理。
-        // 输入法服务只负责发起入口，不再持有第二套 Host/Panel 生命周期。
-        val target = currentInputEditorInfo?.packageName
-            ?: lastInputEditorPackage
-            ?: packageName
-        val serviceIntent = Intent(this, CustomGifManagerService::class.java)
-            .putExtra(CustomGifManagerService.EXTRA_TARGET_PACKAGE, target)
-        runCatching {
-            ContextCompat.startForegroundService(this, serviceIntent)
-        }.onSuccess {
-            AppLog.info("[QJ_CUSTOM_GIF] new manager service start requested target=$target")
-        }.onFailure { error ->
-            AppLog.error("[QJ_CUSTOM_GIF] new manager service start failed: ${error.javaClass.simpleName}: ${error.message}")
-            Toast.makeText(this, "自定义 GIF 浮窗启动失败，请检查悬浮窗权限", Toast.LENGTH_SHORT).show()
-        }
-    }
-
     private fun onHideKeyboard() {
         val current = panel
         if (current == null) {
@@ -2575,59 +2556,6 @@ class QingjianInputMethodService :
             ClipData.newPlainText("青简", clipboardText),
         )
         toast("已复制")
-    }
-
-    /** 表情面板点选自定义动态表情：微信等优先走 GIF 分享入口，支持富媒体的编辑器走 commitContent。 */
-    override fun commitCustomGif(path: String) {
-        val file = File(path)
-        if (!file.isFile || file.extension.lowercase() != "gif") {
-            toast("这个自定义表情文件不可用")
-            return
-        }
-        val uri = ClipboardImageProvider.customGifUriOf(file.absolutePath)
-        val editorPackage = currentInputEditorInfo?.packageName
-        val accepts = currentInputEditorInfo?.contentMimeTypes.orEmpty().any {
-            ClipDescription.compareMimeTypes("image/gif", it)
-        }
-        val probe = Intent(Intent.ACTION_SEND).setType("image/gif")
-        val canShare = editorPackage?.let { target ->
-            runCatching {
-                packageManager.queryIntentActivities(probe, 0).any { it.activityInfo?.packageName == target }
-            }.getOrDefault(false)
-        } ?: false
-
-        // 微信等应用的 GIF 导入流程比直接 commitContent 更可靠；它会打开目标应用的发送确认界面。
-        if (editorPackage != null && (canShare || editorPackage == "com.tencent.mm")) {
-            val shared = runCatching {
-                grantUriPermission(editorPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                startActivity(Intent(Intent.ACTION_SEND).apply {
-                    setPackage(editorPackage)
-                    type = "image/gif"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newUri(contentResolver, "青简自定义表情", uri)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                })
-                true
-            }.getOrDefault(false)
-            if (shared) return
-        }
-
-        val connection = currentInputConnection
-        if (accepts && connection != null) {
-            val committed = runCatching {
-                connection.commitContent(
-                    InputContentInfo(uri, ClipDescription("青简自定义表情", arrayOf("image/gif"))),
-                    InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
-                    null,
-                )
-            }.getOrDefault(false)
-            if (committed) return
-        }
-
-        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-            ClipData.newUri(contentResolver, "青简自定义表情", uri),
-        )
-        toast("当前输入框不支持直接插入动态表情，已放入剪贴板，可长按粘贴")
     }
 
     /**
