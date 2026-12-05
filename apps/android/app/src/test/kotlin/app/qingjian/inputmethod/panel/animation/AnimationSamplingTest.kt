@@ -36,6 +36,43 @@ class AnimationSamplingTest {
     }
 
     @Test
+    fun cappedVideoSamplingSpansTheEntireClipAndPreservesDuration() {
+        val timings = videoFrameTimings(durationMs = 20_000, frameCount = 100)
+        assertEquals(100, timings.size)
+        assertEquals(0L, timings.first().offsetMs)
+        assertEquals(19_800L, timings.last().offsetMs)
+        assertEquals(20_000L, timings.last().offsetMs + timings.last().durationMs)
+        assertEquals(20_000L, timings.sumOf { it.durationMs.toLong() })
+        assertTrue(timings.all { it.durationMs > 0 })
+        assertTrue(timings.zipWithNext().all { (a, b) -> b.offsetMs > a.offsetMs })
+    }
+
+    @Test
+    fun uncappedVideoSamplingKeepsEvenRationalFrameTiming() {
+        val timings = videoFrameTimings(durationMs = 3_000, frameCount = 24)
+        assertEquals(24, timings.size)
+        assertTrue(timings.all { it.durationMs == 125 })
+        assertEquals(3_000L, timings.sumOf { it.durationMs.toLong() })
+    }
+
+    @Test
+    fun oneFrameVideoSamplingCoversTheWholeClip() {
+        assertEquals(
+            listOf(VideoFrameTiming(offsetMs = 0, durationMs = 20_000)),
+            videoFrameTimings(durationMs = 20_000, frameCount = 1),
+        )
+    }
+
+    @Test
+    fun rejectsImpossibleVideoFrameSchedules() {
+        assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(0, 1) }
+        assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(20_001, 1) }
+        assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(100, 0) }
+        assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(100, 101) }
+        assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(20_000, 601) }
+    }
+
+    @Test
     fun rejectsInvalidCounts() {
         assertThrows(IllegalArgumentException::class.java) { sampledFrameIndices(0, 1) }
         assertThrows(IllegalArgumentException::class.java) { sampledFrameIndices(1, 0) }
