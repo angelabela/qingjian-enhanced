@@ -45,6 +45,24 @@ interface AnimationEncoder {
     )
 }
 
+internal fun validateAnimationSequence(
+    sequence: AnimationFrameSequence,
+    options: AnimationEncodeOptions,
+) {
+    require(sequence.frames.size <= options.maxFrameCount) {
+        "Animation has ${sequence.frames.size} frames; limit is ${options.maxFrameCount}"
+    }
+    require(sequence.width <= options.maxDimension && sequence.height <= options.maxDimension) {
+        "Animation dimensions exceed ${options.maxDimension}px"
+    }
+    require(sequence.width.toLong() * sequence.height.toLong() <= options.maxCanvasPixels) {
+        "Animation canvas exceeds ${options.maxCanvasPixels} pixels"
+    }
+    sequence.frames.forEachIndexed { index, frame ->
+        require(!frame.bitmap.isRecycled) { "Animation frame $index has been recycled" }
+    }
+}
+
 /**
  * Adapter for the GIF encoder already shipped with Qingjian.
  *
@@ -98,15 +116,7 @@ class GifAnimationEncoder : AnimationEncoder {
         sequence: AnimationFrameSequence,
         options: AnimationEncodeOptions,
     ) {
-        require(sequence.frames.size <= options.maxFrameCount) {
-            "Animation has ${sequence.frames.size} frames; limit is ${options.maxFrameCount}"
-        }
-        require(sequence.width <= options.maxDimension && sequence.height <= options.maxDimension) {
-            "Animation dimensions exceed ${options.maxDimension}px"
-        }
-        require(sequence.width.toLong() * sequence.height.toLong() <= options.maxCanvasPixels) {
-            "Animation canvas exceeds ${options.maxCanvasPixels} pixels"
-        }
+        validateAnimationSequence(sequence, options)
         require(sequence.loopCount <= MAX_GIF_LOOP_COUNT) {
             "GIF supports at most $MAX_GIF_LOOP_COUNT loop repetitions"
         }
