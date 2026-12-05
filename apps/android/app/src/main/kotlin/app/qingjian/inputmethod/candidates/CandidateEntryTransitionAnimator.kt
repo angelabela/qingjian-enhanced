@@ -36,10 +36,10 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         tracks.clear()
         // During rapid typing, do not queue visual work behind input. Keep the latest frame immediately.
         val skipAnimation = lastUpdateAt != 0L && elapsed < FAST_INPUT_SKIP_MS
-        if (!skipAnimation) {
+        if (!skipAnimation && previousItems.isNotEmpty()) {
             items.forEach { item ->
                 val atIndex = previousItems.firstOrNull { it.index == item.index }
-                val matched = previousItems.firstOrNull { it.text == item.text }
+                val matched = previousItems.filter { it.text == item.text }.minByOrNull { kotlin.math.abs(it.index - item.index) }
                 if (EFFECT_SHARED_ELEMENT == activeEffect) {
                     if (matched != null && !sameRect(matched.rect, item.rect)) {
                         tracks[item.index] = Track(null, RectF(matched.rect), RectF(item.rect), now, true)
@@ -103,9 +103,14 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                     )
                 }
             }
-            EFFECT_CHARACTER_FLIP -> drawCharacterFlip(
-                canvas, track.previousText, text, rect, styles.paint(role), maxTextWidth, raw,
-            )
+            EFFECT_CHARACTER_FLIP -> {
+                if (index == 0) {
+                    drawCharacterFlip(canvas, track.previousText, text, rect, styles.paint(role), maxTextWidth, raw)
+                } else {
+                    styles.drawReplacing(canvas, text, rect, role, eraseUnderlay = false,
+                        alphaMultiplier = (150f + 105f * progress).roundToInt(), maxTextWidth = maxTextWidth)
+                }
+            }
             EFFECT_SHARED_ELEMENT -> {
                 val from = track.fromRect
                 val to = track.toRect
@@ -121,7 +126,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                 }
                 styles.drawReplacing(
                     canvas, text, moving, role, eraseUnderlay = false,
-                    alphaMultiplier = if (track.matchedElement) 255 else (255f * progress).roundToInt(),
+                    alphaMultiplier = if (track.matchedElement) 255 else if (index == 0) (255f * progress).roundToInt() else (150f + 105f * progress).roundToInt(),
                     maxTextWidth = maxTextWidth,
                 )
                 canvas.restoreToCount(save)
