@@ -728,6 +728,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 override fun onSurfaceTextureDestroyed(surfaceTexture: android.graphics.SurfaceTexture): Boolean {
                     previewStartPending = previewPlaying
                     previewPlaying = false
+                    runCatching { previewPlayer?.pause() }
                     previewSurface?.release()
                     previewSurface = null
                     return true
@@ -757,7 +758,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         texture.layoutParams = params
         texture.x = left
         texture.y = top
-        texture.visibility = if (previewPlaying) View.VISIBLE else View.INVISIBLE
+        texture.visibility = if (previewPlayer != null && previewSurface != null) View.VISIBLE else View.INVISIBLE
         texture.bringToFront()
     }
 
