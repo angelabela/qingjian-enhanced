@@ -36,7 +36,14 @@ class AnimationCodecRoundTripTest {
             )
             val file = Files.createTempFile("qingjian-animation-", ".$extension").toFile()
             try {
-                AnimationEncoderRegistry.encode(formatId, sequence, file.outputStream().buffered())
+                try {
+                    file.outputStream().buffered().use { output ->
+                        AnimationEncoderRegistry.encode(formatId, sequence, output)
+                    }
+                } catch (error: Throwable) {
+                    System.err.println("Round-trip encoder failure for format=$formatId: ${error.stackTraceToString()}")
+                    throw error
+                }
                 assertTrue("$formatId output should not be empty", file.length() > 0L)
 
                 val decoded = AnimationDecoderRegistry.decode(
@@ -80,11 +87,18 @@ class AnimationCodecRoundTripTest {
         )
         val file = Files.createTempFile("qingjian-alpha-", ".webp").toFile()
         try {
-            AnimationEncoderRegistry.encode(
-                AnimatedWebPAnimationEncoder.FORMAT_WEBP,
-                sequence,
-                file.outputStream().buffered(),
-            )
+            try {
+                file.outputStream().buffered().use { output ->
+                    AnimationEncoderRegistry.encode(
+                        AnimatedWebPAnimationEncoder.FORMAT_WEBP,
+                        sequence,
+                        output,
+                    )
+                }
+            } catch (error: Throwable) {
+                System.err.println("Transparent WebP encoder failure: ${error.stackTraceToString()}")
+                throw error
+            }
             val decoded = AnimationDecoderRegistry.decode(file, AnimationDecodeOptions(timeoutSeconds = 20))
             try {
                 assertEquals(2, decoded.frames.size)
