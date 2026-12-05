@@ -227,7 +227,10 @@ class CustomGifManagerService : Service() {
             setColor(0xCC343B46.toInt())
             cornerRadius = dp(10).toFloat()
         }
-        setOnClickListener { action() }
+        setOnClickListener {
+            android.util.Log.i("QJ_CUSTOM_GIF", "manager menu button clicked label=$label service=${System.identityHashCode(this@CustomGifManagerService)}")
+            action()
+        }
     }
 
     private fun chooseGif() {
@@ -243,24 +246,31 @@ class CustomGifManagerService : Service() {
         android.util.Log.i("QJ_CUSTOM_GIF", "openVideoMaker clicked service=${System.identityHashCode(this)} menuAttached=${menuView?.isAttachedToWindow} moduleActive=${gifModule != null}")
         val anchor = menuView ?: return
         if (!anchor.isAttachedToWindow) {
+            android.util.Log.e("QJ_CUSTOM_GIF", "openVideoMaker aborted: manager anchor detached")
             toast("窗口尚未就绪，请稍后重试")
             return
         }
-        if (gifModule != null) return
+        if (gifModule != null) {
+            android.util.Log.w("QJ_CUSTOM_GIF", "openVideoMaker ignored: existing module active=${gifModule != null}")
+            return
+        }
         anchor.visibility = View.INVISIBLE
         lateinit var module: GifModule
+        android.util.Log.i("QJ_CUSTOM_GIF", "creating GifModule anchor=${anchor.javaClass.simpleName} attached=${anchor.isAttachedToWindow}")
         module = GifModule(this, anchor, { dpFloat(it) }) {
             if (gifModule === module) gifModule = null
             if (anchor.isAttachedToWindow) anchor.visibility = View.VISIBLE
         }
         gifModule = module
         if (!module.show()) {
+            android.util.Log.e("QJ_CUSTOM_GIF", "GifModule.show returned false")
             gifModule = null
             anchor.visibility = View.VISIBLE
             toast("视频制作窗口打开失败，请重试")
             return
         }
         android.util.Log.i("QJ_CUSTOM_GIF", "GIF module shown; launching video picker")
+        android.util.Log.i("QJ_CUSTOM_GIF", "calling module.openPicker immediately after show")
         module.openPicker()
     }
 
