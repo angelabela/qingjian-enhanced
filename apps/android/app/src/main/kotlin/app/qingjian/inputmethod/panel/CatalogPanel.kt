@@ -129,6 +129,7 @@ class CatalogPanel(
         }
     }
     private val customAnimationThumbLoads = ConcurrentHashMap.newKeySet<String>()
+    private val customAnimationThumbErrors = ConcurrentHashMap<String, String>()
     private val customAnimationStartTimes = ConcurrentHashMap<String, Long>()
     private var deleteAnimationPath: String? = null
     private val customAnimationThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -670,7 +671,7 @@ class CatalogPanel(
                     grid.left + cellWidth * (column + 1),
                     grid.top + (row + 1) * cellHeight - gridScroll.offset,
                 ).apply { inset(ink.dp(6f), ink.dp(6f)) }
-                if (deleteAnimationPath == file.absolutePath && customAnimationDeleteRect(cell).contains(x, y)) {
+                if (customAnimationDeleteRect(cell).contains(x, y)) {
                     deleteAnimationPath = null
                     deleteCustomAnimation(file)
                 } else {
@@ -771,6 +772,7 @@ class CatalogPanel(
         val removed = runCatching { file.delete() }.getOrDefault(false)
         if (removed) {
             customAnimationThumbCache.remove(file.absolutePath)?.takeUnless { it.isRecycled }?.recycle()
+            customAnimationThumbErrors.remove(file.absolutePath)
             customAnimationSequenceCache.remove(file.absolutePath)
             customAnimationStartTimes.remove(file.absolutePath)
             customAnimationThumbLoads.remove(file.absolutePath)
@@ -805,7 +807,7 @@ class CatalogPanel(
             drawAnimationBitmap(canvas, frame.bitmap, preview)
             if (sequence.frames.size > 1 && (sequence.loopCount == 0 || elapsed < total * sequence.loopCount)) postInvalidateOnAnimation()
         } else {
-            if (customAnimationThumbLoads.add(key)) {
+            if (!customAnimationThumbErrors.containsKey(key) && customAnimationThumbLoads.add(key)) {
                 // Start the animation clock when decoding is requested, not after the full frame sequence loads.
                 customAnimationStartTimes.putIfAbsent(key, SystemClock.uptimeMillis())
                 CUSTOM_THUMB_EXECUTOR.execute {
@@ -813,7 +815,7 @@ class CatalogPanel(
                         val sequence = AnimationDecoderRegistry.decode(
                             file,
                             AnimationDecodeOptions(
-                                maxFrameCount = 60,
+                                maxFrameCount = 24,
                                 sampleExcessFrames = true,
                                 maxCanvasPixels = 4_194_304L,
                                 maxTotalFrameBytes = 64L * 1024L * 1024L,
@@ -834,16 +836,25 @@ class CatalogPanel(
                             AnimationFrame(bitmap, item.durationMs)
                         }
                         AnimationFrameSequence(targetWidth, targetHeight, previewFrames, sequence.loopCount)
+                    }.onFailure { error ->
+                        customAnimationThumbErrors[key] = error.message ?: "无法解码动画"
+                        post { actions.toast("动画预览加载失败：${error.message ?: "文件格式或帧数据异常"}") }
                     }.getOrNull()
-                    if (decoded != null) customAnimationSequenceCache.put(key, decoded)
+                    if (decoded != null) {
+                        customAnimationThumbErrors.remove(key)
+                        customAnimationSequenceCache.put(key, decoded)
+                    }
                     customAnimationThumbLoads.remove(key)
                     postInvalidate()
                 }
             }
             val thumb = customAnimationThumbCache.get(key)
             if (thumb != null) drawAnimationBitmap(canvas, thumb, preview)
-            else ink.text(canvas, file.extension.uppercase().take(4), 12f, palette.faint,
-                preview.centerX(), preview.centerY())
+            else {
+                val failed = customAnimationThumbErrors.containsKey(key)
+                ink.text(canvas, if (failed) "动画加载失败" else "加载 ${file.extension.uppercase()}",
+                    10f, if (failed) palette.text else palette.faint, preview.centerX(), preview.centerY())
+            }
         }
         ink.text(canvas, formatCustomAnimationSize(file.length()), 9f, palette.text, cell.centerX(),
             cell.bottom - ink.dp(7f), maxWidth = cell.width() - ink.dp(6f))
@@ -854,6 +865,36 @@ class CatalogPanel(
         }
     }
 
+    private fun showCustomAnimationInfo(file: File) {
+        customAnimationSequenceCache.get(file.absolutePath)?.let { sequence ->
+            val duration = sequence.totalDurationMs.coerceAtLeast(1L)
+            val fps = sequence.frames.size * 1000.0 / duration.toDouble()
+            val fpsText = String.format(java.util.Locale.ROOT, "%.1f FPS", fps)
+            val seconds = String.format(java.util.Locale.ROOT, "%.2f 秒", duration / 1000.0)
+            actions.toast("${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n${sequence.width}×${sequence.height} · ${sequence.frames.size} 帧\n$fpsText · $seconds")
+            return
+        }
+        CUSTOM_THUMB_EXECUTOR.execute {
+            val sequence = runCatching {
+                AnimationDecoderRegistry.decode(file, AnimationDecodeOptions(
+                    maxFrameCount = 24, sampleExcessFrames = true,
+                    maxCanvasPixels = 4_194_304L, maxTotalFrameBytes = 64L * 1024L * 1024L,
+                    maxDimension = 2048,
+                ))
+            }.getOrNull()
+            val info = if (sequence == null) {
+                "${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n无法读取动画帧信息"
+            } else {
+                val duration = sequence.totalDurationMs.coerceAtLeast(1L)
+                val fps = sequence.frames.size * 1000.0 / duration.toDouble()
+                val fpsText = String.format(java.util.Locale.ROOT, "%.1f FPS", fps)
+                val seconds = String.format(java.util.Locale.ROOT, "%.2f 秒", duration / 1000.0)
+                "${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n${sequence.width}×${sequence.height} · ${sequence.frames.size} 帧\n$fpsText · $seconds"
+            }
+            sequence?.frames?.forEach { frame -> frame.bitmap.takeUnless { it.isRecycled }?.recycle() }
+            post { actions.toast(info) }
+        }
+    }
     private fun formatCustomAnimationSize(bytes: Long): String = when {
         bytes >= 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.2f MB", bytes / (1024f * 1024f))
         bytes >= 1024L -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024f)
@@ -878,7 +919,7 @@ class CatalogPanel(
 
     /** 手指落下就在格子上方放大显示这一格：手指挡住的看得见。 */
     private fun press(x: Float, y: Float) {
-        deleteAnimationPath = null
+        // Keep the long-press delete affordance until the visible delete target is tapped.
         pressed = itemAt(x, y, pressedCell)
         downX = x
         downY = y
@@ -902,6 +943,7 @@ class CatalogPanel(
                 deleteAnimationPath = file.absolutePath
                 pressed = null
                 Haptics.hold(context)
+                showCustomAnimationInfo(file)
                 invalidate()
                 notifyAccessibilityContentChanged()
                 return

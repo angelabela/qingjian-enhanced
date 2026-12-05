@@ -59,6 +59,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var previewBitmap: Bitmap? = null
     private var previewSourcePath: String? = null
     private var previewRequestKey: String? = null
+    private val sourceDirectory = File(context.filesDir, "custom-animations/sources")
     private val animationDirectory = File(context.filesDir, "custom-animations/library")
     @Volatile private var isProcessing = false
     @Volatile private var progressPercent = 0
@@ -183,7 +184,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 previewBounds.centerX() + drawWidth / 2f, previewBounds.centerY() + drawHeight / 2f)
             canvas.drawBitmap(bitmap, null, target, null)
         } ?: ink.text(canvas, "选择视频后显示预览", 12f, palette.faint, previewBounds.centerX(), previewBounds.centerY())
-        drawSectionLabel(canvas, "视频截取区间  ${clipStartSeconds}s — ${clipEndSeconds}s / ${sourceDurationSeconds}s", timelineBounds.top - ink.dp(9f))
+        drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
         drawTimeline(canvas)
 
         val files = sourceFiles()
@@ -238,13 +239,19 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         timelineSelectedPaint.color = palette.accent
         timelineThumbPaint.color = palette.surface
         timelineThumbBorderPaint.color = palette.accent
-        canvas.drawRoundRect(RectF(left, cy - ink.dp(3f), right, cy + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineTrackPaint)
-        canvas.drawRoundRect(RectF(startX, cy - ink.dp(3f), endX, cy + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineSelectedPaint)
-        canvas.drawCircle(startX, cy, ink.dp(8f), timelineThumbPaint)
-        canvas.drawCircle(startX, cy, ink.dp(8f), timelineThumbBorderPaint)
-        canvas.drawCircle(endX, cy, ink.dp(8f), timelineThumbPaint)
-        canvas.drawCircle(endX, cy, ink.dp(8f), timelineThumbBorderPaint)
+        val labelY = timelineBounds.top + ink.dp(12f)
+        ink.text(canvas, "开始 " + formatTimelineTime(clipStartSeconds), 10f, palette.text, (left + startX) / 2f, labelY)
+        ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 10f, palette.text, (endX + right) / 2f, labelY)
+        val trackY = cy + ink.dp(7f)
+        canvas.drawRoundRect(RectF(left, trackY - ink.dp(3f), right, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineTrackPaint)
+        canvas.drawRoundRect(RectF(startX, trackY - ink.dp(3f), endX, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineSelectedPaint)
+        canvas.drawCircle(startX, trackY, ink.dp(8f), timelineThumbPaint)
+        canvas.drawCircle(startX, trackY, ink.dp(8f), timelineThumbBorderPaint)
+        canvas.drawCircle(endX, trackY, ink.dp(8f), timelineThumbPaint)
+        canvas.drawCircle(endX, trackY, ink.dp(8f), timelineThumbBorderPaint)
     }
+
+    private fun formatTimelineTime(seconds: Int): String = String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
 
     private fun timelineValueAt(x: Float): Int {
         val duration = sourceDurationSeconds.coerceAtLeast(1)
@@ -519,7 +526,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     }
 
     private fun sourceFiles(): List<File> =
-        animationDirectory.walkTopDown().maxDepth(2).filter { file ->
+        sourceDirectory.walkTopDown().maxDepth(2).filter { file ->
             file.isFile && !file.name.endsWith(".part", true) &&
                 file.extension.lowercase() in SOURCE_EXTENSIONS
         }.sortedByDescending { it.lastModified() }.toList()

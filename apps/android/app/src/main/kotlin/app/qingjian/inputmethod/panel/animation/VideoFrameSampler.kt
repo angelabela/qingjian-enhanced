@@ -47,12 +47,19 @@ object VideoFrameSampler {
             val requestedEndMs = if (options.endTimeMs > options.startTimeMs) options.endTimeMs else clipStartMs + options.durationSeconds * 1000L
             val clipEndMs = requestedEndMs.coerceIn(clipStartMs + 1L, durationMs)
             val clipDurationMs = (clipEndMs - clipStartMs).coerceAtMost(20_000L)
-            val frameIntervalMs = max(1, 1000 / options.framesPerSecond)
-            val frameCount = ceil(clipDurationMs.toDouble() / frameIntervalMs).toInt()
-                .coerceIn(1, options.maxFrameCount)
+            // Rational frame clock avoids cumulative truncation (15 FPS alternates 66/67 ms).
+            val requestedFrameCount = ceil(clipDurationMs.toDouble() * options.framesPerSecond / 1000.0)
+                .toInt().coerceAtLeast(1)
+            val frameCount = requestedFrameCount.coerceAtMost(options.maxFrameCount)
+            fun frameOffsetMs(index: Int): Long = index.toLong() * 1000L / options.framesPerSecond
+            fun frameDurationMs(index: Int): Int {
+                val current = frameOffsetMs(index)
+                val next = if (index + 1 < frameCount) frameOffsetMs(index + 1) else clipDurationMs
+                return (next - current).coerceIn(1L, AnimationFrame.MAX_FRAME_DURATION_MS.toLong()).toInt()
+            }
             val firstDecoded = getFrame(retriever, clipStartMs, options.maxDimension)
                 ?: throw IOException("Cannot decode the first video frame")
-            // 20 秒 × 25 FPS 时自动缩小画面，优先保留用户选择的时长和帧率，避免输入法进程内存暴涨。
+            // Fit the selected frame count into the IME memory budget by reducing resolution only.
             val maxPixelsPerFrame = (options.maxTotalFrameBytes / 4L / frameCount).coerceAtLeast(1L)
             val firstPixels = firstDecoded.width.toLong() * firstDecoded.height.toLong()
             val scale = if (firstPixels > maxPixelsPerFrame) kotlin.math.sqrt(maxPixelsPerFrame.toDouble() / firstPixels).toFloat() else 1f
@@ -65,12 +72,11 @@ object VideoFrameSampler {
             } else firstDecoded
             val canvasWidth = first.width
             val canvasHeight = first.height
-            val effectiveMaxDimension = minOf(options.maxDimension,
-                max(canvasWidth, canvasHeight))
-            frames += AnimationFrame(first, frameIntervalMs)
-            onProgress((1 * 65 / frameCount).coerceAtLeast(1), "正在提取视频帧")
+            val effectiveMaxDimension = minOf(options.maxDimension, max(canvasWidth, canvasHeight))
+            frames += AnimationFrame(first, frameDurationMs(0))
+            onProgress((65 / frameCount).coerceAtLeast(1), "正在提取视频帧")
             for (index in 1 until frameCount) {
-                val timeMs = clipStartMs + minOf(index.toLong() * frameIntervalMs, clipDurationMs - 1L)
+                val timeMs = clipStartMs + frameOffsetMs(index).coerceAtMost(clipDurationMs - 1L)
                 val bitmap = getFrame(retriever, timeMs, effectiveMaxDimension)
                     ?: frames.last().bitmap.copy(Bitmap.Config.ARGB_8888, false)
                     ?: throw IOException("Cannot allocate fallback video frame")
@@ -78,7 +84,7 @@ object VideoFrameSampler {
                     bitmap.recycle()
                     throw IOException("Video frame dimensions changed during sampling")
                 }
-                frames += AnimationFrame(bitmap, frameIntervalMs)
+                frames += AnimationFrame(bitmap, frameDurationMs(index))
                 onProgress(((index + 1) * 65 / frameCount).coerceIn(1, 65), "正在提取视频帧")
             }
             return AnimationFrameSequence(canvasWidth, canvasHeight, frames, loopCount = 0)
