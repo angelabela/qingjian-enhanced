@@ -257,7 +257,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun selectVideoOption(key: String, value: Int) {
         when (key) {
-            KEY_VIDEO_DURATION -> { videoDurationSeconds = value; clipEndSeconds = clipStartSeconds + value; prefs.edit().putInt(KEY_CLIP_END, clipEndSeconds).apply() }
+            KEY_VIDEO_DURATION -> { videoDurationSeconds = value; clipEndSeconds = (clipStartSeconds + value).coerceAtMost(20).coerceAtLeast(clipStartSeconds + 1); prefs.edit().putInt(KEY_CLIP_END, clipEndSeconds).apply() }
             KEY_VIDEO_FPS -> videoFps = value
             KEY_VIDEO_SIZE -> videoMaxDimension = value
         }
