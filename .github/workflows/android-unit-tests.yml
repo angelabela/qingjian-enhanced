@@ -16,7 +16,7 @@ concurrency:
 jobs:
   android-unit-tests:
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -37,6 +37,26 @@ jobs:
       - name: Fetch and verify repository-owned Android assets
         run: bash tools/release/android-assets-fetch.sh
 
-      - name: Run Android Kotlin unit tests
+      - name: Install emulator and API 35 system image
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name qingjian-test --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+
+      - name: Boot Android emulator
+        run: |
+          "$ANDROID_HOME/emulator/emulator" -avd qingjian-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel off > /tmp/qingjian-emulator.log 2>&1 &
+          adb wait-for-device
+          for attempt in $(seq 1 90); do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then
+              adb shell input keyevent 82 || true
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/qingjian-emulator.log
+          exit 1
+
+      - name: Run Android unit and codec instrumentation tests
         working-directory: apps/android
-        run: ./gradlew :app:testDebugUnitTest -x :app:cargoNdk --no-daemon --console=plain
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest -x :app:cargoNdk --no-daemon --console=plain

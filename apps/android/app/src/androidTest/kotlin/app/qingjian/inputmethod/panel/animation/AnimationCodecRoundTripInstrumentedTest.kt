@@ -4,48 +4,37 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], manifest = Config.NONE)
-class AnimationCodecRoundTripTest {
+@RunWith(AndroidJUnit4::class)
+class AnimationCodecRoundTripInstrumentedTest {
     @Test
     fun allEncodersProduceFilesThatCanBeDecodedAgain() {
-        for ((formatId, extension) in listOf(
+        val formats = listOf(
             GifAnimationEncoder.FORMAT_GIF to "gif",
             AnimatedWebPAnimationEncoder.FORMAT_WEBP to "webp",
             ApngAnimationEncoder.FORMAT_APNG to "png",
-        )) {
+        )
+        formats.forEach { (formatId, extension) ->
             val first = solidFrame(Color.RED)
             val second = solidFrame(Color.BLUE)
             val sequence = AnimationFrameSequence(
                 width = 16,
                 height = 12,
-                frames = listOf(
-                    AnimationFrame(first, 120),
-                    AnimationFrame(second, 230),
-                ),
+                frames = listOf(AnimationFrame(first, 120), AnimationFrame(second, 230)),
                 loopCount = 0,
             )
-            val file = Files.createTempFile("qingjian-animation-", ".$extension").toFile()
+            val file = File.createTempFile("qingjian-animation-", ".$extension")
             try {
-                try {
-                    file.outputStream().buffered().use { output ->
-                        AnimationEncoderRegistry.encode(formatId, sequence, output)
-                    }
-                } catch (error: Throwable) {
-                    System.err.println("Round-trip encoder failure for format=$formatId: ${error.stackTraceToString()}")
-                    throw error
+                file.outputStream().buffered().use { output ->
+                    AnimationEncoderRegistry.encode(formatId, sequence, output)
                 }
                 assertTrue("$formatId output should not be empty", file.length() > 0L)
-
                 val decoded = AnimationDecoderRegistry.decode(
                     file,
                     AnimationDecodeOptions(timeoutSeconds = 20),
@@ -72,33 +61,27 @@ class AnimationCodecRoundTripTest {
         val second = Bitmap.createBitmap(16, 12, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.TRANSPARENT)
             Canvas(this).drawRect(
-                0f,
-                0f,
-                6f,
-                6f,
+                0f, 0f, 6f, 6f,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.GREEN },
             )
         }
         val sequence = AnimationFrameSequence(
-            16,
-            12,
+            16, 12,
             listOf(AnimationFrame(first, 100), AnimationFrame(second, 100)),
             loopCount = 0,
         )
-        val file = Files.createTempFile("qingjian-alpha-", ".webp").toFile()
+        val file = File.createTempFile("qingjian-alpha-", ".webp")
         try {
-            try {
-                file.outputStream().buffered().use { output ->
-                    AnimationEncoderRegistry.encode(
-                        AnimatedWebPAnimationEncoder.FORMAT_WEBP,
-                        sequence,
-                        output,
-                    )
-                }
-            } catch (error: Throwable) {
-                System.err.println("Transparent WebP encoder failure: ${error.stackTraceToString()}")
-                throw error
+            file.outputStream().buffered().use { output ->
+                AnimationEncoderRegistry.encode(
+                    AnimatedWebPAnimationEncoder.FORMAT_WEBP,
+                    sequence,
+                    output,
+                )
             }
+            val header = file.inputStream().use { input -> ByteArray(12).also { input.read(it) } }
+            assertEquals("RIFF", String(header, 0, 4, Charsets.US_ASCII))
+            assertEquals("WEBP", String(header, 8, 4, Charsets.US_ASCII))
             val decoded = AnimationDecoderRegistry.decode(file, AnimationDecodeOptions(timeoutSeconds = 20))
             try {
                 assertEquals(2, decoded.frames.size)

@@ -39,6 +39,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         ndk { abiFilters += "arm64-v8a" }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     if (releaseKeystore != null) {
@@ -72,9 +73,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
-    }
 
     sourceSets["main"].apply {
         jniLibs.srcDir(nativeLibs)
@@ -176,7 +174,8 @@ dependencies {
     implementation("com.github.penfeizhou.android.animation:awebp:3.0.5")
     implementation("com.github.penfeizhou.android.animation:apng:3.0.5")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.16.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     // 本地 AI：LiteRT-LM 0.19.0 支持 Qwen3-0.6B INT4 的 Android GPU/CPU 推理。
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.0")
     // 260：持续相机预览与本机条码识别（不上传扫描内容）
