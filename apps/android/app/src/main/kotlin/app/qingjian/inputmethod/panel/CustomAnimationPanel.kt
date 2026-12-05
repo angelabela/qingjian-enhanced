@@ -48,6 +48,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val playButtonBounds = RectF()
     private val muteButtonBounds = RectF()
     private val previewImageBounds = RectF()
+    private val progressFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF }
     private val cropBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = ink.dp(2f)
@@ -255,7 +256,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             canvas.clipPath(android.graphics.Path().apply {
                 addRoundRect(processBounds, ink.dp(13f), ink.dp(13f), android.graphics.Path.Direction.CW)
             })
-            canvas.drawRect(fill, ink.fill.apply { color = 0x55FFFFFF })
+            canvas.drawRect(fill, progressFillPaint)
             canvas.restore()
         }
         val buttonLabel = when {
