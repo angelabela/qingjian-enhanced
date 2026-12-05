@@ -29,7 +29,8 @@ class AnimatedWebPAnimationEncoder : AnimationEncoder {
         muxed.writeAscii("RIFF")
         muxed.write(byteArrayOf(0, 0, 0, 0))
         muxed.writeAscii("WEBP")
-        muxed.writeChunk("VP8X", extendedHeader(sequence.width, sequence.height))
+        val hasTransparency = sequence.frames.any { frame -> containsTransparency(frame.bitmap) }
+        muxed.writeChunk("VP8X", extendedHeader(sequence.width, sequence.height, hasTransparency))
         muxed.writeChunk("ANIM", animationHeader(sequence.loopCount))
 
         sequence.frames.forEachIndexed { index, frame ->
@@ -108,9 +109,18 @@ class AnimatedWebPAnimationEncoder : AnimationEncoder {
         return chunks
     }
 
-    private fun extendedHeader(width: Int, height: Int): ByteArray =
+    private fun containsTransparency(bitmap: Bitmap): Boolean {
+        val row = IntArray(bitmap.width)
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+            if (row.any { (it ushr 24) < 0xff }) return true
+        }
+        return false
+    }
+
+    private fun extendedHeader(width: Int, height: Int, hasTransparency: Boolean): ByteArray =
         ByteArray(10).also {
-            it[0] = 0x12 // alpha feature + animation feature
+            it[0] = (0x02 or if (hasTransparency) 0x10 else 0x00).toByte() // animation + optional alpha
             putUInt24LittleEndian(it, 4, width - 1)
             putUInt24LittleEndian(it, 7, height - 1)
         }
