@@ -690,7 +690,7 @@ class CatalogPanel(
      */
     private fun sendCustomAnimation(file: File) {
         val extension = file.extension.lowercase()
-        if (extension != "webp" && extension != "apng") {
+        if (extension == "gif") {
             actions.commitImage(file.absolutePath)
             return
         }
@@ -702,17 +702,31 @@ class CatalogPanel(
         }
         CUSTOM_SEND_EXECUTOR.execute {
             val result = runCatching {
-                app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor.convert(
-                    temporarySource,
-                    customAnimationDirectory,
-                    "gif",
-                    AnimationDecodeOptions(maxFrameCount = 600, sampleExcessFrames = true),
-                )
+                val animatedPng = if (extension == "png") {
+                    val probe = AnimationDecoderRegistry.decode(
+                        temporarySource,
+                        AnimationDecodeOptions(maxFrameCount = 600, sampleExcessFrames = true),
+                    )
+                    val animated = probe.frames.size > 1
+                    probe.frames.forEach { it.bitmap.takeUnless { bitmap -> bitmap.isRecycled }?.recycle() }
+                    animated
+                } else false
+                if (extension == "webp" || extension == "apng" || animatedPng) {
+                    app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor.convert(
+                        temporarySource,
+                        customAnimationDirectory,
+                        "gif",
+                        AnimationDecodeOptions(maxFrameCount = 600, sampleExcessFrames = true),
+                    )
+                } else null
             }
             temporarySource.delete()
             post {
-                result.onSuccess { gif -> actions.commitImage(gif.absolutePath) }
-                    .onFailure { error -> actions.toast("动画兼容转换失败：${error.message ?: "未知错误"}") }
+                result.onSuccess { gif ->
+                    actions.commitImage(gif?.absolutePath ?: file.absolutePath)
+                }.onFailure { error ->
+                    actions.toast("动画兼容转换失败：${error.message ?: "未知错误"}")
+                }
             }
         }
     }
