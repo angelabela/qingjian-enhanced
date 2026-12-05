@@ -539,6 +539,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val requestedDuration = DEFAULT_CLIP_SECONDS
         val requestKey = "${file.absolutePath}:${requestedStart}:${requestedEnd}:${requestedDuration}"
         if (previewRequestKey == requestKey) return
+        // 起止点变化后停止旧片段播放，避免预览继续播放旧时间段。
+        stopPreviewPlayback()
         previewRequestKey = requestKey
         CONVERSION_EXECUTOR.execute {
             val decoded = runCatching {
