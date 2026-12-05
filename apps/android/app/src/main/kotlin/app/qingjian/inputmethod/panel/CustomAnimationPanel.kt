@@ -93,6 +93,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (selectedSourcePath == null || files.none { it.absolutePath == selectedSourcePath }) {
             selectedSourcePath = files.firstOrNull()?.absolutePath
         }
+        selectedSource()?.let { if (previewSourcePath != it.absolutePath) loadVideoPreview(it) }
         val listTop = formatWebp.bottom + ink.dp(42f)
         val rowHeight = ink.dp(38f)
         files.take(MAX_VISIBLE_SOURCES).forEachIndexed { index, file ->
