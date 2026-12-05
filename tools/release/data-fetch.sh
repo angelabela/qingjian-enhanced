@@ -28,10 +28,20 @@ mkdir -p "$OUT"
 if [[ "${1:-}" != "--verify" ]]; then
   for f in "${ASSETS[@]}"; do
     rm -f "$OUT/$f"
+    downloaded=false
+    # Prefer gh when it can see the data release, but a valid token scoped only
+    # to this app repository may not be authorized for the separate data repo.
+    # In that case retry the public immutable release asset without gh.
     if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-      gh release download "$TAG" --repo "$REPO" --pattern "$f" --dir "$OUT"
-    else
-      curl -fL --retry 3 -o "$OUT/$f" "https://github.com/$REPO/releases/download/$TAG/$f"
+      if gh release download "$TAG" --repo "$REPO" --pattern "$f" --dir "$OUT"; then
+        downloaded=true
+      else
+        echo "gh 无法读取 $REPO 的 $TAG/$f，尝试直接下载公开 Release 资产" >&2
+        rm -f "$OUT/$f"
+      fi
+    fi
+    if [[ "$downloaded" != true ]]; then
+      curl -fL --retry 3 --retry-all-errors -o "$OUT/$f" "https://github.com/$REPO/releases/download/$TAG/$f"
     fi
   done
 fi
