@@ -116,8 +116,12 @@ class GifAnimationEncoder : AnimationEncoder {
         val encoder = AnimatedGifEncoder()
         encoder.setSize(sequence.width, sequence.height)
         encoder.setQuality(options.gifSamplingInterval)
-        // AnimatedGifEncoder uses the Netscape loop extension: zero means infinite looping.
-        encoder.setRepeat(sequence.loopCount.coerceAtMost(MAX_GIF_LOOP_COUNT))
+        // The shared model stores total plays; GIF's Netscape field stores repeats after play one.
+        when {
+            sequence.loopCount == 0 -> encoder.setRepeat(0)
+            sequence.loopCount == 1 -> Unit // No loop extension: play once.
+            else -> encoder.setRepeat((sequence.loopCount - 1).coerceAtMost(MAX_GIF_LOOP_COUNT))
+        }
 
         var started = false
         var failure: Throwable? = null
