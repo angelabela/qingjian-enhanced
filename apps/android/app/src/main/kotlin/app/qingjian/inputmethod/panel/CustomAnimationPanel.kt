@@ -67,6 +67,14 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     @Volatile private var previewMuted = true
     private val previewHandler = Handler(Looper.getMainLooper())
     private val previewTick = Runnable { renderNextPreviewFrame() }
+    private val resetConversionResult = Runnable {
+        removeCallbacks(resetConversionResult)
+        conversionResultMessage = null
+        progressPercent = 0
+        progressStage = "准备中"
+        invalidate()
+        notifyAccessibilityContentChanged()
+    }
     private var timelineDragThumb = 0
     private var timelineDownX = 0f
     private var timelineDownStart = 0
@@ -189,7 +197,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         muteButtonBounds.set(playButtonBounds.right + buttonGap, buttonTop,
             previewBounds.right, previewBounds.bottom - ink.dp(2f))
         val clipTop = previewBounds.bottom + ink.dp(28f)
-        timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(42f))
+        timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(58f))
         // Source paths are internal conversion inputs; the maker no longer exposes a file-label list.
         val processTop = timelineBounds.bottom + ink.dp(42f)
         processBounds.set(margin, processTop, panelWidth - margin, processTop + ink.dp(64f))
@@ -289,7 +297,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val labelY = timelineBounds.top + ink.dp(12f)
         ink.text(canvas, "开始 " + formatTimelineTime(clipStartSeconds), 10f, palette.text, (left + startX) / 2f, labelY)
         ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 10f, palette.text, (endX + right) / 2f, labelY)
-        val trackY = cy + ink.dp(7f)
+        val selectedDuration = (clipEndSeconds - clipStartSeconds).coerceAtLeast(0)
+        ink.text(canvas, "时长 " + formatTimelineTime(selectedDuration), 10f, palette.brand,
+            ((startX + endX) / 2f).coerceIn(left + ink.dp(28f), right - ink.dp(28f)), timelineBounds.top + ink.dp(30f), bold = true)
+        val trackY = timelineBounds.top + ink.dp(46f)
         canvas.drawRoundRect(RectF(left, trackY - ink.dp(3f), right, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineTrackPaint)
         canvas.drawRoundRect(RectF(startX, trackY - ink.dp(3f), endX, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineSelectedPaint)
         canvas.drawCircle(startX, trackY, ink.dp(8f), timelineThumbPaint)
@@ -713,6 +724,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (previewTextureView != null) return
         val texture = TextureView(context).apply {
             isOpaque = false
+            clipToOutline = true
             isClickable = false
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -737,7 +749,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     }
                     updatePreviewTextureBounds()
                 }
-                override fun onSurfaceTextureSizeChanged(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+                override fun onSurfaceTextureSizeChanged(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                    surfaceTexture.setDefaultBufferSize(width.coerceAtLeast(1), height.coerceAtLeast(1))
+                    updatePreviewTextureBounds()
+                }
                 override fun onSurfaceTextureUpdated(surfaceTexture: android.graphics.SurfaceTexture) = Unit
                 override fun onSurfaceTextureDestroyed(surfaceTexture: android.graphics.SurfaceTexture): Boolean {
                     previewStartPending = previewPlaying
@@ -767,9 +782,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val left = panelLocation[0] - hostLocation[0] + previewImageBounds.left
         val top = panelLocation[1] - hostLocation[1] + previewImageBounds.top - contentScroll.offset
         val params = texture.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(1, 1)
-        params.width = previewImageBounds.width().toInt().coerceAtLeast(1)
-        params.height = previewImageBounds.height().toInt().coerceAtLeast(1)
+        params.width = previewImageBounds.width().roundToInt().coerceAtLeast(1)
+        params.height = previewImageBounds.height().roundToInt().coerceAtLeast(1)
         texture.layoutParams = params
+        texture.surfaceTexture?.setDefaultBufferSize(params.width, params.height)
         texture.x = left
         texture.y = top
         texture.visibility = View.VISIBLE
@@ -779,17 +795,18 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             val videoHeight = player.videoHeight.coerceAtLeast(1).toFloat()
             val viewWidth = params.width.toFloat()
             val viewHeight = params.height.toFloat()
-            val fit = minOf(viewWidth / videoWidth, viewHeight / videoHeight)
-            val sx = fit * videoWidth / viewWidth
-            val sy = fit * videoHeight / viewHeight
+            // TextureView 的内容矩阵显式把解码帧映射到预览图实际显示矩形，使用 CENTER 等比适配，绝不按源分辨率铺开或拉伸。
+            val source = RectF(0f, 0f, videoWidth, videoHeight)
+            val destination = RectF(0f, 0f, viewWidth, viewHeight)
             texture.setTransform(android.graphics.Matrix().apply {
-                setScale(sx, sy, viewWidth / 2f, viewHeight / 2f)
+                setRectToRect(source, destination, android.graphics.Matrix.ScaleToFit.CENTER)
             })
         }
         texture.bringToFront()
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(resetConversionResult)
         stopPreviewPlayback()
         previewTextureView?.let { texture ->
             (texture.parent as? ViewGroup)?.removeView(texture)
@@ -868,12 +885,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     actions.toast("动画已添加到自定义表情：${file.name}")
                     invalidate()
                     notifyAccessibilityContentChanged()
+                    removeCallbacks(resetConversionResult)
+                    postDelayed(resetConversionResult, 5_000L)
                 }.onFailure { error ->
                     progressStage = "转换失败"
                     conversionResultMessage = "转换失败：${error.message ?: "未知错误"}"
                     actions.toast("动画生成失败：${error.message ?: "未知错误"}")
                     invalidate()
                     notifyAccessibilityContentChanged()
+                    removeCallbacks(resetConversionResult)
+                    postDelayed(resetConversionResult, 5_000L)
                 }
             }
         }
