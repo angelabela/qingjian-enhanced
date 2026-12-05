@@ -153,7 +153,17 @@ jobs:
       - name: Verify APK signature
         run: |
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
-          "$apksigner" verify --verbose --print-certs target/android-package/qingjian-android-signed.apk
+          APK="target/android-package/qingjian-android-signed.apk"
+          VERIFY_OUTPUT="$("$apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\n' "$VERIFY_OUTPUT"
+          EXPECTED_CERT_SHA256="10be9cc45f931581203433b7c1095ca9689bb643463821ef9b108314aa958b72"
+          ACTUAL_CERT_SHA256="$(printf '%s\n' "$VERIFY_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          test -n "$ACTUAL_CERT_SHA256" || { echo "APK 未提供签名证书 SHA-256 指纹" >&2; exit 1; }
+          if [[ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+            echo "APK 签名证书与青简固定证书不一致：$ACTUAL_CERT_SHA256" >&2
+            exit 1
+          fi
+          echo "APK 签名证书一致：$ACTUAL_CERT_SHA256"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

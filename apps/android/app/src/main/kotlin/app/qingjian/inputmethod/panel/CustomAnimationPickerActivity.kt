@@ -29,7 +29,7 @@ class CustomAnimationPickerActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = if (video) "video/*" else "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, if (video)
-                arrayOf("video/mp4", "video/webm", "video/quicktime", "video/3gpp")
+                arrayOf("video/mp4", "video/webm", "video/quicktime", "video/3gpp", "video/x-matroska", "video/x-msvideo", "video/avi")
             else arrayOf("image/gif", "image/webp", "image/apng", "image/png"))
         }
         try { startActivityForResult(picker, REQUEST_PICK) }
@@ -71,6 +71,8 @@ class CustomAnimationPickerActivity : Activity() {
                 "video/webm" -> "webm"
                 "video/quicktime" -> "mov"
                 "video/3gpp" -> "3gp"
+                "video/x-matroska" -> "mkv"
+                "video/x-msvideo", "video/avi" -> "avi"
                 else -> if (video) "mp4" else "bin"
             }
         val directory = File(filesDir, "custom-animations").apply { mkdirs() }

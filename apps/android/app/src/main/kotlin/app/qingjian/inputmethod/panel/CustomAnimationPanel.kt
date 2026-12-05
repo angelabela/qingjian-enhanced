@@ -321,7 +321,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         private const val FORMAT_GIF = "gif"
         private const val FORMAT_APNG = "apng"
         private const val MAX_VISIBLE_SOURCES = 5
-        private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "3gp", "3gpp", "mkv")
+        private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "3gp", "3gpp", "mkv", "avi")
         private val SOURCE_EXTENSIONS = VIDEO_EXTENSIONS + setOf("gif", "webp", "png", "apng")
         private val CONVERSION_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "qingjian-animation-convert").apply { isDaemon = true }
