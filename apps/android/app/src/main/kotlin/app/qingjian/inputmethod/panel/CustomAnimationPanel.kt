@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.MotionEvent
 import android.graphics.RectF
 import android.media.MediaMetadataRetriever
 import app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor
@@ -32,10 +34,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val processBounds = RectF()
     private val progressBounds = RectF()
     private val previewBounds = RectF()
-    private val clipStartMinus = RectF()
-    private val clipStartPlus = RectF()
-    private val clipEndMinus = RectF()
-    private val clipEndPlus = RectF()
+    private val timelineBounds = RectF()
+    private var timelineDragThumb = 0
+    private val timelineTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val timelineSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val timelineThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val timelineThumbBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ink.dp(2f) }
     private val sourceRows = ArrayList<Pair<File, RectF>>()
     private val sourceDeleteBounds = HashMap<String, RectF>()
     private val contentScroll: ScrollState = scrollable(
@@ -121,14 +125,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         val previewTop = formatWebp.bottom + ink.dp(42f)
         previewBounds.set(margin, previewTop, panelWidth - margin, previewTop + ink.dp(132f))
-        val clipTop = previewBounds.bottom + ink.dp(24f)
-        val controlGap = ink.dp(7f)
-        val controlWidth = (panelWidth - margin * 2f - controlGap * 3f) / 4f
-        clipStartMinus.set(margin, clipTop, margin + controlWidth, clipTop + ink.dp(34f))
-        clipStartPlus.set(clipStartMinus.right + controlGap, clipTop, clipStartMinus.right + controlGap + controlWidth, clipTop + ink.dp(34f))
-        clipEndMinus.set(clipStartPlus.right + controlGap, clipTop, clipStartPlus.right + controlGap + controlWidth, clipTop + ink.dp(34f))
-        clipEndPlus.set(clipEndMinus.right + controlGap, clipTop, panelWidth - margin, clipTop + ink.dp(34f))
-        val listTop = clipEndPlus.bottom + ink.dp(42f)
+        val clipTop = previewBounds.bottom + ink.dp(28f)
+        timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(42f))
+        val listTop = timelineBounds.bottom + ink.dp(42f)
         val rowHeight = ink.dp(38f)
         files.take(MAX_VISIBLE_SOURCES).forEachIndexed { index, file ->
             val rowTop = listTop + ink.dp(12f) + index * rowHeight
@@ -183,11 +182,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 previewBounds.centerX() + drawWidth / 2f, previewBounds.centerY() + drawHeight / 2f)
             canvas.drawBitmap(bitmap, null, target, null)
         } ?: ink.text(canvas, "选择视频后显示预览", 12f, palette.faint, previewBounds.centerX(), previewBounds.centerY())
-        drawSectionLabel(canvas, "截取区间  ${clipStartSeconds}s — ${clipEndSeconds}s", clipStartMinus.top - ink.dp(9f))
-        drawOption(canvas, clipStartMinus, "起点 −", false)
-        drawOption(canvas, clipStartPlus, "起点 +", false)
-        drawOption(canvas, clipEndMinus, "终点 −", false)
-        drawOption(canvas, clipEndPlus, "终点 +", false)
+        drawSectionLabel(canvas, "视频截取区间  ${clipStartSeconds}s — ${clipEndSeconds}s / ${sourceDurationSeconds}s", timelineBounds.top - ink.dp(9f))
+        drawTimeline(canvas)
 
         val files = sourceFiles()
         drawSectionLabel(canvas, "已导入源文件（${files.size}）", clipEndPlus.bottom + ink.dp(30f))
@@ -284,10 +280,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             add(AccessibilityElement("输出格式 Animated WebP", visible(formatWebp), selected = outputFormat == FORMAT_WEBP, virtualId = 4102))
             add(AccessibilityElement("输出格式 GIF", visible(formatGif), selected = outputFormat == FORMAT_GIF, virtualId = 4103))
             add(AccessibilityElement("输出格式 APNG", visible(formatApng), selected = outputFormat == FORMAT_APNG, virtualId = 4104))
-            add(AccessibilityElement("截取起点减少一秒", visible(clipStartMinus), virtualId = 4160))
-            add(AccessibilityElement("截取起点增加一秒", visible(clipStartPlus), virtualId = 4161))
-            add(AccessibilityElement("截取终点减少一秒", visible(clipEndMinus), virtualId = 4162))
-            add(AccessibilityElement("截取终点增加一秒", visible(clipEndPlus), virtualId = 4163))
+            add(AccessibilityElement("视频截取时间轴，起点 ${clipStartSeconds} 秒，终点 ${clipEndSeconds} 秒；拖动两个滑块调整", visible(timelineBounds), enabled = sourceDurationSeconds > 0, virtualId = 4160))
             sourceRows.forEachIndexed { i, (file, bounds) ->
                 add(AccessibilityElement("选择源文件，${formatFileSize(file.length())}", visible(bounds),
                     selected = selectedSourcePath == file.absolutePath, virtualId = 4110 + i))
@@ -315,10 +308,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             formatWebp.contains(x, contentY) -> selectFormat(FORMAT_WEBP)
             formatGif.contains(x, contentY) -> selectFormat(FORMAT_GIF)
             formatApng.contains(x, contentY) -> selectFormat(FORMAT_APNG)
-            clipStartMinus.contains(x, contentY) -> updateClipRange(clipStartSeconds - 1, clipEndSeconds)
-            clipStartPlus.contains(x, contentY) -> updateClipRange(clipStartSeconds + 1, clipEndSeconds)
-            clipEndMinus.contains(x, contentY) -> updateClipRange(clipStartSeconds, clipEndSeconds - 1)
-            clipEndPlus.contains(x, contentY) -> updateClipRange(clipStartSeconds, clipEndSeconds + 1)
+
             processBounds.contains(x, contentY) -> convertSelected()
             else -> {
                 val removeEntry = sourceRows.firstOrNull { (file, _) ->
