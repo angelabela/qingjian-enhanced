@@ -44,7 +44,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                     if (matched != null && !sameRect(matched.rect, item.rect)) {
                         tracks[item.index] = Track(null, RectF(matched.rect), RectF(item.rect), now, true)
                     } else if (matched == null) {
-                        tracks[item.index] = Track(atIndex?.text, RectF(item.rect), RectF(item.rect), now, false)
+                        tracks[item.index] = Track(atIndex?.text, RectF(atIndex?.rect ?: item.rect), RectF(item.rect), now, false)
                     }
                 } else if (atIndex?.text != item.text) {
                     tracks[item.index] = Track(atIndex?.text, RectF(atIndex?.rect ?: item.rect), RectF(item.rect), now, false)
@@ -120,12 +120,19 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                     lerp(from.right, to.right, progress),
                     lerp(from.bottom, to.bottom, progress),
                 )
+                if (!track.matchedElement) {
+                    track.previousText?.takeIf { it.isNotEmpty() }?.let { old ->
+                        styles.drawReplacing(canvas, old, from, role, eraseUnderlay = false,
+                            alphaMultiplier = (255f * (1f - progress)).roundToInt(), maxTextWidth = maxTextWidth)
+                    }
+                }
+                val target = if (track.matchedElement) moving else to
                 val save = canvas.save()
                 if (index == 0 && track.matchedElement) {
-                    canvas.scale(0.97f + 0.03f * progress, 0.97f + 0.03f * progress, moving.centerX(), moving.centerY())
+                    canvas.scale(0.97f + 0.03f * progress, 0.97f + 0.03f * progress, target.centerX(), target.centerY())
                 }
                 styles.drawReplacing(
-                    canvas, text, moving, role, eraseUnderlay = false,
+                    canvas, text, target, role, eraseUnderlay = false,
                     alphaMultiplier = if (track.matchedElement) 255 else if (index == 0) (255f * progress).roundToInt() else (150f + 105f * progress).roundToInt(),
                     maxTextWidth = maxTextWidth,
                 )
