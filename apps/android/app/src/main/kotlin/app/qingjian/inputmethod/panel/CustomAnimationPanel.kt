@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.view.MotionEvent
 import android.graphics.RectF
 import android.media.MediaMetadataRetriever
+import app.qingjian.inputmethod.panel.animation.AnimationEncodeOptions
 import app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor
 import app.qingjian.inputmethod.panel.animation.VideoSamplingOptions
 import app.qingjian.inputmethod.panel.base.PanelView
@@ -534,6 +535,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         if (isProcessing) return
         val selectedFormat = outputFormat
+        val encoding = AnimationEncodeOptions(
+            maxOutputBytes = if (selectedFormat == FORMAT_GIF) 64 * 1024 * 1024 else AnimationEncodeOptions.MAX_OUTPUT_BYTES,
+        )
         val sampling = VideoSamplingOptions(
             durationSeconds = videoDurationSeconds,
             framesPerSecond = videoFps,
@@ -555,7 +559,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 if (isVideo(source)) {
                     CustomAnimationProcessor.convertVideo(
                         source = source, outputDirectory = animationDirectory,
-                        formatId = selectedFormat, samplingOptions = sampling, onProgress = callback,
+                        formatId = selectedFormat, samplingOptions = sampling, encodeOptions = encoding, onProgress = callback,
                     )
                 } else {
                     CustomAnimationProcessor.convert(
