@@ -37,6 +37,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val clipEndMinus = RectF()
     private val clipEndPlus = RectF()
     private val sourceRows = ArrayList<Pair<File, RectF>>()
+    private val sourceDeleteBounds = HashMap<String, RectF>()
     private val contentScroll: ScrollState = scrollable(
         horizontal = false, friction = 0.018f, elastic = true,
         contains = { x, y -> viewport.contains(x, y) },
@@ -81,6 +82,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private fun layoutContent(panelWidth: Int = width) {
         if (panelWidth <= 0) return
         sourceRows.clear()
+        sourceDeleteBounds.clear()
         val margin = ink.dp(16f)
         val gap = ink.dp(10f)
         val top = headerHeight + margin
@@ -127,7 +129,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val rowHeight = ink.dp(38f)
         files.take(MAX_VISIBLE_SOURCES).forEachIndexed { index, file ->
             val rowTop = listTop + ink.dp(12f) + index * rowHeight
-            sourceRows += file to RectF(margin, rowTop, panelWidth - margin, rowTop + rowHeight - ink.dp(4f))
+            val row = RectF(margin, rowTop, panelWidth - margin, rowTop + rowHeight - ink.dp(4f))
+            sourceRows += file to row
+            if (isVideo(file)) {
+                sourceDeleteBounds[file.absolutePath] = RectF(row.right - ink.dp(38f), row.top, row.right, row.bottom)
+            }
         }
         val processTop = listTop + ink.dp(16f) + minOf(files.size, MAX_VISIBLE_SOURCES) * rowHeight
         processBounds.set(margin, processTop, panelWidth - margin, processTop + ink.dp(64f))
@@ -192,8 +198,15 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             val type = if (isVideo(file)) "视频" else file.extension.uppercase()
             canvas.save()
             canvas.clipRect(bounds)
-            ink.textStart(canvas, "[$type] ${file.name}", 12f, if (selected) palette.onBrand else palette.text,
-                bounds.left + ink.dp(12f), bounds.centerY(), bounds.right - ink.dp(10f))
+            val sizeLabel = formatFileSize(file.length())
+            val deleteBounds = sourceDeleteBounds[file.absolutePath]
+            ink.textStart(canvas, "[$type]  $sizeLabel", 12f, if (selected) palette.onBrand else palette.text,
+                bounds.left + ink.dp(12f), bounds.centerY(), (deleteBounds?.left ?: bounds.right) - ink.dp(8f))
+            deleteBounds?.let { remove ->
+                ink.round(canvas, remove, 8f, if (selected) palette.onBrand else palette.board)
+                ink.text(canvas, "×", 18f, if (selected) palette.accent else palette.text,
+                    remove.centerX(), remove.centerY(), bold = true)
+            }
             canvas.restore()
         }
         val canConvert = selectedSource() != null && !isProcessing
@@ -273,8 +286,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             add(AccessibilityElement("截取终点减少一秒", visible(clipEndMinus), virtualId = 4162))
             add(AccessibilityElement("截取终点增加一秒", visible(clipEndPlus), virtualId = 4163))
             sourceRows.forEachIndexed { i, (file, bounds) ->
-                add(AccessibilityElement("选择源文件 ${file.name}", visible(bounds),
+                add(AccessibilityElement("选择源文件，${formatFileSize(file.length())}", visible(bounds),
                     selected = selectedSourcePath == file.absolutePath, virtualId = 4110 + i))
+                sourceDeleteBounds[file.absolutePath]?.let { remove ->
+                    add(AccessibilityElement("删除历史视频，${formatFileSize(file.length())}", visible(remove),
+                        enabled = !isProcessing, virtualId = 4190 + i))
+                }
             }
             add(AccessibilityElement(if (isProcessing) "动画转换进度 ${progressPercent}%" else "转换并添加到自定义表情",
                 visible(processBounds), enabled = selectedSource() != null && !isProcessing, virtualId = 4120))
@@ -300,12 +317,48 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             clipEndMinus.contains(x, contentY) -> updateClipRange(clipStartSeconds, clipEndSeconds - 1)
             clipEndPlus.contains(x, contentY) -> updateClipRange(clipStartSeconds, clipEndSeconds + 1)
             processBounds.contains(x, contentY) -> convertSelected()
-            else -> sourceRows.firstOrNull { it.second.contains(x, contentY) }?.let { row ->
-                selectedSourcePath = row.first.absolutePath
-                invalidate()
-                notifyAccessibilityContentChanged()
+            else -> {
+                val removeEntry = sourceRows.firstOrNull { (file, _) ->
+                    sourceDeleteBounds[file.absolutePath]?.contains(x, contentY) == true
+                }
+                if (removeEntry != null) {
+                    deleteHistorySource(removeEntry.first)
+                } else {
+                    sourceRows.firstOrNull { it.second.contains(x, contentY) }?.let { row ->
+                        selectedSourcePath = row.first.absolutePath
+                        invalidate()
+                        notifyAccessibilityContentChanged()
+                    }
+                }
             }
         }
+    }
+
+    private fun deleteHistorySource(file: File) {
+        if (isProcessing || !isVideo(file)) return
+        val wasSelected = selectedSourcePath == file.absolutePath
+        val deleted = runCatching { file.delete() }.getOrDefault(false)
+        if (!deleted && file.exists()) {
+            actions.toast("无法删除历史视频")
+            return
+        }
+        if (wasSelected) {
+            selectedSourcePath = null
+            previewRequestKey = null
+            previewSourcePath = null
+            previewBitmap?.takeIf { !it.isRecycled }?.recycle()
+            previewBitmap = null
+        }
+        layoutContent(width)
+        invalidate()
+        notifyAccessibilityContentChanged()
+        actions.toast("已移除历史视频")
+    }
+
+    private fun formatFileSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.2f MB", bytes / (1024f * 1024f))
+        bytes >= 1024L -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024f)
+        else -> "$bytes B"
     }
 
     private fun selectVideoOption(key: String, value: Int) {
