@@ -532,7 +532,6 @@ class CatalogPanel(
         when {
             emojiWorkspace && emojiDeleteKey.contains(x, y) -> {
                 actions.deleteBackward()
-                else actions.deleteBackward()
                 invalidate()
             }
             y > bottom.top && x > bottom.right - ink.dp(BOTTOM_KEY_DP) ->
@@ -546,7 +545,7 @@ class CatalogPanel(
                     categories.selected = it
                     symbolSection = it
                 }
-                        gridScroll.reset()
+                gridScroll.reset()
             }
 
             back.contains(x, y) -> actions.closePanel()
