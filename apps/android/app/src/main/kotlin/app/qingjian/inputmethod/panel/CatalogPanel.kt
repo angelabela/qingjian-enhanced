@@ -864,21 +864,23 @@ class CatalogPanel(
         if (native != null) {
             native.bounds = android.graphics.Rect(preview.left.toInt(), preview.top.toInt(), preview.right.toInt(), preview.bottom.toInt())
             native.draw(canvas)
-        } else if (android.os.Build.VERSION.SDK_INT >= 28 && customAnimationNativeLoads.add(key)) {
-            CUSTOM_THUMB_EXECUTOR.execute {
-                val decoded = runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) }.getOrNull()
-                post {
-                    if (decoded != null && file.isFile) {
-                        decoded.callback = this
-                        decoded.bounds = android.graphics.Rect(0, 0, preview.width().toInt().coerceAtLeast(1), preview.height().toInt().coerceAtLeast(1))
-                        if (decoded is AnimatedImageDrawable) {
-                            decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                            decoded.start()
+        } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+            if (customAnimationNativeLoads.add(key)) {
+                CUSTOM_THUMB_EXECUTOR.execute {
+                    val decoded = runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) }.getOrNull()
+                    post {
+                        if (decoded != null && file.isFile) {
+                            decoded.callback = this
+                            decoded.bounds = android.graphics.Rect(0, 0, preview.width().toInt().coerceAtLeast(1), preview.height().toInt().coerceAtLeast(1))
+                            if (decoded is AnimatedImageDrawable) {
+                                decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                                decoded.start()
+                            }
+                            customAnimationNativeCache.put(key, decoded)
                         }
-                        customAnimationNativeCache.put(key, decoded)
+                        customAnimationNativeLoads.remove(key)
+                        invalidate()
                     }
-                    customAnimationNativeLoads.remove(key)
-                    invalidate()
                 }
             }
             val thumb = customAnimationThumbCache.get(key)
