@@ -56,14 +56,14 @@ internal class CandidateFusionAnimator(private val density: Float) {
             if (track.text == text) return@forEach
 
             val chars = splitCodePoints(text)
-            chars.forEachIndexed { position, char ->
+            chars.forEach { char ->
                 val cell = track.cells.getOrNull(position)
                 val targetWidth = measurePaint(index).measureText(char)
                 when {
                     cell == null -> {
                         // 新字符从透明状态原位显现，同时把字格从 0 宽平滑展开。
                         track.cells.add(
-                            Cell(char, null, now, 0L, targetWidth, targetWidth),
+                            Cell(char, null, now - DURATION_MS, 0L, targetWidth, targetWidth),
                         )
                     }
                     cell.current != char -> {
@@ -134,6 +134,15 @@ internal class CandidateFusionAnimator(private val density: Float) {
             // 新旧字符共用同一个中心点，彻底去掉旧版的上下浮动和缩放感。
             val centerX = x + animatedWidth / 2f
 
+            // 先画完整的新字，再把旧字叠在上方淡出；新字从第一帧起就完整可读。
+            cell.current?.let { current ->
+                drawGlyph(
+                    canvas, styles, current, role, centerX, baseline,
+                    cell.widthTo * scale, rect,
+                    255,
+                    if (blurEnabled) (1f - progress) * MAX_BLUR_DP * density else 0f,
+                )
+            }
             cell.old?.let { old ->
                 if (progress < 1f) {
                     drawGlyph(
@@ -143,14 +152,6 @@ internal class CandidateFusionAnimator(private val density: Float) {
                         if (blurEnabled) progress * MAX_BLUR_DP * density else 0f,
                     )
                 }
-            }
-            cell.current?.let { current ->
-                drawGlyph(
-                    canvas, styles, current, role, centerX, baseline,
-                    cell.widthTo * scale, rect,
-                    255,
-                    if (blurEnabled) (1f - progress) * MAX_BLUR_DP * density else 0f,
-                )
             }
             x += animatedWidth
         }
@@ -241,7 +242,6 @@ internal class CandidateFusionAnimator(private val density: Float) {
 
     private companion object {
         const val DURATION_MS = 450L
-        const val STAGGER_MS = 0L
         const val MAX_BLUR_DP = 0.8f
         // 与参考实现一致，默认关闭模糊，避免低端设备额外的离屏绘制开销。
         const val blurEnabled = false
