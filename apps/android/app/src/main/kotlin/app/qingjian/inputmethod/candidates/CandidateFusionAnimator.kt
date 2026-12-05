@@ -130,8 +130,8 @@ internal class CandidateFusionAnimator(private val density: Float) {
 
         track.cells.forEach { cell ->
             val progress = cell.progress(now)
-            val animatedWidth = cell.width(now) * scale
-            // 新旧字符共用同一个中心点，彻底去掉旧版的上下浮动和缩放感。
+            // 以新词当前字位作为固定锚点；旧字和新字始终在这个字位中心交叉淡化。
+            val animatedWidth = cell.widthTo * scale
             val centerX = x + animatedWidth / 2f
 
             // 先画完整的新字，再把旧字叠在上方淡出；新字从第一帧起就完整可读。
