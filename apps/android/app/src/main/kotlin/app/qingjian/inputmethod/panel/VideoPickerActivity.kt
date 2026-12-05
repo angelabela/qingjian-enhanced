@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 class VideoPickerActivity : ComponentActivity() {
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        android.util.Log.i("QJ_CUSTOM_GIF", "picker result callback uriPresent=${uri != null} uri=$uri")
         if (uri != null) {
             // 文件选择器直接返回所选视频 Uri，不再进入 Photo Picker 的媒体预览/二次确认流程。
             // 保留系统授予的持久读取权限，供悬浮窗内 ExoPlayer 与 GIF 导出器直接使用。
@@ -25,17 +26,50 @@ class VideoPickerActivity : ComponentActivity() {
             // 可能在 Activity 退出后失去访问权，表现为浮窗一直停在“读取视频”。
             runCatching {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } // Photo Picker 对部分 Uri 不支持持久授权，失败时保留系统授予的临时读取权限。
+            }.onFailure {
+                android.util.Log.w("QJ_CUSTOM_GIF", "persistable URI grant unavailable; keep temporary grant", it)
+            }
+            android.util.Log.i("QJ_CUSTOM_GIF", "publishing selected video URI")
             VideoSource.publish(uri)
+        } else {
+            android.util.Log.i("QJ_CUSTOM_GIF", "picker cancelled without URI")
         }
         finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        android.util.Log.i("QJ_CUSTOM_GIF", "VideoPickerActivity onCreate saved=${savedInstanceState != null} intent=$intent")
         if (savedInstanceState == null) {
-            picker.launch(arrayOf("video/*"))
+            runCatching {
+                android.util.Log.i("QJ_CUSTOM_GIF", "launching ACTION_OPEN_DOCUMENT video picker")
+                picker.launch(arrayOf("video/*"))
+                android.util.Log.i("QJ_CUSTOM_GIF", "picker.launch returned")
+            }.onFailure {
+                android.util.Log.e("QJ_CUSTOM_GIF", "picker.launch failed", it)
+                finish()
+            }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        android.util.Log.i("QJ_CUSTOM_GIF", "VideoPickerActivity onStart")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        android.util.Log.i("QJ_CUSTOM_GIF", "VideoPickerActivity onResume")
+    }
+
+    override fun onStop() {
+        android.util.Log.i("QJ_CUSTOM_GIF", "VideoPickerActivity onStop")
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        android.util.Log.i("QJ_CUSTOM_GIF", "VideoPickerActivity onDestroy finishing=$isFinishing")
+        super.onDestroy()
     }
 }
 
