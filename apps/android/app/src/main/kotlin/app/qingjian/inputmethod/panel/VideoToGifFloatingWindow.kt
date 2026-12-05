@@ -406,16 +406,42 @@ class VideoToGifFloatingWindow(
         container = content
         // 独立悬浮窗可能被系统/ROM 在服务仍存活时移除；不能只依赖主动 dismiss 回调。
         content.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(view: View) = Unit
-            override fun onViewDetachedFromWindow(view: View) {
-                if (!dismissing && overlayAttached && container === content) {
-                    android.util.Log.w("QJ_CUSTOM_GIF", "application overlay detached externally")
-                    overlayAttached = false
-                    overlayParams = null
-                    detachContentViews()
-                    notifyDismissed()
-                }
+            override fun onViewAttachedToWindow(view: View) {
+                android.util.Log.i("QJ_CUSTOM_GIF", "overlay root attached")
             }
+
+            override fun onViewDetachedFromWindow(view: View) {
+                if (dismissing || !overlayAttached || container !== content) return
+                android.util.Log.w(
+                    "QJ_CUSTOM_GIF",
+                    "application overlay detached externally; preserve editor and attempt reattach",
+                )
+                overlayAttached = false
+                // ColorOS/Android may detach an application-overlay root during task/IME
+                // transitions. A transient detach is not a user close: do not dispose the
+                // ExoPlayer/editor or notify GifModule until a reattach attempt fails.
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (dismissing || container !== content || overlayAttached) return@postDelayed
+                    runCatching {
+                        windowManager.addView(content, paramsForReattach())
+                    }.onSuccess {
+                        overlayAttached = true
+                        android.util.Log.i("QJ_CUSTOM_GIF", "application overlay reattached; editor preserved")
+                    }.onFailure { error ->
+                        android.util.Log.e(
+                            "QJ_CUSTOM_GIF",
+                            "application overlay reattach failed; closing editor",
+                            error,
+                        )
+                        overlayParams = null
+                        detachContentViews()
+                        notifyDismissed()
+                    }
+                }, 220L)
+            }
+
+            private fun paramsForReattach(): WindowManager.LayoutParams =
+                overlayParams ?: error("overlay layout params unavailable")
         })
         // IME 浮动键盘的 Window token 在部分系统上不能可靠地承载 PopupWindow 子窗口。
         // 已授权悬浮窗时改用独立 TYPE_APPLICATION_OVERLAY，避免依赖 IME decor 的 token；
