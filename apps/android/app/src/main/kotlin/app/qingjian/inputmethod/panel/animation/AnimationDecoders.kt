@@ -85,7 +85,7 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
 
             override fun onRender(buffer: ByteBuffer) {
                 try {
-                    val index = decoder.frameIndex
+                    val index = decoder.readFrameIndex()
                     val target = captured.get()
                     if (index !in target.indices || target[index] != null) return
                     val bitmap = Bitmap.createBitmap(frameWidth, frameHeight, Bitmap.Config.ARGB_8888)
@@ -115,14 +115,14 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
 
         decoder = createDecoder(file, listener)
         val bounds: Rect = try {
-            decoder.bounds
+            decoder.readBounds()
         } catch (error: Throwable) {
             runCatching { decoder.stop() }
             throw IOException("Could not read animation header", error)
         }
         frameWidth = bounds.width()
         frameHeight = bounds.height()
-        frameCount = decoder.frameCount
+        frameCount = decoder.readFrameCount()
         if (frameWidth <= 0 || frameHeight <= 0 || frameCount <= 0) {
             decoder.stop()
             throw IOException("Animation has no decodable frames")
@@ -181,9 +181,9 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
 }
 
 private interface CapturingDecoder {
-    val bounds: Rect
-    val frameCount: Int
-    val frameIndex: Int
+    fun readBounds(): Rect
+    fun readFrameCount(): Int
+    fun readFrameIndex(): Int
     fun frame(index: Int): com.github.penfeizhou.animation.decode.Frame<*, *>?
     fun loopCountValue(): Int
     fun start()
@@ -192,9 +192,9 @@ private interface CapturingDecoder {
 
 private class CapturingGifDecoder(file: File, listener: FrameSeqDecoder.RenderListener) :
     GifDecoder(FileLoader(file.absolutePath), listener), CapturingDecoder {
-    override val bounds: Rect get() = getBounds()
-    override val frameCount: Int get() = getFrameCount()
-    override val frameIndex: Int get() = getFrameIndex()
+    override fun readBounds(): Rect = getBounds()
+    override fun readFrameCount(): Int = getFrameCount()
+    override fun readFrameIndex(): Int = getFrameIndex()
     override fun frame(index: Int) = getFrame(index)
     override fun loopCountValue() = getLoopCount()
     override fun start() = super.start()
@@ -203,9 +203,9 @@ private class CapturingGifDecoder(file: File, listener: FrameSeqDecoder.RenderLi
 
 private class CapturingWebPDecoder(file: File, listener: FrameSeqDecoder.RenderListener) :
     WebPDecoder(FileLoader(file.absolutePath), listener), CapturingDecoder {
-    override val bounds: Rect get() = getBounds()
-    override val frameCount: Int get() = getFrameCount()
-    override val frameIndex: Int get() = getFrameIndex()
+    override fun readBounds(): Rect = getBounds()
+    override fun readFrameCount(): Int = getFrameCount()
+    override fun readFrameIndex(): Int = getFrameIndex()
     override fun frame(index: Int) = getFrame(index)
     override fun loopCountValue() = getLoopCount()
     override fun start() = super.start()
@@ -214,9 +214,9 @@ private class CapturingWebPDecoder(file: File, listener: FrameSeqDecoder.RenderL
 
 private class CapturingApngDecoder(file: File, listener: FrameSeqDecoder.RenderListener) :
     APNGDecoder(FileLoader(file.absolutePath), listener), CapturingDecoder {
-    override val bounds: Rect get() = getBounds()
-    override val frameCount: Int get() = getFrameCount()
-    override val frameIndex: Int get() = getFrameIndex()
+    override fun readBounds(): Rect = getBounds()
+    override fun readFrameCount(): Int = getFrameCount()
+    override fun readFrameIndex(): Int = getFrameIndex()
     override fun frame(index: Int) = getFrame(index)
     override fun loopCountValue() = getLoopCount()
     override fun start() = super.start()
