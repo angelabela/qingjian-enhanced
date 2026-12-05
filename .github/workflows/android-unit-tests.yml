@@ -42,7 +42,18 @@ jobs:
       - name: Install emulator and API 35 system image
         run: |
           set -Eeuo pipefail
+
+          # sdkmanager exits successfully after consuming enough license input;
+          # the upstream yes process may then receive SIGPIPE (141). Keep the
+          # sdkmanager exit code authoritative instead of pipefail's yes status.
+          set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
+          SDKMANAGER_STATUS=$?
+          set -o pipefail
+          if [[ "$SDKMANAGER_STATUS" -ne 0 ]]; then
+            echo "ERROR: sdkmanager failed with exit code $SDKMANAGER_STATUS" >&2
+            exit "$SDKMANAGER_STATUS"
+          fi
 
           # Pin AVD creation and emulator lookup to the same directory.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
