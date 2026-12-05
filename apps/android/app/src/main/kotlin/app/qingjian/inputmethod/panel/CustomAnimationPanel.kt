@@ -335,41 +335,59 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun loadVideoPreview(file: File) {
         if (!file.isFile || !isVideo(file)) return
-        val requestKey = "${file.absolutePath}:${clipStartSeconds}"
+        val requestedStart = clipStartSeconds
+        val requestedEnd = clipEndSeconds
+        val requestedDuration = videoDurationSeconds
+        val requestKey = "${file.absolutePath}:${requestedStart}:${requestedEnd}:${requestedDuration}"
         if (previewRequestKey == requestKey) return
         previewRequestKey = requestKey
         CONVERSION_EXECUTOR.execute {
             val decoded = runCatching {
-                MediaMetadataRetriever().useRetriever { retriever ->
+                val retriever = MediaMetadataRetriever()
+                try {
                     retriever.setDataSource(file.absolutePath)
-                    val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.takeIf { it > 0L } ?: error("无法读取视频时长")
                     val maximumSeconds = (durationMs / 1000L).toInt().coerceIn(1, 20)
-                    val start = clipStartSeconds.coerceIn(0, maximumSeconds - 1)
-                    val end = clipEndSeconds.takeIf { it > 0 }?.coerceIn(start + 1, maximumSeconds)
-                        ?: (start + videoDurationSeconds).coerceAtMost(maximumSeconds).coerceAtLeast(start + 1)
-                    Bitmap.createScaledBitmap(
-                        retriever.getFrameAtTime(start * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST)
-                            ?: throw IllegalStateException("无法解码视频预览帧"),
-                        480, 270, true,
-                    ).also { bitmap ->
-                        clipEndSeconds = end
-                        videoDurationSeconds = (end - start).coerceIn(1, 20)
+                    val startSeconds = requestedStart.coerceIn(0, maximumSeconds - 1)
+                    val endSeconds = if (requestedEnd > startSeconds) {
+                        requestedEnd.coerceIn(startSeconds + 1, maximumSeconds)
+                    } else {
+                        (startSeconds + requestedDuration).coerceIn(startSeconds + 1, maximumSeconds)
                     }
+                    val original = retriever.getFrameAtTime(
+                        startSeconds * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST,
+                    ) ?: error("无法解码视频预览帧")
+                    val scale = minOf(1f, 480f / maxOf(original.width, original.height).toFloat())
+                    val bitmap = if (scale < 1f) {
+                        Bitmap.createScaledBitmap(
+                            original,
+                            (original.width * scale).toInt().coerceAtLeast(1),
+                            (original.height * scale).toInt().coerceAtLeast(1),
+                            true,
+                        ).also { if (it !== original) original.recycle() }
+                    } else original
+                    Triple(bitmap, startSeconds, endSeconds)
+                } finally {
+                    runCatching { retriever.release() }
                 }
             }.getOrNull()
             post {
                 if (selectedSourcePath == file.absolutePath && previewRequestKey == requestKey) {
-                    previewBitmap?.takeIf { !it.isRecycled }?.recycle()
-                    previewBitmap = decoded
-                    previewSourcePath = file.absolutePath
+                    decoded?.let { (bitmap, startSeconds, endSeconds) ->
+                        previewBitmap?.takeIf { !it.isRecycled }?.recycle()
+                        previewBitmap = bitmap
+                        previewSourcePath = file.absolutePath
+                        clipStartSeconds = startSeconds
+                        clipEndSeconds = endSeconds
+                        prefs.edit().putInt(KEY_CLIP_START, startSeconds).putInt(KEY_CLIP_END, endSeconds).apply()
+                    }
                     invalidate()
-                } else decoded?.takeIf { !it.isRecycled }?.recycle()
+                    notifyAccessibilityContentChanged()
+                } else decoded?.first?.takeIf { !it.isRecycled }?.recycle()
             }
         }
     }
-
-    private inline fun <T> MediaMetadataRetriever.useRetriever(block: (MediaMetadataRetriever) -> T): T =
-        try { block(this) } finally { runCatching { release() } }
 
     private fun sourceFiles(): List<File> =
         animationDirectory.walkTopDown().maxDepth(2).filter { file ->
