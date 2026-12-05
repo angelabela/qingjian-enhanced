@@ -812,30 +812,17 @@ class CatalogPanel(
                 customAnimationStartTimes.putIfAbsent(key, SystemClock.uptimeMillis())
                 CUSTOM_THUMB_EXECUTOR.execute {
                     val decoded = runCatching {
-                        val sequence = AnimationDecoderRegistry.decode(
+                        AnimationDecoderRegistry.decode(
                             file,
                             AnimationDecodeOptions(
                                 maxFrameCount = 24,
                                 sampleExcessFrames = true,
                                 maxCanvasPixels = 4_194_304L,
-                                maxTotalFrameBytes = 64L * 1024L * 1024L,
+                                maxTotalFrameBytes = 16L * 1024L * 1024L,
                                 maxDimension = 2048,
+                                outputMaxDimension = 96,
                             ),
                         )
-                        val first = sequence.frames.first().bitmap
-                        val scale = minOf(1f, 96f / maxOf(first.width, first.height).toFloat())
-                        val targetWidth = (first.width * scale).toInt().coerceAtLeast(1)
-                        val targetHeight = (first.height * scale).toInt().coerceAtLeast(1)
-                        val previewFrames = sequence.frames.map { item ->
-                            val bitmap = if (item.bitmap.width == targetWidth && item.bitmap.height == targetHeight) {
-                                item.bitmap
-                            } else {
-                                Bitmap.createScaledBitmap(item.bitmap, targetWidth, targetHeight, true)
-                            }
-                            if (bitmap !== item.bitmap) item.bitmap.recycle()
-                            AnimationFrame(bitmap, item.durationMs)
-                        }
-                        AnimationFrameSequence(targetWidth, targetHeight, previewFrames, sequence.loopCount)
                     }.onFailure { error ->
                         customAnimationThumbErrors[key] = error.message ?: "无法解码动画"
                         post { actions.toast("动画预览加载失败：${error.message ?: "文件格式或帧数据异常"}") }
