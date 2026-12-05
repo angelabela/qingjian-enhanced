@@ -38,8 +38,8 @@ class CandidateStrip(
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
         entryEffect = nextEntryEffect.coerceIn(0, 7)
-        if (previousEffect in 6..7 && entryEffect !in 6..7) { candidateAnimator.clear(); fusionAnimator.clear() }
-        if (previousEffect != 7 && entryEffect == 7) fusionAnimator.clear()
+        if (previousEffect in 6..7 && entryEffect !in 6..7) { candidateAnimator.clear(); steadicamAnimator.clear() }
+        if (previousEffect != 7 && entryEffect == 7) steadicamAnimator.clear()
         if (entryEffect in 6..7) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
@@ -159,7 +159,7 @@ class CandidateStrip(
     }
 
     private val candidateAnimator = CandidateAnimator(density)
-    private val fusionAnimator = CandidateFusionAnimator(density)
+    private val steadicamAnimator = CandidateSteadicamAnimator(density)
 
     /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
     private fun springTargets(frame: StripImage): List<CandidateAnimator.Target> {
@@ -234,7 +234,7 @@ class CandidateStrip(
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
-        get() = when (entryEffect) { 6 -> candidateAnimator.isRunning(); 7 -> fusionAnimator.isRunning(); else -> false }
+        get() = when (entryEffect) { 6 -> candidateAnimator.isRunning(); 7 -> steadicamAnimator.isRunning(); else -> false }
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
     fun isEmojiCandidate(index: Int): Boolean {
@@ -280,7 +280,7 @@ class CandidateStrip(
         this.preedit = preedit
         this.candidates = candidates
         if (changed && entryEffect == 6 && candidates.isEmpty()) candidateAnimator.update(emptyList())
-        if (changed && entryEffect == 7 && candidates.isEmpty()) fusionAnimator.clear()
+        if (changed && entryEffect == 7 && candidates.isEmpty()) steadicamAnimator.clear()
         if (changed) {
             // 只记录形似输入残片的候选（字母混数字/分隔符），用于定位脏候选来源；
             // 不记录普通中文句子，避免日志收集大量用户输入内容。
@@ -368,7 +368,7 @@ class CandidateStrip(
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
         if (entryEffect == 6) return candidateAnimator.advance()
-        if (entryEffect == 7) return fusionAnimator.advance()
+        if (entryEffect == 7) return steadicamAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * revealStaggerMs
@@ -447,7 +447,7 @@ class CandidateStrip(
         this.image = image
         if (entryEffect == 6) candidateAnimator.update(springTargets(image)) else candidateAnimator.clear()
         if (entryEffect == 7) {
-            fusionAnimator.update(
+            steadicamAnimator.update(
                 texts = candidates.mapIndexed { index, candidate -> index to candidate.text }.toMap(),
                 measurePaint = { candidateIndex ->
                     textStyles.paint(
@@ -457,7 +457,7 @@ class CandidateStrip(
                 },
             )
         } else {
-            fusionAnimator.clear()
+            steadicamAnimator.clear()
         }
         lastAcceptedFrameId = image.frameId
         awaitingCandidateFrame = false
@@ -935,7 +935,7 @@ class CandidateStrip(
             if (animated) animatedEmojiCount++
             if (!animated) {
                 val maxTextWidth = minOf(contentViewWidth / 3f, 180f * density)
-                val fused = entryEffect == 7 && fusionAnimator.drawCandidate(
+                val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
                 )
                 if (!fused) {
