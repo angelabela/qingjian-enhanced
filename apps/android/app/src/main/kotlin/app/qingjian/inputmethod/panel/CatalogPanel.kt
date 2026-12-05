@@ -761,9 +761,10 @@ class CatalogPanel(
     }
 
     private fun customAnimationDeleteRect(cell: RectF): RectF {
-        val size = ink.dp(20f)
-        return RectF(cell.right - size - ink.dp(3f), cell.top + ink.dp(3f),
-            cell.right - ink.dp(3f), cell.top + size + ink.dp(3f))
+        // Keep the visible × compact, but give fingers a reliable touch target.
+        val size = ink.dp(32f)
+        return RectF(cell.right - size - ink.dp(2f), cell.top + ink.dp(2f),
+            cell.right - ink.dp(2f), cell.top + size + ink.dp(2f))
     }
 
     private fun deleteCustomAnimation(file: File) {
@@ -842,13 +843,19 @@ class CatalogPanel(
             else ink.text(canvas, file.extension.uppercase().take(4), 12f, palette.faint,
                 preview.centerX(), preview.centerY())
         }
-        ink.text(canvas, file.nameWithoutExtension, 9f, palette.text, cell.centerX(),
+        ink.text(canvas, formatCustomAnimationSize(file.length()), 9f, palette.text, cell.centerX(),
             cell.bottom - ink.dp(7f), maxWidth = cell.width() - ink.dp(6f))
         if (deleteAnimationPath == key) {
             val delete = customAnimationDeleteRect(cell)
             ink.round(canvas, delete, 7f, 0xCC9B3030.toInt())
             ink.text(canvas, "×", 13f, 0xFFFFFFFF.toInt(), delete.centerX(), delete.centerY(), bold = true)
         }
+    }
+
+    private fun formatCustomAnimationSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.2f MB", bytes / (1024f * 1024f))
+        bytes >= 1024L -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024f)
+        else -> "$bytes B"
     }
 
     private fun drawAnimationBitmap(canvas: Canvas, bitmap: Bitmap, target: RectF) {
