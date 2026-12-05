@@ -41,14 +41,33 @@ jobs:
 
       - name: Install emulator and API 35 system image
         run: |
+          set -Eeuo pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
+
+          # Pin AVD creation and emulator lookup to the same directory.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name qingjian-test --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+
+          echo "AVD directory: $ANDROID_AVD_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
+          if [[ ! -f "$ANDROID_AVD_HOME/qingjian-test.ini" ]]; then
+            echo "ERROR: AVD creation did not produce qingjian-test.ini in $ANDROID_AVD_HOME" >&2
+            find "$HOME/.android" -maxdepth 4 -type f -print >&2 || true
+            exit 1
+          fi
           adb version
 
       - name: Boot Android emulator
         timeout-minutes: 8
         run: |
           set -Eeuo pipefail
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          echo "Using AVD directory: $ANDROID_AVD_HOME"
+          test -f "$ANDROID_AVD_HOME/qingjian-test.ini"
+
           echo "KVM device status:"
           if [[ -e /dev/kvm ]]; then
             ls -l /dev/kvm
