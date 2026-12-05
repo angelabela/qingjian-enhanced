@@ -47,6 +47,7 @@ import app.qingjian.inputmethod.panel.AiChatPanel
 import app.qingjian.inputmethod.panel.AiExpressionPanel
 import app.qingjian.inputmethod.panel.CatalogPanel
 import app.qingjian.inputmethod.panel.ContextToolsPanel
+import app.qingjian.inputmethod.panel.CustomAnimationPanel
 import app.qingjian.inputmethod.panel.FunctionPanel
 import app.qingjian.inputmethod.panel.DynamicBackgroundPanel
 import app.qingjian.inputmethod.panel.KeyEffectsPanel
@@ -1157,6 +1158,7 @@ class InputPanel(
                 context, palette, actions, header, kind,
                 leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
             )
+            PanelKind.CUSTOM_ANIMATIONS -> CustomAnimationPanel(context, palette, actions, header)
             PanelKind.CANDIDATES -> CandidateGrid(context, palette, actions, header, settings.candidateFontSize / 20f, bar.candidateTextStyleEngine)
             PanelKind.CONTEXT_TOOLS -> ContextToolsPanel(
                 context, palette, header, text, hasSelection, aiChatGenerator,

@@ -114,8 +114,8 @@ class CatalogPanel(
         selected = (if (symbols) symbolSection else emojiSection).coerceIn(0, (labels.size - 1).coerceAtLeast(0))
     }
 
-    /** Emoji 与颜文字共用同一分类栏；颜文字作为独立分类并入 Emoji 面板。 */
-    private fun sections() = all
+    /** Emoji 与颜文字共用同一分类栏；自定义动画分类沿用旧版网格首格添加入口。 */
+    private fun sections() = if (emojiWorkspace) all + CatalogSection(Catalog.EMOJI, CUSTOM_EMOJI_CATEGORY, emptyList()) else all
 
     private val section get() = sections().getOrNull(
         if (emojiWorkspace && animatedContentCategory >= 0) animatedContentCategory else categories.selected
@@ -167,6 +167,7 @@ class CatalogPanel(
     /** 一行几格：emoji 八格；符号一字一格六格（网格窄了四格），宽的（颜文字、单位）四格或两格，总是偶数。 */
     private fun columns(): Int {
         val section = section ?: return 1
+        if (emojiWorkspace && section.name == CUSTOM_EMOJI_CATEGORY) return 4
         if (!symbols) return if (section.name == Catalog.KAOMOJI) 3 else 8
         val widest = section.items.maxOfOrNull { item -> item.sumOf { if (it.code < 0x80) 6 else 10 } } ?: 10
         return when {
@@ -177,6 +178,7 @@ class CatalogPanel(
     }
 
     private fun rowHeight(columns: Int) = when {
+        emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY -> ink.dp(82f)
         columns == 8 -> grid.width() / 8
         else -> ink.dp(52f)
     }
@@ -235,8 +237,9 @@ class CatalogPanel(
                 "删除上一个字符", RectF(emojiDeleteKey), virtualId = 2003,
             )
         }
+        val customAnimationCategory = emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY
         val items = section?.items.orEmpty()
-        val itemCount = items.size
+        val itemCount = if (customAnimationCategory) 1 else items.size
         val columnCount = columns()
         val cellWidth = grid.width() / columnCount
         val rowHeight = rowHeight(columnCount)
@@ -250,13 +253,10 @@ class CatalogPanel(
                 for (column in 0 until columnCount) {
                     val index = row * columnCount + column
                     if (index >= itemCount) break
-                    val item = items.getOrNull(index) ?: break
                     val left = grid.left + column * cellWidth
-                    elements += AccessibilityElement(
-                        item,
-                        RectF(left, y, left + cellWidth, y + rowHeight),
-                        virtualId = 10000 + categories.selected * 10000 + index,
-                    )
+                    val label = if (customAnimationCategory) "添加自定义表情动画" else items.getOrNull(index) ?: break
+                    elements += AccessibilityElement(label, RectF(left, y, left + cellWidth, y + rowHeight),
+                        virtualId = 10000 + categories.selected * 10000 + index)
                 }
             }
         }
@@ -289,8 +289,9 @@ class CatalogPanel(
     }
 
     private fun drawGrid(canvas: Canvas) {
+        val customAnimationCategory = emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY
         val items = section?.items.orEmpty()
-        val itemCount = items.size
+        val itemCount = if (customAnimationCategory) 1 else items.size
         val columns = columns()
         val cellWidth = grid.width() / columns
         val rowHeight = rowHeight(columns)
@@ -310,6 +311,14 @@ class CatalogPanel(
             for (column in 0 until columns) {
                 val index = row * columns + column
                 if (index >= itemCount) break
+                if (customAnimationCategory) {
+                    val left = grid.left + cellWidth * column
+                    val inset = ink.dp(6f)
+                    val cell = RectF(left + inset, y + inset, left + cellWidth - inset, y + rowHeight - inset)
+                    ink.text(canvas, "+", 34f, palette.brand, cell.centerX(), cell.centerY() - ink.dp(5f))
+                    ink.text(canvas, "添加", 11f, palette.text, cell.centerX(), cell.bottom - ink.dp(8f))
+                    continue
+                }
                 val item = items.getOrNull(index) ?: break
                 val cx = grid.left + cellWidth * (column + 0.5f)
                 ink.text(canvas, item, textSize, palette.text, cx, y + rowHeight / 2,
@@ -578,6 +587,16 @@ class CatalogPanel(
     }
 
     private fun tapGrid(x: Float, y: Float) {
+        if (emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY) {
+            val columnCount = columns()
+            val cellWidth = grid.width() / columnCount
+            val cellHeight = rowHeight(columnCount)
+            if (cellWidth <= 0f || cellHeight <= 0f) return
+            val row = ((y - grid.top + gridScroll.offset) / cellHeight).toInt()
+            val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, columnCount - 1)
+            if (row == 0 && column == 0) actions.openPanel(PanelKind.CUSTOM_ANIMATIONS)
+            return
+        }
         itemAt(x, y, scratch)?.let(::commit)
     }
 
@@ -827,6 +846,7 @@ class CatalogPanel(
     }
 
     private companion object {
+        const val CUSTOM_EMOJI_CATEGORY = "自定义表情"
         const val BOTTOM_DP = 52f
         const val EMOJI_BOTTOM_DP = 58f
         const val BOTTOM_KEY_DP = 60f
