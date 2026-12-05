@@ -46,17 +46,47 @@ jobs:
           adb version
 
       - name: Boot Android emulator
+        timeout-minutes: 8
         run: |
-          "$ANDROID_HOME/emulator/emulator" -avd qingjian-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel off > /tmp/qingjian-emulator.log 2>&1 &
-          adb wait-for-device
-          for attempt in $(seq 1 90); do
-            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then
+          set -Eeuo pipefail
+          echo "KVM device status:"
+          if [[ -e /dev/kvm ]]; then
+            ls -l /dev/kvm
+          else
+            echo "/dev/kvm unavailable; emulator will select its supported acceleration mode"
+          fi
+
+          "$ANDROID_HOME/emulator/emulator" -avd qingjian-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel auto > /tmp/qingjian-emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          echo "Emulator PID: $EMULATOR_PID"
+
+          if ! timeout 120s adb wait-for-device; then
+            echo "ERROR: ADB did not detect the emulator within 120 seconds." >&2
+            adb devices -l || true
+            tail -n 200 /tmp/qingjian-emulator.log || true
+            exit 1
+          fi
+
+          for attempt in $(seq 1 120); do
+            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$BOOT_COMPLETED" == "1" ]]; then
+              echo "Android emulator boot completed."
               adb shell input keyevent 82 || true
+              adb shell getprop ro.build.version.sdk
               exit 0
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "ERROR: Emulator process exited before boot completed." >&2
+              break
             fi
             sleep 2
           done
-          cat /tmp/qingjian-emulator.log
+
+          echo "ERROR: Android emulator did not finish booting within 240 seconds." >&2
+          echo "ADB devices:" >&2
+          adb devices -l >&2 || true
+          echo "Emulator log:" >&2
+          tail -n 300 /tmp/qingjian-emulator.log >&2 || true
           exit 1
 
       - name: Run Android unit and codec instrumentation tests
