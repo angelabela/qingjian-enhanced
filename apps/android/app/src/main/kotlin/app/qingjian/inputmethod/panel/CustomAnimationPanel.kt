@@ -377,9 +377,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     }
 
     private fun updateClipRange(start: Int, end: Int) {
-        val maximum = videoDurationSeconds.coerceAtLeast(1).coerceAtMost(20)
-        clipStartSeconds = start.coerceIn(0, maximum - 1)
-        clipEndSeconds = end.coerceIn(clipStartSeconds + 1, maximum)
+        // The clip length preset is not the source video's timeline length.
+        // Keep a 1..20s selection window, but allow its start to move across the full source.
+        val maximum = sourceDurationSeconds.takeIf { it > 0 } ?: 20
+        clipStartSeconds = start.coerceIn(0, (maximum - 1).coerceAtLeast(0))
+        clipEndSeconds = end.coerceIn(clipStartSeconds + 1, minOf(maximum, clipStartSeconds + 20))
         prefs.edit().putInt(KEY_CLIP_START, clipStartSeconds).putInt(KEY_CLIP_END, clipEndSeconds).apply()
         selectedSource()?.takeIf(::isVideo)?.let(::loadVideoPreview)
         invalidate()
