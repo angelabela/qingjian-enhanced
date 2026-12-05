@@ -27,6 +27,18 @@ internal fun videoFrameTimings(durationMs: Long, frameCount: Int): List<VideoFra
     }
 }
 
+data class VideoCropRegion(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    init {
+        require(left in 0f..1f && top in 0f..1f && right in 0f..1f && bottom in 0f..1f)
+        require(right > left && bottom > top)
+    }
+}
+
 data class VideoSamplingOptions(
     val durationSeconds: Int = 3,
     val framesPerSecond: Int = 8,
@@ -35,6 +47,7 @@ data class VideoSamplingOptions(
     val maxTotalFrameBytes: Long = 64L * 1024L * 1024L,
     val startTimeMs: Long = 0L,
     val endTimeMs: Long = 0L,
+    val cropRegion: VideoCropRegion? = null,
 ) {
     init {
         require(durationSeconds in 1..20)
@@ -71,8 +84,9 @@ object VideoFrameSampler {
                 .toInt().coerceAtLeast(1)
             val frameCount = requestedFrameCount.coerceAtMost(options.maxFrameCount)
             val frameTimings = videoFrameTimings(clipDurationMs, frameCount)
-            val firstDecoded = getFrame(retriever, clipStartMs, options.maxDimension)
+            val decodedFirst = getFrame(retriever, clipStartMs, options.maxDimension)
                 ?: throw IOException("Cannot decode the first video frame")
+            val firstDecoded = cropFrame(decodedFirst, options.cropRegion)
             // Fit the selected frame count into the IME memory budget by reducing resolution only.
             val maxPixelsPerFrame = (options.maxTotalFrameBytes / 4L / frameCount).coerceAtLeast(1L)
             val firstPixels = firstDecoded.width.toLong() * firstDecoded.height.toLong()
@@ -91,9 +105,10 @@ object VideoFrameSampler {
             onProgress((65 / frameCount).coerceAtLeast(1), "正在提取视频帧")
             for (index in 1 until frameCount) {
                 val timeMs = clipStartMs + frameTimings[index].offsetMs.coerceAtMost(clipDurationMs - 1L)
-                val bitmap = getFrame(retriever, timeMs, effectiveMaxDimension)
-                    ?: frames.last().bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                    ?: throw IOException("Cannot allocate fallback video frame")
+                val decoded = getFrame(retriever, timeMs, effectiveMaxDimension)
+                val bitmap = if (decoded != null) cropFrame(decoded, options.cropRegion) else
+                    frames.last().bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                        ?: throw IOException("Cannot allocate fallback video frame")
                 val frameDuration = frameTimings[index].durationMs
                 // The first frame may be reduced further to satisfy the aggregate memory
                 // budget. Normalize every later frame to that exact canvas size as well.
@@ -116,6 +131,17 @@ object VideoFrameSampler {
         } finally {
             runCatching { retriever.release() }
         }
+    }
+
+    private fun cropFrame(bitmap: Bitmap, region: VideoCropRegion?): Bitmap {
+        if (region == null) return bitmap
+        val left = (bitmap.width * region.left).toInt().coerceIn(0, bitmap.width - 1)
+        val top = (bitmap.height * region.top).toInt().coerceIn(0, bitmap.height - 1)
+        val right = (bitmap.width * region.right).roundToInt().coerceIn(left + 1, bitmap.width)
+        val bottom = (bitmap.height * region.bottom).roundToInt().coerceIn(top + 1, bitmap.height)
+        val cropped = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+        if (cropped !== bitmap) bitmap.recycle()
+        return cropped
     }
 
     private fun getFrame(
