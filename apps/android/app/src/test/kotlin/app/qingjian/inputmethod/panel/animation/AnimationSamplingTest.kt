@@ -66,7 +66,8 @@ class AnimationSamplingTest {
     @Test
     fun rejectsImpossibleVideoFrameSchedules() {
         assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(0, 1) }
-        assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(20_001, 1) }
+        val longClip = videoFrameTimings(60_000, 600)
+        assertEquals(60_000L, longClip.sumOf { it.durationMs.toLong() })
         assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(100, 0) }
         assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(100, 101) }
         assertThrows(IllegalArgumentException::class.java) { videoFrameTimings(20_000, 601) }
