@@ -13,6 +13,8 @@ import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 data class AnimationDecodeOptions(
     val maxFrameCount: Int = 600,
@@ -22,6 +24,8 @@ data class AnimationDecodeOptions(
     val maxSourceBytes: Long = 64L * 1024L * 1024L,
     val timeoutSeconds: Long = 90,
     val sampleExcessFrames: Boolean = false,
+    /** Optional smaller output canvas for UI previews; source frames are still decoded safely. */
+    val outputMaxDimension: Int? = null,
 ) {
     init {
         require(maxFrameCount in 1..600)
@@ -30,6 +34,7 @@ data class AnimationDecodeOptions(
         require(maxDimension in 1..4096)
         require(maxSourceBytes in 1..(128L * 1024L * 1024L))
         require(timeoutSeconds in 1..300)
+        require(outputMaxDimension == null || outputMaxDimension in 1..2048)
     }
 }
 
@@ -73,6 +78,8 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
         lateinit var decoder: CapturingDecoder
         val latch = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>(null)
+        var sourceFrameWidth = 0
+        var sourceFrameHeight = 0
         var frameWidth = 0
         var frameHeight = 0
         var frameCount = 0
@@ -92,10 +99,17 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
                     if (index < 0) return
                     val target = captured.get()
                     if (index !in target.indices || target[index] != null) return
-                    val bitmap = Bitmap.createBitmap(frameWidth, frameHeight, Bitmap.Config.ARGB_8888)
+                    val sourceBitmap = Bitmap.createBitmap(sourceFrameWidth, sourceFrameHeight, Bitmap.Config.ARGB_8888)
                     val pixels = buffer.duplicate()
                     pixels.rewind()
-                    bitmap.copyPixelsFromBuffer(pixels)
+                    sourceBitmap.copyPixelsFromBuffer(pixels)
+                    val bitmap = if (frameWidth == sourceFrameWidth && frameHeight == sourceFrameHeight) {
+                        sourceBitmap
+                    } else {
+                        Bitmap.createScaledBitmap(sourceBitmap, frameWidth, frameHeight, true).also {
+                            if (it !== sourceBitmap) sourceBitmap.recycle()
+                        }
+                    }
                     target[index] = AnimationFrame(bitmap, durations[index].coerceAtLeast(1))
                     onProgress((target.count { it != null } * 100 / target.size).coerceIn(0, 100))
                     if (target.all { it != null } && !completed[0]) {
@@ -125,8 +139,10 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
             runCatching { decoder.stop() }
             throw IOException("Could not read animation header", error)
         }
-        frameWidth = bounds.width()
-        frameHeight = bounds.height()
+        sourceFrameWidth = bounds.width()
+        sourceFrameHeight = bounds.height()
+        frameWidth = sourceFrameWidth
+        frameHeight = sourceFrameHeight
         frameCount = decoder.readFrameCount()
         if (frameWidth <= 0 || frameHeight <= 0 || frameCount <= 0) {
             decoder.stop()
@@ -141,6 +157,11 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
         if (frameCount > options.maxFrameCount && !options.sampleExcessFrames) {
             decoder.stop()
             throw IOException("Animation has $frameCount frames; limit is ${options.maxFrameCount}")
+        }
+        options.outputMaxDimension?.let { targetMax ->
+            val scale = minOf(1f, targetMax.toFloat() / maxOf(sourceFrameWidth, sourceFrameHeight).toFloat())
+            frameWidth = (sourceFrameWidth * scale).roundToInt().coerceAtLeast(1)
+            frameHeight = (sourceFrameHeight * scale).roundToInt().coerceAtLeast(1)
         }
         sampledIndices = sampledFrameIndices(frameCount, options.maxFrameCount)
         val estimatedFrameBytes = frameWidth.toLong() * frameHeight.toLong() * 4L * sampledIndices.size
