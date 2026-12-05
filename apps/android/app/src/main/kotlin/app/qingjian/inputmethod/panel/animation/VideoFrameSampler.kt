@@ -9,6 +9,24 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+internal data class VideoFrameTiming(
+    val offsetMs: Long,
+    val durationMs: Int,
+)
+
+/** Evenly distributes frame timestamps and durations across the complete clip. */
+internal fun videoFrameTimings(durationMs: Long, frameCount: Int): List<VideoFrameTiming> {
+    require(durationMs in 1L..20_000L) { "Clip duration must be between 1 and 20000 ms" }
+    require(frameCount in 1..600 && frameCount.toLong() <= durationMs) {
+        "Frame count must be between 1 and min(600, clip duration in ms)"
+    }
+    return List(frameCount) { index ->
+        val start = index.toLong() * durationMs / frameCount
+        val end = (index + 1L) * durationMs / frameCount
+        VideoFrameTiming(start, (end - start).toInt())
+    }
+}
+
 data class VideoSamplingOptions(
     val durationSeconds: Int = 3,
     val framesPerSecond: Int = 8,
@@ -47,16 +65,12 @@ object VideoFrameSampler {
             val requestedEndMs = if (options.endTimeMs > options.startTimeMs) options.endTimeMs else clipStartMs + options.durationSeconds * 1000L
             val clipEndMs = requestedEndMs.coerceIn(clipStartMs + 1L, durationMs)
             val clipDurationMs = (clipEndMs - clipStartMs).coerceAtMost(20_000L)
-            // Rational frame clock avoids cumulative truncation (15 FPS alternates 66/67 ms).
+            // Keep rational timing while distributing a capped frame budget across the
+            // entire selected clip instead of accidentally sampling only its beginning.
             val requestedFrameCount = ceil(clipDurationMs.toDouble() * options.framesPerSecond / 1000.0)
                 .toInt().coerceAtLeast(1)
             val frameCount = requestedFrameCount.coerceAtMost(options.maxFrameCount)
-            fun frameOffsetMs(index: Int): Long = index.toLong() * 1000L / options.framesPerSecond
-            fun frameDurationMs(index: Int): Int {
-                val current = frameOffsetMs(index)
-                val next = if (index + 1 < frameCount) frameOffsetMs(index + 1) else clipDurationMs
-                return (next - current).coerceIn(1L, AnimationFrame.MAX_FRAME_DURATION_MS.toLong()).toInt()
-            }
+            val frameTimings = videoFrameTimings(clipDurationMs, frameCount)
             val firstDecoded = getFrame(retriever, clipStartMs, options.maxDimension)
                 ?: throw IOException("Cannot decode the first video frame")
             // Fit the selected frame count into the IME memory budget by reducing resolution only.
@@ -73,10 +87,10 @@ object VideoFrameSampler {
             val canvasWidth = first.width
             val canvasHeight = first.height
             val effectiveMaxDimension = minOf(options.maxDimension, max(canvasWidth, canvasHeight))
-            frames += AnimationFrame(first, frameDurationMs(0))
+            frames += AnimationFrame(first, frameTimings[0].durationMs)
             onProgress((65 / frameCount).coerceAtLeast(1), "正在提取视频帧")
             for (index in 1 until frameCount) {
-                val timeMs = clipStartMs + frameOffsetMs(index).coerceAtMost(clipDurationMs - 1L)
+                val timeMs = clipStartMs + frameTimings[index].offsetMs.coerceAtMost(clipDurationMs - 1L)
                 val bitmap = getFrame(retriever, timeMs, effectiveMaxDimension)
                     ?: frames.last().bitmap.copy(Bitmap.Config.ARGB_8888, false)
                     ?: throw IOException("Cannot allocate fallback video frame")
@@ -84,7 +98,7 @@ object VideoFrameSampler {
                     bitmap.recycle()
                     throw IOException("Video frame dimensions changed during sampling")
                 }
-                frames += AnimationFrame(bitmap, frameDurationMs(index))
+                frames += AnimationFrame(bitmap, frameTimings[index].durationMs)
                 onProgress(((index + 1) * 65 / frameCount).coerceIn(1, 65), "正在提取视频帧")
             }
             return AnimationFrameSequence(canvasWidth, canvasHeight, frames, loopCount = 0)
