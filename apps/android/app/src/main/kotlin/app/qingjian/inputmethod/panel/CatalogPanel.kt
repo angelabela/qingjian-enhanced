@@ -1296,7 +1296,8 @@ class CatalogPanel(
         var symbolEmojiPage = 0
         var emojiSection = 0
         var locked = false
-        val CUSTOM_THUMB_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
+        // 多个可见动画并行解码，避免一个大 GIF 阻塞整屏其它缩略动画。
+        val CUSTOM_THUMB_EXECUTOR = Executors.newFixedThreadPool(3) { runnable ->
             Thread(runnable, "qingjian-custom-emoji-thumb").apply { isDaemon = true }
         }
         val CUSTOM_SEND_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
