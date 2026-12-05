@@ -6,6 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.MotionEvent
+import android.view.TextureView
+import android.view.Surface
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.graphics.RectF
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
@@ -54,6 +58,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var cropStartY = 0f
     private var cropRegion: VideoCropRegion? = null
     private var previewPlayer: MediaPlayer? = null
+    private var previewTextureView: TextureView? = null
+    private var previewSurface: Surface? = null
+    private var previewStartPending = false
     @Volatile private var previewPlaying = false
     @Volatile private var previewMuted = true
     private val previewHandler = Handler(Looper.getMainLooper())
@@ -213,7 +220,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             val target = RectF(previewBounds.centerX() - drawWidth / 2f, previewBounds.centerY() - drawHeight / 2f,
                 previewBounds.centerX() + drawWidth / 2f, previewBounds.centerY() + drawHeight / 2f)
             previewImageBounds.set(target)
-            canvas.drawBitmap(bitmap, null, target, null)
+            if (!previewPlaying) canvas.drawBitmap(bitmap, null, target, null)
             cropRegion?.let { canvas.drawRect(cropRectFor(it, target), cropBorderPaint) }
             ink.round(canvas, cropButtonBounds, 8f, if (cropMode) palette.accent else palette.keyShadow)
             ink.text(canvas, if (cropMode) "拖动选区" else if (cropRegion == null) "选择区域" else "重新选择",
@@ -242,6 +249,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             ink.round(canvas, fill, 3f, palette.onBrand)
         }
         canvas.restore()
+        updatePreviewTextureBounds()
     }
 
     private fun drawTimeline(canvas: Canvas) {
@@ -593,16 +601,22 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (existing != null) {
             runCatching {
                 if (existing.currentPosition >= clipEndSeconds * 1000) existing.seekTo(clipStartSeconds * 1000)
-                existing.start()
-            }.onSuccess {
-                previewPlaying = true
-                previewHandler.removeCallbacks(previewTick)
-                previewHandler.post(previewTick)
-                invalidate()
+                val surface = previewSurface
+                if (surface == null) {
+                    previewStartPending = true
+                } else {
+                    existing.setSurface(surface)
+                    existing.start()
+                    previewPlaying = true
+                    previewHandler.removeCallbacks(previewTick)
+                    previewHandler.post(previewTick)
+                }
             }.onFailure { error ->
                 stopPreviewPlayback()
                 actions.toast("视频预览无法播放：${error.message ?: "未知错误"}")
             }
+            updatePreviewTextureBounds()
+            invalidate()
             return
         }
         PREVIEW_EXECUTOR.execute {
@@ -616,7 +630,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 player.setVolume(if (previewMuted) 0f else 1f, if (previewMuted) 0f else 1f)
                 player.prepare()
                 player.seekTo(clipStartSeconds * 1000)
-                player.start()
             }
             post {
                 if (!isAttachedToWindow || selectedSourcePath != source.absolutePath || result.isFailure) {
@@ -624,9 +637,17 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     result.exceptionOrNull()?.let { actions.toast("视频预览无法播放：${it.message ?: "未知错误"}") }
                 } else {
                     previewPlayer = player
-                    previewPlaying = true
-                    previewHandler.removeCallbacks(previewTick)
-                    previewHandler.post(previewTick)
+                    val surface = previewSurface
+                    if (surface == null) {
+                        previewStartPending = true
+                    } else {
+                        player.setSurface(surface)
+                        player.start()
+                        previewPlaying = true
+                        previewHandler.removeCallbacks(previewTick)
+                        previewHandler.post(previewTick)
+                    }
+                    updatePreviewTextureBounds()
                     invalidate()
                 }
             }
@@ -642,7 +663,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun stopPreviewPlayback() {
         previewPlaying = false
+        previewStartPending = false
         previewHandler.removeCallbacks(previewTick)
+        previewTextureView?.visibility = View.INVISIBLE
         val player = previewPlayer
         previewPlayer = null
         if (player != null) runCatching { player.release() }
@@ -651,46 +674,93 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private fun renderNextPreviewFrame() {
         if (!previewPlaying) return
         val player = previewPlayer ?: return
-        val source = selectedSource()?.takeIf(::isVideo) ?: run {
-            stopPreviewPlayback()
-            return
-        }
         val position = runCatching { player.currentPosition }.getOrDefault(clipStartSeconds * 1000)
         if (position >= clipEndSeconds * 1000) {
             pausePreviewPlayback()
             return
         }
-        PREVIEW_EXECUTOR.execute {
-            val bitmap = runCatching {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(source.absolutePath)
-                    if (android.os.Build.VERSION.SDK_INT >= 27) {
-                        retriever.getScaledFrameAtTime(position.coerceAtLeast(0).toLong() * 1000L,
-                            MediaMetadataRetriever.OPTION_CLOSEST, 480, 480)
-                    } else {
-                        retriever.getFrameAtTime(position.coerceAtLeast(0).toLong() * 1000L,
-                            MediaMetadataRetriever.OPTION_CLOSEST)
+        // MediaPlayer 将解码后的视频帧直接送入 TextureView 的 Surface；
+        // 此处只检查选段终点，不再每 90ms 重建 Retriever 抽一张静态图。
+        updatePreviewTextureBounds()
+        invalidate()
+        previewHandler.postDelayed(previewTick, 33L)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val host = parent as? ViewGroup ?: return
+        if (previewTextureView != null) return
+        val texture = TextureView(context).apply {
+            isOpaque = false
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = View.INVISIBLE
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                    previewSurface?.release()
+                    previewSurface = Surface(surfaceTexture)
+                    runCatching { previewPlayer?.setSurface(previewSurface) }
+                    if (previewStartPending) {
+                        previewStartPending = false
+                        runCatching { previewPlayer?.start() }.onSuccess {
+                            previewPlaying = true
+                            previewHandler.removeCallbacks(previewTick)
+                            previewHandler.post(previewTick)
+                            invalidate()
+                        }.onFailure { error ->
+                            stopPreviewPlayback()
+                            actions.toast("视频预览无法播放：${error.message ?: "未知错误"}")
+                        }
                     }
-                } finally {
-                    retriever.release()
+                    updatePreviewTextureBounds()
                 }
-            }.getOrNull()
-            post {
-                if (previewPlaying && selectedSourcePath == source.absolutePath && bitmap != null) {
-                    previewBitmap?.takeIf { !it.isRecycled }?.recycle()
-                    previewBitmap = bitmap
-                    invalidate()
-                    previewHandler.postDelayed(previewTick, 90L)
-                } else {
-                    bitmap?.takeIf { !it.isRecycled }?.recycle()
+                override fun onSurfaceTextureSizeChanged(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+                override fun onSurfaceTextureUpdated(surfaceTexture: android.graphics.SurfaceTexture) = Unit
+                override fun onSurfaceTextureDestroyed(surfaceTexture: android.graphics.SurfaceTexture): Boolean {
+                    previewStartPending = previewPlaying
+                    previewPlaying = false
+                    previewSurface?.release()
+                    previewSurface = null
+                    return true
                 }
             }
         }
+        previewTextureView = texture
+        host.addView(texture, FrameLayout.LayoutParams(1, 1))
+    }
+
+    private fun updatePreviewTextureBounds() {
+        val texture = previewTextureView ?: return
+        val host = texture.parent as? ViewGroup ?: return
+        if (previewImageBounds.isEmpty || width <= 0 || height <= 0) {
+            texture.visibility = View.INVISIBLE
+            return
+        }
+        val panelLocation = IntArray(2)
+        val hostLocation = IntArray(2)
+        getLocationInWindow(panelLocation)
+        host.getLocationInWindow(hostLocation)
+        val left = panelLocation[0] - hostLocation[0] + previewImageBounds.left
+        val top = panelLocation[1] - hostLocation[1] + previewImageBounds.top - contentScroll.offset
+        val params = texture.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(1, 1)
+        params.width = previewImageBounds.width().toInt().coerceAtLeast(1)
+        params.height = previewImageBounds.height().toInt().coerceAtLeast(1)
+        texture.layoutParams = params
+        texture.x = left
+        texture.y = top
+        texture.visibility = if (previewPlaying) View.VISIBLE else View.INVISIBLE
+        texture.bringToFront()
     }
 
     override fun onDetachedFromWindow() {
         stopPreviewPlayback()
+        previewTextureView?.let { texture ->
+            (texture.parent as? ViewGroup)?.removeView(texture)
+        }
+        previewTextureView = null
+        previewSurface?.release()
+        previewSurface = null
         previewBitmap?.takeIf { !it.isRecycled }?.recycle()
         previewBitmap = null
         super.onDetachedFromWindow()
