@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.media.MediaMetadataRetriever
 import app.qingjian.inputmethod.panel.animation.AnimationEncodeOptions
 import app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor
+import app.qingjian.inputmethod.panel.animation.VideoCropRegion
 import app.qingjian.inputmethod.panel.animation.VideoSamplingOptions
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.ScrollState
@@ -34,6 +35,18 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val progressBounds = RectF()
     private val previewBounds = RectF()
     private val timelineBounds = RectF()
+    private val cropButtonBounds = RectF()
+    private val previewImageBounds = RectF()
+    private val cropBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = ink.dp(2f)
+        color = android.graphics.Color.WHITE
+    }
+    private var cropMode = false
+    private var cropDragging = false
+    private var cropStartX = 0f
+    private var cropStartY = 0f
+    private var cropRegion: VideoCropRegion? = null
     private var timelineDragThumb = 0
     private val timelineTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val timelineSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -118,6 +131,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         val previewTop = formatWebp.bottom + ink.dp(42f)
         previewBounds.set(margin, previewTop, panelWidth - margin, previewTop + ink.dp(132f))
+        cropButtonBounds.set(previewBounds.right - ink.dp(88f), previewBounds.bottom - ink.dp(30f),
+            previewBounds.right - ink.dp(8f), previewBounds.bottom - ink.dp(6f))
         val clipTop = previewBounds.bottom + ink.dp(28f)
         timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(42f))
         // Source paths are internal conversion inputs; the maker no longer exposes a file-label list.
@@ -160,7 +175,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             val drawHeight = bitmap.height * scale
             val target = RectF(previewBounds.centerX() - drawWidth / 2f, previewBounds.centerY() - drawHeight / 2f,
                 previewBounds.centerX() + drawWidth / 2f, previewBounds.centerY() + drawHeight / 2f)
+            previewImageBounds.set(target)
             canvas.drawBitmap(bitmap, null, target, null)
+            cropRegion?.let { canvas.drawRect(cropRectFor(it, target), cropBorderPaint) }
+            ink.round(canvas, cropButtonBounds, 8f, if (cropMode) palette.accent else palette.keyShadow)
+            ink.text(canvas, if (cropMode) "拖动选区" else if (cropRegion == null) "选择区域" else "重新选择",
+                10f, if (cropMode) palette.onBrand else 0xFFFFFFFF.toInt(), cropButtonBounds.centerX(), cropButtonBounds.centerY())
         } ?: ink.text(canvas, "选择视频后显示预览", 12f, palette.faint, previewBounds.centerX(), previewBounds.centerY())
         drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
         drawTimeline(canvas)
@@ -219,6 +239,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val contentY = event.y + contentScroll.offset
+                if (cropMode && !cropButtonBounds.contains(event.x, contentY) && previewImageBounds.contains(event.x, contentY)) {
+                    cropDragging = true
+                    cropStartX = ((event.x - previewImageBounds.left) / previewImageBounds.width()).coerceIn(0f, 1f)
+                    cropStartY = ((contentY - previewImageBounds.top) / previewImageBounds.height()).coerceIn(0f, 1f)
+                    updateCropSelection(event.x, contentY)
+                    return true
+                }
                 if (!isProcessing && sourceDurationSeconds > 0 && timelineBounds.contains(event.x, contentY)) {
                     val duration = sourceDurationSeconds.coerceAtLeast(1)
                     val left = timelineBounds.left + ink.dp(5f)
@@ -230,8 +257,24 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     return true
                 }
             }
-            MotionEvent.ACTION_MOVE -> if (timelineDragThumb != 0) { updateTimelineDrag(event.x); return true }
-            MotionEvent.ACTION_UP -> if (timelineDragThumb != 0) {
+            MotionEvent.ACTION_MOVE -> {
+                if (cropDragging) { updateCropSelection(event.x, event.y + contentScroll.offset); return true }
+                if (timelineDragThumb != 0) { updateTimelineDrag(event.x); return true }
+            }
+            MotionEvent.ACTION_UP -> if (cropDragging) {
+                updateCropSelection(event.x, event.y + contentScroll.offset)
+                cropDragging = false
+                cropMode = false
+                if (cropRegion != null && (cropRegion!!.right - cropRegion!!.left < 0.05f || cropRegion!!.bottom - cropRegion!!.top < 0.05f)) {
+                    cropRegion = null
+                    actions.toast("选区太小，已恢复完整画面")
+                } else {
+                    actions.toast(if (cropRegion == null) "已使用完整画面" else "已选择视频转换区域")
+                }
+                invalidate()
+                notifyAccessibilityContentChanged()
+                return true
+            } else if (timelineDragThumb != 0) {
                 updateTimelineDrag(event.x)
                 timelineDragThumb = 0
                 prefs.edit().putInt(KEY_CLIP_START, clipStartSeconds).putInt(KEY_CLIP_END, clipEndSeconds).apply()
@@ -239,10 +282,33 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 notifyAccessibilityContentChanged()
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> if (timelineDragThumb != 0) { timelineDragThumb = 0; return true }
+            MotionEvent.ACTION_CANCEL -> {
+                if (cropDragging) { cropDragging = false; cropMode = false; invalidate(); return true }
+                if (timelineDragThumb != 0) { timelineDragThumb = 0; return true }
+            }
         }
         return super.onTouchEvent(event)
     }
+
+    private fun updateCropSelection(x: Float, y: Float) {
+        val bounds = previewImageBounds
+        if (bounds.isEmpty) return
+        val currentX = ((x - bounds.left) / bounds.width()).coerceIn(0f, 1f)
+        val currentY = ((y - bounds.top) / bounds.height()).coerceIn(0f, 1f)
+        val left = minOf(cropStartX, currentX)
+        val top = minOf(cropStartY, currentY)
+        val right = maxOf(cropStartX, currentX)
+        val bottom = maxOf(cropStartY, currentY)
+        cropRegion = if (right > left && bottom > top) VideoCropRegion(left, top, right, bottom) else null
+        invalidate()
+    }
+
+    private fun cropRectFor(region: VideoCropRegion, bounds: RectF) = RectF(
+        bounds.left + bounds.width() * region.left,
+        bounds.top + bounds.height() * region.top,
+        bounds.left + bounds.width() * region.right,
+        bounds.top + bounds.height() * region.bottom,
+    )
 
     private fun updateTimelineDrag(x: Float) {
         val value = timelineValueAt(x)
@@ -307,6 +373,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             add(AccessibilityElement("输出格式 Animated WebP", visible(formatWebp), selected = outputFormat == FORMAT_WEBP, virtualId = 4102))
             add(AccessibilityElement("输出格式 GIF", visible(formatGif), selected = outputFormat == FORMAT_GIF, virtualId = 4103))
             add(AccessibilityElement("输出格式 APNG", visible(formatApng), selected = outputFormat == FORMAT_APNG, virtualId = 4104))
+            add(AccessibilityElement("选择视频转换区域", visible(cropButtonBounds), selected = cropRegion != null, virtualId = 4162))
             add(AccessibilityElement("视频截取起点", visible(timelineBounds),
                 enabled = sourceDurationSeconds > 0, rangeMin = 0f,
                 rangeMax = sourceDurationSeconds.toFloat(), rangeCurrent = clipStartSeconds.toFloat(),
@@ -333,6 +400,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             formatGif.contains(x, contentY) -> selectFormat(FORMAT_GIF)
             formatApng.contains(x, contentY) -> selectFormat(FORMAT_APNG)
 
+            cropButtonBounds.contains(x, contentY) -> {
+                cropMode = !cropMode
+                cropDragging = false
+                if (cropMode) {
+                    cropRegion = null
+                    actions.toast("请在视频画面内拖动，框选要转换的区域")
+                }
+                invalidate()
+                notifyAccessibilityContentChanged()
+            }
             processBounds.contains(x, contentY) -> convertSelected()
             else -> Unit
         }
@@ -456,6 +533,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             maxDimension = videoMaxDimension,
             startTimeMs = clipStartSeconds * 1000L,
             endTimeMs = clipEndSeconds * 1000L,
+            cropRegion = cropRegion,
         )
         isProcessing = true
         progressPercent = 0
