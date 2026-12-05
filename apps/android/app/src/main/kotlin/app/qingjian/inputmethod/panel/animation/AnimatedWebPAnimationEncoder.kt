@@ -120,7 +120,7 @@ class AnimatedWebPAnimationEncoder : AnimationEncoder {
 
     private fun extendedHeader(width: Int, height: Int, hasTransparency: Boolean): ByteArray =
         ByteArray(10).also {
-            it[0] = (0x02 or if (hasTransparency) 0x10 else 0x00).toByte() // animation + optional alpha
+            it[0] = (0x02 or (if (hasTransparency) 0x10 else 0x00)).toByte() // animation + optional alpha
             putUInt24LittleEndian(it, 4, width - 1)
             putUInt24LittleEndian(it, 7, height - 1)
         }
