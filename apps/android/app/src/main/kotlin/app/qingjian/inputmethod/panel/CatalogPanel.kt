@@ -114,6 +114,7 @@ class CatalogPanel(
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
     private val customAnimationThumbLoads = ConcurrentHashMap.newKeySet<String>()
+    private val customAnimationThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     // Emoji 分类条使用可见的独立绘制路径；保留 Tabs 的命中/无障碍布局和同一滚动状态。
     private val emojiCategoryScroll = scrollable(true) { x, y -> emojiFloatingTabs.contains(x, y) }
@@ -672,7 +673,7 @@ class CatalogPanel(
                 preview.centerX() + drawWidth / 2f,
                 preview.centerY() + drawHeight / 2f,
             )
-            canvas.drawBitmap(thumb, null, target, keyPaint)
+            canvas.drawBitmap(thumb, null, target, customAnimationThumbPaint)
         } else {
             val format = file.extension.uppercase().take(4)
             ink.text(canvas, format, 12f, palette.faint, preview.centerX(), preview.centerY())

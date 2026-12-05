@@ -36,6 +36,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var selectedSourcePath: String? = null
     private var contentBottom = 0f
 
+    override fun onBack() {
+        actions.openPanel(PanelKind.EMOJI)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         viewport.set(0f, headerHeight, w.toFloat(), h.toFloat())
         layoutContent(w)

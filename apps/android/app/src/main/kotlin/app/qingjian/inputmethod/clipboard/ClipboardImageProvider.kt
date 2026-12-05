@@ -14,7 +14,7 @@ import java.io.FileNotFoundException
 /**
  * 把剪贴板历史里的图片（`files/user/clipboard-images/`）只读地交给别的应用：发图片走 `commitContent`、
  * 放回系统剪贴板走 `ClipData.newUri`，对方都拿这里的 content:// 地址读。不导出，靠临时授权。
- * 没引 androidx，所以不用 FileProvider，只开这一个目录、只读。
+ * 同时允许从自定义动画库只读发送；两种目录分别白名单校验。
  */
 class ClipboardImageProvider : ContentProvider() {
     override fun onCreate() = true
