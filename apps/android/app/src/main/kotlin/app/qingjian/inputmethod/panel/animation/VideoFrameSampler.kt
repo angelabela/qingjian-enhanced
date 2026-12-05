@@ -16,7 +16,7 @@ internal data class VideoFrameTiming(
 
 /** Evenly distributes frame timestamps and durations across the complete clip. */
 internal fun videoFrameTimings(durationMs: Long, frameCount: Int): List<VideoFrameTiming> {
-    require(durationMs in 1L..20_000L) { "Clip duration must be between 1 and 20000 ms" }
+    require(durationMs >= 1L) { "Clip duration must be at least 1 ms" }
     require(frameCount in 1..600 && frameCount.toLong() <= durationMs) {
         "Frame count must be between 1 and min(600, clip duration in ms)"
     }
@@ -50,7 +50,7 @@ data class VideoSamplingOptions(
     val cropRegion: VideoCropRegion? = null,
 ) {
     init {
-        require(durationSeconds in 1..20)
+        require(durationSeconds >= 1)
         require(framesPerSecond in 1..25)
         require(maxDimension in 160..720)
         require(maxFrameCount in 1..600)
@@ -77,9 +77,9 @@ object VideoFrameSampler {
             val clipStartMs = options.startTimeMs.coerceAtMost((durationMs - 1L).coerceAtLeast(0L))
             val requestedEndMs = if (options.endTimeMs > options.startTimeMs) options.endTimeMs else clipStartMs + options.durationSeconds * 1000L
             val clipEndMs = requestedEndMs.coerceIn(clipStartMs + 1L, durationMs)
-            val clipDurationMs = (clipEndMs - clipStartMs).coerceAtMost(20_000L)
-            // Keep rational timing while distributing a capped frame budget across the
-            // entire selected clip instead of accidentally sampling only its beginning.
+            val clipDurationMs = clipEndMs - clipStartMs
+            // No fixed clip-duration ceiling: distribute the bounded frame budget across
+            // the entire user-selected range to keep long clips memory-safe.
             val requestedFrameCount = ceil(clipDurationMs.toDouble() * options.framesPerSecond / 1000.0)
                 .toInt().coerceAtLeast(1)
             val frameCount = requestedFrameCount.coerceAtMost(options.maxFrameCount)
