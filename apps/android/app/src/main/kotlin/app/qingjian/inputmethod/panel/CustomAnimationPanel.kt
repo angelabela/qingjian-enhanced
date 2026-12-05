@@ -567,7 +567,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     val endSeconds = if (requestedEnd > startSeconds) {
                         requestedEnd.coerceIn(startSeconds + 1, maximumSeconds)
                     } else {
-                        (startSeconds + requestedDuration).coerceIn(startSeconds + 1, minOf(maximumSeconds, startSeconds + 20))
+                        (startSeconds + requestedDuration).coerceIn(startSeconds + 1, maximumSeconds)
                     }
                     val original = retriever.getFrameAtTime(
                         startSeconds * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST,
