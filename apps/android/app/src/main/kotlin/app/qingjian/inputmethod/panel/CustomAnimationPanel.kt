@@ -8,6 +8,10 @@ import android.graphics.Paint
 import android.view.MotionEvent
 import android.graphics.RectF
 import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.media.AudioAttributes
+import android.os.Handler
+import android.os.Looper
 import app.qingjian.inputmethod.panel.animation.AnimationEncodeOptions
 import app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor
 import app.qingjian.inputmethod.panel.animation.VideoCropRegion
@@ -36,6 +40,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val previewBounds = RectF()
     private val timelineBounds = RectF()
     private val cropButtonBounds = RectF()
+    private val playButtonBounds = RectF()
+    private val muteButtonBounds = RectF()
     private val previewImageBounds = RectF()
     private val cropBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -47,6 +53,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var cropStartX = 0f
     private var cropStartY = 0f
     private var cropRegion: VideoCropRegion? = null
+    private var previewPlayer: MediaPlayer? = null
+    private var previewPlaying = false
+    private var previewMuted = true
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private val previewTick = Runnable { renderNextPreviewFrame() }
     private var timelineDragThumb = 0
     private val timelineTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val timelineSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -124,15 +135,23 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (selected != null && isVideo(selected)) {
             if (previewSourcePath != selected.absolutePath) loadVideoPreview(selected)
         } else {
+            stopPreviewPlayback()
             previewSourcePath = selected?.absolutePath
             previewRequestKey = null
-            previewBitmap?.recycle()
+            previewBitmap?.takeIf { !it.isRecycled }?.recycle()
             previewBitmap = null
+            previewImageBounds.setEmpty()
+            cropRegion = null
+            cropMode = false
         }
         val previewTop = formatWebp.bottom + ink.dp(42f)
         previewBounds.set(margin, previewTop, panelWidth - margin, previewTop + ink.dp(132f))
         cropButtonBounds.set(previewBounds.right - ink.dp(88f), previewBounds.bottom - ink.dp(30f),
             previewBounds.right - ink.dp(8f), previewBounds.bottom - ink.dp(6f))
+        playButtonBounds.set(cropButtonBounds.left - ink.dp(70f), cropButtonBounds.top,
+            cropButtonBounds.left - ink.dp(6f), cropButtonBounds.bottom)
+        muteButtonBounds.set(playButtonBounds.left - ink.dp(70f), playButtonBounds.top,
+            playButtonBounds.left - ink.dp(6f), playButtonBounds.bottom)
         val clipTop = previewBounds.bottom + ink.dp(28f)
         timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(42f))
         // Source paths are internal conversion inputs; the maker no longer exposes a file-label list.
@@ -181,6 +200,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             ink.round(canvas, cropButtonBounds, 8f, if (cropMode) palette.accent else palette.keyShadow)
             ink.text(canvas, if (cropMode) "拖动选区" else if (cropRegion == null) "选择区域" else "重新选择",
                 10f, if (cropMode) palette.onBrand else 0xFFFFFFFF.toInt(), cropButtonBounds.centerX(), cropButtonBounds.centerY())
+            ink.round(canvas, playButtonBounds, 8f, palette.keyShadow)
+            ink.text(canvas, if (previewPlaying) "暂停" else "播放", 10f, 0xFFFFFFFF.toInt(),
+                playButtonBounds.centerX(), playButtonBounds.centerY())
+            ink.round(canvas, muteButtonBounds, 8f, palette.keyShadow)
+            ink.text(canvas, if (previewMuted) "静音" else "有声", 10f, 0xFFFFFFFF.toInt(),
+                muteButtonBounds.centerX(), muteButtonBounds.centerY())
         } ?: ink.text(canvas, "选择视频后显示预览", 12f, palette.faint, previewBounds.centerX(), previewBounds.centerY())
         drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
         drawTimeline(canvas)
@@ -400,6 +425,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             formatGif.contains(x, contentY) -> selectFormat(FORMAT_GIF)
             formatApng.contains(x, contentY) -> selectFormat(FORMAT_APNG)
 
+            muteButtonBounds.contains(x, contentY) -> togglePreviewMute()
+            playButtonBounds.contains(x, contentY) -> togglePreviewPlayback()
             cropButtonBounds.contains(x, contentY) -> {
                 cropMode = !cropMode
                 cropDragging = false
@@ -444,6 +471,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun loadVideoPreview(file: File) {
         if (!file.isFile || !isVideo(file)) return
+        if (previewSourcePath != file.absolutePath) {
+            stopPreviewPlayback()
+            cropRegion = null
+            cropMode = false
+        }
         val requestedStart = clipStartSeconds
         val requestedEnd = clipEndSeconds
         val requestedDuration = DEFAULT_CLIP_SECONDS
@@ -499,6 +531,130 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 } else decoded?.bitmap?.takeIf { !it.isRecycled }?.recycle()
             }
         }
+    }
+
+    private fun togglePreviewMute() {
+        previewMuted = !previewMuted
+        runCatching { previewPlayer?.setVolume(if (previewMuted) 0f else 1f, if (previewMuted) 0f else 1f) }
+        actions.toast(if (previewMuted) "视频预览已静音" else "视频预览已取消静音")
+        invalidate()
+    }
+
+    private fun togglePreviewPlayback() {
+        if (previewPlaying) {
+            pausePreviewPlayback()
+            return
+        }
+        val source = selectedSource()?.takeIf(::isVideo) ?: run {
+            actions.toast("请先选择视频")
+            return
+        }
+        val existing = previewPlayer
+        if (existing != null) {
+            runCatching {
+                if (existing.currentPosition >= clipEndSeconds * 1000) existing.seekTo(clipStartSeconds * 1000)
+                existing.start()
+            }.onSuccess {
+                previewPlaying = true
+                previewHandler.removeCallbacks(previewTick)
+                previewHandler.post(previewTick)
+                invalidate()
+            }.onFailure { error ->
+                stopPreviewPlayback()
+                actions.toast("视频预览无法播放：${error.message ?: "未知错误"}")
+            }
+            return
+        }
+        PREVIEW_EXECUTOR.execute {
+            val player = MediaPlayer()
+            val result = runCatching {
+                player.setAudioAttributes(AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build())
+                player.setDataSource(source.absolutePath)
+                player.setVolume(if (previewMuted) 0f else 1f, if (previewMuted) 0f else 1f)
+                player.prepare()
+                player.seekTo(clipStartSeconds * 1000)
+                player.start()
+            }
+            post {
+                if (selectedSourcePath != source.absolutePath || result.isFailure) {
+                    runCatching { player.release() }
+                    result.exceptionOrNull()?.let { actions.toast("视频预览无法播放：${it.message ?: "未知错误"}") }
+                } else {
+                    previewPlayer = player
+                    previewPlaying = true
+                    previewHandler.removeCallbacks(previewTick)
+                    previewHandler.post(previewTick)
+                    invalidate()
+                }
+            }
+            if (result.isFailure) runCatching { player.release() }
+        }
+    }
+
+    private fun pausePreviewPlayback() {
+        previewPlaying = false
+        previewHandler.removeCallbacks(previewTick)
+        runCatching { previewPlayer?.pause() }
+        invalidate()
+    }
+
+    private fun stopPreviewPlayback() {
+        previewPlaying = false
+        previewHandler.removeCallbacks(previewTick)
+        val player = previewPlayer
+        previewPlayer = null
+        if (player != null) runCatching { player.release() }
+    }
+
+    private fun renderNextPreviewFrame() {
+        if (!previewPlaying) return
+        val player = previewPlayer ?: return
+        val source = selectedSource()?.takeIf(::isVideo) ?: run {
+            stopPreviewPlayback()
+            return
+        }
+        val position = runCatching { player.currentPosition }.getOrDefault(clipStartSeconds * 1000)
+        if (position >= clipEndSeconds * 1000) {
+            pausePreviewPlayback()
+            return
+        }
+        PREVIEW_EXECUTOR.execute {
+            val bitmap = runCatching {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(source.absolutePath)
+                    if (android.os.Build.VERSION.SDK_INT >= 27) {
+                        retriever.getScaledFrameAtTime(position.coerceAtLeast(0).toLong() * 1000L,
+                            MediaMetadataRetriever.OPTION_CLOSEST, 480, 480)
+                    } else {
+                        retriever.getFrameAtTime(position.coerceAtLeast(0).toLong() * 1000L,
+                            MediaMetadataRetriever.OPTION_CLOSEST)
+                    }
+                } finally {
+                    retriever.release()
+                }
+            }.getOrNull()
+            post {
+                if (previewPlaying && selectedSourcePath == source.absolutePath && bitmap != null) {
+                    previewBitmap?.takeIf { !it.isRecycled }?.recycle()
+                    previewBitmap = bitmap
+                    invalidate()
+                    previewHandler.postDelayed(previewTick, 90L)
+                } else {
+                    bitmap?.takeIf { !it.isRecycled }?.recycle()
+                }
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopPreviewPlayback()
+        previewBitmap?.takeIf { !it.isRecycled }?.recycle()
+        previewBitmap = null
+        super.onDetachedFromWindow()
     }
 
     private fun sourceFiles(): List<File> =
@@ -598,6 +754,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         private const val DEFAULT_CLIP_SECONDS = 3
         private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "3gp", "3gpp", "mkv", "avi")
         private val SOURCE_EXTENSIONS = VIDEO_EXTENSIONS + setOf("gif", "webp", "png", "apng")
+        private val PREVIEW_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "qingjian-video-preview").apply { isDaemon = true }
+        }
         private val CONVERSION_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "qingjian-animation-convert").apply { isDaemon = true }
         }
