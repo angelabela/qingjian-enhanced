@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
+import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import java.io.File
 import java.io.FileOutputStream
 
@@ -75,7 +76,11 @@ class CustomAnimationPickerActivity : Activity() {
                 "video/x-msvideo", "video/avi" -> "avi"
                 else -> if (video) "mp4" else "bin"
             }
-        val directory = File(filesDir, "custom-animations/sources").apply { mkdirs() }
+        val directory = if (video) {
+            File(filesDir, "custom-animations/sources").apply { mkdirs() }
+        } else {
+            ClipboardImageProvider.customAnimationDir(this).apply { mkdirs() }
+        }
         val baseName = displayName.substringBeforeLast('.', displayName)
             .replace(Regex("[^A-Za-z0-9._-]"), "_").take(48)
             .ifBlank { if (video) "video" else "animation" }
