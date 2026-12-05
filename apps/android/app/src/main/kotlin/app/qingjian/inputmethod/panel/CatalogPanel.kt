@@ -269,7 +269,12 @@ class CatalogPanel(
                     if (index >= itemCount) break
                     val left = grid.left + column * cellWidth
                     val label = if (customAnimationCategory) {
-                        if (index == 0) "添加自定义表情动画" else "发送自定义动画 ${customFiles.getOrNull(index - 1)?.name ?: continue}"
+                        if (index == 0) {
+                            "添加自定义表情动画"
+                        } else {
+                            val file = customFiles.getOrNull(index - 1) ?: continue
+                            "发送自定义动画 ${file.name}"
+                        }
                     } else items.getOrNull(index) ?: break
                     elements += AccessibilityElement(label, RectF(left, y, left + cellWidth, y + rowHeight),
                         virtualId = 10000 + categories.selected * 10000 + index)
@@ -941,5 +946,8 @@ class CatalogPanel(
         var symbolEmojiPage = 0
         var emojiSection = 0
         var locked = false
+        val CUSTOM_THUMB_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "qingjian-custom-emoji-thumb").apply { isDaemon = true }
+        }
     }
 }

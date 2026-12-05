@@ -28,9 +28,20 @@ class ClipboardImageProvider : ContentProvider() {
 
     private fun file(uri: Uri): File {
         val segments = uri.pathSegments
-        if (segments.size != 1) throw FileNotFoundException("路径无效")
-        val name = segments.single()
-        val dir = imageDir(requireNotNull(context))
+        val appContext = requireNotNull(context)
+        val dir: File
+        val name: String
+        when {
+            segments.size == 1 -> {
+                dir = imageDir(appContext)
+                name = segments[0]
+            }
+            segments.size == 2 && segments[0] == CUSTOM_ANIMATION_SEGMENT -> {
+                dir = customAnimationDir(appContext)
+                name = segments[1]
+            }
+            else -> throw FileNotFoundException("路径无效")
+        }
         val file = File(dir, name)
         // 两个目录分别白名单校验，拒绝路径穿越。
         if (file.parentFile?.canonicalPath != dir.canonicalPath || !file.isFile) throw FileNotFoundException(name)
