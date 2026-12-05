@@ -342,9 +342,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             MotionEvent.ACTION_MOVE -> {
                 if (cropDragging) { updateCropSelection(event.x, event.y + contentScroll.offset); return true }
                 if (timelineDragThumb != 0) {
-                    if (timelineDragThumb == 2 && event.eventTime - event.downTime >= 320L) {
-                        timelineDragThumb = 3
-                    }
                     updateTimelineDrag(event.x)
                     return true
                 }
