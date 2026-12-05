@@ -1,0 +1,86 @@
+name: vendor-cosmic-text
+
+on:
+  push:
+    branches:
+      - fix/custom-gif-float-crash-fill-ratio-20261204
+    paths:
+      - '.github/workflows/vendor-cosmic-text.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  vendor:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: 1.96.0
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Fetch the exact pinned cosmic-text source
+        run: |
+          cargo metadata --format-version 1 --locked > "$RUNNER_TEMP/cargo-metadata.json"
+          python3 - <<'PY'
+          import json, pathlib, shutil
+          data = json.loads(pathlib.Path("$RUNNER_TEMP/cargo-metadata.json").read_text())
+          matches = [
+              p for p in data["packages"]
+              if p["name"] == "cosmic-text"
+              and p.get("source", "").startswith("git+https://github.com/qingjian-team/cosmic-text")
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected exactly one pinned cosmic-text git package, found {len(matches)}")
+          manifest = pathlib.Path(matches[0]["manifest_path"]).resolve()
+          source = manifest.parent
+          destination = pathlib.Path("vendor/cosmic-text")
+          if destination.exists():
+              shutil.rmtree(destination)
+          shutil.copytree(source, destination, ignore=shutil.ignore_patterns(".git", "target"))
+          required = ["Cargo.toml", "src", "LICENSE-APACHE", "LICENSE-MIT"]
+          missing = [name for name in required if not (destination / name).exists()]
+          if missing:
+              raise SystemExit("Vendored cosmic-text source is incomplete: " + ", ".join(missing))
+          (destination / "UPSTREAM.md").write_text(
+              "# Vendored cosmic-text\n\n"
+              "Upstream: https://github.com/qingjian-team/cosmic-text\n"
+              "Pinned revision: 9cf0d65a5e4db381e34907103326673386096be3\n"
+              "This source is vendored to make Qingjian builds independent of the upstream Git repository. "
+              "Keep the upstream license files with the source.\n"
+          )
+          print(f"Vendored {matches[0]['name']} {matches[0]['version']} from {source}")
+          PY
+
+      - name: Switch Cargo patch to the in-repository source and test
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("Cargo.toml")
+          s = p.read_text()
+          old = 'cosmic-text = { git = "https://github.com/qingjian-team/cosmic-text", rev = "9cf0d65a5e4db381e34907103326673386096be3" }'
+          new = 'cosmic-text = { path = "vendor/cosmic-text" }'
+          if old not in s:
+              raise SystemExit("Expected pinned cosmic-text patch was not found")
+          p.write_text(s.replace(old, new))
+          PY
+          cargo update -p cosmic-text
+          cargo test -p qingjian-android
+          if grep -q 'git+https://github.com/qingjian-team/cosmic-text' Cargo.lock; then
+            echo "Cargo.lock still references the upstream cosmic-text Git repository" >&2
+            exit 1
+          fi
+
+      - name: Commit vendored source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock vendor/cosmic-text
+          git commit -m "Vendor pinned cosmic-text renderer source"
+          git push origin "HEAD:fix/custom-gif-float-crash-fill-ratio-20261204"
