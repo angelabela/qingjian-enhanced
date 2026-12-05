@@ -141,7 +141,7 @@ class AnimatedWebPAnimationEncoder : AnimationEncoder {
             putUInt24LittleEndian(it, 6, width - 1)
             putUInt24LittleEndian(it, 9, height - 1)
             putUInt24LittleEndian(it, 12, durationMs)
-            it[15] = 0 // no blending, no disposal
+            it[15] = 0x02 // no blending (ANMF blend_method=1), no disposal
         }
 
     private fun readUInt32LittleEndian(input: DataInputStream): Long {
