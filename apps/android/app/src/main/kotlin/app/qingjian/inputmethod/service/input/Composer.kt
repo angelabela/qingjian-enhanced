@@ -1358,8 +1358,22 @@ class Composer(private val engine: Engine, private val host: Host) {
             commit(text)
             return
         }
-        val edit = if (pairable) engine.pairPunctuation(text, english) else null
         val connection = host.connection
+        // 若光标右侧已经有本次左符号对应的单个右半边，只插入左半边并复用现有右半边，
+        // 避免形成重复的“（）（）”或“[[]]”。
+        val existingCloser = when (text) {
+            "（" -> "）"; "【" -> "】"; "「" -> "」"; "『" -> "』"
+            "《" -> "》"; "〈" -> "〉"; "〔" -> "〕"; "“" -> "”"; "‘" -> "’"
+            "(" -> ")"; "[" -> "]"; "{" -> "}"; "\"" -> "\""
+            else -> null
+        }
+        if (pairable && existingCloser != null && connection != null &&
+            connection.getTextAfterCursor(existingCloser.length, 0)?.toString() == existingCloser
+        ) {
+            commit(text)
+            return
+        }
+        val edit = if (pairable) engine.pairPunctuation(text, english) else null
         if (edit == null || connection == null) {
             commit(text)
             return
@@ -1404,7 +1418,8 @@ class Composer(private val engine: Engine, private val host: Host) {
     /** 没在组句时的退格：刚补完一对、光标前后正是这一对就一起删，否则照常退格。 */
     private fun deleteBackward() {
         clearAfterCursorNext = false
-        val pair = engine.pairBackspace()
+        // 消耗 Core 中“刚插入一对”的状态，但退格始终只删除光标前的当前字符。
+        engine.pairBackspace()
         val connection = host.connection ?: run {
             host.sendKey(KeyEvent.KEYCODE_DEL)
             return
@@ -1414,17 +1429,6 @@ class Composer(private val engine: Engine, private val host: Host) {
             host.sendKey(KeyEvent.KEYCODE_DEL)
             return
         }
-        if (pair != null && pair.length == 2 &&
-            connection.getTextBeforeCursor(1, 0)?.toString() == pair.substring(0, 1) &&
-            connection.getTextAfterCursor(1, 0)?.toString() == pair.substring(1)
-        ) {
-            val before = editHistory.capture(connection)
-            if (connection.deleteSurroundingText(1, 1)) {
-                editHistory.record(before, editHistory.capture(connection), deletedBefore = pair.substring(0, 1), deletedAfter = pair.substring(1))
-            }
-            return
-        }
-
         // 退格按 Unicode 码点删除，避免把代理项拆开；每次物理退格先记为一步。
         val preceding = connection.getTextBeforeCursor(2, 0)?.toString().orEmpty()
         if (preceding.isEmpty()) {
