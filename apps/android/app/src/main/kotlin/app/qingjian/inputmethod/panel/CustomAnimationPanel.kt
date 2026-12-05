@@ -675,7 +675,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewPlaying = false
         previewStartPending = false
         previewHandler.removeCallbacks(previewTick)
-        previewTextureView?.visibility = View.INVISIBLE
+        previewTextureView?.alpha = 0f
         val player = previewPlayer
         previewPlayer = null
         if (player != null) runCatching { player.release() }
@@ -703,7 +703,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             isClickable = false
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            visibility = View.INVISIBLE
+            visibility = View.VISIBLE
+            alpha = 0f
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
                     previewSurface?.release()
@@ -743,7 +744,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val texture = previewTextureView ?: return
         val host = texture.parent as? ViewGroup ?: return
         if (previewImageBounds.isEmpty || width <= 0 || height <= 0) {
-            texture.visibility = View.INVISIBLE
+            texture.alpha = 0f
             return
         }
         val panelLocation = IntArray(2)
@@ -758,7 +759,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         texture.layoutParams = params
         texture.x = left
         texture.y = top
-        texture.visibility = if (previewPlayer != null && previewSurface != null) View.VISIBLE else View.INVISIBLE
+        texture.visibility = View.VISIBLE
+        texture.alpha = if (previewPlayer != null && previewSurface != null) 1f else 0f
         texture.bringToFront()
     }
 
