@@ -2,8 +2,10 @@ package app.qingjian.inputmethod.panel
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
+import android.media.MediaMetadataRetriever
 import app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor
 import app.qingjian.inputmethod.panel.animation.VideoSamplingOptions
 import app.qingjian.inputmethod.panel.base.PanelView
@@ -29,6 +31,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val formatApng = RectF()
     private val processBounds = RectF()
     private val progressBounds = RectF()
+    private val previewBounds = RectF()
+    private val clipStartMinus = RectF()
+    private val clipStartPlus = RectF()
+    private val clipEndMinus = RectF()
+    private val clipEndPlus = RectF()
     private val sourceRows = ArrayList<Pair<File, RectF>>()
     private val contentScroll: ScrollState = scrollable(
         horizontal = false, friction = 0.018f, elastic = true,
@@ -40,6 +47,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var videoDurationSeconds = prefs.getInt(KEY_VIDEO_DURATION, 3).coerceIn(2, 20)
     private var videoFps = prefs.getInt(KEY_VIDEO_FPS, 8).coerceIn(6, 25)
     private var videoMaxDimension = prefs.getInt(KEY_VIDEO_SIZE, 420).coerceIn(320, 480)
+    private var clipStartSeconds = prefs.getInt(KEY_CLIP_START, 0).coerceIn(0, 19)
+    private var clipEndSeconds = prefs.getInt(KEY_CLIP_END, 0).coerceAtLeast(0)
+    private var previewBitmap: Bitmap? = null
+    private var previewSourcePath: String? = null
+    private var previewRequestKey: String? = null
     private val animationDirectory = File(context.filesDir, "custom-animations/library")
     @Volatile private var isProcessing = false
     @Volatile private var progressPercent = 0
@@ -93,8 +105,25 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (selectedSourcePath == null || files.none { it.absolutePath == selectedSourcePath }) {
             selectedSourcePath = files.firstOrNull()?.absolutePath
         }
-        selectedSource()?.let { if (previewSourcePath != it.absolutePath) loadVideoPreview(it) }
-        val listTop = formatWebp.bottom + ink.dp(42f)
+        val selected = selectedSource()
+        if (selected != null && isVideo(selected)) {
+            if (previewSourcePath != selected.absolutePath) loadVideoPreview(selected)
+        } else {
+            previewSourcePath = selected?.absolutePath
+            previewRequestKey = null
+            previewBitmap?.recycle()
+            previewBitmap = null
+        }
+        val previewTop = formatWebp.bottom + ink.dp(42f)
+        previewBounds.set(margin, previewTop, panelWidth - margin, previewTop + ink.dp(132f))
+        val clipTop = previewBounds.bottom + ink.dp(24f)
+        val controlGap = ink.dp(7f)
+        val controlWidth = (panelWidth - margin * 2f - controlGap * 3f) / 4f
+        clipStartMinus.set(margin, clipTop, margin + controlWidth, clipTop + ink.dp(34f))
+        clipStartPlus.set(clipStartMinus.right + controlGap, clipTop, clipStartMinus.right + controlGap + controlWidth, clipTop + ink.dp(34f))
+        clipEndMinus.set(clipStartPlus.right + controlGap, clipTop, clipStartPlus.right + controlGap + controlWidth, clipTop + ink.dp(34f))
+        clipEndPlus.set(clipEndMinus.right + controlGap, clipTop, panelWidth - margin, clipTop + ink.dp(34f))
+        val listTop = clipEndPlus.bottom + ink.dp(42f)
         val rowHeight = ink.dp(38f)
         files.take(MAX_VISIBLE_SOURCES).forEachIndexed { index, file ->
             val rowTop = listTop + ink.dp(12f) + index * rowHeight
@@ -135,8 +164,24 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         drawFormat(canvas, formatGif, "GIF", FORMAT_GIF)
         drawFormat(canvas, formatApng, "APNG", FORMAT_APNG)
 
+        drawSectionLabel(canvas, "视频预览", previewBounds.top - ink.dp(10f))
+        ink.round(canvas, previewBounds, 10f, palette.surface)
+        previewBitmap?.takeIf { !it.isRecycled }?.let { bitmap ->
+            val scale = minOf(previewBounds.width() / bitmap.width, previewBounds.height() / bitmap.height)
+            val drawWidth = bitmap.width * scale
+            val drawHeight = bitmap.height * scale
+            val target = RectF(previewBounds.centerX() - drawWidth / 2f, previewBounds.centerY() - drawHeight / 2f,
+                previewBounds.centerX() + drawWidth / 2f, previewBounds.centerY() + drawHeight / 2f)
+            canvas.drawBitmap(bitmap, null, target, null)
+        } ?: ink.text(canvas, "选择视频后显示预览", 12f, palette.faint, previewBounds.centerX(), previewBounds.centerY())
+        drawSectionLabel(canvas, "截取区间  ${clipStartSeconds}s — ${clipEndSeconds}s", clipStartMinus.top - ink.dp(9f))
+        drawOption(canvas, clipStartMinus, "起点 −", false)
+        drawOption(canvas, clipStartPlus, "起点 +", false)
+        drawOption(canvas, clipEndMinus, "终点 −", false)
+        drawOption(canvas, clipEndPlus, "终点 +", false)
+
         val files = sourceFiles()
-        drawSectionLabel(canvas, "已导入源文件（${files.size}）", formatWebp.bottom + ink.dp(30f))
+        drawSectionLabel(canvas, "已导入源文件（${files.size}）", clipEndPlus.bottom + ink.dp(30f))
         if (files.isEmpty()) {
             ink.textStart(canvas, "先导入动画文件或选择视频", 12f, palette.faint,
                 importAnimation.left, formatWebp.bottom + ink.dp(58f), width - ink.dp(32f))
@@ -223,6 +268,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             add(AccessibilityElement("输出格式 Animated WebP", visible(formatWebp), selected = outputFormat == FORMAT_WEBP, virtualId = 4102))
             add(AccessibilityElement("输出格式 GIF", visible(formatGif), selected = outputFormat == FORMAT_GIF, virtualId = 4103))
             add(AccessibilityElement("输出格式 APNG", visible(formatApng), selected = outputFormat == FORMAT_APNG, virtualId = 4104))
+            add(AccessibilityElement("截取起点减少一秒", visible(clipStartMinus), virtualId = 4160))
+            add(AccessibilityElement("截取起点增加一秒", visible(clipStartPlus), virtualId = 4161))
+            add(AccessibilityElement("截取终点减少一秒", visible(clipEndMinus), virtualId = 4162))
+            add(AccessibilityElement("截取终点增加一秒", visible(clipEndPlus), virtualId = 4163))
             sourceRows.forEachIndexed { i, (file, bounds) ->
                 add(AccessibilityElement("选择源文件 ${file.name}", visible(bounds),
                     selected = selectedSourcePath == file.absolutePath, virtualId = 4110 + i))
@@ -246,6 +295,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             formatWebp.contains(x, contentY) -> selectFormat(FORMAT_WEBP)
             formatGif.contains(x, contentY) -> selectFormat(FORMAT_GIF)
             formatApng.contains(x, contentY) -> selectFormat(FORMAT_APNG)
+            clipStartMinus.contains(x, contentY) -> updateClipRange(clipStartSeconds - 1, clipEndSeconds)
+            clipStartPlus.contains(x, contentY) -> updateClipRange(clipStartSeconds + 1, clipEndSeconds)
+            clipEndMinus.contains(x, contentY) -> updateClipRange(clipStartSeconds, clipEndSeconds - 1)
+            clipEndPlus.contains(x, contentY) -> updateClipRange(clipStartSeconds, clipEndSeconds + 1)
             processBounds.contains(x, contentY) -> convertSelected()
             else -> sourceRows.firstOrNull { it.second.contains(x, contentY) }?.let { row ->
                 selectedSourcePath = row.first.absolutePath
@@ -257,13 +310,66 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun selectVideoOption(key: String, value: Int) {
         when (key) {
-            KEY_VIDEO_DURATION -> { videoDurationSeconds = value; clipEndSeconds = (clipStartSeconds + value).coerceAtMost(20).coerceAtLeast(clipStartSeconds + 1); prefs.edit().putInt(KEY_CLIP_END, clipEndSeconds).apply() }
+            KEY_VIDEO_DURATION -> {
+                videoDurationSeconds = value
+                clipEndSeconds = (clipStartSeconds + value).coerceAtMost(20).coerceAtLeast(clipStartSeconds + 1)
+                prefs.edit().putInt(KEY_CLIP_END, clipEndSeconds).apply()
+                selectedSource()?.takeIf(::isVideo)?.let(::loadVideoPreview)
+            }
             KEY_VIDEO_FPS -> videoFps = value
             KEY_VIDEO_SIZE -> videoMaxDimension = value
         }
         prefs.edit().putInt(key, value).apply()
         invalidate()
     }
+
+    private fun updateClipRange(start: Int, end: Int) {
+        val maximum = videoDurationSeconds.coerceAtLeast(1).coerceAtMost(20)
+        clipStartSeconds = start.coerceIn(0, maximum - 1)
+        clipEndSeconds = end.coerceIn(clipStartSeconds + 1, maximum)
+        prefs.edit().putInt(KEY_CLIP_START, clipStartSeconds).putInt(KEY_CLIP_END, clipEndSeconds).apply()
+        selectedSource()?.takeIf(::isVideo)?.let(::loadVideoPreview)
+        invalidate()
+        notifyAccessibilityContentChanged()
+    }
+
+    private fun loadVideoPreview(file: File) {
+        if (!file.isFile || !isVideo(file)) return
+        val requestKey = "${file.absolutePath}:${clipStartSeconds}"
+        if (previewRequestKey == requestKey) return
+        previewRequestKey = requestKey
+        CONVERSION_EXECUTOR.execute {
+            val decoded = runCatching {
+                MediaMetadataRetriever().useRetriever { retriever ->
+                    retriever.setDataSource(file.absolutePath)
+                    val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    val maximumSeconds = (durationMs / 1000L).toInt().coerceIn(1, 20)
+                    val start = clipStartSeconds.coerceIn(0, maximumSeconds - 1)
+                    val end = clipEndSeconds.takeIf { it > 0 }?.coerceIn(start + 1, maximumSeconds)
+                        ?: (start + videoDurationSeconds).coerceAtMost(maximumSeconds).coerceAtLeast(start + 1)
+                    Bitmap.createScaledBitmap(
+                        retriever.getFrameAtTime(start * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                            ?: throw IllegalStateException("无法解码视频预览帧"),
+                        480, 270, true,
+                    ).also { bitmap ->
+                        clipEndSeconds = end
+                        videoDurationSeconds = (end - start).coerceIn(1, 20)
+                    }
+                }
+            }.getOrNull()
+            post {
+                if (selectedSourcePath == file.absolutePath && previewRequestKey == requestKey) {
+                    previewBitmap?.takeIf { !it.isRecycled }?.recycle()
+                    previewBitmap = decoded
+                    previewSourcePath = file.absolutePath
+                    invalidate()
+                } else decoded?.takeIf { !it.isRecycled }?.recycle()
+            }
+        }
+    }
+
+    private inline fun <T> MediaMetadataRetriever.useRetriever(block: (MediaMetadataRetriever) -> T): T =
+        try { block(this) } finally { runCatching { release() } }
 
     private fun sourceFiles(): List<File> =
         animationDirectory.walkTopDown().maxDepth(2).filter { file ->
@@ -293,6 +399,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             durationSeconds = videoDurationSeconds,
             framesPerSecond = videoFps,
             maxDimension = videoMaxDimension,
+            startTimeMs = clipStartSeconds * 1000L,
+            endTimeMs = clipEndSeconds * 1000L,
         )
         isProcessing = true
         progressPercent = 0
@@ -350,6 +458,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         private const val KEY_VIDEO_DURATION = "video_duration_seconds"
         private const val KEY_VIDEO_FPS = "video_frames_per_second"
         private const val KEY_VIDEO_SIZE = "video_max_dimension"
+        private const val KEY_CLIP_START = "video_clip_start_seconds"
+        private const val KEY_CLIP_END = "video_clip_end_seconds"
         private const val FORMAT_WEBP = "animated_webp"
         private const val FORMAT_GIF = "gif"
         private const val FORMAT_APNG = "apng"
