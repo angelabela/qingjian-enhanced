@@ -45,6 +45,10 @@ class AnimationCodecRoundTripInstrumentedTest {
                     assertEquals("$formatId frame count", 2, decoded.frames.size)
                     assertEquals("$formatId first frame duration", 120, decoded.frames[0].durationMs)
                     assertEquals("$formatId second frame duration", 230, decoded.frames[1].durationMs)
+                    val firstPixel = decoded.frames[0].bitmap.getPixel(8, 6)
+                    val secondPixel = decoded.frames[1].bitmap.getPixel(8, 6)
+                    assertTrue("$formatId first frame should contain red pixels", Color.red(firstPixel) > Color.blue(firstPixel) + 100)
+                    assertTrue("$formatId second frame should contain blue pixels", Color.blue(secondPixel) > Color.red(secondPixel) + 100)
                 } finally {
                     decoded.frames.forEach { it.bitmap.recycle() }
                 }
@@ -87,6 +91,40 @@ class AnimationCodecRoundTripInstrumentedTest {
                 assertEquals(2, decoded.frames.size)
                 val transparentPixel = decoded.frames[1].bitmap.getPixel(12, 8)
                 assertEquals(0, Color.alpha(transparentPixel))
+                assertTrue(Color.alpha(decoded.frames[1].bitmap.getPixel(2, 2)) > 0)
+            } finally {
+                decoded.frames.forEach { it.bitmap.recycle() }
+            }
+        } finally {
+            sequence.frames.forEach { it.bitmap.recycle() }
+            file.delete()
+        }
+    }
+
+    @Test
+    fun apngPreservesTransparentPixelsOnAFullCanvasFrame() {
+        val first = solidFrame(Color.RED)
+        val second = Bitmap.createBitmap(16, 12, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.TRANSPARENT)
+            Canvas(this).drawRect(
+                0f, 0f, 6f, 6f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.GREEN },
+            )
+        }
+        val sequence = AnimationFrameSequence(
+            16, 12,
+            listOf(AnimationFrame(first, 100), AnimationFrame(second, 100)),
+            loopCount = 0,
+        )
+        val file = File.createTempFile("qingjian-alpha-", ".png")
+        try {
+            file.outputStream().buffered().use { output ->
+                AnimationEncoderRegistry.encode(ApngAnimationEncoder.FORMAT_APNG, sequence, output)
+            }
+            val decoded = AnimationDecoderRegistry.decode(file, AnimationDecodeOptions(timeoutSeconds = 20))
+            try {
+                assertEquals(2, decoded.frames.size)
+                assertEquals(0, Color.alpha(decoded.frames[1].bitmap.getPixel(12, 8)))
                 assertTrue(Color.alpha(decoded.frames[1].bitmap.getPixel(2, 2)) > 0)
             } finally {
                 decoded.frames.forEach { it.bitmap.recycle() }
