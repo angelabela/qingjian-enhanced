@@ -349,7 +349,14 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             add(AccessibilityElement("输出格式 Animated WebP", visible(formatWebp), selected = outputFormat == FORMAT_WEBP, virtualId = 4102))
             add(AccessibilityElement("输出格式 GIF", visible(formatGif), selected = outputFormat == FORMAT_GIF, virtualId = 4103))
             add(AccessibilityElement("输出格式 APNG", visible(formatApng), selected = outputFormat == FORMAT_APNG, virtualId = 4104))
-            add(AccessibilityElement("视频截取时间轴，起点 ${clipStartSeconds} 秒，终点 ${clipEndSeconds} 秒；拖动两个滑块调整", visible(timelineBounds), enabled = sourceDurationSeconds > 0, virtualId = 4160))
+            add(AccessibilityElement("视频截取起点", visible(timelineBounds),
+                enabled = sourceDurationSeconds > 0, rangeMin = 0f,
+                rangeMax = sourceDurationSeconds.toFloat(), rangeCurrent = clipStartSeconds.toFloat(),
+                onSetProgress = { value -> updateClipRange(value.toInt(), clipEndSeconds) }, virtualId = 4160))
+            add(AccessibilityElement("视频截取终点", visible(timelineBounds),
+                enabled = sourceDurationSeconds > 0, rangeMin = 1f,
+                rangeMax = sourceDurationSeconds.toFloat(), rangeCurrent = clipEndSeconds.toFloat(),
+                onSetProgress = { value -> updateClipRange(clipStartSeconds, value.toInt()) }, virtualId = 4161))
             sourceRows.forEachIndexed { i, (file, bounds) ->
                 add(AccessibilityElement("选择源文件，${formatFileSize(file.length())}", visible(bounds),
                     selected = selectedSourcePath == file.absolutePath, virtualId = 4110 + i))
