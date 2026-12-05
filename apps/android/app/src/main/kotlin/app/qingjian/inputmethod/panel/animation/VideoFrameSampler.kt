@@ -15,12 +15,16 @@ data class VideoSamplingOptions(
     val maxDimension: Int = 480,
     val maxFrameCount: Int = 600,
     val maxTotalFrameBytes: Long = 64L * 1024L * 1024L,
+    val startTimeMs: Long = 0L,
+    val endTimeMs: Long = 0L,
 ) {
     init {
         require(durationSeconds in 1..20)
         require(framesPerSecond in 1..25)
         require(maxDimension in 160..720)
         require(maxFrameCount in 1..600)
+        require(startTimeMs >= 0L)
+        require(endTimeMs >= 0L && (endTimeMs == 0L || endTimeMs > startTimeMs))
         require(maxTotalFrameBytes in 1..(64L * 1024L * 1024L))
     }
 }
@@ -39,11 +43,14 @@ object VideoFrameSampler {
             val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()?.takeIf { it > 0L }
                 ?: throw IOException("Cannot read video duration")
-            val clipDurationMs = minOf(durationMs, options.durationSeconds * 1000L)
+            val clipStartMs = options.startTimeMs.coerceAtMost((durationMs - 1L).coerceAtLeast(0L))
+            val requestedEndMs = if (options.endTimeMs > options.startTimeMs) options.endTimeMs else clipStartMs + options.durationSeconds * 1000L
+            val clipEndMs = requestedEndMs.coerceIn(clipStartMs + 1L, durationMs)
+            val clipDurationMs = (clipEndMs - clipStartMs).coerceAtMost(20_000L)
             val frameIntervalMs = max(1, 1000 / options.framesPerSecond)
             val frameCount = ceil(clipDurationMs.toDouble() / frameIntervalMs).toInt()
                 .coerceIn(1, options.maxFrameCount)
-            val firstDecoded = getFrame(retriever, 0L, options.maxDimension)
+            val firstDecoded = getFrame(retriever, clipStartMs, options.maxDimension)
                 ?: throw IOException("Cannot decode the first video frame")
             // 20 秒 × 25 FPS 时自动缩小画面，优先保留用户选择的时长和帧率，避免输入法进程内存暴涨。
             val maxPixelsPerFrame = (options.maxTotalFrameBytes / 4L / frameCount).coerceAtLeast(1L)
@@ -63,7 +70,7 @@ object VideoFrameSampler {
             frames += AnimationFrame(first, frameIntervalMs)
             onProgress((1 * 65 / frameCount).coerceAtLeast(1), "正在提取视频帧")
             for (index in 1 until frameCount) {
-                val timeMs = minOf(index.toLong() * frameIntervalMs, clipDurationMs - 1L)
+                val timeMs = clipStartMs + minOf(index.toLong() * frameIntervalMs, clipDurationMs - 1L)
                 val bitmap = getFrame(retriever, timeMs, effectiveMaxDimension)
                     ?: frames.last().bitmap.copy(Bitmap.Config.ARGB_8888, false)
                     ?: throw IOException("Cannot allocate fallback video frame")
