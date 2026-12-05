@@ -132,6 +132,9 @@ class CatalogPanel(
     private val customAnimationThumbErrors = ConcurrentHashMap<String, String>()
     private val customAnimationStartTimes = ConcurrentHashMap<String, Long>()
     private var deleteAnimationPath: String? = null
+    private var customAnimationInfoText: String? = null
+    private val customAnimationInfoBounds = RectF()
+    private val customAnimationInfoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ink.dp(12f) }
     private val customAnimationThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     // Emoji 分类条使用可见的独立绘制路径；保留 Tabs 的命中/无障碍布局和同一滚动状态。
@@ -335,6 +338,33 @@ class CatalogPanel(
             drawEmojiDeleteKey(canvas)
         }
         drawPressed(canvas)
+        drawCustomAnimationInfoOverlay(canvas)
+    }
+
+    private fun drawCustomAnimationInfoOverlay(canvas: Canvas) {
+        val info = customAnimationInfoText ?: return
+        val lines = info.lines().filter { it.isNotBlank() }
+        val cardWidth = minOf(width - ink.dp(28f), ink.dp(340f)).coerceAtLeast(ink.dp(180f))
+        val cardHeight = ink.dp((lines.size.coerceAtMost(5) * 19f + 36f).coerceAtLeast(104f))
+        customAnimationInfoBounds.set(
+            (width - cardWidth) / 2f, (height - cardHeight) / 2f,
+            (width + cardWidth) / 2f, (height + cardHeight) / 2f,
+        )
+        ink.round(canvas, customAnimationInfoBounds, 16f, palette.surface)
+        ink.fill.color = palette.text
+        customAnimationInfoPaint.color = palette.text
+        val left = customAnimationInfoBounds.left + ink.dp(14f)
+        var baseline = customAnimationInfoBounds.top + ink.dp(24f)
+        lines.take(5).forEachIndexed { index, line ->
+            customAnimationInfoPaint.textSize = ink.dp(if (index == 0) 13f else 11.5f)
+            customAnimationInfoPaint.typeface = if (index == 0) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            canvas.drawText(line.take(52), left, baseline, customAnimationInfoPaint)
+            baseline += ink.dp(18f)
+        }
+        customAnimationInfoPaint.textSize = ink.dp(10f)
+        customAnimationInfoPaint.typeface = android.graphics.Typeface.DEFAULT
+        customAnimationInfoPaint.color = palette.faint
+        canvas.drawText("点击任意位置关闭", left, customAnimationInfoBounds.bottom - ink.dp(10f), customAnimationInfoPaint)
     }
 
     private fun drawGrid(canvas: Canvas) {
@@ -815,11 +845,11 @@ class CatalogPanel(
                         AnimationDecoderRegistry.decode(
                             file,
                             AnimationDecodeOptions(
-                                maxFrameCount = 24,
+                                maxFrameCount = 48,
                                 sampleExcessFrames = true,
-                                maxCanvasPixels = 4_194_304L,
-                                maxTotalFrameBytes = 16L * 1024L * 1024L,
-                                maxDimension = 2048,
+                                maxCanvasPixels = 1_048_576L,
+                                maxTotalFrameBytes = 12L * 1024L * 1024L,
+                                maxDimension = 720,
                                 outputMaxDimension = 96,
                             ),
                         )
@@ -853,6 +883,8 @@ class CatalogPanel(
     }
 
     private fun showCustomAnimationInfo(file: File) {
+        customAnimationInfoText = "正在读取动画信息…"
+        invalidate()
         CUSTOM_THUMB_EXECUTOR.execute {
             val metadata = runCatching { AnimationDecoderRegistry.inspect(file) }.getOrNull()
             val info = if (metadata == null) {
@@ -864,7 +896,7 @@ class CatalogPanel(
                 val seconds = String.format(java.util.Locale.ROOT, "%.2f 秒", duration / 1000.0)
                 "${file.name}\n${file.extension.uppercase()} · ${formatCustomAnimationSize(file.length())}\n${metadata.width}×${metadata.height} · ${metadata.frameCount} 帧\n$fpsText · $seconds"
             }
-            post { if (file.isFile) actions.toast(info) }
+            post { if (file.isFile) { customAnimationInfoText = info; invalidate(); notifyAccessibilityContentChanged() } }
         }
     }
     private fun formatCustomAnimationSize(bytes: Long): String = when {
@@ -948,6 +980,14 @@ class CatalogPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (customAnimationInfoText != null) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                customAnimationInfoText = null
+                invalidate()
+                notifyAccessibilityContentChanged()
+            }
+            return true
+        }
         // 分类条采用同一条手势链路驱动滚动偏移、选中索引和内容页，避免只移动胶囊。
         if (categoryBarTracking || (event.actionMasked == MotionEvent.ACTION_DOWN &&
                 emojiWorkspace && emojiFloatingTabs.contains(event.x, event.y))) {
