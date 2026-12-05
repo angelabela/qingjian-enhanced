@@ -38,6 +38,14 @@ data class AnimationDecodeOptions(
     }
 }
 
+data class AnimationMetadata(
+    val width: Int,
+    val height: Int,
+    val frameCount: Int,
+    val totalDurationMs: Long,
+    val loopCount: Int,
+)
+
 /** Decodes GIF, Animated WebP, APNG, and still PNG into complete composited canvas frames. */
 interface AnimationDecoder {
     fun canDecode(file: File): Boolean
@@ -63,6 +71,15 @@ object AnimationDecoderRegistry {
         require(file.length() <= options.maxSourceBytes) { "Animation source file is too large" }
         return decoderFor(file).decode(file, options, onProgress)
     }
+
+    /** Reads container timing and dimensions without allocating/rendering every animation frame. */
+    fun inspect(file: File): AnimationMetadata {
+        require(file.isFile) { "Animation source file does not exist" }
+        require(file.length() <= 64L * 1024L * 1024L) { "Animation source file is too large" }
+        val decoder = decoderFor(file) as? FrameSequenceDecoderAdapter
+            ?: throw IOException("Animation metadata inspection is unavailable")
+        return decoder.inspect(file)
+    }
 }
 
 private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
@@ -70,6 +87,32 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
         file: File,
         listener: FrameSeqDecoder.RenderListener,
     ): CapturingDecoder
+
+    fun inspect(file: File): AnimationMetadata {
+        val listener = object : FrameSeqDecoder.RenderListener {
+            override fun onStart() = Unit
+            override fun onRender(buffer: ByteBuffer) = Unit
+            override fun onEnd() = Unit
+        }
+        val decoder = createDecoder(file, listener)
+        try {
+            val bounds = decoder.readBounds()
+            val count = decoder.readFrameCount()
+            if (bounds.width() <= 0 || bounds.height() <= 0 || count <= 0) {
+                throw IOException("Animation has no readable frame metadata")
+            }
+            val duration = (0 until count).sumOf { index ->
+                decoder.frame(index)?.frameDuration?.coerceAtLeast(1)?.toLong() ?: 100L
+            }
+            return AnimationMetadata(bounds.width(), bounds.height(), count, duration.coerceAtLeast(1L),
+                decoder.loopCountValue().coerceAtLeast(0))
+        } catch (error: Throwable) {
+            if (error is IOException) throw error
+            throw IOException("Could not inspect animation metadata", error)
+        } finally {
+            runCatching { decoder.stop() }
+        }
+    }
 
     override fun decode(file: File, options: AnimationDecodeOptions, onProgress: (Int) -> Unit): AnimationFrameSequence {
         require(file.isFile) { "Animation source file does not exist" }
