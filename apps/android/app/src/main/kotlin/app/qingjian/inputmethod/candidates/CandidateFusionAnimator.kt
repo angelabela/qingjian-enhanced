@@ -139,7 +139,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
                 drawGlyph(
                     canvas, styles, current, role, centerX, baseline,
                     cell.widthTo * scale, rect,
-                    255,
+                    (255f * progress).roundToInt(),
                     if (blurEnabled) (1f - progress) * MAX_BLUR_DP * density else 0f,
                 )
             }
@@ -241,7 +241,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
     }
 
     private companion object {
-        const val DURATION_MS = 450L
+        const val DURATION_MS = 150L
         const val MAX_BLUR_DP = 0.8f
         // 与参考实现一致，默认关闭模糊，避免低端设备额外的离屏绘制开销。
         const val blurEnabled = false
