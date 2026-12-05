@@ -28,10 +28,9 @@ class ClipboardImageProvider : ContentProvider() {
 
     private fun file(uri: Uri): File {
         val segments = uri.pathSegments
-        val custom = segments.size == 2 && segments[0] == "custom"
-        if (segments.size != (if (custom) 2 else 1)) throw FileNotFoundException("路径无效")
-        val name = segments.lastOrNull() ?: throw FileNotFoundException("没有文件名")
-        val dir = if (custom) customGifDir(requireNotNull(context)) else imageDir(requireNotNull(context))
+        if (segments.size != 1) throw FileNotFoundException("路径无效")
+        val name = segments.single()
+        val dir = imageDir(requireNotNull(context))
         val file = File(dir, name)
         // 两个目录分别白名单校验，拒绝路径穿越。
         if (file.parentFile?.canonicalPath != dir.canonicalPath || !file.isFile) throw FileNotFoundException(name)
@@ -68,15 +67,8 @@ class ClipboardImageProvider : ContentProvider() {
 
         fun imageDir(context: Context) = File(context.filesDir, "user/clipboard-images")
 
-        /** 自定义 GIF 独立存储，避免出现在剪贴板历史中。 */
-        fun customGifDir(context: Context) = File(context.filesDir, "user/custom-gifs")
-
         /** 剪贴板图片文件（完整路径）对应的 content:// 地址。 */
         fun uriOf(path: String): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(File(path).name).build()
-
-        /** 自定义 GIF 使用独立 URI 前缀，provider 按目录白名单只读提供。 */
-        fun customGifUriOf(path: String): Uri = Uri.Builder().scheme("content").authority(AUTHORITY)
-            .appendPath("custom").appendPath(File(path).name).build()
 
         fun mimeOf(name: String): String = when (name.substringAfterLast('.').lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"
