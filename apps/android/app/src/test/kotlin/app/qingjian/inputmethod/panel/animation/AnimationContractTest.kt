@@ -39,7 +39,9 @@ class AnimationContractTest {
     @Test
     fun rejectsVideoSamplingOutsideSupportedLimits() {
         assertThrows(IllegalArgumentException::class.java) { VideoSamplingOptions(durationSeconds = 0) }
-        assertThrows(IllegalArgumentException::class.java) { VideoSamplingOptions(durationSeconds = 21) }
+        for (duration in listOf(21, 60, 120)) {
+            assertEquals(duration, VideoSamplingOptions(durationSeconds = duration).durationSeconds)
+        }
         assertThrows(IllegalArgumentException::class.java) { VideoSamplingOptions(framesPerSecond = 0) }
         assertThrows(IllegalArgumentException::class.java) { VideoSamplingOptions(framesPerSecond = 26) }
         assertThrows(IllegalArgumentException::class.java) { VideoSamplingOptions(maxDimension = 159) }
