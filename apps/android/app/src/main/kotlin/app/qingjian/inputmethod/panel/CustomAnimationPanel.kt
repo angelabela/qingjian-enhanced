@@ -59,6 +59,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val previewHandler = Handler(Looper.getMainLooper())
     private val previewTick = Runnable { renderNextPreviewFrame() }
     private var timelineDragThumb = 0
+    private var timelineDownX = 0f
+    private var timelineDownStart = 0
+    private var timelineDownEnd = 0
     private val timelineTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val timelineSelectedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val timelineThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -292,7 +295,17 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     val width = (timelineBounds.width() - ink.dp(10f)).coerceAtLeast(1f)
                     val startX = left + width * clipStartSeconds.toFloat() / duration
                     val endX = left + width * clipEndSeconds.toFloat() / duration
-                    timelineDragThumb = if (kotlin.math.abs(event.x - startX) <= kotlin.math.abs(event.x - endX)) 1 else 2
+                    val handleRadius = ink.dp(17f)
+                    timelineDragThumb = when {
+                        kotlin.math.abs(event.x - startX) <= handleRadius -> 1
+                        kotlin.math.abs(event.x - endX) <= handleRadius -> 2
+                        event.x in startX..endX -> 3
+                        kotlin.math.abs(event.x - startX) <= kotlin.math.abs(event.x - endX) -> 1
+                        else -> 2
+                    }
+                    timelineDownX = event.x
+                    timelineDownStart = clipStartSeconds
+                    timelineDownEnd = clipEndSeconds
                     updateTimelineDrag(event.x)
                     return true
                 }
@@ -358,6 +371,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             if (clipEndSeconds - clipStartSeconds > 20) clipEndSeconds = clipStartSeconds + 20
         } else if (timelineDragThumb == 2) {
             clipEndSeconds = value.coerceIn(clipStartSeconds + 1, minOf(maximum, clipStartSeconds + 20))
+        } else if (timelineDragThumb == 3) {
+            val range = (timelineDownEnd - timelineDownStart).coerceIn(1, 20)
+            val width = (timelineBounds.width() - ink.dp(10f)).coerceAtLeast(1f)
+            val delta = ((x - timelineDownX) / width * maximum).roundToInt()
+            val start = (timelineDownStart + delta).coerceIn(0, (maximum - range).coerceAtLeast(0))
+            clipStartSeconds = start
+            clipEndSeconds = (start + range).coerceAtMost(maximum)
         }
         invalidate()
     }
