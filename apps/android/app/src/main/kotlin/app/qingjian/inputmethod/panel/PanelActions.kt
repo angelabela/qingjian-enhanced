@@ -44,12 +44,6 @@ interface PanelActions {
 
     fun openSettings()
 
-    /** 打开自定义动态表情管理器（导入、制作与发送 GIF）。 */
-    fun openCustomGifManager()
-
-    /** 表情面板点选用户保存的 GIF：优先作为富媒体插入当前编辑器。 */
-    fun commitCustomGif(path: String)
-
     fun switchInputMethod()
 
     /** 选了拼音键盘：回到中文并换成这个布局。 */
