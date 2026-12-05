@@ -68,7 +68,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val previewHandler = Handler(Looper.getMainLooper())
     private val previewTick = Runnable { renderNextPreviewFrame() }
     private val resetConversionResult = Runnable {
-        removeCallbacks(resetConversionResult)
         conversionResultMessage = null
         progressPercent = 0
         progressStage = "准备中"
@@ -284,7 +283,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private fun drawTimeline(canvas: Canvas) {
         if (timelineBounds.isEmpty) return
         val duration = sourceDurationSeconds.coerceAtLeast(1)
-        val cy = timelineBounds.centerY()
         val left = timelineBounds.left + ink.dp(5f)
         val right = timelineBounds.right - ink.dp(5f)
         val width = (right - left).coerceAtLeast(1f)
@@ -854,6 +852,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             cropRegion = cropRegion,
         )
         isProcessing = true
+        removeCallbacks(resetConversionResult)
         conversionResultMessage = null
         progressPercent = 0
         progressStage = "正在读取帧"
