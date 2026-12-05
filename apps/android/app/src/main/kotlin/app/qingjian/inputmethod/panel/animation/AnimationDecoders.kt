@@ -212,7 +212,7 @@ private class CapturingApngDecoder(file: File, listener: FrameSeqDecoder.RenderL
 
 private class GifSequenceDecoder : FrameSequenceDecoderAdapter() {
     override fun canDecode(file: File): Boolean = file.extension.equals("gif", true) ||
-        file.inputStream().use { input -> input.readNBytes(6).decodeToString().startsWith("GIF8") }
+        hasPrefix(file, "GIF8")
 
     override fun createDecoder(file: File, listener: FrameSeqDecoder.RenderListener): CapturingDecoder =
         CapturingGifDecoder(file, listener)
@@ -220,24 +220,38 @@ private class GifSequenceDecoder : FrameSequenceDecoderAdapter() {
 
 private class WebPSequenceDecoder : FrameSequenceDecoderAdapter() {
     override fun canDecode(file: File): Boolean = file.extension.equals("webp", true) ||
-        file.inputStream().use { input ->
-            val header = input.readNBytes(12)
-            header.size == 12 && header.copyOfRange(0, 4).decodeToString() == "RIFF" &&
-                header.copyOfRange(8, 12).decodeToString() == "WEBP"
-        }
+        hasPrefix(file, "RIFF", "WEBP", 12)
 
     override fun createDecoder(file: File, listener: FrameSeqDecoder.RenderListener): CapturingDecoder =
         CapturingWebPDecoder(file, listener)
 }
 
 private class ApngSequenceDecoder : FrameSequenceDecoderAdapter() {
-    override fun canDecode(file: File): Boolean = file.extension.equals("png", true) ||
-        file.inputStream().use { input ->
-            input.readNBytes(8).contentEquals(byteArrayOf(
-                0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-            ))
-        }
+    override fun canDecode(file: File): Boolean = file.extension.equals("png", true) || file.extension.equals("apng", true) ||
+        hasPngSignature(file)
 
     override fun createDecoder(file: File, listener: FrameSeqDecoder.RenderListener): CapturingDecoder =
         CapturingApngDecoder(file, listener)
+}
+
+private fun hasPrefix(file: File, first: String, second: String? = null, totalBytes: Int = first.length() + (second?.length ?: 0)): Boolean {
+    val prefix = readPrefix(file, totalBytes)
+    if (prefix.size < totalBytes) return false
+    return String(prefix, 0, first.length, Charsets.US_ASCII) == first &&
+        (second == null || String(prefix, first.length + 4, second.length, Charsets.US_ASCII) == second)
+}
+
+private fun hasPngSignature(file: File): Boolean = readPrefix(file, 8).contentEquals(
+    byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+)
+
+private fun readPrefix(file: File, size: Int): ByteArray = file.inputStream().use { input ->
+    val buffer = ByteArray(size)
+    var offset = 0
+    while (offset < size) {
+        val count = input.read(buffer, offset, size - offset)
+        if (count < 0) break
+        offset += count
+    }
+    if (offset == size) buffer else buffer.copyOf(offset)
 }
