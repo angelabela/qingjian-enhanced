@@ -124,7 +124,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         fpsBounds.forEachIndexed { index, bounds ->
             drawOption(canvas, bounds, "${fpsOptions[index]} FPS", videoFps == fpsOptions[index])
         }
-        drawSectionLabel(canvas, "输出最长边", dimensionBounds.first().top - ink.dp(12f))
+        drawSectionLabel(canvas, "输出宽度（最长边）", dimensionBounds.first().top - ink.dp(12f))
         dimensionBounds.forEachIndexed { index, bounds ->
             drawOption(canvas, bounds, "${dimensionOptions[index]} px", videoMaxDimension == dimensionOptions[index])
         }
@@ -256,7 +256,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun selectVideoOption(key: String, value: Int) {
         when (key) {
-            KEY_VIDEO_DURATION -> videoDurationSeconds = value
+            KEY_VIDEO_DURATION -> { videoDurationSeconds = value; clipEndSeconds = clipStartSeconds + value; prefs.edit().putInt(KEY_CLIP_END, clipEndSeconds).apply() }
             KEY_VIDEO_FPS -> videoFps = value
             KEY_VIDEO_SIZE -> videoMaxDimension = value
         }
