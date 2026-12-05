@@ -480,7 +480,7 @@
     <string name="zhiyi_transformer_toggle_on">知意 Transformer 已启用，正在重新加载输入引擎</string>
     <string name="zhiyi_transformer_toggle_off">知意 Transformer 已关闭，正在释放模型并回退原有候选模型</string>
     <string name="candidate_entry_effect_title">候选文字动画</string>
-    <string name="candidate_entry_effect_note">可选候选文字入场动画。弹簧波浪带来轻柔弹性；斯坦尼康运镜以稳定的镜头跟随轨迹，让旧候选平滑退场、新候选自然进入。</string>
+    <string name="candidate_entry_effect_note">可选候选文字入场动画。支持弹簧波浪、斯坦尼康运镜、模糊渐变、逐字翻转与共享元素过渡。</string>
     <string name="candidate_entry_effect_none">默认无效果</string>
     <string name="candidate_entry_effect_fade_slide">淡入滑入</string>
     <string name="candidate_entry_effect_rise">上浮</string>
@@ -489,4 +489,7 @@
     <string name="candidate_entry_effect_soft_scale">轻柔缩放</string>
     <string name="candidate_entry_effect_spring_wave">弹簧波浪</string>
     <string name="candidate_entry_effect_fusion">斯坦尼康运镜</string>
+    <string name="candidate_entry_effect_blur">模糊渐变</string>
+    <string name="candidate_entry_effect_flip">逐字翻转</string>
+    <string name="candidate_entry_effect_shared">共享元素过渡</string>
 </resources>
