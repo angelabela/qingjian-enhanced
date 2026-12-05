@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -814,6 +815,33 @@ class CatalogPanel(
         notifyAccessibilityContentChanged()
     }
 
+    /** 先用系统图像解码器快速生成首帧缩略图，再在后台解码完整动画序列。 */
+    private fun decodeCustomAnimationThumbnail(file: File): Bitmap? {
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            runCatching {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                    val sourceWidth = info.size.width.coerceAtLeast(1)
+                    val sourceHeight = info.size.height.coerceAtLeast(1)
+                    val scale = minOf(1f, 96f / maxOf(sourceWidth, sourceHeight).toFloat())
+                    decoder.setTargetSize(
+                        (sourceWidth * scale).roundToInt().coerceAtLeast(1),
+                        (sourceHeight * scale).roundToInt().coerceAtLeast(1),
+                    )
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            }.getOrNull()?.let { return it }
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 192) sample *= 2
+        return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        })
+    }
+
     private fun drawCustomAnimationCell(canvas: Canvas, file: File, cell: RectF) {
         ink.round(canvas, cell, 9f, palette.surface)
         val key = file.absolutePath
@@ -841,6 +869,11 @@ class CatalogPanel(
                 // Start the animation clock when decoding is requested, not after the full frame sequence loads.
                 customAnimationStartTimes.putIfAbsent(key, SystemClock.uptimeMillis())
                 CUSTOM_THUMB_EXECUTOR.execute {
+                    val thumbnail = runCatching { decodeCustomAnimationThumbnail(file) }.getOrNull()
+                    if (thumbnail != null) {
+                        customAnimationThumbCache.put(key, thumbnail)
+                        postInvalidate()
+                    }
                     val decoded = runCatching {
                         AnimationDecoderRegistry.decode(
                             file,
