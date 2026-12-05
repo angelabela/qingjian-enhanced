@@ -2565,8 +2565,36 @@ class QingjianInputMethodService :
     override fun commitImage(path: String) {
         val uri = ClipboardImageProvider.uriOf(path)
         val mime = ClipboardImageProvider.mimeOf(path)
-        val accepts = currentInputEditorInfo?.contentMimeTypes.orEmpty().any { ClipDescription.compareMimeTypes(mime, it) }
+        val editorPackage = currentInputEditorInfo?.packageName
         val connection = currentInputConnection
+
+        // GIF 在微信等编辑器中即使 commitContent 返回 true，也可能只按静态图片导入。
+        // 对明确支持 GIF 分享的目标优先交给目标应用按动画文件导入。
+        if (mime.equals("image/gif", ignoreCase = true) && !editorPackage.isNullOrBlank()) {
+            val shareProbe = Intent(Intent.ACTION_SEND).setType("image/gif")
+            val canReceiveGifShare = runCatching {
+                packageManager.queryIntentActivities(shareProbe, 0)
+                    .any { it.activityInfo?.packageName == editorPackage }
+            }.getOrDefault(false)
+            if (canReceiveGifShare || editorPackage == "com.tencent.mm") {
+                val shared = runCatching {
+                    grantUriPermission(editorPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        setPackage(editorPackage)
+                        type = "image/gif"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newUri(contentResolver, "青简动画表情", uri)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(share)
+                    true
+                }.getOrDefault(false)
+                if (shared) return
+            }
+        }
+
+        val accepts = currentInputEditorInfo?.contentMimeTypes.orEmpty()
+            .any { ClipDescription.compareMimeTypes(mime, it) }
         if (accepts && connection != null) {
             val info = InputContentInfo(uri, ClipDescription("图片", arrayOf(mime)), null)
             if (connection.commitContent(info, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)) return
