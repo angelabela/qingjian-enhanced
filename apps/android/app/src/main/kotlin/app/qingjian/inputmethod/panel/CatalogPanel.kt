@@ -675,7 +675,7 @@ class CatalogPanel(
                     deleteCustomAnimation(file)
                 } else {
                     deleteAnimationPath = null
-                    actions.commitImage(file.absolutePath)
+                    sendCustomAnimation(file)
                 }
             }
             return
@@ -683,11 +683,45 @@ class CatalogPanel(
         itemAt(x, y, scratch)?.let(::commit)
     }
 
+    /**
+     * Messaging apps commonly advertise still-image WebP support while decoding only frame one.
+     * Keep the library's Animated WebP/APNG intact, but create a temporary animated GIF for
+     * the send path so apps with GIF support receive the complete frame sequence.
+     */
+    private fun sendCustomAnimation(file: File) {
+        val extension = file.extension.lowercase()
+        if (extension != "webp" && extension != "apng") {
+            actions.commitImage(file.absolutePath)
+            return
+        }
+        val temporarySource = File(context.cacheDir, "send_${System.currentTimeMillis()}.${extension}")
+        val copied = runCatching { file.copyTo(temporarySource, overwrite = true); true }.getOrDefault(false)
+        if (!copied) {
+            actions.toast("动画发送准备失败")
+            return
+        }
+        CUSTOM_SEND_EXECUTOR.execute {
+            val result = runCatching {
+                app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor.convert(
+                    temporarySource,
+                    customAnimationDirectory,
+                    "gif",
+                    AnimationDecodeOptions(maxFrameCount = 600, sampleExcessFrames = true),
+                )
+            }
+            temporarySource.delete()
+            post {
+                result.onSuccess { gif -> actions.commitImage(gif.absolutePath) }
+                    .onFailure { error -> actions.toast("动画兼容转换失败：${error.message ?: "未知错误"}") }
+            }
+        }
+    }
+
     private fun customAnimationFiles(): List<File> {
         migrateLegacyCustomAnimations()
         return customAnimationDirectory.listFiles()
             ?.filter { file ->
-                file.isFile && !file.name.endsWith(".part", true) &&
+                file.isFile && !file.name.endsWith(".part", true) && !file.name.startsWith("send_") &&
                     file.extension.lowercase() in setOf("gif", "webp", "png", "apng")
             }
             ?.sortedByDescending { it.lastModified() }
@@ -1095,6 +1129,9 @@ class CatalogPanel(
         var locked = false
         val CUSTOM_THUMB_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "qingjian-custom-emoji-thumb").apply { isDaemon = true }
+        }
+        val CUSTOM_SEND_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "qingjian-custom-emoji-send").apply { isDaemon = true }
         }
     }
 }
