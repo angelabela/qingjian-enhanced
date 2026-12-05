@@ -94,11 +94,15 @@ object VideoFrameSampler {
                 val bitmap = getFrame(retriever, timeMs, effectiveMaxDimension)
                     ?: frames.last().bitmap.copy(Bitmap.Config.ARGB_8888, false)
                     ?: throw IOException("Cannot allocate fallback video frame")
+                val frameDuration = frameTimings[index].durationMs
+                // The first frame may be reduced further to satisfy the aggregate memory
+                // budget. Normalize every later frame to that exact canvas size as well.
+                frames += AnimationFrame(bitmap, frameDuration)
                 if (bitmap.width != canvasWidth || bitmap.height != canvasHeight) {
-                    bitmap.recycle()
-                    throw IOException("Video frame dimensions changed during sampling")
+                    val normalized = Bitmap.createScaledBitmap(bitmap, canvasWidth, canvasHeight, true)
+                    if (normalized !== bitmap) bitmap.recycle()
+                    frames[frames.lastIndex] = AnimationFrame(normalized, frameDuration)
                 }
-                frames += AnimationFrame(bitmap, frameTimings[index].durationMs)
                 onProgress(((index + 1) * 65 / frameCount).coerceIn(1, 65), "正在提取视频帧")
             }
             return AnimationFrameSequence(canvasWidth, canvasHeight, frames, loopCount = 0)
