@@ -186,7 +186,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         drawTimeline(canvas)
 
         val files = sourceFiles()
-        drawSectionLabel(canvas, "已导入源文件（${files.size}）", clipEndPlus.bottom + ink.dp(30f))
+        drawSectionLabel(canvas, "已导入源文件（${files.size}）", timelineBounds.bottom + ink.dp(30f))
         if (files.isEmpty()) {
             ink.textStart(canvas, "先导入动画文件或选择视频", 12f, palette.faint,
                 importAnimation.left, formatWebp.bottom + ink.dp(58f), width - ink.dp(32f))
