@@ -126,10 +126,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val gap = ink.dp(10f)
         val top = headerHeight + margin
         val cardHeight = ink.dp(64f)
-        importAnimation.set(margin, top, panelWidth - margin, top + cardHeight)
-        importVideo.set(margin, importAnimation.bottom + gap, panelWidth - margin, importAnimation.bottom + gap + cardHeight)
+        val actionWidth = (panelWidth - margin * 2f - gap) / 2f
+        importAnimation.set(margin, top, margin + actionWidth, top + cardHeight)
+        importVideo.set(importAnimation.right + gap, top, panelWidth - margin, top + cardHeight)
 
-        var optionTop = importVideo.bottom + ink.dp(42f)
+        var optionTop = importAnimation.bottom + ink.dp(42f)
         layoutOptionGrid(fpsBounds, optionTop, 3, panelWidth, margin)
         optionTop = fpsBounds.last().bottom + ink.dp(42f)
         layoutOptionGrid(dimensionBounds, optionTop, 3, panelWidth, margin)
@@ -172,13 +173,20 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             cropMode = false
         }
         val previewTop = formatWebp.bottom + ink.dp(42f)
-        previewBounds.set(margin, previewTop, panelWidth - margin, previewTop + ink.dp(132f))
-        cropButtonBounds.set(previewBounds.right - ink.dp(88f), previewBounds.bottom - ink.dp(30f),
-            previewBounds.right - ink.dp(8f), previewBounds.bottom - ink.dp(6f))
-        playButtonBounds.set(cropButtonBounds.left - ink.dp(70f), cropButtonBounds.top,
-            cropButtonBounds.left - ink.dp(6f), cropButtonBounds.bottom)
-        muteButtonBounds.set(playButtonBounds.left - ink.dp(70f), playButtonBounds.top,
-            playButtonBounds.left - ink.dp(6f), playButtonBounds.bottom)
+        val previewWidth = (panelWidth - margin * 2f).coerceAtLeast(1f)
+        val videoRatio = previewBitmap?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: (16f / 9f)
+        val videoHeight = (previewWidth / videoRatio.coerceIn(0.45f, 2.4f))
+            .coerceIn(ink.dp(96f), ink.dp(220f))
+        val controlsHeight = ink.dp(38f)
+        previewBounds.set(margin, previewTop, panelWidth - margin, previewTop + videoHeight + controlsHeight)
+        val buttonGap = ink.dp(6f)
+        val buttonWidth = (previewBounds.width() - buttonGap * 2f) / 3f
+        val buttonTop = previewBounds.bottom - ink.dp(32f)
+        cropButtonBounds.set(previewBounds.left, buttonTop, previewBounds.left + buttonWidth, previewBounds.bottom - ink.dp(2f))
+        playButtonBounds.set(cropButtonBounds.right + buttonGap, buttonTop,
+            cropButtonBounds.right + buttonGap + buttonWidth, previewBounds.bottom - ink.dp(2f))
+        muteButtonBounds.set(playButtonBounds.right + buttonGap, buttonTop,
+            previewBounds.right, previewBounds.bottom - ink.dp(2f))
         val clipTop = previewBounds.bottom + ink.dp(28f)
         timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(42f))
         // Source paths are internal conversion inputs; the maker no longer exposes a file-label list.
@@ -214,11 +222,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         drawFormat(canvas, formatApng, "APNG", FORMAT_APNG)
 
         drawSectionLabel(canvas, "视频预览", previewBounds.top - ink.dp(10f))
-        ink.round(canvas, previewBounds, 10f, palette.surface)
         previewBitmap?.takeIf { !it.isRecycled }?.let { bitmap ->
-            // 预览画面只占上方区域，底部独立留给播放/静音/选区按钮，TextureView 不会盖住控件。
-            val imageArea = RectF(previewBounds.left + ink.dp(4f), previewBounds.top + ink.dp(4f),
-                previewBounds.right - ink.dp(4f), previewBounds.bottom - ink.dp(36f))
+            // 视频画面透明浮在面板上，只按原视频比例适配横向可用区域；所有操作按钮固定在画面下方。
+            val imageArea = RectF(previewBounds.left, previewBounds.top,
+                previewBounds.right, previewBounds.bottom - ink.dp(38f))
             val scale = minOf(imageArea.width() / bitmap.width, imageArea.height() / bitmap.height)
             val drawWidth = bitmap.width * scale
             val drawHeight = bitmap.height * scale
@@ -236,7 +243,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             ink.round(canvas, muteButtonBounds, 8f, palette.keyShadow)
             ink.text(canvas, if (previewMuted) "静音" else "有声", 10f, 0xFFFFFFFF.toInt(),
                 muteButtonBounds.centerX(), muteButtonBounds.centerY())
-        } ?: ink.text(canvas, "选择视频后显示预览", 12f, palette.faint, previewBounds.centerX(), previewBounds.centerY())
+        } ?: ink.text(canvas, "选择视频后显示预览", 12f, palette.faint,
+            previewBounds.centerX(), previewBounds.top + (previewBounds.height() - ink.dp(38f)) / 2f)
         drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
         drawTimeline(canvas)
 
