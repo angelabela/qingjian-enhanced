@@ -323,18 +323,20 @@ class VideoToGifFloatingWindow(
     private val themeBackgroundColor = resolveGifPanelThemeColor(context)
     val videoView = TextureView(context).apply {
         visibility = View.GONE
-        isOpaque = true
-        setBackgroundColor(themeBackgroundColor)
+        // TextureView 不支持 background drawable；使用透明 Surface 让底层容器背景透出。
+        // 视频帧本身仍正常不透明显示，未绘制区域由容器背景负责填充。
+        isOpaque = false
     }
 
     fun resetVideoBackdropColor() {
         frame.updateBackgroundColor(themeBackgroundColor)
-        videoView.setBackgroundColor(themeBackgroundColor)
+        container?.setBackgroundColor(themeBackgroundColor)
     }
 
     fun setVideoBackdropColor(color: Int) {
-        frame.updateBackgroundColor(color, animate = true)
-        videoView.setBackgroundColor(Color.rgb(Color.red(color), Color.green(color), Color.blue(color)))
+        val backdrop = Color.rgb(Color.red(color), Color.green(color), Color.blue(color))
+        frame.updateBackgroundColor(backdrop, animate = true)
+        container?.setBackgroundColor(backdrop)
     }
     /**
      * Android 11+ 的 TYPE_APPLICATION_OVERLAY 应从 display-associated WindowContext 获取 WindowManager。
