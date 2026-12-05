@@ -368,8 +368,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         when (key) {
             KEY_VIDEO_DURATION -> {
                 videoDurationSeconds = value
-                clipEndSeconds = (clipStartSeconds + value).coerceAtMost(20).coerceAtLeast(clipStartSeconds + 1)
-                prefs.edit().putInt(KEY_CLIP_END, clipEndSeconds).apply()
+                val maximum = sourceDurationSeconds.takeIf { it > 0 } ?: 20
+                clipStartSeconds = clipStartSeconds.coerceIn(0, (maximum - 1).coerceAtLeast(0))
+                clipEndSeconds = (clipStartSeconds + value).coerceAtMost(maximum).coerceAtLeast(clipStartSeconds + 1)
+                prefs.edit().putInt(KEY_CLIP_START, clipStartSeconds).putInt(KEY_CLIP_END, clipEndSeconds).apply()
                 selectedSource()?.takeIf(::isVideo)?.let(::loadVideoPreview)
             }
             KEY_VIDEO_FPS -> videoFps = value
