@@ -54,8 +54,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var cropStartY = 0f
     private var cropRegion: VideoCropRegion? = null
     private var previewPlayer: MediaPlayer? = null
-    private var previewPlaying = false
-    private var previewMuted = true
+    @Volatile private var previewPlaying = false
+    @Volatile private var previewMuted = true
     private val previewHandler = Handler(Looper.getMainLooper())
     private val previewTick = Runnable { renderNextPreviewFrame() }
     private var timelineDragThumb = 0
@@ -594,7 +594,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 player.start()
             }
             post {
-                if (selectedSourcePath != source.absolutePath || result.isFailure) {
+                if (!isAttachedToWindow || selectedSourcePath != source.absolutePath || result.isFailure) {
                     runCatching { player.release() }
                     result.exceptionOrNull()?.let { actions.toast("视频预览无法播放：${it.message ?: "未知错误"}") }
                 } else {
