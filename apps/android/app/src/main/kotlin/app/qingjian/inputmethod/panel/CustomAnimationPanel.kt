@@ -793,12 +793,17 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             val videoHeight = player.videoHeight.coerceAtLeast(1).toFloat()
             val viewWidth = params.width.toFloat()
             val viewHeight = params.height.toFloat()
-            // TextureView 的内容矩阵显式把解码帧映射到预览图实际显示矩形，使用 CENTER 等比适配，绝不按源分辨率铺开或拉伸。
-            val source = RectF(0f, 0f, videoWidth, videoHeight)
-            val destination = RectF(0f, 0f, viewWidth, viewHeight)
-            texture.setTransform(android.graphics.Matrix().apply {
-                setRectToRect(source, destination, android.graphics.Matrix.ScaleToFit.CENTER)
-            })
+            // TextureView 默认会把纹理拉满 View；这里仅补偿横纵比例差，保证视频内容等比落在静态预览的实际矩形内。
+            val fit = minOf(viewWidth / videoWidth, viewHeight / videoHeight)
+            val sx = (fit * videoWidth / viewWidth).coerceAtMost(1f)
+            val sy = (fit * videoHeight / viewHeight).coerceAtMost(1f)
+            val transform = android.graphics.Matrix().apply {
+                setScale(sx, sy, viewWidth / 2f, viewHeight / 2f)
+            }
+            texture.clipBounds = android.graphics.Rect(0, 0, params.width, params.height)
+            texture.setTransform(transform)
+            // layoutParams 变更后再应用一次，避免 TextureView 在下一轮布局时沿用旧的纹理变换。
+            texture.post { if (texture.isAttachedToWindow) texture.setTransform(transform) }
         }
         texture.bringToFront()
     }
