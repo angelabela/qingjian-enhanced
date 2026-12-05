@@ -78,22 +78,30 @@ class CustomAnimationPickerActivity : Activity() {
             .replace(Regex("[^A-Za-z0-9._-]"), "_").take(48)
             .ifBlank { if (video) "video" else "animation" }
         val destination = File(directory, "${System.currentTimeMillis()}_${baseName}.$extension")
-        val source = contentResolver.openInputStream(uri) ?: error("Cannot read selected document")
-        source.use { input ->
-            FileOutputStream(destination).use { output ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                var total = 0L
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    require(total <= MAX_IMPORT_BYTES) { "File exceeds import limit" }
-                    output.write(buffer, 0, count)
+        val temporary = File(directory, ".${destination.name}.part")
+        try {
+            val source = contentResolver.openInputStream(uri) ?: error("Cannot read selected document")
+            source.use { input ->
+                FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= MAX_IMPORT_BYTES) { "File exceeds import limit" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
                 }
-                output.fd.sync()
             }
+            check(temporary.renameTo(destination)) { "Cannot finalize imported file" }
+            return destination
+        } catch (error: Exception) {
+            temporary.delete()
+            destination.delete()
+            throw error
         }
-        return destination
     }
 
     companion object {
