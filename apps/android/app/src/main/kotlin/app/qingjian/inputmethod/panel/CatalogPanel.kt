@@ -2,6 +2,8 @@ package app.qingjian.inputmethod.panel
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -9,6 +11,8 @@ import android.graphics.RectF
 import android.view.MotionEvent
 import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
+import android.util.LruCache
+import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import app.qingjian.inputmethod.core.store.Catalog
 import app.qingjian.inputmethod.core.store.CatalogSection
 import app.qingjian.inputmethod.candidates.NotoEmojiAnimations
@@ -24,6 +28,9 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * 符号与表情面板，内容是 Core 的面板目录（[Catalog]），点一格上屏。
@@ -101,6 +108,12 @@ class CatalogPanel(
 
     private val emojiAnimationsDelegate = lazy { NotoEmojiAnimations(context, this) }
     private val emojiAnimations by emojiAnimationsDelegate
+
+    private val customAnimationDirectory = ClipboardImageProvider.customAnimationDir(context)
+    private val customAnimationThumbCache = object : LruCache<String, Bitmap>(4 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
+    private val customAnimationThumbLoads = ConcurrentHashMap.newKeySet<String>()
 
     // Emoji 分类条使用可见的独立绘制路径；保留 Tabs 的命中/无障碍布局和同一滚动状态。
     private val emojiCategoryScroll = scrollable(true) { x, y -> emojiFloatingTabs.contains(x, y) }
@@ -239,7 +252,8 @@ class CatalogPanel(
         }
         val customAnimationCategory = emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY
         val items = section?.items.orEmpty()
-        val itemCount = if (customAnimationCategory) 1 else items.size
+        val customFiles = if (customAnimationCategory) customAnimationFiles() else emptyList()
+        val itemCount = if (customAnimationCategory) 1 + customFiles.size else items.size
         val columnCount = columns()
         val cellWidth = grid.width() / columnCount
         val rowHeight = rowHeight(columnCount)
@@ -254,7 +268,9 @@ class CatalogPanel(
                     val index = row * columnCount + column
                     if (index >= itemCount) break
                     val left = grid.left + column * cellWidth
-                    val label = if (customAnimationCategory) "添加自定义表情动画" else items.getOrNull(index) ?: break
+                    val label = if (customAnimationCategory) {
+                        if (index == 0) "添加自定义表情动画" else "发送自定义动画 ${customFiles.getOrNull(index - 1)?.name ?: continue}"
+                    } else items.getOrNull(index) ?: break
                     elements += AccessibilityElement(label, RectF(left, y, left + cellWidth, y + rowHeight),
                         virtualId = 10000 + categories.selected * 10000 + index)
                 }
@@ -291,7 +307,8 @@ class CatalogPanel(
     private fun drawGrid(canvas: Canvas) {
         val customAnimationCategory = emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY
         val items = section?.items.orEmpty()
-        val itemCount = if (customAnimationCategory) 1 else items.size
+        val customFiles = if (customAnimationCategory) customAnimationFiles() else emptyList()
+        val itemCount = if (customAnimationCategory) 1 + customFiles.size else items.size
         val columns = columns()
         val cellWidth = grid.width() / columns
         val rowHeight = rowHeight(columns)
@@ -315,8 +332,12 @@ class CatalogPanel(
                     val left = grid.left + cellWidth * column
                     val inset = ink.dp(6f)
                     val cell = RectF(left + inset, y + inset, left + cellWidth - inset, y + rowHeight - inset)
-                    ink.text(canvas, "+", 34f, palette.brand, cell.centerX(), cell.centerY() - ink.dp(5f))
-                    ink.text(canvas, "添加", 11f, palette.text, cell.centerX(), cell.bottom - ink.dp(8f))
+                    if (index == 0) {
+                        ink.text(canvas, "+", 34f, palette.brand, cell.centerX(), cell.centerY() - ink.dp(5f))
+                        ink.text(canvas, "添加", 11f, palette.text, cell.centerX(), cell.bottom - ink.dp(8f))
+                    } else {
+                        drawCustomAnimationCell(canvas, customFiles[index - 1], cell)
+                    }
                     continue
                 }
                 val item = items.getOrNull(index) ?: break
@@ -594,10 +615,65 @@ class CatalogPanel(
             if (cellWidth <= 0f || cellHeight <= 0f) return
             val row = ((y - grid.top + gridScroll.offset) / cellHeight).toInt()
             val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, columnCount - 1)
-            if (row == 0 && column == 0) actions.openPanel(PanelKind.CUSTOM_ANIMATIONS)
+            val index = row * columnCount + column
+            if (index == 0) {
+                actions.openPanel(PanelKind.CUSTOM_ANIMATIONS)
+            } else {
+                customAnimationFiles().getOrNull(index - 1)?.let { actions.commitImage(it.absolutePath) }
+            }
             return
         }
         itemAt(x, y, scratch)?.let(::commit)
+    }
+
+    private fun customAnimationFiles(): List<File> =
+        customAnimationDirectory.listFiles()
+            ?.filter { file ->
+                file.isFile && file.extension.lowercase() in setOf("gif", "webp", "png", "apng")
+            }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+
+    private fun drawCustomAnimationCell(canvas: Canvas, file: File, cell: RectF) {
+        ink.round(canvas, cell, 9f, palette.surface)
+        val thumb = customAnimationThumbCache.get(file.absolutePath) ?: run {
+            if (customAnimationThumbLoads.add(file.absolutePath)) {
+                CUSTOM_THUMB_EXECUTOR.execute {
+                    val decoded = runCatching {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(file.absolutePath, bounds)
+                        var sample = 1
+                        while (bounds.outWidth / sample > 96 || bounds.outHeight / sample > 96) sample *= 2
+                        BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        })
+                    }.getOrNull()
+                    if (decoded != null) customAnimationThumbCache.put(file.absolutePath, decoded)
+                    customAnimationThumbLoads.remove(file.absolutePath)
+                    postInvalidate()
+                }
+            }
+            null
+        }
+        val preview = RectF(cell.left + ink.dp(4f), cell.top + ink.dp(4f), cell.right - ink.dp(4f), cell.bottom - ink.dp(23f))
+        if (thumb != null) {
+            val scale = minOf(preview.width() / thumb.width, preview.height() / thumb.height)
+            val drawWidth = thumb.width * scale
+            val drawHeight = thumb.height * scale
+            val target = RectF(
+                preview.centerX() - drawWidth / 2f,
+                preview.centerY() - drawHeight / 2f,
+                preview.centerX() + drawWidth / 2f,
+                preview.centerY() + drawHeight / 2f,
+            )
+            canvas.drawBitmap(thumb, null, target, keyPaint)
+        } else {
+            val format = file.extension.uppercase().take(4)
+            ink.text(canvas, format, 12f, palette.faint, preview.centerX(), preview.centerY())
+        }
+        ink.text(canvas, file.nameWithoutExtension, 9f, palette.text, cell.centerX(), cell.bottom - ink.dp(7f),
+            maxWidth = cell.width() - ink.dp(6f))
     }
 
     private fun commit(item: String) {

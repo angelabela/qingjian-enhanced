@@ -67,8 +67,21 @@ class ClipboardImageProvider : ContentProvider() {
 
         fun imageDir(context: Context) = File(context.filesDir, "user/clipboard-images")
 
-        /** 剪贴板图片文件（完整路径）对应的 content:// 地址。 */
-        fun uriOf(path: String): Uri = Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(File(path).name).build()
+        private const val CUSTOM_ANIMATION_SEGMENT = "custom-animation"
+
+        /** 剪贴板图片与自定义动画文件对应的只读 content:// 地址。 */
+        fun uriOf(path: String): Uri {
+            val file = File(path)
+            val parent = file.parentFile
+            val isCustomAnimation = parent?.name == "library" &&
+                parent.parentFile?.name == "custom-animations"
+            return Uri.Builder().scheme("content").authority(AUTHORITY).apply {
+                if (isCustomAnimation) appendPath(CUSTOM_ANIMATION_SEGMENT)
+                appendPath(file.name)
+            }.build()
+        }
+
+        fun customAnimationDir(context: Context) = File(context.filesDir, "custom-animations/library")
 
         fun mimeOf(name: String): String = when (name.substringAfterLast('.').lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"
