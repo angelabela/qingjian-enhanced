@@ -49,6 +49,7 @@ class CustomGifManagerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        android.util.Log.i("QJ_CUSTOM_GIF", "manager service onCreate instance=${System.identityHashCode(this)}")
         startManagerForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val filter = IntentFilter(ACTION_PICKER_RESULT)
@@ -62,6 +63,7 @@ class CustomGifManagerService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        android.util.Log.i("QJ_CUSTOM_GIF", "manager service onStartCommand startId=$startId flags=$flags intentNull=${intent == null} moduleActive=${gifModule != null}")
         targetPackage = intent?.getStringExtra(EXTRA_TARGET_PACKAGE)
             ?: targetPackage
             ?: getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_TARGET_PACKAGE, null)
@@ -238,6 +240,7 @@ class CustomGifManagerService : Service() {
     }
 
     private fun openVideoMaker() {
+        android.util.Log.i("QJ_CUSTOM_GIF", "openVideoMaker clicked service=${System.identityHashCode(this)} menuAttached=${menuView?.isAttachedToWindow} moduleActive=${gifModule != null}")
         val anchor = menuView ?: return
         if (!anchor.isAttachedToWindow) {
             toast("窗口尚未就绪，请稍后重试")
@@ -257,6 +260,7 @@ class CustomGifManagerService : Service() {
             toast("视频制作窗口打开失败，请重试")
             return
         }
+        android.util.Log.i("QJ_CUSTOM_GIF", "GIF module shown; launching video picker")
         module.openPicker()
     }
 
@@ -271,6 +275,7 @@ class CustomGifManagerService : Service() {
     }
 
     override fun onDestroy() {
+        android.util.Log.e("QJ_CUSTOM_GIF", "manager service onDestroy moduleActive=${gifModule != null} menuAttached=${menuView?.isAttachedToWindow}")
         gifModule?.close()
         gifModule = null
         menuView?.let { view ->
