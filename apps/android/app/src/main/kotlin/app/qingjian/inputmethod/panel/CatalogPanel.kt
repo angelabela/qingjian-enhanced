@@ -133,6 +133,7 @@ class CatalogPanel(
     }
     private val customAnimationThumbLoads = ConcurrentHashMap.newKeySet<String>()
     private val customAnimationNativeLoads = ConcurrentHashMap.newKeySet<String>()
+    private val customAnimationNativeErrors = ConcurrentHashMap.newKeySet<String>()
     private val customAnimationNativeCache = object : LruCache<String, Drawable>(32) {
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: Drawable, newValue: Drawable?) {
             if (newValue !== oldValue) (oldValue as? AnimatedImageDrawable)?.stop()
@@ -817,6 +818,7 @@ class CatalogPanel(
             customAnimationThumbCache.remove(file.absolutePath)?.takeUnless { it.isRecycled }?.recycle()
             (customAnimationNativeCache.remove(file.absolutePath) as? AnimatedImageDrawable)?.stop()
             customAnimationNativeLoads.remove(file.absolutePath)
+            customAnimationNativeErrors.remove(file.absolutePath)
             customAnimationThumbErrors.remove(file.absolutePath)
             customAnimationSequenceCache.remove(file.absolutePath)
             customAnimationStartTimes.remove(file.absolutePath)
@@ -866,7 +868,7 @@ class CatalogPanel(
         if (native != null) {
             native.bounds = android.graphics.Rect(preview.left.toInt(), preview.top.toInt(), preview.right.toInt(), preview.bottom.toInt())
             native.draw(canvas)
-        } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+        } else if (android.os.Build.VERSION.SDK_INT >= 28 && !customAnimationNativeErrors.contains(key)) {
             if (customAnimationNativeLoads.add(key)) {
                 CUSTOM_THUMB_EXECUTOR.execute {
                     val decoded = runCatching {
@@ -890,6 +892,8 @@ class CatalogPanel(
                                 decoded.start()
                             }
                             customAnimationNativeCache.put(key, decoded)
+                        } else {
+                            customAnimationNativeErrors.add(key)
                         }
                         customAnimationNativeLoads.remove(key)
                         invalidate()
