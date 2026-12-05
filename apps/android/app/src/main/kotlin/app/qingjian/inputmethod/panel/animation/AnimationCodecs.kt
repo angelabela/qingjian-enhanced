@@ -10,20 +10,27 @@ import java.io.OutputStream
  * encoding runs in the IME process, which has a much tighter memory budget than a media editor.
  */
 data class AnimationEncodeOptions(
-    val quality: Int = DEFAULT_QUALITY,
+    val gifSamplingInterval: Int = DEFAULT_GIF_SAMPLING_INTERVAL,
+    val webpQuality: Int = DEFAULT_WEBP_QUALITY,
+    val maxOutputBytes: Int = MAX_OUTPUT_BYTES,
     val maxFrameCount: Int = MAX_FRAME_COUNT,
     val maxCanvasPixels: Long = MAX_CANVAS_PIXELS,
     val maxDimension: Int = MAX_DIMENSION,
 ) {
     init {
-        require(quality >= 1) { "Quality must be positive" }
+        require(gifSamplingInterval >= 1) { "GIF sampling interval must be positive" }
+        require(webpQuality in 0..100) { "WebP quality must be between 0 and 100" }
+        require(maxOutputBytes in 1..HARD_MAX_OUTPUT_BYTES) { "Unsupported output size limit" }
         require(maxFrameCount in 1..HARD_MAX_FRAME_COUNT) { "Unsupported frame limit" }
         require(maxCanvasPixels in 1..HARD_MAX_CANVAS_PIXELS) { "Unsupported canvas pixel limit" }
         require(maxDimension in 1..HARD_MAX_DIMENSION) { "Unsupported canvas dimension limit" }
     }
 
     companion object {
-        const val DEFAULT_QUALITY = 10
+        const val DEFAULT_GIF_SAMPLING_INTERVAL = 10
+        const val DEFAULT_WEBP_QUALITY = 82
+        const val MAX_OUTPUT_BYTES = 32 * 1024 * 1024
+        private const val HARD_MAX_OUTPUT_BYTES = 64 * 1024 * 1024
         const val MAX_FRAME_COUNT = 180
         const val MAX_CANVAS_PIXELS = 2_097_152L
         const val MAX_DIMENSION = 2048
@@ -80,6 +87,7 @@ class GifAnimationEncoder : AnimationEncoder {
         validateSequence(sequence, options)
         val encoder = AnimatedGifEncoder()
         encoder.setSize(sequence.width, sequence.height)
+        encoder.setQuality(options.gifSamplingInterval)
         // AnimatedGifEncoder uses the Netscape loop extension: zero means infinite looping.
         encoder.setRepeat(sequence.loopCount.coerceAtMost(MAX_GIF_LOOP_COUNT))
 
