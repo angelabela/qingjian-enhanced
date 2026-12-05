@@ -142,14 +142,7 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
             decoder.stop()
             throw IOException("Animation has $frameCount frames; limit is ${options.maxFrameCount}")
         }
-        sampledIndices = if (frameCount <= options.maxFrameCount) {
-            (0 until frameCount).toList()
-        } else {
-            val step = kotlin.math.ceil((frameCount - 1).toDouble() / (options.maxFrameCount - 1).coerceAtLeast(1)).toInt().coerceAtLeast(1)
-            (0 until frameCount step step).toMutableList().apply {
-                if (lastOrNull() != frameCount - 1) add(frameCount - 1)
-            }
-        }
+        sampledIndices = sampledFrameIndices(frameCount, options.maxFrameCount)
         val estimatedFrameBytes = frameWidth.toLong() * frameHeight.toLong() * 4L * sampledIndices.size
         if (estimatedFrameBytes > options.maxTotalFrameBytes) {
             decoder.stop()
@@ -284,4 +277,16 @@ private fun readPrefix(file: File, size: Int): ByteArray = file.inputStream().us
         offset += count
     }
     if (offset == size) buffer else buffer.copyOf(offset)
+}
+
+/** Returns at most [maxFrameCount] evenly distributed frame indices, preserving both ends when possible. */
+internal fun sampledFrameIndices(frameCount: Int, maxFrameCount: Int): List<Int> {
+    require(frameCount > 0) { "frameCount must be positive" }
+    require(maxFrameCount > 0) { "maxFrameCount must be positive" }
+    if (frameCount <= maxFrameCount) return (0 until frameCount).toList()
+    if (maxFrameCount == 1) return listOf(0)
+    val step = kotlin.math.ceil((frameCount - 1).toDouble() / (maxFrameCount - 1)).toInt().coerceAtLeast(1)
+    return (0 until frameCount step step).toMutableList().apply {
+        if (lastOrNull() != frameCount - 1) add(frameCount - 1)
+    }.take(maxFrameCount)
 }
