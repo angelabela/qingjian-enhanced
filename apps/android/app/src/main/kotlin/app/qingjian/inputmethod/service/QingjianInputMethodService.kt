@@ -190,6 +190,10 @@ class QingjianInputMethodService :
     }
 
     private fun shouldKeepActivePanel(info: EditorInfo): Boolean {
+        // SAF 文件选择期间允许系统短暂切换到 DocumentsUI/文件提供器，但不丢弃原宿主的制作面板状态。
+        val pickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
+            .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.CUSTOM_ANIMATIONS
+        if (pickerHoldingPanel) return true
         // 九宫格数字页是同一宿主应用内的显式面板状态，不依赖 fieldId；
         // 表格/表单切换单元格时保留现有 InputPanel 实例和滚动状态。
         if (composer.page == Composer.Page.NUMBERS &&
@@ -945,13 +949,25 @@ class QingjianInputMethodService :
         )
         game.rememberLandscapeApp(info.packageName)
         val keepActivePanel = shouldKeepActivePanel(info)
+        val pickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
+            .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.CUSTOM_ANIMATIONS
+        val returningToPickerOwner = pickerHoldingPanel && info.packageName == activePanelEditorPackage
         val inputPanelStale = panel?.stale() == true
-        AppLog.info("[CLIPBOARD_LIFECYCLE] startInputView editor=${info.packageName}/${info.fieldId} restarting=$restarting active=$activePanelState open=${panel?.openPanel} keep=$keepActivePanel stale=$inputPanelStale panelId=${panel?.let { System.identityHashCode(it) }}")
-        if (keepActivePanel && panel?.openPanel != activePanelState) {
+        AppLog.info("[CLIPBOARD_LIFECYCLE] startInputView editor=${info.packageName}/${info.fieldId} restarting=$restarting active=$activePanelState open=${panel?.openPanel} keep=$keepActivePanel picker=$pickerHoldingPanel stale=$inputPanelStale panelId=${panel?.let { System.identityHashCode(it) }}")
+        if (pickerHoldingPanel && !returningToPickerOwner) {
+            // 文件提供器自己的搜索框仍使用普通键盘；只暂时收起制作页，不清除原宿主面板状态。
+            panel?.close()
+            AppLog.info("[CUSTOM_ANIMATION_PICKER] temporarily show keyboard for picker editor=${info.packageName}")
+        } else if (keepActivePanel && panel?.openPanel != activePanelState) {
             // 部分应用（尤其表格）会在切换单元格后重启输入视图；恢复用户当前面板，而非重置到键盘。
             activePanelState?.let { panel?.open(it) }
             showKeyboard()
             AppLog.info("restored active panel after input view restart: $activePanelState")
+        }
+        if (returningToPickerOwner) {
+            getSharedPreferences("custom_animations", MODE_PRIVATE).edit()
+                .putBoolean("picker_in_progress", false).apply()
+            AppLog.info("[CUSTOM_ANIMATION_PICKER] restored maker panel to owner=${info.packageName}")
         }
         // Same-app field/cell changes are common in spreadsheets and forms. Even if
         // Android briefly reports a different navigation inset during that hand-off,
