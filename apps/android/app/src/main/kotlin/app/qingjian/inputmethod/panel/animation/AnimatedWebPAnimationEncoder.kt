@@ -19,6 +19,7 @@ class AnimatedWebPAnimationEncoder : AnimationEncoder {
         sequence: AnimationFrameSequence,
         output: OutputStream,
         options: AnimationEncodeOptions,
+        onProgress: (Int) -> Unit,
     ) {
         validateAnimationSequence(sequence, options)
         require(sequence.loopCount <= MAX_LOOP_COUNT) {
@@ -43,6 +44,7 @@ class AnimatedWebPAnimationEncoder : AnimationEncoder {
             frameData.write(frameHeader(sequence.width, sequence.height, frame.durationMs))
             imageChunks.forEach { chunk -> frameData.writeChunk(chunk.first, chunk.second) }
             muxed.writeChunk("ANMF", frameData.toByteArray())
+            onProgress(((index + 1) * 100 / sequence.frames.size).coerceIn(0, 100))
         }
 
         muxed.patchUInt32LittleEndian(4, (muxed.size() - 8).toLong())

@@ -75,7 +75,7 @@ class CustomAnimationPickerActivity : Activity() {
                 "video/x-msvideo", "video/avi" -> "avi"
                 else -> if (video) "mp4" else "bin"
             }
-        val directory = File(filesDir, "custom-animations").apply { mkdirs() }
+        val directory = File(filesDir, "custom-animations/library").apply { mkdirs() }
         val baseName = displayName.substringBeforeLast('.', displayName)
             .replace(Regex("[^A-Za-z0-9._-]"), "_").take(48)
             .ifBlank { if (video) "video" else "animation" }

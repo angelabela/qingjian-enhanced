@@ -22,7 +22,8 @@ object AnimationEncoderRegistry {
         sequence: AnimationFrameSequence,
         output: OutputStream,
         options: AnimationEncodeOptions = AnimationEncodeOptions(),
+        onProgress: (Int) -> Unit = {},
     ) {
-        encoder(formatId).encode(sequence, output, options)
+        encoder(formatId).encode(sequence, output, options, onProgress)
     }
 }

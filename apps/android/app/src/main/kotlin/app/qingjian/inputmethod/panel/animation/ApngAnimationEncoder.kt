@@ -23,6 +23,7 @@ class ApngAnimationEncoder : AnimationEncoder {
         sequence: AnimationFrameSequence,
         output: OutputStream,
         options: AnimationEncodeOptions,
+        onProgress: (Int) -> Unit,
     ) {
         validateAnimationSequence(sequence, options)
         val boundedOutput = LimitedAnimationOutputStream(output, options.maxOutputBytes)
@@ -52,6 +53,7 @@ class ApngAnimationEncoder : AnimationEncoder {
                     writeChunk(boundedOutput, "fdAT", frameData)
                 }
             }
+            onProgress(((index + 1) * 100 / sequence.frames.size).coerceIn(0, 100))
         }
         writeChunk(boundedOutput, "IEND", ByteArray(0))
         boundedOutput.flush()

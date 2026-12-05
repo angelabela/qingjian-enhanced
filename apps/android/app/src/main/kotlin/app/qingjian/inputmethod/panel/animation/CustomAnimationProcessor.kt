@@ -13,9 +13,12 @@ object CustomAnimationProcessor {
         formatId: String,
         decodeOptions: AnimationDecodeOptions = AnimationDecodeOptions(),
         encodeOptions: AnimationEncodeOptions = AnimationEncodeOptions(),
+        onProgress: (Int, String) -> Unit = { _, _ -> },
     ): File {
-        val sequence = AnimationDecoderRegistry.decode(source, decodeOptions)
-        return encodeAndSave(sequence, source, outputDirectory, formatId, encodeOptions)
+        val sequence = AnimationDecoderRegistry.decode(source, decodeOptions) { value ->
+            onProgress(value * 65 / 100, "正在解码动画")
+        }
+        return encodeAndSave(sequence, source, outputDirectory, formatId, encodeOptions, onProgress)
     }
 
     fun convertVideo(
@@ -24,9 +27,10 @@ object CustomAnimationProcessor {
         formatId: String,
         samplingOptions: VideoSamplingOptions = VideoSamplingOptions(),
         encodeOptions: AnimationEncodeOptions = AnimationEncodeOptions(),
+        onProgress: (Int, String) -> Unit = { _, _ -> },
     ): File {
-        val sequence = VideoFrameSampler.decode(source, samplingOptions)
-        return encodeAndSave(sequence, source, outputDirectory, formatId, encodeOptions)
+        val sequence = VideoFrameSampler.decode(source, samplingOptions) { value, stage -> onProgress(value, stage) }
+        return encodeAndSave(sequence, source, outputDirectory, formatId, encodeOptions, onProgress)
     }
 
     private fun encodeAndSave(
@@ -35,6 +39,7 @@ object CustomAnimationProcessor {
         outputDirectory: File,
         formatId: String,
         encodeOptions: AnimationEncodeOptions,
+        onProgress: (Int, String) -> Unit,
     ): File {
         require(outputDirectory.isDirectory || outputDirectory.mkdirs()) {
             "Cannot create animation output directory"
@@ -59,7 +64,10 @@ object CustomAnimationProcessor {
             FileOutputStream(temporary).use { fileOutput ->
                 val output = BufferedOutputStream(fileOutput)
                 try {
-                    AnimationEncoderRegistry.encode(formatId, sequence, output, encodeOptions)
+                    onProgress(68, "正在编码动画")
+                    AnimationEncoderRegistry.encode(formatId, sequence, output, encodeOptions) { value ->
+                        onProgress(68 + value * 31 / 100, "正在编码动画")
+                    }
                     output.flush()
                     fileOutput.fd.sync()
                 } finally {

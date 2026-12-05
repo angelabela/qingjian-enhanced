@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
+import android.os.SystemClock
 import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
 import android.util.LruCache
@@ -24,6 +25,10 @@ import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.Tabs
 import app.qingjian.inputmethod.popup.ChoicePopup
 import app.qingjian.inputmethod.theme.Palette
+import app.qingjian.inputmethod.panel.animation.AnimationDecodeOptions
+import app.qingjian.inputmethod.panel.animation.AnimationDecoderRegistry
+import app.qingjian.inputmethod.panel.animation.AnimationFrame
+import app.qingjian.inputmethod.panel.animation.AnimationFrameSequence
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
@@ -112,8 +117,19 @@ class CatalogPanel(
     private val customAnimationDirectory = ClipboardImageProvider.customAnimationDir(context)
     private val customAnimationThumbCache = object : LruCache<String, Bitmap>(4 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: Bitmap, newValue: Bitmap?) {
+            if (newValue !== oldValue) oldValue.takeUnless { it.isRecycled }?.recycle()
+        }
+    }
+    private val customAnimationSequenceCache = object : LruCache<String, AnimationFrameSequence>(24 * 1024) {
+        override fun sizeOf(key: String, value: AnimationFrameSequence): Int =
+            (value.frames.sumOf { it.bitmap.byteCount.toLong() } / 1024L).toInt().coerceAtLeast(1)
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: AnimationFrameSequence, newValue: AnimationFrameSequence?) {
+            if (newValue !== oldValue) oldValue.frames.forEach { it.bitmap.takeUnless { bitmap -> bitmap.isRecycled }?.recycle() }
+        }
     }
     private val customAnimationThumbLoads = ConcurrentHashMap.newKeySet<String>()
+    private val customAnimationStartTimes = ConcurrentHashMap<String, Long>()
     private val customAnimationThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     // Emoji 分类条使用可见的独立绘制路径；保留 Tabs 的命中/无障碍布局和同一滚动状态。
@@ -277,8 +293,17 @@ class CatalogPanel(
                             "发送自定义动画 ${file.name}"
                         }
                     } else items.getOrNull(index) ?: break
-                    elements += AccessibilityElement(label, RectF(left, y, left + cellWidth, y + rowHeight),
+                    val cellBounds = RectF(left, y, left + cellWidth, y + rowHeight)
+                    elements += AccessibilityElement(label, cellBounds,
                         virtualId = 10000 + categories.selected * 10000 + index)
+                    if (customAnimationCategory && index > 0) {
+                        val file = customFiles.getOrNull(index - 1)
+                        if (file != null) elements += AccessibilityElement(
+                            "删除自定义动画 ${file.name}",
+                            customAnimationDeleteRect(RectF(cellBounds).apply { inset(ink.dp(6f), ink.dp(6f)) }),
+                            virtualId = 20000 + categories.selected * 10000 + index,
+                        )
+                    }
                 }
             }
         }
@@ -625,61 +650,150 @@ class CatalogPanel(
             if (index == 0) {
                 actions.openPanel(PanelKind.CUSTOM_ANIMATIONS)
             } else {
-                customAnimationFiles().getOrNull(index - 1)?.let { actions.commitImage(it.absolutePath) }
+                val file = customAnimationFiles().getOrNull(index - 1) ?: return
+                val cell = RectF(
+                    grid.left + cellWidth * column,
+                    grid.top + row * cellHeight - gridScroll.offset,
+                    grid.left + cellWidth * (column + 1),
+                    grid.top + (row + 1) * cellHeight - gridScroll.offset,
+                ).apply { inset(ink.dp(6f), ink.dp(6f)) }
+                if (customAnimationDeleteRect(cell).contains(x, y)) {
+                    deleteCustomAnimation(file)
+                } else {
+                    actions.commitImage(file.absolutePath)
+                }
             }
             return
         }
         itemAt(x, y, scratch)?.let(::commit)
     }
 
-    private fun customAnimationFiles(): List<File> =
-        customAnimationDirectory.listFiles()
+    private fun customAnimationFiles(): List<File> {
+        migrateLegacyCustomAnimations()
+        return customAnimationDirectory.listFiles()
             ?.filter { file ->
-                file.isFile && file.extension.lowercase() in setOf("gif", "webp", "png", "apng")
+                file.isFile && !file.name.endsWith(".part", true) &&
+                    file.extension.lowercase() in setOf("gif", "webp", "png", "apng")
             }
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
+    }
+
+    /** 旧版本导入器写在 custom-animations 根目录；统一迁入 provider 白名单目录。 */
+    private fun migrateLegacyCustomAnimations() {
+        val legacy = File(context.filesDir, "custom-animations")
+        if (legacy.canonicalFile == customAnimationDirectory.canonicalFile) return
+        customAnimationDirectory.mkdirs()
+        legacy.listFiles().orEmpty()
+            .filter { it.isFile && it.extension.lowercase() in setOf("gif", "webp", "png", "apng") }
+            .forEach { source ->
+                val target = File(customAnimationDirectory, source.name)
+                val destination = if (target.exists()) {
+                    File(customAnimationDirectory, "${System.currentTimeMillis()}_${source.name}")
+                } else target
+                if (!source.renameTo(destination)) {
+                    runCatching { source.copyTo(destination, overwrite = false); source.delete() }
+                }
+            }
+    }
+
+    private fun customAnimationDeleteRect(cell: RectF): RectF {
+        val size = ink.dp(20f)
+        return RectF(cell.right - size - ink.dp(3f), cell.top + ink.dp(3f),
+            cell.right - ink.dp(3f), cell.top + size + ink.dp(3f))
+    }
+
+    private fun deleteCustomAnimation(file: File) {
+        val removed = runCatching { file.delete() }.getOrDefault(false)
+        if (removed) {
+            customAnimationThumbCache.remove(file.absolutePath)?.takeUnless { it.isRecycled }?.recycle()
+            customAnimationSequenceCache.remove(file.absolutePath)
+            customAnimationStartTimes.remove(file.absolutePath)
+            customAnimationThumbLoads.remove(file.absolutePath)
+            actions.toast("已删除动画：${file.name}")
+        } else {
+            actions.toast("删除失败，文件可能正在使用")
+        }
+        invalidate()
+        notifyAccessibilityContentChanged()
+    }
 
     private fun drawCustomAnimationCell(canvas: Canvas, file: File, cell: RectF) {
         ink.round(canvas, cell, 9f, palette.surface)
-        val thumb = customAnimationThumbCache.get(file.absolutePath) ?: run {
-            if (customAnimationThumbLoads.add(file.absolutePath)) {
+        val key = file.absolutePath
+        val preview = RectF(cell.left + ink.dp(4f), cell.top + ink.dp(4f),
+            cell.right - ink.dp(4f), cell.bottom - ink.dp(23f))
+        val sequence = customAnimationSequenceCache.get(key)
+        if (sequence != null) {
+            val total = sequence.totalDurationMs.coerceAtLeast(1L)
+            val started = customAnimationStartTimes.putIfAbsent(key, SystemClock.uptimeMillis())
+                ?: customAnimationStartTimes[key] ?: SystemClock.uptimeMillis()
+            val elapsed = (SystemClock.uptimeMillis() - started).coerceAtLeast(0L)
+            val frame = if (sequence.loopCount > 0 && elapsed >= total * sequence.loopCount) {
+                sequence.frames.last()
+            } else {
+                var cursor = elapsed % total
+                sequence.frames.firstOrNull { item ->
+                    cursor -= item.durationMs
+                    cursor < 0L
+                } ?: sequence.frames.last()
+            }
+            drawAnimationBitmap(canvas, frame.bitmap, preview)
+            if (sequence.frames.size > 1 && (sequence.loopCount == 0 || elapsed < total * sequence.loopCount)) postInvalidateOnAnimation()
+        } else {
+            if (customAnimationThumbLoads.add(key)) {
                 CUSTOM_THUMB_EXECUTOR.execute {
                     val decoded = runCatching {
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeFile(file.absolutePath, bounds)
-                        var sample = 1
-                        while (bounds.outWidth / sample > 96 || bounds.outHeight / sample > 96) sample *= 2
-                        BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
-                            inSampleSize = sample
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
-                        })
+                        val sequence = AnimationDecoderRegistry.decode(
+                            file,
+                            AnimationDecodeOptions(
+                                maxFrameCount = 60,
+                                sampleExcessFrames = true,
+                                maxCanvasPixels = 4_194_304L,
+                                maxTotalFrameBytes = 64L * 1024L * 1024L,
+                                maxDimension = 2048,
+                            ),
+                        )
+                        val first = sequence.frames.first().bitmap
+                        val scale = minOf(1f, 96f / maxOf(first.width, first.height).toFloat())
+                        val targetWidth = (first.width * scale).toInt().coerceAtLeast(1)
+                        val targetHeight = (first.height * scale).toInt().coerceAtLeast(1)
+                        val previewFrames = sequence.frames.map { item ->
+                            val bitmap = if (item.bitmap.width == targetWidth && item.bitmap.height == targetHeight) {
+                                item.bitmap
+                            } else {
+                                Bitmap.createScaledBitmap(item.bitmap, targetWidth, targetHeight, true)
+                            }
+                            if (bitmap !== item.bitmap) item.bitmap.recycle()
+                            AnimationFrame(bitmap, item.durationMs)
+                        }
+                        AnimationFrameSequence(targetWidth, targetHeight, previewFrames, sequence.loopCount)
                     }.getOrNull()
-                    if (decoded != null) customAnimationThumbCache.put(file.absolutePath, decoded)
-                    customAnimationThumbLoads.remove(file.absolutePath)
+                    if (decoded != null) customAnimationSequenceCache.put(key, decoded)
+                    customAnimationThumbLoads.remove(key)
                     postInvalidate()
                 }
             }
-            null
+            val thumb = customAnimationThumbCache.get(key)
+            if (thumb != null) drawAnimationBitmap(canvas, thumb, preview)
+            else ink.text(canvas, file.extension.uppercase().take(4), 12f, palette.faint,
+                preview.centerX(), preview.centerY())
         }
-        val preview = RectF(cell.left + ink.dp(4f), cell.top + ink.dp(4f), cell.right - ink.dp(4f), cell.bottom - ink.dp(23f))
-        if (thumb != null) {
-            val scale = minOf(preview.width() / thumb.width, preview.height() / thumb.height)
-            val drawWidth = thumb.width * scale
-            val drawHeight = thumb.height * scale
-            val target = RectF(
-                preview.centerX() - drawWidth / 2f,
-                preview.centerY() - drawHeight / 2f,
-                preview.centerX() + drawWidth / 2f,
-                preview.centerY() + drawHeight / 2f,
-            )
-            canvas.drawBitmap(thumb, null, target, customAnimationThumbPaint)
-        } else {
-            val format = file.extension.uppercase().take(4)
-            ink.text(canvas, format, 12f, palette.faint, preview.centerX(), preview.centerY())
-        }
-        ink.text(canvas, file.nameWithoutExtension, 9f, palette.text, cell.centerX(), cell.bottom - ink.dp(7f),
-            maxWidth = cell.width() - ink.dp(6f))
+        ink.text(canvas, file.nameWithoutExtension, 9f, palette.text, cell.centerX(),
+            cell.bottom - ink.dp(7f), maxWidth = cell.width() - ink.dp(6f))
+        val delete = customAnimationDeleteRect(cell)
+        ink.round(canvas, delete, 7f, 0xCC9B3030.toInt())
+        ink.text(canvas, "×", 13f, 0xFFFFFFFF.toInt(), delete.centerX(), delete.centerY(), bold = true)
+    }
+
+    private fun drawAnimationBitmap(canvas: Canvas, bitmap: Bitmap, target: RectF) {
+        if (bitmap.isRecycled || target.isEmpty) return
+        val scale = minOf(target.width() / bitmap.width, target.height() / bitmap.height)
+        val drawWidth = bitmap.width * scale
+        val drawHeight = bitmap.height * scale
+        val destination = RectF(target.centerX() - drawWidth / 2f, target.centerY() - drawHeight / 2f,
+            target.centerX() + drawWidth / 2f, target.centerY() + drawHeight / 2f)
+        canvas.drawBitmap(bitmap, null, destination, customAnimationThumbPaint)
     }
 
     private fun commit(item: String) {
@@ -910,6 +1024,10 @@ class CatalogPanel(
         if (emojiAnimationsDelegate.isInitialized()) emojiAnimations.pauseAll()
         animatedHoldItem = null
         if (popup.showing) popup.finish()
+        customAnimationSequenceCache.evictAll()
+        customAnimationThumbCache.evictAll()
+        customAnimationStartTimes.clear()
+        customAnimationThumbLoads.clear()
     }
 
     private fun drawPressed(canvas: Canvas) {

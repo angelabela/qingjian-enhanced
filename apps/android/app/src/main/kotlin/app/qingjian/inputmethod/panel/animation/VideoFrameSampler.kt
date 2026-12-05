@@ -13,14 +13,14 @@ data class VideoSamplingOptions(
     val durationSeconds: Int = 3,
     val framesPerSecond: Int = 8,
     val maxDimension: Int = 480,
-    val maxFrameCount: Int = 180,
+    val maxFrameCount: Int = 600,
     val maxTotalFrameBytes: Long = 64L * 1024L * 1024L,
 ) {
     init {
-        require(durationSeconds in 1..10)
-        require(framesPerSecond in 1..15)
+        require(durationSeconds in 1..20)
+        require(framesPerSecond in 1..25)
         require(maxDimension in 160..720)
-        require(maxFrameCount in 1..180)
+        require(maxFrameCount in 1..600)
         require(maxTotalFrameBytes in 1..(64L * 1024L * 1024L))
     }
 }
@@ -28,7 +28,7 @@ data class VideoSamplingOptions(
 /** Samples a short silent clip into the same full-canvas frame sequence used by GIF/WebP/APNG. */
 object VideoFrameSampler {
     @Throws(IOException::class)
-    fun decode(file: File, options: VideoSamplingOptions = VideoSamplingOptions()): AnimationFrameSequence {
+    fun decode(file: File, options: VideoSamplingOptions = VideoSamplingOptions(), onProgress: (Int, String) -> Unit = { _, _ -> }): AnimationFrameSequence {
         require(file.isFile) { "Video source file does not exist" }
         require(file.length() <= 64L * 1024L * 1024L) { "Video source exceeds 64 MB" }
 
@@ -43,22 +43,28 @@ object VideoFrameSampler {
             val frameIntervalMs = max(1, 1000 / options.framesPerSecond)
             val frameCount = ceil(clipDurationMs.toDouble() / frameIntervalMs).toInt()
                 .coerceIn(1, options.maxFrameCount)
-            val first = getFrame(retriever, 0L, options.maxDimension)
+            val firstDecoded = getFrame(retriever, 0L, options.maxDimension)
                 ?: throw IOException("Cannot decode the first video frame")
+            // 20 秒 × 25 FPS 时自动缩小画面，优先保留用户选择的时长和帧率，避免输入法进程内存暴涨。
+            val maxPixelsPerFrame = (options.maxTotalFrameBytes / 4L / frameCount).coerceAtLeast(1L)
+            val firstPixels = firstDecoded.width.toLong() * firstDecoded.height.toLong()
+            val scale = if (firstPixels > maxPixelsPerFrame) kotlin.math.sqrt(maxPixelsPerFrame.toDouble() / firstPixels).toFloat() else 1f
+            val first = if (scale < 0.999f) {
+                Bitmap.createScaledBitmap(firstDecoded,
+                    (firstDecoded.width * scale).roundToInt().coerceAtLeast(1),
+                    (firstDecoded.height * scale).roundToInt().coerceAtLeast(1), true).also {
+                    if (it !== firstDecoded) firstDecoded.recycle()
+                }
+            } else firstDecoded
             val canvasWidth = first.width
             val canvasHeight = first.height
-            val estimatedBytes = canvasWidth.toLong() * canvasHeight.toLong() * 4L * frameCount
-            if (estimatedBytes > options.maxTotalFrameBytes) {
-                first.recycle()
-                throw IOException(
-                    "视频帧预计占用 ${estimatedBytes / (1024L * 1024L)} MB，超过 64 MB 限制；请降低帧率或尺寸"
-                )
-            }
-
+            val effectiveMaxDimension = minOf(options.maxDimension,
+                max(canvasWidth, canvasHeight))
             frames += AnimationFrame(first, frameIntervalMs)
+            onProgress((1 * 65 / frameCount).coerceAtLeast(1), "正在提取视频帧")
             for (index in 1 until frameCount) {
                 val timeMs = minOf(index.toLong() * frameIntervalMs, clipDurationMs - 1L)
-                val bitmap = getFrame(retriever, timeMs, options.maxDimension)
+                val bitmap = getFrame(retriever, timeMs, effectiveMaxDimension)
                     ?: frames.last().bitmap.copy(Bitmap.Config.ARGB_8888, false)
                     ?: throw IOException("Cannot allocate fallback video frame")
                 if (bitmap.width != canvasWidth || bitmap.height != canvasHeight) {
@@ -66,6 +72,7 @@ object VideoFrameSampler {
                     throw IOException("Video frame dimensions changed during sampling")
                 }
                 frames += AnimationFrame(bitmap, frameIntervalMs)
+                onProgress(((index + 1) * 65 / frameCount).coerceIn(1, 65), "正在提取视频帧")
             }
             return AnimationFrameSequence(canvasWidth, canvasHeight, frames, loopCount = 0)
         } catch (error: OutOfMemoryError) {

@@ -18,8 +18,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val viewport = RectF()
     private val importAnimation = RectF()
     private val importVideo = RectF()
-    private val durationOptions = listOf(2, 3, 4, 6)
-    private val fpsOptions = listOf(6, 8, 10)
+    private val durationOptions = listOf(2, 3, 4, 6, 10, 20)
+    private val fpsOptions = listOf(6, 8, 10, 15, 25)
     private val dimensionOptions = listOf(320, 420, 480)
     private val durationBounds = durationOptions.map { RectF() }
     private val fpsBounds = fpsOptions.map { RectF() }
@@ -28,31 +28,42 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val formatGif = RectF()
     private val formatApng = RectF()
     private val processBounds = RectF()
+    private val progressBounds = RectF()
     private val sourceRows = ArrayList<Pair<File, RectF>>()
     private val contentScroll: ScrollState = scrollable(
-        horizontal = false,
-        friction = 0.018f,
-        elastic = true,
+        horizontal = false, friction = 0.018f, elastic = true,
         contains = { x, y -> viewport.contains(x, y) },
     )
 
     private val prefs = context.getSharedPreferences("custom_animations", Context.MODE_PRIVATE)
     private var outputFormat = prefs.getString(KEY_OUTPUT_FORMAT, FORMAT_WEBP) ?: FORMAT_WEBP
-    private var videoDurationSeconds = prefs.getInt(KEY_VIDEO_DURATION, 3).coerceIn(2, 6)
-    private var videoFps = prefs.getInt(KEY_VIDEO_FPS, 8).coerceIn(6, 10)
+    private var videoDurationSeconds = prefs.getInt(KEY_VIDEO_DURATION, 3).coerceIn(2, 20)
+    private var videoFps = prefs.getInt(KEY_VIDEO_FPS, 8).coerceIn(6, 25)
     private var videoMaxDimension = prefs.getInt(KEY_VIDEO_SIZE, 420).coerceIn(320, 480)
-    private val animationDirectory = File(context.filesDir, "custom-animations")
+    private val animationDirectory = File(context.filesDir, "custom-animations/library")
     @Volatile private var isProcessing = false
+    @Volatile private var progressPercent = 0
+    @Volatile private var progressStage = "准备中"
     private var selectedSourcePath: String? = null
     private var contentBottom = 0f
 
-    override fun onBack() {
-        actions.openPanel(PanelKind.EMOJI)
-    }
+    override fun onBack() = actions.openPanel(PanelKind.EMOJI)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         viewport.set(0f, headerHeight, w.toFloat(), h.toFloat())
         layoutContent(w)
+    }
+
+    private fun layoutOptionGrid(bounds: List<RectF>, top: Float, columns: Int, panelWidth: Int, margin: Float) {
+        val gap = ink.dp(8f)
+        val width = (panelWidth - margin * 2f - gap * (columns - 1)) / columns
+        bounds.forEachIndexed { index, rect ->
+            val row = index / columns
+            val column = index % columns
+            val left = margin + column * (width + gap)
+            val y = top + row * ink.dp(40f)
+            rect.set(left, y, left + width, y + ink.dp(34f))
+        }
     }
 
     private fun layoutContent(panelWidth: Int = width) {
@@ -65,23 +76,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         importAnimation.set(margin, top, panelWidth - margin, top + cardHeight)
         importVideo.set(margin, importAnimation.bottom + gap, panelWidth - margin, importAnimation.bottom + gap + cardHeight)
 
-        val optionWidth = (panelWidth - margin * 2f - ink.dp(8f) * 3f) / 4f
-        var optionTop = importVideo.bottom + ink.dp(28f)
-        durationBounds.forEachIndexed { index, bounds ->
-            val left = margin + index * (optionWidth + ink.dp(8f))
-            bounds.set(left, optionTop, left + optionWidth, optionTop + ink.dp(34f))
-        }
-        optionTop += ink.dp(58f)
-        val fpsWidth = (panelWidth - margin * 2f - ink.dp(8f) * 2f) / 3f
-        fpsBounds.forEachIndexed { index, bounds ->
-            val left = margin + index * (fpsWidth + ink.dp(8f))
-            bounds.set(left, optionTop, left + fpsWidth, optionTop + ink.dp(34f))
-        }
-        optionTop += ink.dp(58f)
-        dimensionBounds.forEachIndexed { index, bounds ->
-            val left = margin + index * (fpsWidth + ink.dp(8f))
-            bounds.set(left, optionTop, left + fpsWidth, optionTop + ink.dp(34f))
-        }
+        var optionTop = importVideo.bottom + ink.dp(42f)
+        layoutOptionGrid(durationBounds, optionTop, 3, panelWidth, margin)
+        optionTop = durationBounds.last().bottom + ink.dp(42f)
+        layoutOptionGrid(fpsBounds, optionTop, 3, panelWidth, margin)
+        optionTop = fpsBounds.last().bottom + ink.dp(42f)
+        layoutOptionGrid(dimensionBounds, optionTop, 3, panelWidth, margin)
 
         val formatTop = dimensionBounds.last().bottom + ink.dp(48f)
         val formatWidth = (panelWidth - margin * 2f - gap * 2f) / 3f
@@ -100,7 +100,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             sourceRows += file to RectF(margin, rowTop, panelWidth - margin, rowTop + rowHeight - ink.dp(4f))
         }
         val processTop = listTop + ink.dp(16f) + minOf(files.size, MAX_VISIBLE_SOURCES) * rowHeight
-        processBounds.set(margin, processTop, panelWidth - margin, processTop + ink.dp(54f))
+        processBounds.set(margin, processTop, panelWidth - margin, processTop + ink.dp(64f))
+        progressBounds.set(processBounds.left + ink.dp(12f), processBounds.bottom - ink.dp(13f),
+            processBounds.right - ink.dp(12f), processBounds.bottom - ink.dp(8f))
         contentBottom = processBounds.bottom + margin
         contentScroll.max = (contentBottom - viewport.bottom).coerceAtLeast(0f)
     }
@@ -113,27 +115,27 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         canvas.translate(0f, -contentScroll.offset)
 
         drawAction(canvas, importAnimation, "导入已有动画", "GIF · Animated WebP · APNG · PNG")
-        drawAction(canvas, importVideo, "从视频制作动画", "截取时长、帧率和尺寸可调，静音导出")
-        ink.text(canvas, "视频截取时长", 12f, palette.text, importAnimation.left, durationBounds.first().top - ink.dp(8f))
+        drawAction(canvas, importVideo, "从视频制作动画", "选择时长、帧率和尺寸，静音导出")
+        drawSectionLabel(canvas, "视频截取时长", durationBounds.first().top - ink.dp(12f))
         durationBounds.forEachIndexed { index, bounds ->
             drawOption(canvas, bounds, "${durationOptions[index]} 秒", videoDurationSeconds == durationOptions[index])
         }
-        ink.text(canvas, "采样帧率", 12f, palette.text, importAnimation.left, fpsBounds.first().top - ink.dp(8f))
+        drawSectionLabel(canvas, "采样帧率", fpsBounds.first().top - ink.dp(12f))
         fpsBounds.forEachIndexed { index, bounds ->
             drawOption(canvas, bounds, "${fpsOptions[index]} FPS", videoFps == fpsOptions[index])
         }
-        ink.text(canvas, "输出最长边", 12f, palette.text, importAnimation.left, dimensionBounds.first().top - ink.dp(8f))
+        drawSectionLabel(canvas, "输出最长边", dimensionBounds.first().top - ink.dp(12f))
         dimensionBounds.forEachIndexed { index, bounds ->
             drawOption(canvas, bounds, "${dimensionOptions[index]} px", videoMaxDimension == dimensionOptions[index])
         }
 
-        ink.text(canvas, "输出格式", 13f, palette.text, importAnimation.left, formatWebp.top - ink.dp(14f))
+        drawSectionLabel(canvas, "输出格式", formatWebp.top - ink.dp(14f))
         drawFormat(canvas, formatWebp, "WebP", FORMAT_WEBP)
         drawFormat(canvas, formatGif, "GIF", FORMAT_GIF)
         drawFormat(canvas, formatApng, "APNG", FORMAT_APNG)
 
         val files = sourceFiles()
-        ink.text(canvas, "已导入源文件（${files.size}）", 13f, palette.text, importAnimation.left, formatWebp.bottom + ink.dp(30f))
+        drawSectionLabel(canvas, "已导入源文件（${files.size}）", formatWebp.bottom + ink.dp(30f))
         if (files.isEmpty()) {
             ink.textStart(canvas, "先导入动画文件或选择视频", 12f, palette.faint,
                 importAnimation.left, formatWebp.bottom + ink.dp(58f), width - ink.dp(32f))
@@ -142,65 +144,90 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             val selected = selectedSourcePath == file.absolutePath
             ink.round(canvas, bounds, 9f, if (selected) palette.accent else palette.surface)
             val type = if (isVideo(file)) "视频" else file.extension.uppercase()
+            canvas.save()
+            canvas.clipRect(bounds)
             ink.textStart(canvas, "[$type] ${file.name}", 12f, if (selected) palette.onBrand else palette.text,
-                bounds.left + ink.dp(12f), bounds.centerY(), bounds.width() - ink.dp(24f))
+                bounds.left + ink.dp(12f), bounds.centerY(), bounds.right - ink.dp(10f))
+            canvas.restore()
         }
         val canConvert = selectedSource() != null && !isProcessing
-        ink.round(canvas, processBounds, 13f, if (canConvert) palette.accent else palette.surface)
+        ink.round(canvas, processBounds, 13f, if (canConvert || isProcessing) palette.accent else palette.surface)
         ink.text(canvas,
-            if (isProcessing) "正在采样并生成…" else "转换并保存动画",
-            14f,
-            if (canConvert) palette.onBrand else palette.faint,
-            processBounds.centerX(),
-            processBounds.centerY(),
-            bold = canConvert,
-        )
+            if (isProcessing) "${progressStage}  ${progressPercent}%" else "转换并添加到自定义表情",
+            13f, if (canConvert || isProcessing) palette.onBrand else palette.faint,
+            processBounds.centerX(), processBounds.centerY() - ink.dp(4f), bold = canConvert || isProcessing,
+            maxWidth = processBounds.width() - ink.dp(20f))
+        ink.round(canvas, progressBounds, 3f, 0x44FFFFFF)
+        if (isProcessing && progressPercent > 0) {
+            val fill = RectF(progressBounds.left, progressBounds.top,
+                progressBounds.left + progressBounds.width() * progressPercent / 100f, progressBounds.bottom)
+            ink.round(canvas, fill, 3f, palette.onBrand)
+        }
+        canvas.restore()
+    }
+
+    private fun drawSectionLabel(canvas: Canvas, label: String, baseline: Float) {
+        canvas.save()
+        canvas.clipRect(viewport.left, viewport.top, viewport.right, viewport.bottom)
+        ink.textStart(canvas, label, 12f, palette.text, ink.dp(16f), baseline, width - ink.dp(16f))
         canvas.restore()
     }
 
     private fun drawAction(canvas: Canvas, bounds: RectF, title: String, subtitle: String) {
         ink.round(canvas, bounds, 13f, palette.surface)
-        ink.textStart(canvas, title, 15f, palette.text, bounds.left + ink.dp(16f), bounds.centerY() - ink.dp(9f), bounds.right - ink.dp(12f))
-        ink.textStart(canvas, subtitle, 11f, palette.faint, bounds.left + ink.dp(16f), bounds.centerY() + ink.dp(14f), bounds.right - ink.dp(12f))
+        canvas.save()
+        canvas.clipRect(bounds)
+        ink.textStart(canvas, title, 15f, palette.text, bounds.left + ink.dp(16f),
+            bounds.centerY() - ink.dp(9f), bounds.right - ink.dp(12f))
+        ink.textStart(canvas, subtitle, 11f, palette.faint, bounds.left + ink.dp(16f),
+            bounds.centerY() + ink.dp(14f), bounds.right - ink.dp(12f))
+        canvas.restore()
     }
 
     private fun drawOption(canvas: Canvas, bounds: RectF, label: String, selected: Boolean) {
         ink.round(canvas, bounds, 9f, if (selected) palette.accent else palette.surface)
-        ink.text(canvas, label, 11f, if (selected) palette.onBrand else palette.text, bounds.centerX(), bounds.centerY(), bold = selected)
+        canvas.save()
+        canvas.clipRect(bounds)
+        ink.text(canvas, label, 11f, if (selected) palette.onBrand else palette.text,
+            bounds.centerX(), bounds.centerY(), bold = selected, maxWidth = bounds.width() - ink.dp(6f))
+        canvas.restore()
     }
 
     private fun drawFormat(canvas: Canvas, bounds: RectF, label: String, value: String) {
         val selected = outputFormat == value
         ink.round(canvas, bounds, 11f, if (selected) palette.accent else palette.surface)
-        ink.text(canvas, label, 13f, if (selected) palette.onBrand else palette.text, bounds.centerX(), bounds.centerY(), bold = selected)
+        ink.text(canvas, label, 13f, if (selected) palette.onBrand else palette.text,
+            bounds.centerX(), bounds.centerY(), bold = selected, maxWidth = bounds.width() - ink.dp(8f))
     }
 
     override fun accessibilityElements(): List<AccessibilityElement> {
         layoutContent(width)
-        val scrollOffset = contentScroll.offset
-        fun visible(rect: RectF) = RectF(rect).apply { offset(0f, -scrollOffset) }
+        val offset = contentScroll.offset
+        fun visible(rect: RectF) = RectF(rect).apply { offset(0f, -offset) }
         return buildList {
             add(AccessibilityElement("导入已有动画文件", visible(importAnimation), virtualId = 4100))
             add(AccessibilityElement("选择视频制作动画", visible(importVideo), virtualId = 4101))
-            durationBounds.forEachIndexed { index, bounds ->
-                add(AccessibilityElement("视频截取时长 ${durationOptions[index]} 秒", visible(bounds),
-                    selected = videoDurationSeconds == durationOptions[index], virtualId = 4130 + index))
+            durationBounds.forEachIndexed { i, bounds ->
+                add(AccessibilityElement("视频截取时长 ${durationOptions[i]} 秒", visible(bounds),
+                    selected = videoDurationSeconds == durationOptions[i], virtualId = 4130 + i))
             }
-            fpsBounds.forEachIndexed { index, bounds ->
-                add(AccessibilityElement("视频采样帧率 ${fpsOptions[index]} FPS", visible(bounds),
-                    selected = videoFps == fpsOptions[index], virtualId = 4140 + index))
+            fpsBounds.forEachIndexed { i, bounds ->
+                add(AccessibilityElement("视频采样帧率 ${fpsOptions[i]} FPS", visible(bounds),
+                    selected = videoFps == fpsOptions[i], virtualId = 4140 + i))
             }
-            dimensionBounds.forEachIndexed { index, bounds ->
-                add(AccessibilityElement("视频输出最长边 ${dimensionOptions[index]} 像素", visible(bounds),
-                    selected = videoMaxDimension == dimensionOptions[index], virtualId = 4150 + index))
+            dimensionBounds.forEachIndexed { i, bounds ->
+                add(AccessibilityElement("视频输出最长边 ${dimensionOptions[i]} 像素", visible(bounds),
+                    selected = videoMaxDimension == dimensionOptions[i], virtualId = 4150 + i))
             }
             add(AccessibilityElement("输出格式 Animated WebP", visible(formatWebp), selected = outputFormat == FORMAT_WEBP, virtualId = 4102))
             add(AccessibilityElement("输出格式 GIF", visible(formatGif), selected = outputFormat == FORMAT_GIF, virtualId = 4103))
             add(AccessibilityElement("输出格式 APNG", visible(formatApng), selected = outputFormat == FORMAT_APNG, virtualId = 4104))
-            sourceRows.forEachIndexed { index, (file, bounds) ->
-                add(AccessibilityElement("选择源文件 ${file.name}", visible(bounds), selected = selectedSourcePath == file.absolutePath, virtualId = 4110 + index))
+            sourceRows.forEachIndexed { i, (file, bounds) ->
+                add(AccessibilityElement("选择源文件 ${file.name}", visible(bounds),
+                    selected = selectedSourcePath == file.absolutePath, virtualId = 4110 + i))
             }
-            add(AccessibilityElement("转换并保存动画", visible(processBounds), enabled = selectedSource() != null && !isProcessing, virtualId = 4120))
+            add(AccessibilityElement(if (isProcessing) "动画转换进度 ${progressPercent}%" else "转换并添加到自定义表情",
+                visible(processBounds), enabled = selectedSource() != null && !isProcessing, virtualId = 4120))
         }
     }
 
@@ -219,13 +246,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             formatGif.contains(x, contentY) -> selectFormat(FORMAT_GIF)
             formatApng.contains(x, contentY) -> selectFormat(FORMAT_APNG)
             processBounds.contains(x, contentY) -> convertSelected()
-            else -> {
-                val row = sourceRows.firstOrNull { it.second.contains(x, contentY) }
-                if (row != null) {
-                    selectedSourcePath = row.first.absolutePath
-                    invalidate()
-                    notifyAccessibilityContentChanged()
-                }
+            else -> sourceRows.firstOrNull { it.second.contains(x, contentY) }?.let { row ->
+                selectedSourcePath = row.first.absolutePath
+                invalidate()
+                notifyAccessibilityContentChanged()
             }
         }
     }
@@ -241,13 +265,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     }
 
     private fun sourceFiles(): List<File> =
-        animationDirectory.listFiles()
-            ?.filter { file ->
-                file.isFile && !file.name.endsWith(".part", true) &&
-                    file.extension.lowercase() in SOURCE_EXTENSIONS
-            }
-            ?.sortedByDescending { it.lastModified() }
-            .orEmpty()
+        animationDirectory.walkTopDown().maxDepth(2).filter { file ->
+            file.isFile && !file.name.endsWith(".part", true) &&
+                file.extension.lowercase() in SOURCE_EXTENSIONS
+        }.sortedByDescending { it.lastModified() }.toList()
 
     private fun selectedSource(): File? {
         val files = sourceFiles()
@@ -261,8 +282,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     }
 
     private fun convertSelected() {
-        val source = selectedSource()
-        if (source == null) {
+        val source = selectedSource() ?: run {
             actions.toast("请先导入一个源文件")
             return
         }
@@ -274,30 +294,42 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             maxDimension = videoMaxDimension,
         )
         isProcessing = true
+        progressPercent = 0
+        progressStage = "正在读取帧"
         invalidate()
         CONVERSION_EXECUTOR.execute {
             val result = runCatching {
+                val callback: (Int, String) -> Unit = { percent, stage ->
+                    progressPercent = percent.coerceIn(0, 100)
+                    progressStage = stage
+                    postInvalidate()
+                }
                 if (isVideo(source)) {
                     CustomAnimationProcessor.convertVideo(
-                        source = source,
-                        outputDirectory = File(animationDirectory, "library"),
-                        formatId = selectedFormat,
-                        samplingOptions = sampling,
+                        source = source, outputDirectory = animationDirectory,
+                        formatId = selectedFormat, samplingOptions = sampling, onProgress = callback,
                     )
                 } else {
                     CustomAnimationProcessor.convert(
-                        source = source,
-                        outputDirectory = File(animationDirectory, "library"),
-                        formatId = selectedFormat,
+                        source = source, outputDirectory = animationDirectory,
+                        formatId = selectedFormat, onProgress = callback,
                     )
                 }
             }
             post {
                 isProcessing = false
-                result.onSuccess { file -> actions.toast("动画已生成：${file.name}") }
-                    .onFailure { error -> actions.toast("动画生成失败：${error.message ?: "未知错误"}") }
-                invalidate()
-                notifyAccessibilityContentChanged()
+                result.onSuccess { file ->
+                    progressPercent = 100
+                    actions.toast("动画已添加到自定义表情：${file.name}")
+                    invalidate()
+                    notifyAccessibilityContentChanged()
+                    actions.openPanel(PanelKind.EMOJI)
+                }.onFailure { error ->
+                    progressStage = "转换失败"
+                    actions.toast("动画生成失败：${error.message ?: "未知错误"}")
+                    invalidate()
+                    notifyAccessibilityContentChanged()
+                }
             }
         }
     }

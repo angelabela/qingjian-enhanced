@@ -33,11 +33,11 @@ data class AnimationEncodeOptions(
         const val DEFAULT_WEBP_QUALITY = 82
         const val MAX_OUTPUT_BYTES = 32 * 1024 * 1024
         private const val HARD_MAX_OUTPUT_BYTES = 64 * 1024 * 1024
-        const val MAX_FRAME_COUNT = 180
+        const val MAX_FRAME_COUNT = 600
         const val MAX_CANVAS_PIXELS = 2_097_152L
         const val MAX_TOTAL_FRAME_BYTES = 64L * 1024L * 1024L
         const val MAX_DIMENSION = 2048
-        private const val HARD_MAX_FRAME_COUNT = 240
+        private const val HARD_MAX_FRAME_COUNT = 600
         private const val HARD_MAX_CANVAS_PIXELS = 4_194_304L
         private const val HARD_MAX_TOTAL_FRAME_BYTES = 128L * 1024L * 1024L
         private const val HARD_MAX_DIMENSION = 4096
@@ -53,6 +53,7 @@ interface AnimationEncoder {
         sequence: AnimationFrameSequence,
         output: OutputStream,
         options: AnimationEncodeOptions = AnimationEncodeOptions(),
+        onProgress: (Int) -> Unit = {},
     )
 }
 
@@ -118,6 +119,7 @@ class GifAnimationEncoder : AnimationEncoder {
         sequence: AnimationFrameSequence,
         output: OutputStream,
         options: AnimationEncodeOptions,
+        onProgress: (Int) -> Unit,
     ) {
         validateSequence(sequence, options)
         val boundedOutput = LimitedAnimationOutputStream(output, options.maxOutputBytes)
@@ -147,6 +149,7 @@ class GifAnimationEncoder : AnimationEncoder {
                 if (!encoder.addFrame(frame.bitmap)) {
                     throw IOException("GIF encoder failed on frame $index")
                 }
+                onProgress(((index + 1) * 100 / sequence.frames.size).coerceIn(0, 100))
             }
         } catch (error: Throwable) {
             failure = error

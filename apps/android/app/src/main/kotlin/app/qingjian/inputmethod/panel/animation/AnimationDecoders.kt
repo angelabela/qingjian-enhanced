@@ -15,15 +15,16 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 data class AnimationDecodeOptions(
-    val maxFrameCount: Int = 180,
+    val maxFrameCount: Int = 600,
     val maxCanvasPixels: Long = 2_097_152L,
     val maxTotalFrameBytes: Long = 64L * 1024L * 1024L,
     val maxDimension: Int = 2048,
     val maxSourceBytes: Long = 64L * 1024L * 1024L,
     val timeoutSeconds: Long = 90,
+    val sampleExcessFrames: Boolean = false,
 ) {
     init {
-        require(maxFrameCount in 1..240)
+        require(maxFrameCount in 1..600)
         require(maxCanvasPixels in 1..4_194_304L)
         require(maxTotalFrameBytes in 1..(128L * 1024L * 1024L))
         require(maxDimension in 1..4096)
@@ -38,7 +39,7 @@ interface AnimationDecoder {
 
     /** Must run on a worker thread; frame rendering is collected from the decoder's worker. */
     @Throws(IOException::class)
-    fun decode(file: File, options: AnimationDecodeOptions = AnimationDecodeOptions()): AnimationFrameSequence
+    fun decode(file: File, options: AnimationDecodeOptions = AnimationDecodeOptions(), onProgress: (Int) -> Unit = {}): AnimationFrameSequence
 }
 
 object AnimationDecoderRegistry {
@@ -52,10 +53,10 @@ object AnimationDecoderRegistry {
         decoders.firstOrNull { it.canDecode(file) }
             ?: throw IllegalArgumentException("Unsupported animation file: ${file.name}")
 
-    fun decode(file: File, options: AnimationDecodeOptions = AnimationDecodeOptions()): AnimationFrameSequence {
+    fun decode(file: File, options: AnimationDecodeOptions = AnimationDecodeOptions(), onProgress: (Int) -> Unit = {}): AnimationFrameSequence {
         require(file.isFile) { "Animation source file does not exist" }
         require(file.length() <= options.maxSourceBytes) { "Animation source file is too large" }
-        return decoderFor(file).decode(file, options)
+        return decoderFor(file).decode(file, options, onProgress)
     }
 }
 
@@ -65,7 +66,7 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
         listener: FrameSeqDecoder.RenderListener,
     ): CapturingDecoder
 
-    override fun decode(file: File, options: AnimationDecodeOptions): AnimationFrameSequence {
+    override fun decode(file: File, options: AnimationDecodeOptions, onProgress: (Int) -> Unit): AnimationFrameSequence {
         require(file.isFile) { "Animation source file does not exist" }
         require(file.length() <= options.maxSourceBytes) { "Animation source file is too large" }
 
@@ -77,6 +78,7 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
         var frameCount = 0
         var loopCount = 0
         var durations = IntArray(0)
+        var sampledIndices: List<Int> = emptyList()
         val captured = AtomicReference<Array<AnimationFrame?>>(emptyArray())
         val completed = BooleanArray(1)
 
@@ -85,7 +87,9 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
 
             override fun onRender(buffer: ByteBuffer) {
                 try {
-                    val index = decoder.readFrameIndex()
+                    val sourceIndex = decoder.readFrameIndex()
+                    val index = sampledIndices.binarySearch(sourceIndex)
+                    if (index < 0) return
                     val target = captured.get()
                     if (index !in target.indices || target[index] != null) return
                     val bitmap = Bitmap.createBitmap(frameWidth, frameHeight, Bitmap.Config.ARGB_8888)
@@ -93,6 +97,7 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
                     pixels.rewind()
                     bitmap.copyPixelsFromBuffer(pixels)
                     target[index] = AnimationFrame(bitmap, durations[index].coerceAtLeast(1))
+                    onProgress((target.count { it != null } * 100 / target.size).coerceIn(0, 100))
                     if (target.all { it != null } && !completed[0]) {
                         completed[0] = true
                         decoder.stop()
@@ -133,21 +138,33 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
             decoder.stop()
             throw IOException("Animation dimensions exceed the safe decoding limit")
         }
-        if (frameCount > options.maxFrameCount) {
+        if (frameCount > options.maxFrameCount && !options.sampleExcessFrames) {
             decoder.stop()
             throw IOException("Animation has $frameCount frames; limit is ${options.maxFrameCount}")
         }
-        val estimatedFrameBytes = frameWidth.toLong() * frameHeight.toLong() * 4L * frameCount
+        sampledIndices = if (frameCount <= options.maxFrameCount) {
+            (0 until frameCount).toList()
+        } else {
+            val step = kotlin.math.ceil((frameCount - 1).toDouble() / (options.maxFrameCount - 1).coerceAtLeast(1)).toInt().coerceAtLeast(1)
+            (0 until frameCount step step).toMutableList().apply {
+                if (lastOrNull() != frameCount - 1) add(frameCount - 1)
+            }
+        }
+        val estimatedFrameBytes = frameWidth.toLong() * frameHeight.toLong() * 4L * sampledIndices.size
         if (estimatedFrameBytes > options.maxTotalFrameBytes) {
             decoder.stop()
             throw IOException("Animation frames require ${estimatedFrameBytes / (1024L * 1024L)} MB; memory limit is ${options.maxTotalFrameBytes / (1024L * 1024L)} MB")
         }
 
-        durations = IntArray(frameCount) { index ->
-            decoder.frame(index)?.frameDuration?.coerceAtLeast(1) ?: 100
+        durations = IntArray(sampledIndices.size) { slot ->
+            val start = sampledIndices[slot]
+            val end = sampledIndices.getOrNull(slot + 1) ?: frameCount
+            (start until end).sumOf { index ->
+                (decoder.frame(index)?.frameDuration?.coerceAtLeast(1) ?: 100).toLong()
+            }.coerceIn(1L, AnimationFrame.MAX_FRAME_DURATION_MS.toLong()).toInt()
         }
         loopCount = decoder.loopCountValue()
-        captured.set(arrayOfNulls(frameCount))
+        captured.set(arrayOfNulls(sampledIndices.size))
 
         try {
             decoder.start()
