@@ -299,7 +299,7 @@ class CandidateStrip(
         cachedExtraWidths = null
         cachedExtraLayout = null
         cachedExtraLayout = null
-        if (entryEffect in 6..7) {
+        if (entryEffect in 6..10) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         } else if (animateReveal && changed && entryEffect != 5 && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
@@ -329,7 +329,7 @@ class CandidateStrip(
     }
 
     private fun candidateRevealAlpha(index: Int): Int {
-        if (entryEffect in 6..7) return 255
+        if (entryEffect in 6..10) return 255
         val progress = candidateRevealProgress(index)
         return (progress * 255f).roundToInt().coerceIn(0, 255)
     }
