@@ -63,7 +63,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
                     cell == null -> {
                         // 新字符从透明状态原位显现，同时把字格从 0 宽平滑展开。
                         track.cells.add(
-                            Cell(char, null, now, position * STAGGER_MS, 0f, targetWidth),
+                            Cell(char, null, now, 0L, targetWidth, targetWidth),
                         )
                     }
                     cell.current != char -> {
@@ -74,7 +74,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
                         cell.widthFrom = currentWidth
                         cell.widthTo = targetWidth
                         cell.startedAt = now
-                        cell.delayMs = position * STAGGER_MS
+                        cell.delayMs = 0L
                     }
                 }
             }
@@ -148,7 +148,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
                 drawGlyph(
                     canvas, styles, current, role, centerX, baseline,
                     cell.widthTo * scale, rect,
-                    (255f * progress).roundToInt(),
+                    255,
                     if (blurEnabled) (1f - progress) * MAX_BLUR_DP * density else 0f,
                 )
             }
@@ -241,7 +241,7 @@ internal class CandidateFusionAnimator(private val density: Float) {
 
     private companion object {
         const val DURATION_MS = 450L
-        const val STAGGER_MS = 50L
+        const val STAGGER_MS = 0L
         const val MAX_BLUR_DP = 0.8f
         // 与参考实现一致，默认关闭模糊，避免低端设备额外的离屏绘制开销。
         const val blurEnabled = false
