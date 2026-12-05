@@ -82,8 +82,14 @@ jobs:
           echo "KVM device status:"
           if [[ -e /dev/kvm ]]; then
             ls -l /dev/kvm
+            # GitHub-hosted runner exposes /dev/kvm but the runner user may
+            # not belong to the kvm group. Grant access on this ephemeral VM.
+            sudo chmod 666 /dev/kvm
+            test -r /dev/kvm && test -w /dev/kvm
+            ls -l /dev/kvm
           else
-            echo "/dev/kvm unavailable; emulator will select its supported acceleration mode"
+            echo "ERROR: /dev/kvm is unavailable; x86_64 emulator requires hardware acceleration." >&2
+            exit 1
           fi
 
           "$ANDROID_HOME/emulator/emulator" -avd qingjian-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel auto > /tmp/qingjian-emulator.log 2>&1 &
