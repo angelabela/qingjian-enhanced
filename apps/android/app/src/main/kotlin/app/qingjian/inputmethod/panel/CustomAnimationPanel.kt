@@ -84,6 +84,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     @Volatile private var progressPercent = 0
     @Volatile private var progressStage = "准备中"
     private var selectedSourcePath: String? = null
+    private var pendingReturnToEmoji = false
     private var contentBottom = 0f
 
     private data class VideoPreviewResult(val bitmap: Bitmap, val startSeconds: Int, val endSeconds: Int, val durationSeconds: Int)
@@ -128,8 +129,22 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         formatApng.set(formatGif.right + gap, formatTop, panelWidth - margin, formatTop + ink.dp(44f))
 
         val files = sourceFiles()
+        val importedVideo = prefs.getString(KEY_LAST_IMPORTED_VIDEO, null)
+        if (importedVideo != null && files.any { it.absolutePath == importedVideo }) {
+            selectedSourcePath = importedVideo
+            prefs.edit().remove(KEY_LAST_IMPORTED_VIDEO).apply()
+        }
         if (selectedSourcePath == null || files.none { it.absolutePath == selectedSourcePath }) {
             selectedSourcePath = files.firstOrNull()?.absolutePath
+        }
+        val importedAnimation = prefs.getString(KEY_LAST_IMPORTED_ANIMATION, null)
+        if (importedAnimation != null) {
+            prefs.edit().remove(KEY_LAST_IMPORTED_ANIMATION).apply()
+            pendingReturnToEmoji = true
+        }
+        if (pendingReturnToEmoji) {
+            pendingReturnToEmoji = false
+            post { actions.openPanel(PanelKind.EMOJI) }
         }
         val selected = selectedSource()
         if (selected != null && isVideo(selected)) {
@@ -590,7 +605,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     invalidate()
                 }
             }
-            if (result.isFailure) runCatching { player.release() }
         }
     }
 
@@ -744,6 +758,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     companion object {
         private const val KEY_OUTPUT_FORMAT = "output_format"
+        private const val KEY_LAST_IMPORTED_VIDEO = "last_imported_video_path"
+        private const val KEY_LAST_IMPORTED_ANIMATION = "last_imported_animation_path"
         private const val KEY_VIDEO_FPS = "video_frames_per_second"
         private const val KEY_VIDEO_SIZE = "video_max_dimension"
         private const val KEY_CLIP_START = "video_clip_start_seconds"
