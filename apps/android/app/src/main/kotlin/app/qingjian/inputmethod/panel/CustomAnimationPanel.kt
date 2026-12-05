@@ -23,10 +23,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val viewport = RectF()
     private val importAnimation = RectF()
     private val importVideo = RectF()
-    private val durationOptions = listOf(2, 3, 4, 6, 10, 20)
-    private val fpsOptions = listOf(6, 8, 10, 15, 25)
+    private val fpsOptions = listOf(10, 15, 25)
     private val dimensionOptions = listOf(320, 420, 480)
-    private val durationBounds = durationOptions.map { RectF() }
     private val fpsBounds = fpsOptions.map { RectF() }
     private val dimensionBounds = dimensionOptions.map { RectF() }
     private val formatWebp = RectF()
@@ -50,8 +48,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private val prefs = context.getSharedPreferences("custom_animations", Context.MODE_PRIVATE)
     private var outputFormat = prefs.getString(KEY_OUTPUT_FORMAT, FORMAT_WEBP) ?: FORMAT_WEBP
-    private var videoDurationSeconds = prefs.getInt(KEY_VIDEO_DURATION, 3).coerceIn(2, 20)
-    private var videoFps = prefs.getInt(KEY_VIDEO_FPS, 8).coerceIn(6, 25)
+    private var videoDurationSeconds = prefs.getInt(KEY_VIDEO_DURATION, 3).coerceIn(1, 20)
+    private var videoFps = prefs.getInt(KEY_VIDEO_FPS, 10).let { value -> value.takeIf { it in fpsOptions } ?: 10 }
     private var videoMaxDimension = prefs.getInt(KEY_VIDEO_SIZE, 420).coerceIn(320, 480)
     private var clipStartSeconds = prefs.getInt(KEY_CLIP_START, 0).coerceAtLeast(0)
     private var clipEndSeconds = prefs.getInt(KEY_CLIP_END, 0).coerceAtLeast(0)
@@ -100,8 +98,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         importVideo.set(margin, importAnimation.bottom + gap, panelWidth - margin, importAnimation.bottom + gap + cardHeight)
 
         var optionTop = importVideo.bottom + ink.dp(42f)
-        layoutOptionGrid(durationBounds, optionTop, 3, panelWidth, margin)
-        optionTop = durationBounds.last().bottom + ink.dp(42f)
         layoutOptionGrid(fpsBounds, optionTop, 3, panelWidth, margin)
         optionTop = fpsBounds.last().bottom + ink.dp(42f)
         layoutOptionGrid(dimensionBounds, optionTop, 3, panelWidth, margin)
@@ -155,11 +151,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         canvas.translate(0f, -contentScroll.offset)
 
         drawAction(canvas, importAnimation, "导入已有动画", "GIF · Animated WebP · APNG · PNG")
-        drawAction(canvas, importVideo, "从视频制作动画", "选择时长、帧率和尺寸，静音导出")
-        drawSectionLabel(canvas, "视频截取时长", durationBounds.first().top - ink.dp(12f))
-        durationBounds.forEachIndexed { index, bounds ->
-            drawOption(canvas, bounds, "${durationOptions[index]} 秒", videoDurationSeconds == durationOptions[index])
-        }
+        drawAction(canvas, importVideo, "从视频制作动画", "在视频时间轴选择片段，设置帧率和尺寸")
         drawSectionLabel(canvas, "采样帧率", fpsBounds.first().top - ink.dp(12f))
         fpsBounds.forEachIndexed { index, bounds ->
             drawOption(canvas, bounds, "${fpsOptions[index]} FPS", videoFps == fpsOptions[index])
@@ -341,10 +333,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         return buildList {
             add(AccessibilityElement("导入已有动画文件", visible(importAnimation), virtualId = 4100))
             add(AccessibilityElement("选择视频制作动画", visible(importVideo), virtualId = 4101))
-            durationBounds.forEachIndexed { i, bounds ->
-                add(AccessibilityElement("视频截取时长 ${durationOptions[i]} 秒", visible(bounds),
-                    selected = videoDurationSeconds == durationOptions[i], virtualId = 4130 + i))
-            }
             fpsBounds.forEachIndexed { i, bounds ->
                 add(AccessibilityElement("视频采样帧率 ${fpsOptions[i]} FPS", visible(bounds),
                     selected = videoFps == fpsOptions[i], virtualId = 4140 + i))
@@ -382,8 +370,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         when {
             importAnimation.contains(x, contentY) -> launchPicker(false)
             importVideo.contains(x, contentY) -> launchPicker(true)
-            durationBounds.indexOfFirst { it.contains(x, contentY) }.let { it >= 0 } ->
-                selectVideoOption(KEY_VIDEO_DURATION, durationOptions[durationBounds.indexOfFirst { it.contains(x, contentY) }])
             fpsBounds.indexOfFirst { it.contains(x, contentY) }.let { it >= 0 } ->
                 selectVideoOption(KEY_VIDEO_FPS, fpsOptions[fpsBounds.indexOfFirst { it.contains(x, contentY) }])
             dimensionBounds.indexOfFirst { it.contains(x, contentY) }.let { it >= 0 } ->
@@ -439,14 +425,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun selectVideoOption(key: String, value: Int) {
         when (key) {
-            KEY_VIDEO_DURATION -> {
-                videoDurationSeconds = value
-                val maximum = sourceDurationSeconds.takeIf { it > 0 } ?: 20
-                clipStartSeconds = clipStartSeconds.coerceIn(0, (maximum - 1).coerceAtLeast(0))
-                clipEndSeconds = (clipStartSeconds + value).coerceAtMost(maximum).coerceAtLeast(clipStartSeconds + 1)
-                prefs.edit().putInt(KEY_CLIP_START, clipStartSeconds).putInt(KEY_CLIP_END, clipEndSeconds).apply()
-                selectedSource()?.takeIf(::isVideo)?.let(::loadVideoPreview)
-            }
             KEY_VIDEO_FPS -> videoFps = value
             KEY_VIDEO_SIZE -> videoMaxDimension = value
         }
@@ -553,7 +531,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             maxOutputBytes = if (selectedFormat == FORMAT_GIF) 64 * 1024 * 1024 else AnimationEncodeOptions.MAX_OUTPUT_BYTES,
         )
         val sampling = VideoSamplingOptions(
-            durationSeconds = videoDurationSeconds,
+            durationSeconds = (clipEndSeconds - clipStartSeconds).coerceIn(1, 20),
             framesPerSecond = videoFps,
             maxDimension = videoMaxDimension,
             startTimeMs = clipStartSeconds * 1000L,
