@@ -23,52 +23,54 @@ jobs:
         with:
           toolchain: 1.96.0
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: Fetch the exact pinned cosmic-text source
+      - name: Confirm the Android source does not call the fork-only optical-size API
         run: |
-          cargo metadata --format-version 1 --locked > "$RUNNER_TEMP/cargo-metadata.json"
-          python3 - <<'PY'
-          import json, pathlib, shutil, os
-          data = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"], "cargo-metadata.json").read_text())
-          matches = [
-              p for p in data["packages"]
-              if p["name"] == "cosmic-text"
-              and p.get("source", "").startswith("git+https://github.com/qingjian-team/cosmic-text")
-          ]
-          if len(matches) != 1:
-              raise SystemExit(f"Expected exactly one pinned cosmic-text git package, found {len(matches)}")
-          manifest = pathlib.Path(matches[0]["manifest_path"]).resolve()
-          source = manifest.parent
-          destination = pathlib.Path("vendor/cosmic-text")
-          if destination.exists():
-              shutil.rmtree(destination)
-          shutil.copytree(source, destination, ignore=shutil.ignore_patterns(".git", "target"))
-          required = ["Cargo.toml", "src", "LICENSE-APACHE", "LICENSE-MIT"]
-          missing = [name for name in required if not (destination / name).exists()]
-          if missing:
-              raise SystemExit("Vendored cosmic-text source is incomplete: " + ", ".join(missing))
-          (destination / "UPSTREAM.md").write_text(
-              "# Vendored cosmic-text\n\n"
-              "Upstream: https://github.com/qingjian-team/cosmic-text\n"
-              "Pinned revision: 9cf0d65a5e4db381e34907103326673386096be3\n"
-              "This source is vendored to make Qingjian builds independent of the upstream Git repository. "
-              "Keep the upstream license files with the source.\n"
-          )
-          print(f"Vendored {matches[0]['name']} {matches[0]['version']} from {source}")
-          PY
+          if rg -n 'set_optical_size|opsz' crates apps/android/core; then
+            echo "The Android source references the fork-only optical-size API; refusing to substitute the base crate." >&2
+            exit 1
+          fi
 
-      - name: Switch Cargo patch to the in-repository source and test
+      - name: Vendor the exact cosmic-text 0.19.0 crate source
+        run: |
+          mkdir -p vendor "$RUNNER_TEMP/cosmic-text"
+          curl -fL --retry 3 --retry-all-errors \
+            https://crates.io/api/v1/crates/cosmic-text/0.19.0/download \
+            -o "$RUNNER_TEMP/cosmic-text-0.19.0.crate"
+          tar -xzf "$RUNNER_TEMP/cosmic-text-0.19.0.crate" -C "$RUNNER_TEMP/cosmic-text"
+          rm -rf vendor/cosmic-text
+          cp -a "$RUNNER_TEMP/cosmic-text/cosmic-text-0.19.0" vendor/cosmic-text
+          test -s vendor/cosmic-text/Cargo.toml
+          test -d vendor/cosmic-text/src
+          test -s vendor/cosmic-text/LICENSE-APACHE
+          test -s vendor/cosmic-text/LICENSE-MIT
+          cat > vendor/cosmic-text/UPSTREAM.md <<'EOF'
+          # Vendored cosmic-text
+
+          Upstream crate: https://crates.io/crates/cosmic-text
+          Version: 0.19.0
+          Source archive: https://crates.io/api/v1/crates/cosmic-text/0.19.0/download
+
+          The Android source tree does not call the qingjian-team fork-only
+          FontSystem::set_optical_size / opsz API. The fork repository could not
+          be fetched by GitHub Actions, so this vendored copy uses the exact
+          crates.io 0.19.0 base crate. Keep both upstream license files.
+          EOF
+
+      - name: Switch Cargo to the vendored source and run tests
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path("Cargo.toml")
           s = p.read_text()
-          old = 'cosmic-text = { git = "https://github.com/qingjian-team/cosmic-text", rev = "9cf0d65a5e4db381e34907103326673386096be3" }'
-          new = 'cosmic-text = { path = "vendor/cosmic-text" }'
-          if old not in s:
-              raise SystemExit("Expected pinned cosmic-text patch was not found")
-          p.write_text(s.replace(old, new))
+          start = s.find("[patch.crates-io]")
+          if start < 0:
+              raise SystemExit("Cargo.toml has no [patch.crates-io] section")
+          s = s[:start] + (
+              "# Vendored from the crates.io cosmic-text 0.19.0 source archive.\n"
+              "[patch.crates-io]\n"
+              'cosmic-text = { path = "vendor/cosmic-text" }\n'
+          )
+          p.write_text(s)
           PY
           cargo update -p cosmic-text
           cargo test -p qingjian-android
@@ -82,5 +84,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Cargo.toml Cargo.lock vendor/cosmic-text
-          git commit -m "Vendor pinned cosmic-text renderer source"
+          git commit -m "Vendor cosmic-text 0.19.0 for offline source builds"
           git push origin "HEAD:fix/custom-gif-float-crash-fill-ratio-20261204"
