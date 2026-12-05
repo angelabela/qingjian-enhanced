@@ -182,7 +182,7 @@ class AnimatedWebPAnimationEncoder : AnimationEncoder {
             }
         }
 
-        fun writeTo(output: OutputStream) {
+        override fun writeTo(output: OutputStream) {
             output.write(buf, 0, count)
         }
 

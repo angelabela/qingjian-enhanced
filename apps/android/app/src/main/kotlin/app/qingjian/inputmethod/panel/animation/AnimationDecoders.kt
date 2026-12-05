@@ -247,7 +247,7 @@ private class ApngSequenceDecoder : FrameSequenceDecoderAdapter() {
         CapturingApngDecoder(file, listener)
 }
 
-private fun hasPrefix(file: File, first: String, second: String? = null, totalBytes: Int = first.length() + (second?.length ?: 0)): Boolean {
+private fun hasPrefix(file: File, first: String, second: String? = null, totalBytes: Int = first.length + (second?.length ?: 0)): Boolean {
     val prefix = readPrefix(file, totalBytes)
     if (prefix.size < totalBytes) return false
     return String(prefix, 0, first.length, Charsets.US_ASCII) == first &&
