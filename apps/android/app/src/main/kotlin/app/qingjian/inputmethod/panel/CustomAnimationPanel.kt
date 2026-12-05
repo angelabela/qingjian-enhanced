@@ -42,7 +42,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val formatGif = RectF()
     private val formatApng = RectF()
     private val processBounds = RectF()
-    private val progressBounds = RectF()
     private val previewBounds = RectF()
     private val timelineBounds = RectF()
     private val cropButtonBounds = RectF()
@@ -95,6 +94,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     @Volatile private var isProcessing = false
     @Volatile private var progressPercent = 0
     @Volatile private var progressStage = "准备中"
+    @Volatile private var conversionResultMessage: String? = null
     private var selectedSourcePath: String? = null
     private var pendingReturnToEmoji = false
     private var contentBottom = 0f
@@ -192,8 +192,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         // Source paths are internal conversion inputs; the maker no longer exposes a file-label list.
         val processTop = timelineBounds.bottom + ink.dp(42f)
         processBounds.set(margin, processTop, panelWidth - margin, processTop + ink.dp(64f))
-        progressBounds.set(processBounds.left + ink.dp(12f), processBounds.bottom - ink.dp(13f),
-            processBounds.right - ink.dp(12f), processBounds.bottom - ink.dp(8f))
         contentBottom = processBounds.bottom + margin
         contentScroll.max = (contentBottom - viewport.bottom).coerceAtLeast(0f)
     }
@@ -249,18 +247,27 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         drawTimeline(canvas)
 
         val canConvert = selectedSource() != null && !isProcessing
-        ink.round(canvas, processBounds, 13f, if (canConvert || isProcessing) palette.accent else palette.surface)
-        ink.text(canvas,
-            if (isProcessing) "${progressStage}  ${progressPercent}%" else "转换并添加到自定义表情",
-            13f, if (canConvert || isProcessing) palette.onBrand else palette.faint,
-            processBounds.centerX(), processBounds.centerY() - ink.dp(4f), bold = canConvert || isProcessing,
-            maxWidth = processBounds.width() - ink.dp(20f))
-        ink.round(canvas, progressBounds, 3f, 0x44FFFFFF)
+        ink.round(canvas, processBounds, 13f, if (canConvert || isProcessing || conversionResultMessage != null) palette.accent else palette.surface)
         if (isProcessing && progressPercent > 0) {
-            val fill = RectF(progressBounds.left, progressBounds.top,
-                progressBounds.left + progressBounds.width() * progressPercent / 100f, progressBounds.bottom)
-            ink.round(canvas, fill, 3f, palette.onBrand)
+            val fillWidth = processBounds.width() * progressPercent.coerceIn(0, 100) / 100f
+            val fill = RectF(processBounds.left, processBounds.top, processBounds.left + fillWidth, processBounds.bottom)
+            canvas.save()
+            canvas.clipPath(android.graphics.Path().apply {
+                addRoundRect(processBounds, ink.dp(13f), ink.dp(13f), android.graphics.Path.Direction.CW)
+            })
+            canvas.drawRect(fill, ink.fill.apply { color = 0x55FFFFFF })
+            canvas.restore()
         }
+        val buttonLabel = when {
+            isProcessing -> "${progressStage}  ${progressPercent}%"
+            conversionResultMessage != null -> conversionResultMessage!!
+            canConvert -> "转换并添加到自定义表情"
+            else -> "请先导入动画或视频"
+        }
+        ink.text(canvas, buttonLabel, 13f,
+            if (canConvert || isProcessing || conversionResultMessage != null) palette.onBrand else palette.faint,
+            processBounds.centerX(), processBounds.centerY(), bold = canConvert || isProcessing,
+            maxWidth = processBounds.width() - ink.dp(20f))
         canvas.restore()
         updatePreviewTextureBounds()
     }
@@ -395,11 +402,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val maximum = sourceDurationSeconds.coerceAtLeast(1)
         if (timelineDragThumb == 1) {
             clipStartSeconds = value.coerceIn(0, (clipEndSeconds - 1).coerceAtLeast(0))
-            if (clipEndSeconds - clipStartSeconds > 20) clipEndSeconds = clipStartSeconds + 20
         } else if (timelineDragThumb == 2) {
-            clipEndSeconds = value.coerceIn(clipStartSeconds + 1, minOf(maximum, clipStartSeconds + 20))
+            clipEndSeconds = value.coerceIn(clipStartSeconds + 1, maximum)
         } else if (timelineDragThumb == 3) {
-            val range = (timelineDownEnd - timelineDownStart).coerceIn(1, 20)
+            val range = (timelineDownEnd - timelineDownStart).coerceAtLeast(1)
             val width = (timelineBounds.width() - ink.dp(10f)).coerceAtLeast(1f)
             val delta = ((x - timelineDownX) / width * maximum).roundToInt()
             val start = (timelineDownStart + delta).coerceIn(0, (maximum - range).coerceAtLeast(0))
@@ -474,7 +480,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 enabled = sourceDurationSeconds > 0, rangeMin = 1f,
                 rangeMax = sourceDurationSeconds.toFloat(), rangeCurrent = clipEndSeconds.toFloat(),
                 onSetProgress = { value -> updateClipRange(clipStartSeconds, value.toInt()) }, virtualId = 4161))
-            add(AccessibilityElement(if (isProcessing) "动画转换进度 ${progressPercent}%" else "转换并添加到自定义表情",
+            add(AccessibilityElement(if (isProcessing) "动画转换进度 ${progressPercent}%" else conversionResultMessage ?: "转换并添加到自定义表情",
                 visible(processBounds), enabled = selectedSource() != null && !isProcessing, virtualId = 4120))
         }
     }
@@ -525,11 +531,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     }
 
     private fun updateClipRange(start: Int, end: Int) {
-        // The clip length preset is not the source video's timeline length.
-        // Keep a 1..20s selection window, but allow its start to move across the full source.
-        val maximum = sourceDurationSeconds.takeIf { it > 0 } ?: 20
+        val maximum = sourceDurationSeconds.takeIf { it > 0 } ?: maxOf(end, start + 1)
         clipStartSeconds = start.coerceIn(0, (maximum - 1).coerceAtLeast(0))
-        clipEndSeconds = end.coerceIn(clipStartSeconds + 1, minOf(maximum, clipStartSeconds + 20))
+        clipEndSeconds = end.coerceIn(clipStartSeconds + 1, maximum)
         prefs.edit().putInt(KEY_CLIP_START, clipStartSeconds).putInt(KEY_CLIP_END, clipEndSeconds).apply()
         selectedSource()?.takeIf(::isVideo)?.let(::loadVideoPreview)
         invalidate()
@@ -561,7 +565,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     val maximumSeconds = kotlin.math.ceil(durationMs / 1000.0).toInt().coerceAtLeast(1)
                     val startSeconds = requestedStart.coerceIn(0, maximumSeconds - 1)
                     val endSeconds = if (requestedEnd > startSeconds) {
-                        requestedEnd.coerceIn(startSeconds + 1, minOf(maximumSeconds, startSeconds + 20))
+                        requestedEnd.coerceIn(startSeconds + 1, maximumSeconds)
                     } else {
                         (startSeconds + requestedDuration).coerceIn(startSeconds + 1, minOf(maximumSeconds, startSeconds + 20))
                     }
@@ -772,6 +776,18 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         texture.y = top
         texture.visibility = View.VISIBLE
         texture.alpha = if (previewPlayer != null && previewSurface != null) 1f else 0f
+        previewPlayer?.let { player ->
+            val videoWidth = player.videoWidth.coerceAtLeast(1).toFloat()
+            val videoHeight = player.videoHeight.coerceAtLeast(1).toFloat()
+            val viewWidth = params.width.toFloat()
+            val viewHeight = params.height.toFloat()
+            val fit = minOf(viewWidth / videoWidth, viewHeight / videoHeight)
+            val sx = fit * videoWidth / viewWidth
+            val sy = fit * videoHeight / viewHeight
+            texture.setTransform(android.graphics.Matrix().apply {
+                setScale(sx, sy, viewWidth / 2f, viewHeight / 2f)
+            })
+        }
         texture.bringToFront()
     }
 
@@ -815,7 +831,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             maxOutputBytes = if (selectedFormat == FORMAT_GIF) 64 * 1024 * 1024 else AnimationEncodeOptions.MAX_OUTPUT_BYTES,
         )
         val sampling = VideoSamplingOptions(
-            durationSeconds = (clipEndSeconds - clipStartSeconds).coerceIn(1, 20),
+            durationSeconds = (clipEndSeconds - clipStartSeconds).coerceAtLeast(1),
             framesPerSecond = videoFps,
             maxDimension = videoMaxDimension,
             startTimeMs = clipStartSeconds * 1000L,
@@ -823,6 +839,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             cropRegion = cropRegion,
         )
         isProcessing = true
+        conversionResultMessage = null
         progressPercent = 0
         progressStage = "正在读取帧"
         invalidate()
@@ -849,12 +866,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 isProcessing = false
                 result.onSuccess { file ->
                     progressPercent = 100
+                    conversionResultMessage = "转换成功 · 已添加到自定义表情"
                     actions.toast("动画已添加到自定义表情：${file.name}")
                     invalidate()
                     notifyAccessibilityContentChanged()
-                    actions.openPanel(PanelKind.EMOJI)
                 }.onFailure { error ->
                     progressStage = "转换失败"
+                    conversionResultMessage = "转换失败：${error.message ?: "未知错误"}"
                     actions.toast("动画生成失败：${error.message ?: "未知错误"}")
                     invalidate()
                     notifyAccessibilityContentChanged()
