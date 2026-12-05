@@ -1002,8 +1002,12 @@ class CatalogPanel(
     /** Draw animated and still assets with the same fit-center geometry; never distort their source ratio. */
     private fun drawAnimationDrawable(canvas: Canvas, drawable: Drawable, target: RectF) {
         if (target.isEmpty) return
-        val sourceWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: drawable.bounds.width().coerceAtLeast(1)
-        val sourceHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: drawable.bounds.height().coerceAtLeast(1)
+        val sourceWidth = drawable.intrinsicWidth.takeIf { it > 0 }
+            ?: drawable.bounds.width().takeIf { it > 0 }
+            ?: target.width().toInt().coerceAtLeast(1)
+        val sourceHeight = drawable.intrinsicHeight.takeIf { it > 0 }
+            ?: drawable.bounds.height().takeIf { it > 0 }
+            ?: target.height().toInt().coerceAtLeast(1)
         val scale = minOf(target.width() / sourceWidth, target.height() / sourceHeight)
         val drawWidth = sourceWidth * scale
         val drawHeight = sourceHeight * scale
