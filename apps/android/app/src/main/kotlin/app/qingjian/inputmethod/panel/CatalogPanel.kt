@@ -866,8 +866,7 @@ class CatalogPanel(
         val sequence = customAnimationSequenceCache.get(key)
         val native = customAnimationNativeCache.get(key)
         if (native != null) {
-            native.bounds = android.graphics.Rect(preview.left.toInt(), preview.top.toInt(), preview.right.toInt(), preview.bottom.toInt())
-            native.draw(canvas)
+            drawAnimationDrawable(canvas, native, preview)
         } else if (android.os.Build.VERSION.SDK_INT >= 28 && !customAnimationNativeErrors.contains(key)) {
             if (customAnimationNativeLoads.add(key)) {
                 CUSTOM_THUMB_EXECUTOR.execute {
@@ -886,7 +885,6 @@ class CatalogPanel(
                     post {
                         if (decoded != null && file.isFile) {
                             decoded.callback = this
-                            decoded.bounds = android.graphics.Rect(0, 0, preview.width().toInt().coerceAtLeast(1), preview.height().toInt().coerceAtLeast(1))
                             if (decoded is AnimatedImageDrawable) {
                                 decoded.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                                 decoded.start()
@@ -999,6 +997,21 @@ class CatalogPanel(
         bytes >= 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.2f MB", bytes / (1024f * 1024f))
         bytes >= 1024L -> String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024f)
         else -> "$bytes B"
+    }
+
+    /** Draw animated and still assets with the same fit-center geometry; never distort their source ratio. */
+    private fun drawAnimationDrawable(canvas: Canvas, drawable: Drawable, target: RectF) {
+        if (target.isEmpty) return
+        val sourceWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: drawable.bounds.width().coerceAtLeast(1)
+        val sourceHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: drawable.bounds.height().coerceAtLeast(1)
+        val scale = minOf(target.width() / sourceWidth, target.height() / sourceHeight)
+        val drawWidth = sourceWidth * scale
+        val drawHeight = sourceHeight * scale
+        val left = (target.centerX() - drawWidth / 2f).roundToInt()
+        val top = (target.centerY() - drawHeight / 2f).roundToInt()
+        drawable.bounds = android.graphics.Rect(left, top,
+            (left + drawWidth).roundToInt(), (top + drawHeight).roundToInt())
+        drawable.draw(canvas)
     }
 
     private fun drawAnimationBitmap(canvas: Canvas, bitmap: Bitmap, target: RectF) {
