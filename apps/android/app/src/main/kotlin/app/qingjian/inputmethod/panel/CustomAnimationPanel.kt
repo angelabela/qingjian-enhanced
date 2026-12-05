@@ -772,11 +772,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     }
 
     private fun launchPicker(video: Boolean) {
+        // 保留制作面板归属，防止系统把文件选择器当作输入目标切换而重置回键盘。
+        prefs.edit().putBoolean(KEY_PICKER_IN_PROGRESS, true).apply()
         runCatching {
             context.startActivity(Intent(context, CustomAnimationPickerActivity::class.java)
                 .putExtra(CustomAnimationPickerActivity.EXTRA_VIDEO, video)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.onFailure { actions.toast("无法打开文件选择器：${it.message ?: "未知错误"}") }
+        }.onFailure {
+            prefs.edit().putBoolean(KEY_PICKER_IN_PROGRESS, false).apply()
+            actions.toast("无法打开文件选择器：${it.message ?: "未知错误"}")
+        }
     }
 
     private fun isVideo(file: File) = file.extension.lowercase() in VIDEO_EXTENSIONS
@@ -784,6 +789,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     companion object {
         private const val KEY_OUTPUT_FORMAT = "output_format"
         private const val KEY_LAST_IMPORTED_VIDEO = "last_imported_video_path"
+        private const val KEY_PICKER_IN_PROGRESS = "picker_in_progress"
         private const val KEY_LAST_IMPORTED_ANIMATION = "last_imported_animation_path"
         private const val KEY_VIDEO_FPS = "video_frames_per_second"
         private const val KEY_VIDEO_SIZE = "video_max_dimension"
