@@ -27,6 +27,10 @@ class ClipboardWatcher(
     private val manager = context.getSystemService(ClipboardManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var started = false
+    // 只抑制同一次 setPrimaryClip 引发的短时间重复回调；不能永久按正文去重，
+    // 否则用户删除历史后再次复制相同文字，历史记录会永远无法重新加入。
+    @Volatile private var recentFingerprint: String? = null
+    @Volatile private var recentFingerprintAt = 0L
     private val listener = ClipboardManager.OnPrimaryClipChangedListener {
         AppLog.info("[CLIPBOARD_DIAG] system primary clip changed")
         capture()
@@ -130,17 +134,23 @@ class ClipboardWatcher(
     }
 
     /**
-     * 用内容指纹去重，而不是依赖部分国产 ROM 经常为 0 或不变化的 ClipDescription.timestamp。
-     * 指纹持久化，输入法进程重启后仍能识别同一条剪贴板内容；不保存剪贴板正文。
+     * 用内容指纹短时抑制同一次剪贴板事件的重复回调。
+     * 不做跨进程/永久去重：相同文字再次复制，必须允许重新进入剪贴板历史。
      */
     private fun firstSeen(identity: String): Boolean {
         val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
             .digest(identity.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
-        val prefs = context.getSharedPreferences("clipboard", Context.MODE_PRIVATE)
-        if (prefs.getString(LAST_SEEN_FINGERPRINT, null) == fingerprint) return false
-        prefs.edit().putString(LAST_SEEN_FINGERPRINT, fingerprint).apply()
-        return true
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(this) {
+            if (recentFingerprint == fingerprint && now - recentFingerprintAt < 900L) {
+                AppLog.debug("[CLIPBOARD_DIAG] duplicate callback suppressed within 900ms")
+                return false
+            }
+            recentFingerprint = fingerprint
+            recentFingerprintAt = now
+            return true
+        }
     }
 
     private fun sensitive(description: ClipDescription): Boolean =
@@ -160,6 +170,5 @@ class ClipboardWatcher(
 
     private companion object {
         const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
-        const val LAST_SEEN_FINGERPRINT = "last_seen_fingerprint"
     }
 }
