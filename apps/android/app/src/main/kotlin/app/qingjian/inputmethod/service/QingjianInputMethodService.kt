@@ -1768,7 +1768,8 @@ class QingjianInputMethodService :
     /** Z/X/C/V 下滑编辑操作：交由当前输入框执行系统标准上下文菜单动作。 */
     override fun onEditShortcut(action: KeyboardView.EditShortcut) {
         if (ClipboardPanel.isSearchEditorActive(this)) return
-        // 复制只允许读取选区并写入系统剪贴板；不调用编辑器上下文菜单，避免某些输入框把复制误处理成删除/剪切。
+        AppLog.info("[EDIT_SHORTCUT] action=${action} editor=${currentInputEditorInfo?.packageName} field=${currentInputEditorInfo?.fieldId}")
+        // COPY 独立走只读选区读取，绝不调用 cut/copy 上下文菜单，也不向 InputConnection 提交或删除文字。
         if (action == KeyboardView.EditShortcut.COPY) {
             val info = currentInputEditorInfo
             val variation = info?.inputType?.and(android.text.InputType.TYPE_MASK_VARIATION) ?: 0
@@ -1781,9 +1782,11 @@ class QingjianInputMethodService :
                 return
             }
             val connection = currentInputConnection
-            // 通过只读 ExtractedText 快照读取选区，避免部分表格/富文本编辑器的
-            // getSelectedText 实现触发选区状态副作用；复制路径绝不提交、删除或清空输入内容。
+            // 首选 InputConnection 的只读选区接口；部分表格/富文本编辑器未实现该接口时，
+            // 再从 ExtractedText 快照按选区范围取值。两条路径都只读，不调用 cut 或 commitText。
             val textToCopy = runCatching {
+                val selected = connection?.getSelectedText(0)?.toString().orEmpty()
+                if (selected.isNotEmpty()) return@runCatching selected
                 val extracted = connection?.getExtractedText(ExtractedTextRequest(), 0)
                     ?: return@runCatching ""
                 val snapshot = extracted.text?.toString().orEmpty()
@@ -1797,6 +1800,7 @@ class QingjianInputMethodService :
                 return
             }
             copyToClipboard(textToCopy)
+            AppLog.info("[EDIT_SHORTCUT] copy_completed length=${textToCopy.length}; editor text was not modified")
             return
         }
 
