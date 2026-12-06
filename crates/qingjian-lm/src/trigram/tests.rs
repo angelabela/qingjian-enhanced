@@ -196,8 +196,9 @@ fn as_a_language_model_uses_the_earlier_word_and_ignores_unknown_history() {
     ));
     assert_eq!(model.log_prob(None, "没有这个词"), None);
     // Real model successor enumeration must expose the actual bigram continuation.
-    assert_eq!(model.successors("灾害", 8), ["是"]);
-    assert_eq!(model.successors("还", 8), Vec::<String>::new());
+    // Explicit UFCS calls exercise the LanguageModel trait bridge, not the inherent helper.
+    assert_eq!(LanguageModel::successors(&model, "灾害", 8), ["是"]);
+    assert_eq!(LanguageModel::successors(&model, "还", 8), Vec::<String>::new());
 }
 
 #[test]
@@ -213,8 +214,9 @@ fn single_character_and_multi_character_prefixes_fall_back_to_vocabulary() {
         "prefix-follow-up",
     );
     let model = TrigramModel::open(file.path()).unwrap();
-    assert_eq!(model.successors("明", 3), ["明天", "明明", "明白"]);
-    assert_eq!(model.successors("智能", 3), ["化"]);
+    use qingjian_core::sentence::LanguageModel;
+    assert_eq!(LanguageModel::successors(&model, "明", 3), ["明天", "明明", "明白"]);
+    assert_eq!(LanguageModel::successors(&model, "智能", 3), ["化"]);
 }
 
 #[test]
