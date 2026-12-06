@@ -160,7 +160,7 @@ fn a_whole_learned_word_teaches_its_internal_prefixes() {
 #[test]
 fn dictionary_prefixes_supply_common_follow_ups_when_the_lm_has_no_entry() {
     let dictionary = crate::dictionary::Dictionary::parse(
-        "明\\tming\\t9000\\n明天\\tming tian\\t8000\\n明明\\tming ming\\t7000\\n明白\\tming bai\\t6000\\n明亮\\tming liang\\t5000\\n智能\\tzhi neng\\t9000\\n智能化\\tzhi neng hua\\t8500\\n"
+        "明\tming\t9000\n明天\tming tian\t8000\n明明\tming ming\t7000\n明白\tming bai\t6000\n明亮\tming liang\t5000\n智能\tzhi neng\t9000\n智能化\tzhi neng hua\t8500\n"
     ).unwrap();
     let mut engine = Engine::new(dictionary).with_learner(Box::new(WordLearner::default()));
 
