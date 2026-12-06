@@ -778,9 +778,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 if (surface == null) {
                     previewStartPending = true
                 } else {
-                    previewFirstFramePresented = false
+                    // 同一 Surface 上暂停恢复时保留已确认的首帧状态，避免静态图重新覆盖视频。
                     existing.setSurface(surface)
-                    Log.i("VIDEO_PREVIEW_SURFACE", "existing player surface attached valid=${surface.isValid}")
+                    Log.i("VIDEO_PREVIEW_SURFACE", "existing player surface attached valid=${surface.isValid} firstFramePresented=$previewFirstFramePresented")
                     existing.start()
                     previewPlaying = true
                     previewHandler.removeCallbacks(previewTick)
@@ -818,6 +818,14 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 player.setOnInfoListener { _, what, extra ->
                     if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                         Log.i("VIDEO_PREVIEW_SURFACE", "mediaPlayer videoRenderingStart extra=$extra")
+                        // MediaPlayer 的信息回调线程不保证是主线程；切回宿主 View 线程更新绘制状态。
+                        post {
+                            if (previewPlayer === player && previewPlaying && !previewFirstFramePresented) {
+                                previewFirstFramePresented = true
+                                Log.i("VIDEO_PREVIEW_SURFACE", "firstFramePresentedByMediaInfo")
+                                invalidate()
+                            }
+                        }
                     }
                     false
                 }
