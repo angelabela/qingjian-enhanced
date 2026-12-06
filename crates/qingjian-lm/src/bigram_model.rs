@@ -336,8 +336,7 @@ impl LanguageModel for BigramModel {
 
         // 上屏词前缀补「词语续写」：「文章 / 文字 / 文学」可贡献「章 / 字 / 学」。
         // 即使单字本身不在 bigram 词表中，也不能因此直接返回空。
-        if result.len() < limit
-            && (1..=4).contains(&previous.chars().count())
+        if (1..=4).contains(&previous.chars().count())
             && previous.chars().all(is_cjk_char)
         {
             let prefix_chars = previous.chars().count();
@@ -368,28 +367,18 @@ impl LanguageModel for BigramModel {
             }
             let mut completions: Vec<(String, u64)> = completions.into_iter().collect();
             completions.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-            if prefix_chars > 1 {
-                // 多字上文的词内续写必须进入可见候选区；先放这类直接补全，再用 bigram 接续补满。
-                let mut merged: Vec<String> = completions
-                    .into_iter()
-                    .map(|(continuation, _)| continuation)
-                    .collect();
-                for word in result {
-                    if !merged.contains(&word) {
-                        merged.push(word);
-                    }
-                }
-                result = merged;
-            } else {
-                for (continuation, _) in completions {
-                    if result.len() >= limit {
-                        break;
-                    }
-                    if !result.contains(&continuation) {
-                        result.push(continuation);
-                    }
+            // 前缀续写优先进入可见候选区：单字返回完整词，多字返回紧接着的字；
+            // 真实 bigram 接续随后补位，既保留上下文统计，也不让常用词内补全被挤掉。
+            let mut merged: Vec<String> = completions
+                .into_iter()
+                .map(|(continuation, _)| continuation)
+                .collect();
+            for word in result {
+                if !merged.contains(&word) {
+                    merged.push(word);
                 }
             }
+            result = merged;
         }
         result.truncate(limit);
         result
