@@ -127,6 +127,7 @@ jobs:
       - name: Resolve Rust workspace lockfile
         run: |
           cargo test -p qingjian-lm
+          cargo test -p qingjian-core
           cargo test -p qingjian-android
 
       - name: Fetch product data
