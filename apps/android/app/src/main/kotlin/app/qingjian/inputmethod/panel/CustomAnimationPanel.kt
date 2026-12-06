@@ -6,7 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Matrix
-import android.util.Log
+import app.qingjian.inputmethod.core.AppLog
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
@@ -780,7 +780,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 } else {
                     // 同一 Surface 上暂停恢复时保留已确认的首帧状态，避免静态图重新覆盖视频。
                     existing.setSurface(surface)
-                    Log.i("VIDEO_PREVIEW_SURFACE", "existing player surface attached valid=${surface.isValid} firstFramePresented=$previewFirstFramePresented")
+                    AppLog.info("[VIDEO_PREVIEW_SURFACE] existing player surface attached valid=${surface.isValid} firstFramePresented=$previewFirstFramePresented")
                     existing.start()
                     previewPlaying = true
                     previewHandler.removeCallbacks(previewTick)
@@ -804,7 +804,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 player.setDataSource(source.absolutePath)
                 // 明确要求解码画面完整适配 Surface，禁止 MediaPlayer 使用裁剪填充模式。
                 player.setOnVideoSizeChangedListener { _, videoWidth, videoHeight ->
-                    Log.i("VIDEO_PREVIEW_SURFACE", "videoSizeChanged=${videoWidth}x${videoHeight}")
+                    AppLog.info("[VIDEO_PREVIEW_SURFACE] videoSizeChanged=${videoWidth}x${videoHeight}")
                     if (videoWidth > 0 && videoHeight > 0 &&
                         (previewStreamWidth != videoWidth || previewStreamHeight != videoHeight)
                     ) {
@@ -817,12 +817,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 }
                 player.setOnInfoListener { _, what, extra ->
                     if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                        Log.i("VIDEO_PREVIEW_SURFACE", "mediaPlayer videoRenderingStart extra=$extra")
+                        AppLog.info("[VIDEO_PREVIEW_SURFACE] mediaPlayer videoRenderingStart extra=$extra")
                         // MediaPlayer 的信息回调线程不保证是主线程；切回宿主 View 线程更新绘制状态。
                         post {
                             if (previewPlayer === player && previewPlaying && !previewFirstFramePresented) {
                                 previewFirstFramePresented = true
-                                Log.i("VIDEO_PREVIEW_SURFACE", "firstFramePresentedByMediaInfo")
+                                AppLog.info("[VIDEO_PREVIEW_SURFACE] firstFramePresentedByMediaInfo")
                                 invalidate()
                             }
                         }
@@ -830,7 +830,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     false
                 }
                 player.setOnErrorListener { _, what, extra ->
-                    Log.e("VIDEO_PREVIEW_SURFACE", "mediaPlayer error what=$what extra=$extra")
+                    AppLog.error("[VIDEO_PREVIEW_SURFACE] mediaPlayer error what=$what extra=$extra")
                     false
                 }
                 player.setVolume(if (previewMuted) 0f else 1f, if (previewMuted) 0f else 1f)
@@ -854,7 +854,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     } else {
                         previewFirstFramePresented = false
                         player.setSurface(surface)
-                        Log.i("VIDEO_PREVIEW_SURFACE", "new player surface attached valid=${surface.isValid}")
+                        AppLog.info("[VIDEO_PREVIEW_SURFACE] new player surface attached valid=${surface.isValid}")
                         player.start()
                         previewPlaying = true
                         previewHandler.removeCallbacks(previewTick)
@@ -920,7 +920,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 override fun onSurfaceTextureAvailable(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
                     previewSurface?.release()
                     previewSurface = Surface(surfaceTexture)
-                    Log.i("VIDEO_PREVIEW_SURFACE", "surfaceAvailable=${width}x${height} valid=${previewSurface?.isValid} player=${previewPlayer != null}")
+                    AppLog.info("[VIDEO_PREVIEW_SURFACE] surfaceAvailable=${width}x${height} valid=${previewSurface?.isValid} player=${previewPlayer != null}")
                     previewBufferSize = null
                     previewPlayer?.let { player ->
                         val bufferWidth = player.videoWidth.takeIf { it > 0 } ?: previewStreamWidth
@@ -930,13 +930,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             previewBufferSize = bufferWidth to bufferHeight
                         }
                         runCatching { player.setSurface(previewSurface) }
-                                .onSuccess { Log.i("VIDEO_PREVIEW_SURFACE", "surface attached onAvailable valid=${previewSurface?.isValid}") }
-                                .onFailure { Log.e("VIDEO_PREVIEW_SURFACE", "surface attach failed", it) }
+                                .onSuccess { AppLog.info("[VIDEO_PREVIEW_SURFACE] surface attached onAvailable valid=${previewSurface?.isValid}") }
+                                .onFailure { AppLog.error("[VIDEO_PREVIEW_SURFACE] surface attach failed: ${it.stackTraceToString()}") }
                     }
                     if (previewStartPending) {
                         previewStartPending = false
                         runCatching { previewPlayer?.start() }.onSuccess {
-                            Log.i("VIDEO_PREVIEW_SURFACE", "pending player start surfaceValid=${previewSurface?.isValid}")
+                            AppLog.info("[VIDEO_PREVIEW_SURFACE] pending player start surfaceValid=${previewSurface?.isValid}")
                             previewFirstFramePresented = false
                             previewPlaying = true
                             previewHandler.removeCallbacks(previewTick)
@@ -954,12 +954,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 override fun onSurfaceTextureUpdated(surfaceTexture: android.graphics.SurfaceTexture) {
                     if (previewPlaying && !previewFirstFramePresented) {
                         previewFirstFramePresented = true
-                        Log.i("VIDEO_PREVIEW_SURFACE", "firstFramePresented texture=${width}x${height} surfaceValid=${previewSurface?.isValid}")
+                        AppLog.info("[VIDEO_PREVIEW_SURFACE] firstFramePresented texture=${width}x${height} surfaceValid=${previewSurface?.isValid}")
                         invalidate()
                     }
                 }
                 override fun onSurfaceTextureDestroyed(surfaceTexture: android.graphics.SurfaceTexture): Boolean {
-                    Log.w("VIDEO_PREVIEW_SURFACE", "surfaceDestroyed texture=${width}x${height} playing=$previewPlaying")
+                    AppLog.warn("[VIDEO_PREVIEW_SURFACE] surfaceDestroyed texture=${width}x${height} playing=$previewPlaying")
                     previewFirstFramePresented = false
                     previewStartPending = previewPlaying
                     previewPlaying = false
@@ -977,9 +977,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         // 明确提高视频层 Z，确保视频画面覆盖宿主面板绘制的静态预览图。
         texture.elevation = maxOf(this.elevation, host.elevation) + ink.dp(4f)
         texture.bringToFront()
-        Log.i(
-            "VIDEO_PREVIEW_SURFACE",
-            "textureAdded parent=${host.javaClass.simpleName} panelZ=${this.z} hostZ=${host.z} " +
+        AppLog.info("[VIDEO_PREVIEW_SURFACE] " + "textureAdded parent=${host.javaClass.simpleName} panelZ=${this.z} hostZ=${host.z} " +
                 "textureZ=${texture.z} panelIndex=${host.indexOfChild(this)} textureIndex=${host.indexOfChild(texture)}"
         )
     }
@@ -1061,23 +1059,17 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val logKey = "$videoW:$videoH:$rotation:$availW:$availH:$targetW:$targetH:$frameW:$frameH"
         if (previewLayoutLogKey != logKey) {
             previewLayoutLogKey = logKey
-            Log.d(
-                "VIDEO_PREVIEW_LAYOUT",
-                "video=${videoW}x${videoH} frame=${frameW}x${frameH} rotation=$rotation " +
-                    "avail=${availW}x${availH} texture=${targetW}x${targetH}",
-            )
+            AppLog.debug("[VIDEO_PREVIEW_LAYOUT] " + "video=${videoW}x${videoH} frame=${frameW}x${frameH} rotation=$rotation " +
+                    "avail=${availW}x${availH} texture=${targetW}x${targetH}",)
         }
 
         fun applyRotationWhenLaidOut() {
             if (!texture.isAttachedToWindow || texture.width != targetW || texture.height != targetH) return
             applyPreviewTextureRotation(texture)
             texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
-            Log.d(
-                "VIDEO_PREVIEW_SURFACE",
-                "textureReady size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
+            AppLog.debug("[VIDEO_PREVIEW_SURFACE] " + "textureReady size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
                     "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
-                    "firstFrame=$previewFirstFramePresented z=${texture.z}"
-            )
+                    "firstFrame=$previewFirstFramePresented z=${texture.z}")
         }
 
         if (texture.width != targetW || texture.height != targetH || layoutParamsChanged) {
@@ -1093,12 +1085,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             previewTextureLayoutPending = false
                             applyPreviewTextureRotation(texture)
                             texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
-                            Log.d(
-                                "VIDEO_PREVIEW_SURFACE",
-                                "textureLaidOut size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
+                            AppLog.debug("[VIDEO_PREVIEW_SURFACE] " + "textureLaidOut size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
                                     "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
-                                    "firstFrame=$previewFirstFramePresented z=${texture.z}"
-                            )
+                                    "firstFrame=$previewFirstFramePresented z=${texture.z}")
                         }
                     }
                 }
