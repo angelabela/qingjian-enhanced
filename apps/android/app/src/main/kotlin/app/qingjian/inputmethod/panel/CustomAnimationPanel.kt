@@ -63,6 +63,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var previewTextureView: TextureView? = null
     private var previewSurface: Surface? = null
     private var previewStartPending = false
+    private var previewTextureLayoutPending = false
     @Volatile private var previewPlaying = false
     @Volatile private var previewMuted = true
     private val previewHandler = Handler(Looper.getMainLooper())
@@ -299,7 +300,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         ink.text(canvas, "开始 " + formatTimelineTime(clipStartSeconds), 9.5f, palette.brand,
             left + columnWidth * 0.5f, labelY, maxWidth = columnWidth - ink.dp(4f))
         ink.text(canvas, "时长 " + formatTimelineTime(selectedDuration), 9.5f, palette.brand,
-            ((startX + endX) / 2f).coerceIn(left + columnWidth * 1.5f, right - columnWidth * 1.5f),
+            ((startX + endX) / 2f).coerceIn(left + columnWidth * 1.15f, right - columnWidth * 1.15f),
             labelY, bold = true, maxWidth = columnWidth - ink.dp(4f))
         ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 9.5f, palette.brand,
             right - columnWidth * 0.5f, labelY, maxWidth = columnWidth - ink.dp(4f))
@@ -786,34 +787,51 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         host.getLocationInWindow(hostLocation)
         val left = panelLocation[0] - hostLocation[0] + previewImageBounds.left
         val top = panelLocation[1] - hostLocation[1] + previewImageBounds.top - contentScroll.offset
-        val params = texture.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(1, 1)
-        params.width = previewImageBounds.width().roundToInt().coerceAtLeast(1)
-        params.height = previewImageBounds.height().roundToInt().coerceAtLeast(1)
-        texture.layoutParams = params
+        val targetWidth = previewImageBounds.width().roundToInt().coerceAtLeast(1)
+        val targetHeight = previewImageBounds.height().roundToInt().coerceAtLeast(1)
+        val params = texture.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(targetWidth, targetHeight)
+        val layoutParamsChanged = params.width != targetWidth || params.height != targetHeight
+        if (layoutParamsChanged) {
+            params.width = targetWidth
+            params.height = targetHeight
+            texture.layoutParams = params
+        }
         texture.x = left
         texture.y = top
         texture.visibility = View.VISIBLE
         texture.alpha = if (previewPlayer != null && previewSurface != null) 1f else 0f
-        texture.clipBounds = android.graphics.Rect(0, 0, params.width, params.height)
-        texture.requestLayout()
-        // 等 TextureView 完成新尺寸的 layout 后再计算矩阵，避免使用旧尺寸导致视频被原始帧大小裁切。
-        texture.post {
-            if (!texture.isAttachedToWindow) return@post
-            val player = previewPlayer ?: return@post
-            val viewWidth = texture.width.toFloat().takeIf { it > 0f } ?: params.width.toFloat()
-            val viewHeight = texture.height.toFloat().takeIf { it > 0f } ?: params.height.toFloat()
-            val videoWidth = player.videoWidth.toFloat()
-            val videoHeight = player.videoHeight.toFloat()
-            if (videoWidth <= 0f || videoHeight <= 0f || viewWidth <= 0f || viewHeight <= 0f) return@post
-            val fit = minOf(viewWidth / videoWidth, viewHeight / videoHeight)
-            val sx = (fit * videoWidth / viewWidth).coerceIn(0f, 1f)
-            val sy = (fit * videoHeight / viewHeight).coerceIn(0f, 1f)
-            texture.setTransform(android.graphics.Matrix().apply {
-                setScale(sx, sy, viewWidth / 2f, viewHeight / 2f)
-            })
-            texture.alpha = if (previewSurface != null) 1f else 0f
+        texture.clipBounds = android.graphics.Rect(0, 0, targetWidth, targetHeight)
+
+        if (texture.width != targetWidth || texture.height != targetHeight) {
+            if (!previewTextureLayoutPending) {
+                previewTextureLayoutPending = true
+                texture.requestLayout()
+                texture.post {
+                    previewTextureLayoutPending = false
+                    if (texture.isAttachedToWindow) applyPreviewTextureFit(texture, targetWidth, targetHeight)
+                }
+            }
+        } else {
+            applyPreviewTextureFit(texture, targetWidth, targetHeight)
         }
         texture.bringToFront()
+    }
+
+    /** Fit-center the decoded video texture into exactly the same rectangle used for the still preview. */
+    private fun applyPreviewTextureFit(texture: TextureView, fallbackWidth: Int, fallbackHeight: Int) {
+        val player = previewPlayer ?: return
+        val viewWidth = texture.width.toFloat().takeIf { it > 0f } ?: fallbackWidth.toFloat()
+        val viewHeight = texture.height.toFloat().takeIf { it > 0f } ?: fallbackHeight.toFloat()
+        val videoWidth = player.videoWidth.toFloat()
+        val videoHeight = player.videoHeight.toFloat()
+        if (videoWidth <= 0f || videoHeight <= 0f || viewWidth <= 0f || viewHeight <= 0f) return
+        val fit = minOf(viewWidth / videoWidth, viewHeight / videoHeight)
+        val sx = (fit * videoWidth / viewWidth).coerceIn(0f, 1f)
+        val sy = (fit * videoHeight / viewHeight).coerceIn(0f, 1f)
+        texture.setTransform(android.graphics.Matrix().apply {
+            setScale(sx, sy, viewWidth / 2f, viewHeight / 2f)
+        })
+        texture.alpha = if (previewSurface != null) 1f else 0f
     }
 
     override fun onDetachedFromWindow() {
@@ -823,6 +841,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             (texture.parent as? ViewGroup)?.removeView(texture)
         }
         previewTextureView = null
+        previewTextureLayoutPending = false
         previewSurface?.release()
         previewSurface = null
         previewBitmap?.takeIf { !it.isRecycled }?.recycle()
