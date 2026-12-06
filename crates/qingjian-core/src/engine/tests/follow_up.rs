@@ -158,6 +158,24 @@ fn a_whole_learned_word_teaches_its_internal_prefixes() {
 }
 
 #[test]
+fn fuzzy_partial_digraphs_do_not_expand_to_unrelated_initials() {
+    use qingjian_dictionary::SyllablePattern;
+
+    let rules = crate::fuzzy::FuzzyRules::ALL;
+    for typed in ["zh", "ch", "sh"] {
+        let positions = rules.expand(&[SyllablePattern::prefix(typed)]).positions();
+        let forms: Vec<&str> = positions[0].iter().map(|pattern| pattern.text).collect();
+        assert_eq!(forms, [typed]);
+    }
+    // 完整音节仍保留正常的模糊音双向匹配。
+    let complete = rules
+        .expand(&[SyllablePattern::complete("zhi")])
+        .positions();
+    let forms: Vec<&str> = complete[0].iter().map(|pattern| pattern.text).collect();
+    assert_eq!(forms, ["zhi", "zi"]);
+}
+
+#[test]
 fn dictionary_prefixes_supply_common_follow_ups_when_the_lm_has_no_entry() {
     let dictionary = crate::dictionary::Dictionary::parse(
         "明\tming\t9000\n明天\tming tian\t8000\n明明\tming ming\t7000\n明白\tming bai\t6000\n明亮\tming liang\t5000\n智能\tzhi neng\t9000\n智能化\tzhi neng hua\t8500\n"
