@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use qingjian_core::sentence::LanguageModel;
@@ -337,34 +337,41 @@ impl LanguageModel for BigramModel {
         // 单字上屏时补「词语前缀续写」：「文章 / 文字 / 文学」可贡献「章 / 字 / 学」。
         // 即使单字本身不在 bigram 词表中，也不能因此直接返回空。
         if result.len() < limit
-            && previous.chars().count() == 1
-            && previous.chars().next().is_some_and(is_cjk_char)
+            && (1..=4).contains(&previous.chars().count())
+            && previous.chars().all(is_cjk_char)
         {
+            let prefix_chars = previous.chars().count();
             let start = self.prefix_order.partition_point(|&id| {
                 word_text(&self.words, &self.entries[id as usize]) < previous
             });
-            let mut completions: Vec<(u32, String)> = Vec::new();
+            // 按词频累计每个「紧接着的字」。多字上文（如「智能」）也能从「智能化」
+            // 这样的词目补出「化」，不再要求用户先逐字学习过这条接续。
+            let mut completions: HashMap<String, u64> = HashMap::new();
             for &id in &self.prefix_order[start..] {
                 let word = word_text(&self.words, &self.entries[id as usize]);
                 if !word.starts_with(previous) {
                     break;
                 }
                 let suffix = &word[previous.len()..];
-                if suffix.is_empty()
-                    || !suffix.chars().all(is_cjk_char)
-                    || result.iter().any(|existing| existing == suffix)
-                {
+                if suffix.is_empty() || !suffix.chars().all(is_cjk_char) {
                     continue;
                 }
-                completions.push((self.entries[id as usize].count, suffix.to_owned()));
+                let continuation = if prefix_chars == 1 {
+                    suffix.to_owned()
+                } else {
+                    suffix.chars().next().unwrap().to_string()
+                };
+                *completions.entry(continuation).or_default() +=
+                    u64::from(self.entries[id as usize].count);
             }
-            completions.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-            for (_, suffix) in completions {
+            let mut completions: Vec<(String, u64)> = completions.into_iter().collect();
+            completions.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            for (continuation, _) in completions {
                 if result.len() >= limit {
                     break;
                 }
-                if !result.contains(&suffix) {
-                    result.push(suffix);
+                if !result.contains(&continuation) {
+                    result.push(continuation);
                 }
             }
         }
@@ -440,6 +447,18 @@ mod tests {
         .unwrap();
         // 「文」不在一元词表中，也没有 bigram；仍应从已知词语中补出后续字。
         assert_eq!(model.successors("文", 4), ["章", "字", "学", "明"]);
+    }
+
+    #[test]
+    fn multi_character_prefixes_suggest_the_next_character_from_known_words() {
+        let model = BigramModel::parse(
+            "<s>\t100\n智能化\t100\n智能手机\t90\n智能助手\t80\n智能家居\t60\n智能制造\t40\n",
+            "",
+        )
+        .unwrap();
+        // 「智能」没有已统计的 bigram 时，也能从词库前缀补出下一字；
+        // 频次按匹配词汇总，避免同一个后续字重复占位。
+        assert_eq!(model.successors("智能", 8), ["化", "手", "助", "家", "制"]);
     }
 
     #[test]
