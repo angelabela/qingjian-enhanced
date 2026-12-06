@@ -626,7 +626,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     val original = retriever.getFrameAtTime(
                         startSeconds * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST,
                     ) ?: error("无法解码视频预览帧")
-                    val scale = minOf(1f, 480f / maxOf(original.width, original.height).toFloat())
+                    val frameWidth = original.width
+                    val frameHeight = original.height
+                    val scale = minOf(1f, 480f / maxOf(frameWidth, frameHeight).toFloat())
                     val bitmap = if (scale < 1f) {
                         Bitmap.createScaledBitmap(
                             original,
@@ -876,7 +878,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         texture.bringToFront()
     }
 
-    /** Fit-center the decoded video texture into exactly the same rectangle used for the still preview. */
     /** The preview rectangle is already aspect-fitted; do not apply a second texture scale. */
     private fun applyPreviewTextureFit(texture: TextureView, fallbackWidth: Int, fallbackHeight: Int) {
         val player = previewPlayer ?: return
