@@ -47,7 +47,7 @@ import app.qingjian.inputmethod.panel.AiChatPanel
 import app.qingjian.inputmethod.panel.AiExpressionPanel
 import app.qingjian.inputmethod.panel.CatalogPanel
 import app.qingjian.inputmethod.panel.ContextToolsPanel
-import app.qingjian.inputmethod.panel.CustomAnimationPanel
+import app.qingjian.inputmethod.panel.CustomAnimationPanel\nimport app.qingjian.inputmethod.panel.DownloadProPanel
 import app.qingjian.inputmethod.panel.FunctionPanel
 import app.qingjian.inputmethod.panel.DynamicBackgroundPanel
 import app.qingjian.inputmethod.panel.KeyEffectsPanel
@@ -1171,7 +1171,7 @@ class InputPanel(
                 context, palette, header, text, onGenerateAiExpression, onCancelAiExpression, actions::replaceInputText, actions::undoInputReplacement, actions::closePanel, transparentBackground,
             )
             PanelKind.CLIPBOARD, PanelKind.PHRASES -> ClipboardPanel(context, palette, actions, header, phrasesFirst = kind == PanelKind.PHRASES)
-            PanelKind.PIECES -> PiecesPanel(context, palette, actions, header, text)
+            PanelKind.DOWNLOAD_PRO -> DownloadProPanel(context, palette) { actions.openPanel(PanelKind.CLIPBOARD) }\n            PanelKind.PIECES -> PiecesPanel(context, palette, actions, header, text)
             // 语音面板带着回调，由 [openVoice] 盖上
             PanelKind.VOICE -> return
         }
