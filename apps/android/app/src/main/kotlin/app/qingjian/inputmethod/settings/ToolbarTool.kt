@@ -12,7 +12,7 @@ enum class ToolbarTool(val label: String, val icon: Icon) {
     VOICE("语音", Icon.MIC),
     SYMBOLS("符号", Icon.SYMBOLS),
     CLIPBOARD("剪贴板", Icon.CLIPBOARD),
-    DOWNLOAD_PRO("下载pro", Icon.CLOUD),
+    DOWNLOAD_PRO("下载pro", Icon.DOWNLOAD),
     TRANSLATE("翻译", Icon.TRANSLATE),
     AI_EXPRESSION("AI表达", Icon.CLOUD),
     AI_CHAT("AI对话", Icon.AI_CHAT),
