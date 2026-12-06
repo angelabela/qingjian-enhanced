@@ -33,7 +33,7 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
- * 剪贴板后的下载子面板。解析与下载在本机执行，使用 yt-dlp；下载完成后写入系统媒体库。
+ * 与剪贴板、常用语同级的独立下载面板。解析与下载在本机执行，使用 yt-dlp；下载完成后写入系统媒体库。
  * 只处理平台公开提供、用户有权保存的媒体，不绕过 DRM、付费墙或私密内容权限。
  */
 class DownloadProPanel(
@@ -65,7 +65,8 @@ class DownloadProPanel(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(palette.board)
+        // 保持宿主输入面板的动态背景透出，不再铺设不透明主题底色。
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         isFocusable = true
         isFocusableInTouchMode = true
 
@@ -213,14 +214,14 @@ class DownloadProPanel(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), 0, dp(12), 0)
-            setBackgroundColor(palette.board)
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
         val back = TextView(context).apply {
             text = "‹"
             textSize = 30f
             gravity = Gravity.CENTER
             setTextColor(palette.text)
-            contentDescription = "返回剪贴板"
+            contentDescription = "返回键盘"
             setOnClickListener { onBack() }
         }
         header.addView(back, LayoutParams(dp(42), ViewGroup.LayoutParams.MATCH_PARENT))
