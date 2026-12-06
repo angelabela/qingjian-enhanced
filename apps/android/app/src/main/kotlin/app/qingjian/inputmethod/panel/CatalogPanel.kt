@@ -156,7 +156,9 @@ class CatalogPanel(
         Tabs(ink, emojiCategoryScroll, Tabs.Style.PILL)
     }.apply {
         labels = sections().map { it.name }
-        selected = (if (symbols) symbolSection else emojiSection).coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+        val savedEmojiIndex = emojiSectionName?.let { name -> sections().indexOfFirst { it.name == name } } ?: -1
+        selected = (if (symbols) symbolSection else savedEmojiIndex.takeIf { it >= 0 } ?: emojiSection)
+            .coerceIn(0, (labels.size - 1).coerceAtLeast(0))
     }
 
     /** 自定义表情固定排在分类栏第二位；其他内置分类顺序保持不变。 */
@@ -603,6 +605,7 @@ class CatalogPanel(
         animateEmojiContent(index, oldContentIndex)
         categories.selected = index
         emojiSection = index
+        emojiSectionName = categories.labels.getOrNull(index)
 
         val fromOffset = oldOffset
         var lastOffset = fromOffset
@@ -1226,6 +1229,7 @@ class CatalogPanel(
                             animateEmojiContent(index, currentContent)
                             categories.selected = index
                             emojiSection = index
+                            emojiSectionName = categories.labels.getOrNull(index)
                         }
                         val selectedLeft = ink.dp(10f) + widths.take(categories.selected).sum()
                         categoryIndicatorX = emojiFloatingTabs.left + selectedLeft - emojiCategoryScroll.offset
@@ -1406,6 +1410,7 @@ class CatalogPanel(
         var symbolSection = 0
         var symbolEmojiPage = 0
         var emojiSection = 0
+        var emojiSectionName: String? = null
         var locked = false
         // 多个可见动画并行解码，避免一个大 GIF 阻塞整屏其它缩略动画。
         val CUSTOM_THUMB_EXECUTOR = Executors.newFixedThreadPool(3) { runnable ->

@@ -906,7 +906,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewPlaying = false
         previewHandler.removeCallbacks(previewTick)
         runCatching { previewPlayer?.pause() }
-        previewInfoOverlay?.alpha = 0f
+        previewInfoOverlay?.alpha = if (videoInfo != null) 1f else 0f
         invalidate()
     }
 
@@ -924,7 +924,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewLayoutRotation = 0
         previewLayoutLogKey = null
         previewTextureView?.setTransform(null)
-        previewInfoOverlay?.alpha = 0f
+        previewInfoOverlay?.alpha = if (videoInfo != null) 1f else 0f
         if (player != null) runCatching { player.release() }
     }
 
@@ -1145,7 +1145,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         texture.clipToOutline = false
         texture.clipBounds = null
         previewInfoOverlay?.apply {
-            alpha = if (previewPlaying && previewFirstFramePresented) 1f else 0f
+            alpha = if (videoInfo != null) 1f else 0f
             invalidate()
         }
 
