@@ -874,6 +874,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewPlaying = false
         previewHandler.removeCallbacks(previewTick)
         runCatching { previewPlayer?.pause() }
+        previewInfoOverlay?.alpha = 0f
         invalidate()
     }
 
@@ -1128,7 +1129,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     "firstFrame=$previewFirstFramePresented z=${texture.z}")
         }
 
-        if (texture.width != targetW || texture.height != targetH || layoutParamsChanged) {
+        if (texture.width != targetW || texture.height != targetH || textureChanged) {
             if (!previewTextureLayoutPending) {
                 previewTextureLayoutPending = true
                 val listener = object : View.OnLayoutChangeListener {
@@ -1159,7 +1160,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         } else {
             applyRotationWhenLaidOut()
         }
-        texture.bringToFront()
+        previewInfoOverlay?.alpha = if (previewPlaying && previewFirstFramePresented) 1f else 0f
     }
 
     override fun onDetachedFromWindow() {
