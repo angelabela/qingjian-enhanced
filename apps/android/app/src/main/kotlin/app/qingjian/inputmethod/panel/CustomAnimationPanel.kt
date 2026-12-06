@@ -384,7 +384,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         timelineSelectedPaint.color = palette.accent
         timelineThumbPaint.color = palette.surface
         timelineThumbBorderPaint.color = palette.accent
-        val labelY = timelineBounds.top + ink.dp(15f)
+        val labelY = timelineBounds.top + ink.dp(8f)
         val selectedDuration = (clipEndSeconds - clipStartSeconds).coerceAtLeast(0)
         // 三个状态统一在一行、统一颜色；时长仍以选区中心为锚点，并限制在中间栏避免文字互相覆盖。
         val columnWidth = width / 3f
@@ -395,7 +395,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             labelY, bold = true, maxWidth = columnWidth - ink.dp(4f))
         ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 9.5f, palette.text,
             right - columnWidth * 0.5f, labelY, maxWidth = columnWidth - ink.dp(4f))
-        val trackY = timelineBounds.top + ink.dp(44f)
+        val trackY = timelineBounds.top + ink.dp(26f)
         canvas.drawRoundRect(RectF(left, trackY - ink.dp(3f), right, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineTrackPaint)
         canvas.drawRoundRect(RectF(startX, trackY - ink.dp(3f), endX, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineSelectedPaint)
         canvas.drawCircle(startX, trackY, ink.dp(8f), timelineThumbPaint)
