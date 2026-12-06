@@ -296,27 +296,31 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null) return
+        // 左右信息栏分别逐项展示，避免把多个长字段拼成一行后被窄栏整体截掉。
         val sideWidth = bounds.width() * 0.22f
         val left = bounds.left + ink.dp(3f)
         val right = bounds.right - sideWidth + ink.dp(2f)
-        val top = bounds.top + ink.dp(17f)
-        val row = ink.dp(30f)
-        val valueSize = 9f
-        val labelSize = 8f
+        val top = bounds.top + ink.dp(13f)
+        val row = ink.dp(28f)
+        val valueSize = 8.5f
+        val labelSize = 7.5f
         val maxTextWidth = sideWidth - ink.dp(6f)
+        fun drawField(x: Float, y: Float, label: String, value: String) {
+            ink.textStart(canvas, label, labelSize, palette.faint, x, y, maxTextWidth)
+            ink.textStart(canvas, value, valueSize, palette.text, x, y + ink.dp(11f), maxTextWidth)
+        }
         canvas.save()
         canvas.clipRect(bounds.left, bounds.top, bounds.left + sideWidth, bounds.bottom - ink.dp(35f))
-        ink.textStart(canvas, "文件名", labelSize, palette.faint, left, top, maxTextWidth)
-        ink.textStart(canvas, info.fileName, valueSize, palette.text, left, top + ink.dp(12f), maxTextWidth)
-        ink.textStart(canvas, "格式 / 大小", labelSize, palette.faint, left, top + row * 2, maxTextWidth)
-        ink.textStart(canvas, "${info.format} · ${info.size}", valueSize, palette.text, left, top + row * 2 + ink.dp(12f), maxTextWidth)
+        drawField(left, top, "文件名", info.fileName)
+        drawField(left, top + row, "视频格式", info.format)
+        drawField(left, top + row * 2, "文件大小", info.size)
         canvas.restore()
         canvas.save()
         canvas.clipRect(bounds.right - sideWidth, bounds.top, bounds.right, bounds.bottom - ink.dp(35f))
-        ink.textStart(canvas, "编码 / 分辨率", labelSize, palette.faint, right, top, maxTextWidth)
-        ink.textStart(canvas, "${info.codec} · ${info.resolution}", valueSize, palette.text, right, top + ink.dp(12f), maxTextWidth)
-        ink.textStart(canvas, "时长 / 码率", labelSize, palette.faint, right, top + row * 2, maxTextWidth)
-        ink.textStart(canvas, "${info.duration} · ${info.bitrate}", valueSize, palette.text, right, top + row * 2 + ink.dp(12f), maxTextWidth)
+        drawField(right, top, "编码格式", info.codec)
+        drawField(right, top + row, "分辨率", info.resolution)
+        drawField(right, top + row * 2, "视频时长", info.duration)
+        drawField(right, top + row * 3, "视频码率", info.bitrate)
         canvas.restore()
     }
 
@@ -635,8 +639,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             true,
                         ).also { if (it !== original) original.recycle() }
                     } else original
-                    val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: original.width
-                    val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: original.height
+                    val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: frameWidth
+                    val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: frameHeight
                     val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                     val displayWidth = if (rotation == 90 || rotation == 270) height else width
                     val displayHeight = if (rotation == 90 || rotation == 270) width else height
@@ -859,21 +863,15 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val player = previewPlayer
         val videoWidth = player?.videoWidth?.takeIf { it > 0 }?.toFloat()
         val videoHeight = player?.videoHeight?.takeIf { it > 0 }?.toFloat()
+        // TextureView 始终占满可用画面框；FIT 比例由纹理矩阵完成，不能把
+        // TextureView 自身缩成视频比例后再让 SurfaceTexture 二次铺满。
         val imageArea = RectF(
             previewBounds.left + previewBounds.width() * 0.23f,
             previewBounds.top,
             previewBounds.right - previewBounds.width() * 0.23f,
             previewBounds.bottom - ink.dp(38f),
         )
-        val playbackBounds = if (videoWidth != null && videoHeight != null) {
-            val fitScale = minOf(imageArea.width() / videoWidth, imageArea.height() / videoHeight)
-            val fitWidth = videoWidth * fitScale
-            val fitHeight = videoHeight * fitScale
-            RectF(
-                imageArea.centerX() - fitWidth / 2f, imageArea.centerY() - fitHeight / 2f,
-                imageArea.centerX() + fitWidth / 2f, imageArea.centerY() + fitHeight / 2f,
-            )
-        } else previewImageBounds
+        val playbackBounds = imageArea
         val left = panelLocation[0] - hostLocation[0] + playbackBounds.left
         val top = panelLocation[1] - hostLocation[1] + playbackBounds.top - contentScroll.offset
         val targetWidth = playbackBounds.width().roundToInt().coerceAtLeast(1)
@@ -906,15 +904,29 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         texture.bringToFront()
     }
 
-    /** The preview rectangle is already aspect-fitted; do not apply a second texture scale. */
+    /** 对 TextureView 内部纹理做真正的等比 FIT，避免默认铺满导致拉伸或裁边。 */
     private fun applyPreviewTextureFit(texture: TextureView, fallbackWidth: Int, fallbackHeight: Int) {
         val player = previewPlayer ?: return
-        if (player.videoWidth <= 0 || player.videoHeight <= 0 ||
-            fallbackWidth <= 0 || fallbackHeight <= 0) return
-        // TextureView 的布局尺寸就是静态预览按 FIT 得出的最终画面尺寸。
-        // MediaPlayer 使用 VIDEO_SCALING_MODE_SCALE_TO_FIT；再乘一个矩阵会二次缩放，
-        // 造成视频在缩小后的区域里被放大、边缘被裁切。
-        texture.setTransform(android.graphics.Matrix())
+        val sourceWidth = player.videoWidth.toFloat()
+        val sourceHeight = player.videoHeight.toFloat()
+        val viewWidth = texture.width.takeIf { it > 0 }?.toFloat() ?: fallbackWidth.toFloat()
+        val viewHeight = texture.height.takeIf { it > 0 }?.toFloat() ?: fallbackHeight.toFloat()
+        if (sourceWidth <= 0f || sourceHeight <= 0f || viewWidth <= 0f || viewHeight <= 0f) return
+
+        val fitScale = minOf(viewWidth / sourceWidth, viewHeight / sourceHeight)
+        val fitWidth = sourceWidth * fitScale
+        val fitHeight = sourceHeight * fitScale
+        // TextureView 默认把视频纹理非等比铺满整个 View；矩阵按 FIT 后的宽高
+        // 分别补偿，中心留白区域透出下面的完整静态预览帧。
+        val matrix = android.graphics.Matrix().apply {
+            setScale(
+                (fitWidth / viewWidth).coerceIn(0f, 1f),
+                (fitHeight / viewHeight).coerceIn(0f, 1f),
+                viewWidth / 2f,
+                viewHeight / 2f,
+            )
+        }
+        texture.setTransform(matrix)
         texture.alpha = if (previewSurface != null) 1f else 0f
     }
 
