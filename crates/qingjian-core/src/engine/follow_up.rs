@@ -34,13 +34,65 @@ impl Engine {
                 }
             }
         }
-        // 多取一些：过滤掉的（标点、英文、长片段）不占名额
+        // 多取一些：过滤掉的（标点、英文、长片段）不占名额。
         let mut model_words: Vec<String> = Vec::new();
         for word in self.language_model.successors(previous, limit * 4) {
             if fits(&word) && !model_words.contains(&word) {
                 model_words.push(word);
             }
         }
+
+        // 语言模型词表并不等于输入词库：常用词可能在主词库里，却没有进入 LM 的 n-gram 词表。
+        // 因此再用词库自己的汉字前缀索引兜底。单字后给完整常用词（明→明天），多字前缀只给下一字（智能→化）。
+        let multi_char_prefix = previous.chars().count() > 1;
+        let mut prefix_words: Vec<(String, u64)> = Vec::new();
+        for dictionary in self.all_dictionaries() {
+            for (word, frequency) in dictionary.complete_prefix(previous, limit * 8) {
+                if !fits(word) {
+                    continue;
+                }
+                let suggestion = if multi_char_prefix {
+                    word.strip_prefix(previous)
+                        .and_then(|suffix| suffix.chars().next())
+                        .map(|character| character.to_string())
+                        .unwrap_or_default()
+                } else {
+                    word.to_owned()
+                };
+                if !fits(&suggestion) {
+                    continue;
+                }
+                if let Some((_, count)) = prefix_words.iter_mut().find(|(existing, _)| existing == &suggestion) {
+                    *count = count.saturating_add(frequency);
+                } else {
+                    prefix_words.push((suggestion, frequency));
+                }
+            }
+        }
+        prefix_words.sort_unstable_by(|(left, left_count), (right, right_count)| {
+            right_count.cmp(left_count).then_with(|| left.cmp(right))
+        });
+        let mut dictionary_words: Vec<String> = prefix_words
+            .into_iter()
+            .take(limit * 4)
+            .map(|(word, _)| word)
+            .collect();
+
+        // 多字短语前缀的下一字优先保证可见；单字场景保留上下文 bigram 的排序，词库补全只填空位。
+        if multi_char_prefix {
+            dictionary_words.extend(model_words);
+            model_words = dictionary_words;
+        } else {
+            model_words.extend(dictionary_words);
+        }
+        model_words.dedup();
+
+        tracing::debug!(
+            previous_chars = previous.chars().count(),
+            personal_count = user_words.len(),
+            continuation_count = model_words.len(),
+            "上屏后联想候选已生成"
+        );
 
         // 个人接续仍优先，但不能让一长串个人记录把语言模型的直接补全全部挤掉。
         // 多字前缀（如「智能」）的词内续写排在模型结果前面，因此至少保留 1–2 个模型位置。
