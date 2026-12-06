@@ -109,7 +109,15 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var pendingReturnToEmoji = false
     private var contentBottom = 0f
 
-    private data class VideoInfo(\n        val fileName: String, val format: String, val codec: String,\n        val resolution: String, val duration: String, val size: String,\n    )\n    private data class VideoPreviewResult(\n        val bitmap: Bitmap, val startSeconds: Int, val endSeconds: Int,\n        val durationSeconds: Int, val info: VideoInfo,\n    )\n
+    private data class VideoInfo(
+        val fileName: String, val format: String, val codec: String,
+        val resolution: String, val duration: String, val size: String,
+    )
+    private data class VideoPreviewResult(
+        val bitmap: Bitmap, val startSeconds: Int, val endSeconds: Int,
+        val durationSeconds: Int, val info: VideoInfo,
+    )
+
     override fun onBack() = actions.openPanel(PanelKind.EMOJI)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -252,7 +260,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             ink.round(canvas, muteButtonBounds, 8f, palette.keyShadow)
             ink.text(canvas, if (previewMuted) "静音" else "有声", 10f, 0xFFFFFFFF.toInt(),
                 muteButtonBounds.centerX(), muteButtonBounds.centerY())
-        } ?: run {\n            ink.text(canvas, "选择视频后显示预览", 12f, palette.faint,\n                previewBounds.centerX(), previewBounds.top + (previewBounds.height() - ink.dp(38f)) / 2f)\n        }\n        drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
+        } ?: run {
+            ink.text(canvas, "选择视频后显示预览", 12f, palette.faint,
+                previewBounds.centerX(), previewBounds.top + (previewBounds.height() - ink.dp(38f)) / 2f)
+        }
+        drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
         drawTimeline(canvas)
 
         val canConvert = selectedSource() != null && !isProcessing
@@ -623,7 +635,23 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             true,
                         ).also { if (it !== original) original.recycle() }
                     } else original
-                    val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: original.width\n                    val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: original.height\n                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0\n                    val displayWidth = if (rotation == 90 || rotation == 270) height else width\n                    val displayHeight = if (rotation == 90 || rotation == 270) width else height\n                    val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "未知"\n                    val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()\n                    val info = VideoInfo(\n                        fileName = file.name,\n                        format = file.extension.uppercase().ifBlank { "未知" },\n                        codec = mime.substringAfter("/", mime).uppercase(),\n                        resolution = "${displayWidth}×${displayHeight}",\n                        duration = formatTimelineTime(maximumSeconds),\n                        size = formatFileSize(file.length()) + (bitrate?.takeIf { it > 0 }?.let { " · ${it / 1000}kbps" } ?: ""),\n                    )\n                    VideoPreviewResult(bitmap, startSeconds, endSeconds, maximumSeconds, info)\n                } finally {
+                    val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: original.width
+                    val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: original.height
+                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    val displayWidth = if (rotation == 90 || rotation == 270) height else width
+                    val displayHeight = if (rotation == 90 || rotation == 270) width else height
+                    val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "未知"
+                    val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
+                    val info = VideoInfo(
+                        fileName = file.name,
+                        format = file.extension.uppercase().ifBlank { "未知" },
+                        codec = mime.substringAfter("/", mime).uppercase(),
+                        resolution = "${displayWidth}×${displayHeight}",
+                        duration = formatTimelineTime(maximumSeconds),
+                        size = formatFileSize(file.length()) + (bitrate?.takeIf { it > 0 }?.let { " · ${it / 1000}kbps" } ?: ""),
+                    )
+                    VideoPreviewResult(bitmap, startSeconds, endSeconds, maximumSeconds, info)
+                } finally {
                     runCatching { retriever.release() }
                 }
             }.getOrNull()
@@ -632,7 +660,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     decoded?.let { preview ->
                         previewBitmap?.takeIf { !it.isRecycled }?.recycle()
                         previewBitmap = preview.bitmap
-                        previewSourcePath = file.absolutePath\n                        videoInfo = preview.info\n                        sourceDurationSeconds = preview.durationSeconds\n                        val startSeconds = preview.startSeconds
+                        previewSourcePath = file.absolutePath
+                        videoInfo = preview.info
+                        sourceDurationSeconds = preview.durationSeconds
+                        val startSeconds = preview.startSeconds
                         val endSeconds = preview.endSeconds
                         clipStartSeconds = startSeconds
                         clipEndSeconds = endSeconds
@@ -846,26 +877,14 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     }
 
     /** Fit-center the decoded video texture into exactly the same rectangle used for the still preview. */
+    /** The preview rectangle is already aspect-fitted; do not apply a second texture scale. */
     private fun applyPreviewTextureFit(texture: TextureView, fallbackWidth: Int, fallbackHeight: Int) {
         val player = previewPlayer ?: return
-        // 以面板静态预览矩形为唯一目标尺寸，不采用 TextureView 尚未完成 layout 的旧宽高。
-        val viewWidth = fallbackWidth.toFloat()
-        val viewHeight = fallbackHeight.toFloat()
-        val videoWidth = player.videoWidth.toFloat()
-        val videoHeight = player.videoHeight.toFloat()
-        if (videoWidth <= 0f || videoHeight <= 0f || viewWidth <= 0f || viewHeight <= 0f) return
-        // TextureView 会先把解码缓冲区铺到 View 尺寸；再按统一 FIT 比例缩回，
-        // 让画面完整落在静态预览计算出的目标矩形内，横竖屏都不裁边、不拉伸。
-        val videoAspect = videoWidth / videoHeight
-        val viewAspect = viewWidth / viewHeight
-        val (sx, sy) = if (videoAspect > viewAspect) {
-            1f to (viewAspect / videoAspect)
-        } else {
-            (videoAspect / viewAspect) to 1f
-        }
-        // previewImageBounds 已经按 FIT 计算出视频等比缩放后的最终矩形，TextureView
-        // 也严格使用这个矩形尺寸。再次对纹理做 sx/sy 缩放会造成二次缩放，
-        // 部分解码器因此把画面放大并裁边；重置为单位矩阵，交由 MediaPlayer FIT 显示。
+        if (player.videoWidth <= 0 || player.videoHeight <= 0 ||
+            fallbackWidth <= 0 || fallbackHeight <= 0) return
+        // TextureView 的布局尺寸就是静态预览按 FIT 得出的最终画面尺寸。
+        // MediaPlayer 使用 VIDEO_SCALING_MODE_SCALE_TO_FIT；再乘一个矩阵会二次缩放，
+        // 造成视频在缩小后的区域里被放大、边缘被裁切。
         texture.setTransform(android.graphics.Matrix())
         texture.alpha = if (previewSurface != null) 1f else 0f
     }
