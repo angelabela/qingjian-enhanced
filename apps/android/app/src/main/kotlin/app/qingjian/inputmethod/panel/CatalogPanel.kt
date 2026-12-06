@@ -739,30 +739,112 @@ class CatalogPanel(
             actions.commitImage(file.absolutePath)
             return
         }
-        // 先读取容器元数据判断是否真的是动画。静态 WebP/PNG 不再整帧解码、复制再编码，
-        // 直接交给宿主应用，避免点击后长时间没有发送框；只有动画格式需要兼容转 GIF。
+        // 只扫描容器头部：静态 WebP/PNG 直接交给宿主，不再启动完整动画解码。
+        val animated = runCatching { isAnimatedContainer(file, extension) }.getOrDefault(false)
+        if (!animated) {
+            actions.commitImage(file.absolutePath)
+            return
+        }
+        // 只有真正的动画 WebP/APNG 才需要转 GIF 兼容微信等只读取首帧的应用。
         CUSTOM_SEND_EXECUTOR.execute {
             val result = runCatching {
-                val metadata = AnimationDecoderRegistry.inspect(file)
-                if (metadata.frameCount <= 1) null else {
-                    val outputDirectory = ClipboardImageProvider.imageDir(context)
-                    require(outputDirectory.isDirectory || outputDirectory.mkdirs()) { "无法创建图片发送缓存目录" }
-                    app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor.convert(
-                        file,
-                        outputDirectory,
-                        "gif",
-                        AnimationDecodeOptions(maxFrameCount = 600, sampleExcessFrames = true),
-                    )
-                }
+                val outputDirectory = ClipboardImageProvider.imageDir(context)
+                require(outputDirectory.isDirectory || outputDirectory.mkdirs()) { "无法创建图片发送缓存目录" }
+                app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor.convert(
+                    file,
+                    outputDirectory,
+                    "gif",
+                    AnimationDecodeOptions(maxFrameCount = 600, sampleExcessFrames = true),
+                )
             }
             post {
                 result.onSuccess { gif ->
-                    actions.commitImage(gif?.absolutePath ?: file.absolutePath)
+                    actions.commitImage(gif.absolutePath)
                 }.onFailure { error ->
                     actions.toast("动画兼容转换失败：${error.message ?: "未知错误"}")
                 }
             }
         }
+    }
+
+    /** WebP 的 VP8X animation flag／ANIM chunk，APNG 的 acTL chunk 都位于文件前部。 */
+    private fun isAnimatedContainer(file: File, extension: String): Boolean {
+        if (!file.isFile || file.length() < 16L) return false
+        return file.inputStream().buffered().use { input ->
+            when (extension) {
+                "webp" -> {
+                    val header = ByteArray(12)
+                    if (input.read(header) != 12 ||
+                        String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                        String(header, 8, 4, Charsets.US_ASCII) != "WEBP"
+                    ) return@use false
+                    var consumed = 12L
+                    while (consumed + 8L <= file.length()) {
+                        val chunk = ByteArray(8)
+                        if (input.read(chunk) != 8) break
+                        val type = String(chunk, 0, 4, Charsets.US_ASCII)
+                        val size = (chunk[4].toLong() and 0xff) or
+                            ((chunk[5].toLong() and 0xff) shl 8) or
+                            ((chunk[6].toLong() and 0xff) shl 16) or
+                            ((chunk[7].toLong() and 0xff) shl 24)
+                        consumed += 8L
+                        if (size < 0L || size > file.length() - consumed) break
+                        if (type == "ANIM") return@use true
+                        if (type == "VP8X" && size > 0L) {
+                            val flags = input.read()
+                            if (flags < 0) break
+                            if ((flags and 0x02) != 0) return@use true
+                            if (!skipAnimationBytes(input, size - 1L + (size and 1L))) break
+                        } else if (!skipAnimationBytes(input, size + (size and 1L))) {
+                            break
+                        }
+                        consumed += size + (size and 1L)
+                    }
+                    false
+                }
+                "png", "apng" -> {
+                    val signature = ByteArray(8)
+                    if (input.read(signature) != 8 || !signature.contentEquals(PNG_SIGNATURE)) return@use false
+                    var consumed = 8L
+                    while (consumed + 8L <= file.length()) {
+                        val chunk = ByteArray(8)
+                        if (input.read(chunk) != 8) break
+                        val size = ((chunk[0].toLong() and 0xff) shl 24) or
+                            ((chunk[1].toLong() and 0xff) shl 16) or
+                            ((chunk[2].toLong() and 0xff) shl 8) or
+                            (chunk[3].toLong() and 0xff)
+                        val type = String(chunk, 4, 4, Charsets.US_ASCII)
+                        consumed += 8L
+                        if (type == "acTL") return@use true
+                        if (type == "IDAT" || type == "IEND" || size < 0L || size > file.length() - consumed - 4L) {
+                            return@use false
+                        }
+                        if (!skipAnimationBytes(input, size + 4L)) break
+                        consumed += size + 4L
+                    }
+                    false
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun skipAnimationBytes(input: java.io.InputStream, byteCount: Long): Boolean {
+        var remaining = byteCount
+        while (remaining > 0L) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+            } else {
+                if (input.read() < 0) return false
+                remaining--
+            }
+        }
+        return true
+    }
+
+    private companion object {
+        val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
     }
 
     private fun customAnimationFiles(): List<File> {
