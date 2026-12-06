@@ -240,7 +240,7 @@ class DownloadProPanel(
     /** 从分享文案、带说明的剪贴板文本或裸链接中提取第一条 URL，并清理尾部标点。 */
     private fun extractUrl(text: CharSequence): String {
         val source = text.toString().trim()
-        val pattern = Regex("""(?i)(?:https?://)?(?:www\\.)?(?:[a-z0-9-]+\\.)+[a-z]{2,}(?::\\d+)?(?:/[^\\s<>\\"']*)?""")
+        val pattern = Regex("""(?i)(?:https?://)?(?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/[^\s<>"']*)?""")
         val candidate = pattern.find(source)?.value
             ?.trimEnd('。', '，', ',', '.', '！', '!', '?', '？', ')', '）', '】', ']')
             .orEmpty()
