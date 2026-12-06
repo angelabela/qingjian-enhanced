@@ -55,7 +55,6 @@ fn exact_and_reading_structure_still_beat_frequency() {
 }
 
 #[test]
-#[test]
 fn high_static_frequency_beats_personal_weight_within_same_reading_tier() {
     let mut items = vec![
         Scored {
@@ -83,6 +82,7 @@ fn high_static_frequency_beats_personal_weight_within_same_reading_tier() {
     assert_eq!(items[0].hit.text, "常用词");
 }
 
+#[test]
 fn context_score_orders_within_the_same_structure() {
     let mut items = vec![
         Scored {
