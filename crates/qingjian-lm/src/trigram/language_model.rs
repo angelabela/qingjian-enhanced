@@ -9,6 +9,10 @@ impl LanguageModel for TrigramModel {
         self.log_prob_trigram(None, previous, word)
     }
 
+    fn successors(&self, previous: &str, limit: usize) -> Vec<String> {
+        self.successors(previous, limit)
+    }
+
     fn log_prob_trigram(
         &self,
         earlier: Option<&str>,
