@@ -1796,6 +1796,7 @@ class QingjianInputMethodService :
                 val snapshot = extracted.text?.toString().orEmpty()
                 val start = minOf(extracted.selectionStart, extracted.selectionEnd)
                 val end = maxOf(extracted.selectionStart, extracted.selectionEnd)
+                AppLog.info("[EDIT_SHORTCUT] copy_selection startOffset=${extracted.startOffset} selectionStart=${extracted.selectionStart} selectionEnd=${extracted.selectionEnd} snapshotLength=${snapshot.length}")
                 if (start >= 0 && end > start && end <= snapshot.length) snapshot.substring(start, end)
                 else ""
             }.getOrDefault("")
