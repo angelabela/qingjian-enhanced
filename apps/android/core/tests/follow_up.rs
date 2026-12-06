@@ -6,7 +6,7 @@ use qingjian_core::Engine;
 use qingjian_dictionary::Dictionary;
 use qingjian_lm::BigramModel;
 
-const UNIGRAM: &str = "<s>\t100\n我们\t50\n一起\t30\n去\t20\n吧\t10\n";
+const UNIGRAM: &str = "<s>\t100\n我们\t50\n一起\t30\n去\t20\n吧\t10\n明天\t18\n明明\t16\n明白\t14\n明亮\t12\n智能化\t20\n智能手机\t18\n智能助手\t16\n";
 const BIGRAM: &str = "我们\t一起\t25\n我们\t去\t5\n一起\t去\t9\n";
 
 fn session() -> Session {
@@ -53,6 +53,31 @@ fn a_committed_word_offers_follow_ups_that_chain() {
     let frame = session.select(0);
     assert_eq!(frame.commit, "去");
     assert!(frame.candidates.is_empty());
+}
+
+fn commit_exact(session: &mut Session, input: &str, target: &str) -> Frame {
+    let mut frame = None;
+    for c in input.chars() {
+        frame = Some(session.push(c));
+    }
+    let index = texts(frame.as_ref().unwrap())
+        .iter()
+        .position(|text| *text == target)
+        .unwrap_or_else(|| panic!("missing candidate {target} for {input}"));
+    session.select(index)
+}
+
+#[test]
+fn real_bigram_model_suggests_complete_words_after_single_character_and_prefix() {
+    let mut session = session();
+
+    let frame = commit_exact(&mut session, "ming", "明");
+    assert_eq!(frame.commit, "明");
+    assert_eq!(texts(&session.complete("明")), ["明天", "明明", "明白", "明亮"]);
+
+    let frame = commit_exact(&mut session, "zhineng", "智能");
+    assert_eq!(frame.commit, "智能");
+    assert_eq!(texts(&session.complete("智能")), ["化", "手", "助"]);
 }
 
 #[test]
