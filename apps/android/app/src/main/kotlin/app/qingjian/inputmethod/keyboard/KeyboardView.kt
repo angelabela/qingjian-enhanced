@@ -1333,6 +1333,8 @@ class KeyboardView(
         val dx = event.getX(at) - editStartX
         val dy = event.getY(at) - editStartY
         if (dy > metrics.density * EDIT_SWIPE_DP && abs(dx) < dy * EDIT_SWIPE_MAX_SLOPE) {
+            // 记录实际命中的 Z/X/C/V 动作，便于区分复制手势是否被识别成剪切。
+            android.util.Log.i("QJ_EDIT_GESTURE", "down_swipe action=$editAction dx=${dx.toInt()} dy=${dy.toInt()}")
             editTriggered = true
             trail.clear()
             releasePressed(editPointer)
