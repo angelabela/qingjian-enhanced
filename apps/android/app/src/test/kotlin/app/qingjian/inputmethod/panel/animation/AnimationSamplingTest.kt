@@ -36,6 +36,20 @@ class AnimationSamplingTest {
     }
 
     @Test
+    fun videoCanvasIntegerRoundingNeverExceedsMemoryPixelBudget() {
+        val (width, height) = videoFrameCanvasSize(480, 854, maxPixels = 33_554L)
+        assertTrue(width.toLong() * height.toLong() <= 33_554L)
+        val sourceRatio = 480.0 / 854.0
+        val outputRatio = width.toDouble() / height
+        assertTrue(kotlin.math.abs(sourceRatio - outputRatio) < 0.01)
+    }
+
+    @Test
+    fun videoCanvasKeepsOriginalSizeWhenAlreadyWithinBudget() {
+        assertEquals(480 to 854, videoFrameCanvasSize(480, 854, 500_000L))
+    }
+
+    @Test
     fun cappedVideoSamplingSpansTheEntireClipAndPreservesDuration() {
         val timings = videoFrameTimings(durationMs = 20_000, frameCount = 100)
         assertEquals(100, timings.size)
