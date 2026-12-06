@@ -10,15 +10,28 @@ const FOLLOW_UP_COUNT: usize = 12;
 impl Session {
     /// 刚上屏了 `committed`、组句也结束了：把联想词接在 `frame` 的候选后面。开关关着、工具框开着、日语模式不给。
     pub(super) fn offer_follow_ups(&mut self, committed: &str, frame: &mut Frame) {
+        let composition_empty = self.engine.composition().is_empty();
         if !self.follow_ups
             || self.tools_open
             || self.kana.is_some()
             || committed.is_empty()
-            || !self.engine.composition().is_empty()
+            || !composition_empty
         {
+            tracing::debug!(
+                enabled = self.follow_ups,
+                tools_open = self.tools_open,
+                kana_active = self.kana.is_some(),
+                committed_chars = committed.chars().count(),
+                composition_empty,
+                "上屏后联想被会话条件跳过"
+            );
             return;
         }
         let words = self.engine.follow_ups(FOLLOW_UP_COUNT);
+        tracing::debug!(
+            candidate_count = words.len(),
+            "会话收到上屏后联想候选"
+        );
         if words.is_empty() {
             return;
         }
