@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Matrix
 import app.qingjian.inputmethod.core.AppLog
 import android.view.MotionEvent
 import android.view.TextureView
@@ -1032,13 +1031,18 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         previewLayoutRotation = rotation
 
-        // 静态预览帧已经由 MediaMetadataRetriever 按显示方向解码；
-        // 以这张帧的实际尺寸作为唯一布局基准，确保播放层与刚加载时的静态画面
-        // 使用完全相同的 contain 尺寸。MediaPlayer 的 videoWidth/videoHeight
-        // 只用于 Surface 缓冲区，不能再拿来改变 TextureView 的显示区域。
-        val displayW = frameW.toFloat()
-        val displayH = frameH.toFloat()
-        val scale = minOf(availW / displayW, availH / displayH)
+        // 按视频播放流的实际尺寸进行 contain；若需要 90°/270° 旋转，
+        // 先交换显示宽高，再计算 TextureView 尺寸，确保完整显示且不拉伸、不裁切。
+        // 静态帧尺寸只作为视频尺寸暂不可用时的回退值。
+        val sourceW = videoW.takeIf { it > 0 } ?: frameW
+        val sourceH = videoH.takeIf { it > 0 } ?: frameH
+        val displayW = if (rotation == 90 || rotation == 270) sourceH.toFloat() else sourceW.toFloat()
+        val displayH = if (rotation == 90 || rotation == 270) sourceW.toFloat() else sourceH.toFloat()
+        if (availW <= 0 || availH <= 0 || displayW <= 0f || displayH <= 0f) {
+            texture.alpha = 0f
+            return
+        }
+        val scale = minOf(availW.toFloat() / displayW, availH.toFloat() / displayH)
         val targetW = (displayW * scale).roundToInt().coerceIn(1, availW)
         val targetH = (displayH * scale).roundToInt().coerceIn(1, availH)
 
@@ -1078,7 +1082,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
         fun applyRotationWhenLaidOut() {
             if (!texture.isAttachedToWindow || texture.width != targetW || texture.height != targetH) return
-            applyPreviewTextureRotation(texture)
             texture.alpha = if (previewSurface?.isValid == true && previewPlayer != null && previewFirstFramePresented) 1f else 0f
             AppLog.info("[VIDEO_PREVIEW_SURFACE] " + "textureReady size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
                     "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
@@ -1096,7 +1099,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                         if (view.width == view.layoutParams.width && view.height == view.layoutParams.height) {
                             view.removeOnLayoutChangeListener(this)
                             previewTextureLayoutPending = false
-                            applyPreviewTextureRotation(texture)
                             texture.alpha = if (previewSurface?.isValid == true && previewPlayer != null && previewFirstFramePresented) 1f else 0f
                             AppLog.info("[VIDEO_PREVIEW_SURFACE] " + "textureLaidOut size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
                                     "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
@@ -1118,25 +1120,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             applyRotationWhenLaidOut()
         }
         texture.bringToFront()
-    }
-
-    /** 仅旋转；rotation=0 时清空矩阵，绝不再做比例补偿或二次 contain。 */
-    private fun applyPreviewTextureRotation(texture: TextureView) {
-        val rotation = previewLayoutRotation
-        if (rotation == 0 || texture.width <= 0 || texture.height <= 0) {
-            texture.setTransform(null)
-            return
-        }
-        val tw = texture.width.toFloat()
-        val th = texture.height.toFloat()
-        val cx = tw / 2f
-        val cy = th / 2f
-        val matrix = Matrix()
-        matrix.postRotate(rotation.toFloat(), cx, cy)
-        if (rotation == 90 || rotation == 270) {
-            matrix.postScale(th / tw, tw / th, cx, cy)
-        }
-        texture.setTransform(matrix)
     }
 
     override fun onDetachedFromWindow() {
