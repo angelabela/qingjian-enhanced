@@ -1068,7 +1068,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         fun applyRotationWhenLaidOut() {
             if (!texture.isAttachedToWindow || texture.width != targetW || texture.height != targetH) return
             applyPreviewTextureRotation(texture)
-            texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
+            texture.alpha = if (previewSurface?.isValid == true && previewPlayer != null && previewFirstFramePresented) 1f else 0f
             AppLog.info("[VIDEO_PREVIEW_SURFACE] " + "textureReady size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
                     "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
                     "firstFrame=$previewFirstFramePresented z=${texture.z}")
@@ -1086,7 +1086,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             view.removeOnLayoutChangeListener(this)
                             previewTextureLayoutPending = false
                             applyPreviewTextureRotation(texture)
-                            texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
+                            texture.alpha = if (previewSurface?.isValid == true && previewPlayer != null && previewFirstFramePresented) 1f else 0f
                             AppLog.info("[VIDEO_PREVIEW_SURFACE] " + "textureLaidOut size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
                                     "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
                                     "firstFrame=$previewFirstFramePresented z=${texture.z}")
