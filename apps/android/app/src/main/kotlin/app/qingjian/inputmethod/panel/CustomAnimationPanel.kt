@@ -876,10 +876,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val encoding = AnimationEncodeOptions(
             maxOutputBytes = if (selectedFormat == FORMAT_GIF) 64 * 1024 * 1024 else AnimationEncodeOptions.MAX_OUTPUT_BYTES,
         )
+        val selectedMaxDimension = videoMaxDimension
         val sampling = VideoSamplingOptions(
             durationSeconds = (clipEndSeconds - clipStartSeconds).coerceAtLeast(1),
             framesPerSecond = videoFps,
-            maxDimension = videoMaxDimension,
+            maxDimension = selectedMaxDimension,
             startTimeMs = clipStartSeconds * 1000L,
             endTimeMs = clipEndSeconds * 1000L,
             cropRegion = cropRegion,
@@ -914,7 +915,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 result.onSuccess { file ->
                     progressPercent = 100
                     conversionResultMessage = "转换成功 · 已添加到自定义表情"
-                    prefs.edit().putInt("$KEY_QUALITY_PREFIX${file.name}", videoMaxDimension).apply()
+                    prefs.edit().putInt("$KEY_QUALITY_PREFIX${file.name}", selectedMaxDimension).apply()
                     actions.toast("动画已添加到自定义表情：${file.name}")
                     invalidate()
                     notifyAccessibilityContentChanged()
