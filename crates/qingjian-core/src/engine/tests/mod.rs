@@ -47,7 +47,7 @@ use super::*;
 use crate::candidate::{Candidate, CandidateKind, PartOfSpeech, Sense, Translation};
 use crate::shuangpin::Scheme;
 
-const SAMPLE: &str = "开发\tkai fa\t9000\n开发者\tkai fa zhe\t3000\n开饭\tkai fan\t800\n开放\tkai fang\t20000\n西安\txi an\t4000\n先\txian\t10000\n下\txia\t8000\n想\txiang\t9000\n开\tkai\t20000\n咖啡\tka fei\t5000\n不\tbu\t1000\n";
+const SAMPLE: &str = "开发\tkai fa\t9000\n开发者\tkai fa zhe\t3000\n开饭\tkai fan\t800\n开放\tkai fang\t20000\n西安\txi an\t4000\n先\txian\t10000\n下\txia\t8000\n想\txiang\t9000\n开\tkai\t20000\n咖啡\tka fei\t5000\n不\tbu\t1000\n智能\tzhi neng\t10000\n智\tzhi\t8000\n能\tneng\t8000\n化\thua\t8000\n一\tyi\t20000\n点\tdian\t5000\n";
 
 /// 带「时间」的小词库，试全拼出快捷写法。
 const KEYWORDS: &str = "时间\tshi jian\t12000\n是\tshi\t9000\n见\tjian\t5000\n";
