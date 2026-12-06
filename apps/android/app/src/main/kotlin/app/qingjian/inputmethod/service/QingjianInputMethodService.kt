@@ -1774,6 +1774,37 @@ class QingjianInputMethodService :
         return StructuredTokenStore.suggest(this, prefix)
     }
 
+    /**
+     * 复制后主动折叠仍然存在的选区到选区末尾。
+     *
+     * 某些宿主（尤其是自定义编辑框）在复制后仍保留选区；紧接着的键盘滑行输入
+     * 会被宿主当作替换选区，从而让刚复制的原文看起来“消失”。这里只移动光标，
+     * 不提交文本、不删除内容，也不改变后续滑行输入本身。
+     */
+    private fun collapseCopiedSelectionAtEnd(expectedText: String): Boolean {
+        val connection = currentInputConnection ?: return false
+        val extracted = runCatching {
+            connection.getExtractedText(ExtractedTextRequest(), 0)
+        }.getOrNull() ?: return false
+        val snapshot = extracted.text?.toString().orEmpty()
+        val start = minOf(extracted.selectionStart, extracted.selectionEnd)
+        val end = maxOf(extracted.selectionStart, extracted.selectionEnd)
+        if (start < 0 || end <= start || end > snapshot.length) {
+            AppLog.info("[EDIT_SHORTCUT] copy_selection_collapse skipped reason=no_valid_selection")
+            return false
+        }
+        val selected = snapshot.substring(start, end)
+        if (selected != expectedText) {
+            AppLog.info("[EDIT_SHORTCUT] copy_selection_collapse skipped reason=selection_changed selectedLength=${selected.length} expectedLength=${expectedText.length}")
+            return false
+        }
+        // ExtractedText 的 selection 偏移相对于 startOffset；setSelection 使用编辑框绝对偏移。
+        val cursor = extracted.startOffset + end
+        val collapsed = runCatching { connection.setSelection(cursor, cursor) }.getOrDefault(false)
+        AppLog.info("[EDIT_SHORTCUT] copy_selection_collapse result=$collapsed startOffset=${extracted.startOffset} selectionEnd=$end cursor=$cursor")
+        return collapsed
+    }
+
     /** Z/X/C/V 下滑编辑操作：交由当前输入框执行系统标准上下文菜单动作。 */
     override fun onEditShortcut(action: KeyboardView.EditShortcut) {
         if (ClipboardPanel.isSearchEditorActive(this)) return
@@ -1810,7 +1841,8 @@ class QingjianInputMethodService :
             copyToClipboard(textToCopy)
             lastCopiedSelection = textToCopy
             lastCopiedSelectionAt = android.os.SystemClock.elapsedRealtime()
-            AppLog.info("[EDIT_SHORTCUT] copy_completed length=${textToCopy.length}; editor text was not modified")
+            val selectionCollapsed = collapseCopiedSelectionAtEnd(textToCopy)
+            AppLog.info("[EDIT_SHORTCUT] copy_completed length=${textToCopy.length} selectionCollapsed=$selectionCollapsed; editor text preserved")
             return
         }
 
