@@ -351,6 +351,198 @@ class DownloadProPanel(
         }
     }
 
+    private fun searchDouyin(url: String) {
+        if (busy) return
+        busy = true
+        searchButton.isEnabled = false
+        searchButton.text = "解析中…"
+        progressBar.isIndeterminate = true
+        progressBar.visibility = View.VISIBLE
+        statusText.text = "正在读取抖音公开分享页…"
+        worker.execute {
+            try {
+                val awemeId = resolveDouyinId(url)
+                val html = fetchDouyinSharePage(awemeId)
+                val title = parseDouyinTitle(html, awemeId)
+                val playUrl = extractDouyinPlayUrl(html)
+                    ?: error("分享页没有返回可用的视频播放地址")
+                val noWatermarkBase = playUrl.replace("playwm", "play")
+                val downloadUrl = withDouyinRatio(noWatermarkBase, "default")
+                val previewUrl = withDouyinRatio(noWatermarkBase, "1080p")
+                post {
+                    parsedInfo = null
+                    parsedReady = true
+                    douyinDownloadUrl = downloadUrl
+                    douyinPreviewUrl = previewUrl
+                    douyinTitle = title
+                    infoText.text = buildString {
+                        append(title)
+                        append("\n来源：抖音公开分享页")
+                        append("\n画质：源站原始最高档")
+                        append("\n水印：优先无水印播放地址")
+                    }
+                    infoText.visibility = View.VISIBLE
+                    (videoView.parent as? View)?.visibility = View.VISIBLE
+                    videoView.setVideoURI(
+                        Uri.parse(previewUrl),
+                        mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/"),
+                    )
+                    playButton.isEnabled = true
+                    searchButton.text = "下载"
+                    searchButton.isEnabled = true
+                    progressBar.isIndeterminate = false
+                    progressBar.visibility = View.GONE
+                    statusText.text = "抖音解析成功；预览使用兼容画质，下载使用源站原始最高画质"
+                    busy = false
+                }
+            } catch (error: Exception) {
+                post {
+                    statusText.text = "抖音解析失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "分享链接暂不可用"}"
+                    searchButton.text = "搜索"
+                    searchButton.isEnabled = true
+                    progressBar.isIndeterminate = false
+                    progressBar.visibility = View.GONE
+                    busy = false
+                }
+            }
+        }
+    }
+
+    private fun isDouyinHost(host: String): Boolean {
+        val value = host.lowercase()
+        return value == "douyin.com" || value.endsWith(".douyin.com") ||
+            value == "iesdouyin.com" || value.endsWith(".iesdouyin.com")
+    }
+
+    private fun resolveDouyinId(input: String): String {
+        var current = URL(input)
+        repeat(8) {
+            val connection = current.openConnection() as HttpURLConnection
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 12_000
+            connection.setRequestProperty("User-Agent", DOUYIN_UA)
+            val code = connection.responseCode
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            if (code in 300..399 && !location.isNullOrBlank()) {
+                current = URL(current, location)
+            } else {
+                return extractAwemeId(current.toString())
+                    ?: extractAwemeId(input)
+                    ?: error("无法从抖音短链接中识别作品编号")
+            }
+        }
+        return extractAwemeId(current.toString())
+            ?: extractAwemeId(input)
+            ?: error("抖音短链接跳转次数过多或作品编号缺失")
+    }
+
+    private fun extractAwemeId(url: String): String? {
+        return Regex("/(?:video|share/video)/([0-9]+)").find(url)?.groupValues?.get(1)
+            ?: Regex("[?&]modal_id=([0-9]+)").find(url)?.groupValues?.get(1)
+    }
+
+    private fun fetchDouyinSharePage(awemeId: String): String {
+        val connection = URL("https://www.iesdouyin.com/share/video/$awemeId/")
+            .openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = true
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 20_000
+        connection.setRequestProperty("User-Agent", DOUYIN_UA)
+        connection.setRequestProperty("Referer", "https://www.douyin.com/")
+        connection.setRequestProperty("Accept", "text/html,application/xhtml+xml")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) error("抖音分享页返回 HTTP $code")
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun parseDouyinTitle(html: String, awemeId: String): String {
+        val raw = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(html)?.groupValues?.getOrNull(1)
+        val decoded = raw?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString().trim() }
+            ?.takeIf { it.isNotBlank() }
+            ?: "douyin_$awemeId"
+        return decoded
+            .replace('/', '_')
+            .replace(':', '_')
+            .replace('*', '_')
+            .replace('?', '_')
+            .replace('<', '_')
+            .replace('>', '_')
+            .replace('|', '_')
+            .take(80)
+    }
+
+    private fun extractDouyinPlayUrl(html: String): String? {
+        var searchFrom = 0
+        val slash = 92.toChar().toString()
+        while (searchFrom < html.length) {
+            val key = html.indexOf("play_addr", searchFrom)
+            if (key < 0) return null
+            val start = html.indexOf('{', key)
+            if (start < 0) return null
+            val end = findJsonObjectEnd(html, start)
+            if (end < 0) {
+                searchFrom = key + "play_addr".length
+                continue
+            }
+            val raw = html.substring(start, end + 1)
+            val normalized = raw.replace(slash + "/", "/").replace(slash + "u002F", "/")
+            val json = runCatching { JSONObject(normalized) }.getOrNull()
+                ?: runCatching { JSONObject(normalized.replace(slash + "\"", "\"")) }.getOrNull()
+            val urls = json?.optJSONArray("url_list")
+            if (urls != null) {
+                val candidates = (0 until urls.length()).mapNotNull { index ->
+                    urls.optString(index).takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                }
+                val preferred = candidates.firstOrNull {
+                    !it.contains("playwm", ignoreCase = true) && !it.contains("watermark", ignoreCase = true)
+                } ?: candidates.firstOrNull()
+                if (!preferred.isNullOrBlank()) return preferred
+            }
+            searchFrom = key + "play_addr".length
+        }
+        return null
+    }
+
+    private fun findJsonObjectEnd(source: String, start: Int): Int {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (index in start until source.length) {
+            val char = source[index]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (char.code == 92) escaped = true
+                else if (char == '"') inString = false
+            } else {
+                when (char) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return index
+                    }
+                }
+            }
+        }
+        return -1
+    }
+
+    private fun withDouyinRatio(url: String, ratio: String): String {
+        val pattern = Regex("([?&]ratio=)[^&]*")
+        return if (pattern.containsMatchIn(url)) {
+            pattern.replace(url) { it.groupValues[1] + ratio }
+        } else {
+            url + (if (url.contains('?')) "&" else "?") + "ratio=" + ratio
+        }
+    }
+
     private fun downloadVideo() {
         val douyinUrl = douyinDownloadUrl
         if (douyinUrl != null) {
@@ -411,6 +603,77 @@ class DownloadProPanel(
         }
     }
 
+    private fun downloadDouyin(url: String, title: String) {
+        if (busy) return
+        busy = true
+        searchButton.isEnabled = false
+        searchButton.text = "下载中…"
+        progressBar.isIndeterminate = false
+        progressBar.progress = 0
+        progressBar.visibility = View.VISIBLE
+        statusText.text = "正在下载抖音无水印原画…"
+        worker.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val outputDir = File(context.cacheDir, "download-pro/${System.currentTimeMillis()}").apply { mkdirs() }
+                val file = File(outputDir, "douyin_${System.currentTimeMillis()}.mp4")
+                connection = URL(url).openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 30_000
+                connection.setRequestProperty("User-Agent", DOUYIN_UA)
+                connection.setRequestProperty("Referer", "https://www.douyin.com/")
+                val code = connection.responseCode
+                if (code !in 200..299) error("无水印视频源返回 HTTP $code")
+                if (connection.contentType?.contains("text/html", ignoreCase = true) == true) {
+                    error("抖音返回了网页而不是视频文件")
+                }
+                val total = connection.contentLengthLong
+                connection.inputStream.use { input ->
+                    file.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            copied += count
+                            if (total > 0L) {
+                                val percent = (copied * 100L / total).toInt().coerceIn(0, 100)
+                                post {
+                                    progressBar.progress = percent
+                                    statusText.text = "正在下载抖音原画：$percent%"
+                                }
+                            }
+                        }
+                    }
+                }
+                if (file.length() < 8_192L) error("无水印视频源返回的数据不完整")
+                saveToAlbum(file)
+                file.delete()
+                outputDir.delete()
+                post {
+                    progressBar.progress = 100
+                    statusText.text = "已保存到相册：$title"
+                    searchButton.text = "下载"
+                    searchButton.isEnabled = true
+                    busy = false
+                    Toast.makeText(context, "抖音视频已保存到相册「青简下载」", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                post {
+                    statusText.text = "下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "请稍后重试"}"
+                    searchButton.text = "下载"
+                    searchButton.isEnabled = true
+                    progressBar.visibility = View.GONE
+                    busy = false
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
     private fun ensureRuntime() {
         DownloadProRuntime.ensure(context.applicationContext)
     }
@@ -463,6 +726,7 @@ class DownloadProPanel(
 
     private companion object {
         const val PROCESS_ID = "qingjian-download-pro"
+        const val DOUYIN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
     }
 }
 
