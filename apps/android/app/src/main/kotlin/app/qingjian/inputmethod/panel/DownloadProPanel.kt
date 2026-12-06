@@ -248,16 +248,54 @@ class DownloadProPanel(
         button.background = rounded(palette.surface, palette.faint)
     }
 
-    /** 从分享文案、带说明的剪贴板文本或裸链接中提取第一条 URL，并清理尾部标点。 */
+    /**
+     * 扫描整段分享文案而不是只取第一个域名：清理零宽字符、包裹符和尾部标点，
+     * 再按视频平台优先级选出一个结构有效的 URL。没有真实 URL 时返回空串。
+     */
     private fun extractUrl(text: CharSequence): String {
-        val source = text.toString().trim()
-        val pattern = Regex("""(?i)(?:https?://)?(?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/[^\s<>"']*)?""")
-        val candidate = pattern.find(source)?.value
-            ?.trimEnd('。', '，', ',', '.', '！', '!', '?', '？', ')', '）', '】', ']')
-            .orEmpty()
-        if (candidate.isBlank()) return ""
-        return if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) candidate
-        else "https://$candidate"
+        val source = text.toString()
+            .replace(Regex("[\u200B-\u200F\uFEFF]"), "")
+            .replace('\u00A0', ' ')
+            .trim()
+        if (source.isBlank()) return ""
+
+        val pattern = Regex(
+            """(?i)(?:https?://|//|www\.)[^\s<>"'“”‘’]+|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:/[^\s<>"'“”‘’]*)?"""
+        )
+        val candidates = pattern.findAll(source).mapNotNull { match ->
+            var candidate = match.value.trim().trim('(', '（', '[', '【', '{', '<', '"', '\'', '“', '‘')
+            candidate = candidate.trimEnd('。', '，', ',', '.', '！', '!', '？', '?', '；', ';', '：', ':', '、', '”', '’', '"', '\'', '】', '）', ']', '}', '>')
+            while (candidate.endsWith(")") && candidate.count { it == ')' } > candidate.count { it == '(' }) {
+                candidate = candidate.dropLast(1)
+            }
+            if (candidate.isBlank()) return@mapNotNull null
+            val normalized = when {
+                candidate.startsWith("//") -> "https:$candidate"
+                candidate.startsWith("http://", true) || candidate.startsWith("https://", true) -> candidate
+                else -> "https://$candidate"
+            }
+            val uri = runCatching { Uri.parse(normalized) }.getOrNull() ?: return@mapNotNull null
+            val host = uri.host?.lowercase().orEmpty()
+            if (uri.scheme !in setOf("http", "https") ||
+                host.length < 4 || !host.contains('.') ||
+                host.startsWith('.') || host.endsWith('.') ||
+                host.split('.').any { it.isBlank() || it.length > 63 || !it.matches(Regex("[a-z0-9-]+")) }
+            ) return@mapNotNull null
+            normalized
+        }.distinct().toList()
+
+        fun priority(value: String): Int {
+            val host = Uri.parse(value).host.orEmpty().lowercase()
+            return when {
+                isXHost(host) || isDouyinHost(host) -> 0
+                host == "youtube.com" || host.endsWith(".youtube.com") ||
+                    host == "youtu.be" || host == "bilibili.com" || host.endsWith(".bilibili.com") ||
+                    host == "kuaishou.com" || host.endsWith(".kuaishou.com") -> 0
+                host == "t.co" || host == "v.douyin.com" || host == "v.kuaishou.com" -> 1
+                else -> 2
+            }
+        }
+        return candidates.sortedBy(::priority).firstOrNull().orEmpty()
     }
     private fun resetParsedState() {
         destroyDouyinWebView()
@@ -295,6 +333,7 @@ class DownloadProPanel(
             searchDouyin(url)
             return
         }
+        val xPlatform = isXHost(uri.host.orEmpty())
         if (busy) return
         busy = true
         searchButton.isEnabled = false
@@ -305,11 +344,35 @@ class DownloadProPanel(
         worker.execute {
             try {
                 ensureRuntime()
-                val request = YoutubeDLRequest(url).apply {
+                fun infoRequest() = YoutubeDLRequest(url).apply {
                     addOption("--no-playlist")
                     addOption("-f", "best[ext=mp4]/best")
+                    addOption("--extractor-retries", "3")
+                    if (xPlatform) {
+                        addOption("--add-headers", "Referer:https://x.com/")
+                        addOption("--add-headers", "User-Agent:" + DESKTOP_VIDEO_UA)
+                    }
                 }
-                val info = YoutubeDL.getInstance().getInfo(request)
+                val info = try {
+                    YoutubeDL.getInstance().getInfo(infoRequest())
+                } catch (firstError: Exception) {
+                    if (!xPlatform) throw firstError
+                    post { statusText.text = "X 视频解析器可能过旧，正在更新后重试…" }
+                    // X 的公开视频提取接口会变化；只在 X 首次解析失败时更新 yt-dlp Nightly，
+                    // 不影响其他平台的离线运行，也不在每次搜索时重复更新。
+                    runCatching {
+                        YoutubeDL.getInstance().updateYoutubeDL(
+                            context.applicationContext,
+                            YoutubeDL.UpdateChannel.NIGHTLY,
+                        )
+                    }.getOrElse { updateError ->
+                        throw IllegalStateException(
+                            "X 解析器更新失败：" + (updateError.message ?: firstError.message),
+                            firstError,
+                        )
+                    }
+                    YoutubeDL.getInstance().getInfo(infoRequest())
+                }
                 post {
                     parsedInfo = info
                     parsedReady = true
@@ -545,6 +608,12 @@ class DownloadProPanel(
         val value = host.lowercase()
         return value == "douyin.com" || value.endsWith(".douyin.com") ||
             value == "iesdouyin.com" || value.endsWith(".iesdouyin.com")
+    }
+
+    private fun isXHost(host: String): Boolean {
+        val value = host.lowercase()
+        return value == "x.com" || value.endsWith(".x.com") ||
+            value == "twitter.com" || value.endsWith(".twitter.com")
     }
 
     private fun resolveDouyinId(input: String): String {
@@ -865,6 +934,7 @@ class DownloadProPanel(
 
     private companion object {
         const val PROCESS_ID = "qingjian-download-pro"
+        const val DESKTOP_VIDEO_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val DOUYIN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
 
         // 桌面 UA 下 navigator.platform 也要一致，避免页面检测到 Android WebView 环境。
