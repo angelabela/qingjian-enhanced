@@ -299,29 +299,24 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val sideWidth = bounds.width() * 0.22f
         val left = bounds.left + ink.dp(3f)
         val right = bounds.right - sideWidth + ink.dp(2f)
-        val top = bounds.top + ink.dp(18f)
-        val line = ink.dp(25f)
-        val valueSize = 9.5f
-        val labelSize = 8.5f
+        val top = bounds.top + ink.dp(17f)
+        val row = ink.dp(30f)
+        val valueSize = 9f
+        val labelSize = 8f
+        val maxTextWidth = sideWidth - ink.dp(6f)
         canvas.save()
-        canvas.clipRect(bounds.left, bounds.top, bounds.left + sideWidth, bounds.bottom - ink.dp(36f))
-        ink.textStart(canvas, "文件", labelSize, palette.faint, left, top, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, info.fileName, valueSize, palette.text, left, top + line, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, "格式", labelSize, palette.faint, left, top + line * 2, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, info.format, valueSize, palette.text, left, top + line * 3, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, "大小", labelSize, palette.faint, left, top + line * 4, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, info.size, valueSize, palette.text, left, top + line * 5, sideWidth - ink.dp(6f))
+        canvas.clipRect(bounds.left, bounds.top, bounds.left + sideWidth, bounds.bottom - ink.dp(35f))
+        ink.textStart(canvas, "文件名", labelSize, palette.faint, left, top, maxTextWidth)
+        ink.textStart(canvas, info.fileName, valueSize, palette.text, left, top + ink.dp(12f), maxTextWidth)
+        ink.textStart(canvas, "格式 / 大小", labelSize, palette.faint, left, top + row * 2, maxTextWidth)
+        ink.textStart(canvas, "${info.format} · ${info.size}", valueSize, palette.text, left, top + row * 2 + ink.dp(12f), maxTextWidth)
         canvas.restore()
         canvas.save()
-        canvas.clipRect(bounds.right - sideWidth, bounds.top, bounds.right, bounds.bottom - ink.dp(36f))
-        ink.textStart(canvas, "编码", labelSize, palette.faint, right, top, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, info.codec, valueSize, palette.text, right, top + line, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, "分辨率", labelSize, palette.faint, right, top + line * 2, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, info.resolution, valueSize, palette.text, right, top + line * 3, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, "码率", labelSize, palette.faint, right, top + line * 4, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, info.bitrate, valueSize, palette.text, right, top + line * 5, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, "时长", labelSize, palette.faint, right, top + line * 6, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, info.duration, valueSize, palette.text, right, top + line * 7, sideWidth - ink.dp(6f))
+        canvas.clipRect(bounds.right - sideWidth, bounds.top, bounds.right, bounds.bottom - ink.dp(35f))
+        ink.textStart(canvas, "编码 / 分辨率", labelSize, palette.faint, right, top, maxTextWidth)
+        ink.textStart(canvas, "${info.codec} · ${info.resolution}", valueSize, palette.text, right, top + ink.dp(12f), maxTextWidth)
+        ink.textStart(canvas, "时长 / 码率", labelSize, palette.faint, right, top + row * 2, maxTextWidth)
+        ink.textStart(canvas, "${info.duration} · ${info.bitrate}", valueSize, palette.text, right, top + row * 2 + ink.dp(12f), maxTextWidth)
         canvas.restore()
     }
 
@@ -861,10 +856,28 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val hostLocation = IntArray(2)
         getLocationInWindow(panelLocation)
         host.getLocationInWindow(hostLocation)
-        val left = panelLocation[0] - hostLocation[0] + previewImageBounds.left
-        val top = panelLocation[1] - hostLocation[1] + previewImageBounds.top - contentScroll.offset
-        val targetWidth = previewImageBounds.width().roundToInt().coerceAtLeast(1)
-        val targetHeight = previewImageBounds.height().roundToInt().coerceAtLeast(1)
+        val player = previewPlayer
+        val videoWidth = player?.videoWidth?.takeIf { it > 0 }?.toFloat()
+        val videoHeight = player?.videoHeight?.takeIf { it > 0 }?.toFloat()
+        val imageArea = RectF(
+            previewBounds.left + previewBounds.width() * 0.23f,
+            previewBounds.top,
+            previewBounds.right - previewBounds.width() * 0.23f,
+            previewBounds.bottom - ink.dp(38f),
+        )
+        val playbackBounds = if (videoWidth != null && videoHeight != null) {
+            val fitScale = minOf(imageArea.width() / videoWidth, imageArea.height() / videoHeight)
+            val fitWidth = videoWidth * fitScale
+            val fitHeight = videoHeight * fitScale
+            RectF(
+                imageArea.centerX() - fitWidth / 2f, imageArea.centerY() - fitHeight / 2f,
+                imageArea.centerX() + fitWidth / 2f, imageArea.centerY() + fitHeight / 2f,
+            )
+        } else previewImageBounds
+        val left = panelLocation[0] - hostLocation[0] + playbackBounds.left
+        val top = panelLocation[1] - hostLocation[1] + playbackBounds.top - contentScroll.offset
+        val targetWidth = playbackBounds.width().roundToInt().coerceAtLeast(1)
+        val targetHeight = playbackBounds.height().roundToInt().coerceAtLeast(1)
         val params = texture.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(targetWidth, targetHeight)
         val layoutParamsChanged = params.width != targetWidth || params.height != targetHeight
         if (layoutParamsChanged) {
