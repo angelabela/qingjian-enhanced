@@ -308,34 +308,32 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null || bounds.isEmpty) return
-        // 文件名独占一行，其余六项采用两列三行；预留足够空间，避免字段被裁切。
-        val gap = ink.dp(12f)
+        // 文件名独占一行；其余六项按两列三行排列，每项在同一行显示标签和值，
+        // 避免标签和值分开占行后被预览区域或控制区挤出可视范围。
+        val gap = ink.dp(10f)
         val columnWidth = (bounds.width() - gap) / 2f
-        val rowHeight = ink.dp(30f)
+        val rowHeight = ink.dp(25f)
         val left = bounds.left
         val top = bounds.top + ink.dp(4f)
-        val labelSize = 8f
-        val valueSize = 9.5f
-        fun drawField(x: Float, y: Float, width: Float, label: String, value: String) {
-            ink.textStart(canvas, label, labelSize, palette.faint, x, y + ink.dp(8f), width)
-            ink.textStart(canvas, value, valueSize, palette.text, x, y + ink.dp(21f), width)
-        }
         canvas.save()
         canvas.clipRect(bounds)
-        drawField(left, top, bounds.width(), "文件名", info.fileName)
+        ink.textStart(canvas, "文件名：${info.fileName}", 9.5f, palette.text,
+            left, top + ink.dp(16f), bounds.width())
         val fields = listOf(
-            "视频格式" to info.format,
-            "编码格式" to info.codec,
+            "格式" to info.format,
+            "编码" to info.codec,
             "分辨率" to info.resolution,
-            "视频时长" to info.duration,
-            "视频码率" to info.bitrate,
-            "文件大小" to info.size,
+            "时长" to info.duration,
+            "码率" to info.bitrate,
+            "大小" to info.size,
         )
         fields.forEachIndexed { index, field ->
-            val row = 1 + index / 2
+            val row = index / 2
             val column = index % 2
-            drawField(left + column * (columnWidth + gap), top + row * rowHeight,
-                columnWidth, field.first, field.second)
+            val x = left + column * (columnWidth + gap)
+            val y = top + (row + 1) * rowHeight + ink.dp(16f)
+            ink.textStart(canvas, "${field.first}：${field.second}", 9.5f,
+                palette.text, x, y, columnWidth)
         }
         canvas.restore()
     }
