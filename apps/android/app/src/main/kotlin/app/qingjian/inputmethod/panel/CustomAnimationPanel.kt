@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Matrix
+import android.util.Log
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
@@ -67,6 +69,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var previewSurface: Surface? = null
     private var previewStartPending = false
     private var previewTextureLayoutPending = false
+    @Volatile private var previewStreamWidth = 0
+    @Volatile private var previewStreamHeight = 0
+    private var previewLayoutRotation = 0
+    private var previewLayoutLogKey: String? = null
     @Volatile private var previewPlaying = false
     @Volatile private var previewMuted = true
     private val previewHandler = Handler(Looper.getMainLooper())
@@ -793,8 +799,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     .build())
                 player.setDataSource(source.absolutePath)
                 // 明确要求解码画面完整适配 Surface，禁止 MediaPlayer 使用裁剪填充模式。
-                player.setOnVideoSizeChangedListener { _, _, _ ->
-                    post { if (previewPlayer === player) updatePreviewTextureBounds() }
+                player.setOnVideoSizeChangedListener { _, videoWidth, videoHeight ->
+                    if (videoWidth > 0 && videoHeight > 0 &&
+                        (previewStreamWidth != videoWidth || previewStreamHeight != videoHeight)
+                    ) {
+                        previewStreamWidth = videoWidth
+                        previewStreamHeight = videoHeight
+                        post {
+                            if (selectedSourcePath == source.absolutePath) updatePreviewTextureBounds()
+                        }
+                    }
                 }
                 player.setVolume(if (previewMuted) 0f else 1f, if (previewMuted) 0f else 1f)
                 player.prepare()
@@ -808,6 +822,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     result.exceptionOrNull()?.let { actions.toast("视频预览无法播放：${it.message ?: "未知错误"}") }
                 } else {
                     previewPlayer = player
+                    previewStreamWidth = player.videoWidth.coerceAtLeast(0)
+                    previewStreamHeight = player.videoHeight.coerceAtLeast(0)
                     val surface = previewSurface
                     if (surface == null) {
                         previewStartPending = true
@@ -840,6 +856,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val player = previewPlayer
         previewPlayer = null
         previewBufferSize = null
+        previewStreamWidth = 0
+        previewStreamHeight = 0
+        previewLayoutRotation = 0
+        previewLayoutLogKey = null
+        previewTextureView?.setTransform(null)
         if (player != null) runCatching { player.release() }
     }
 
@@ -874,9 +895,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     previewSurface = Surface(surfaceTexture)
                     previewBufferSize = null
                     previewPlayer?.let { player ->
-                        if (player.videoWidth > 0 && player.videoHeight > 0) {
-                            runCatching { surfaceTexture.setDefaultBufferSize(player.videoWidth, player.videoHeight) }
-                            previewBufferSize = player.videoWidth to player.videoHeight
+                        val bufferWidth = player.videoWidth.takeIf { it > 0 } ?: previewStreamWidth
+                        val bufferHeight = player.videoHeight.takeIf { it > 0 } ?: previewStreamHeight
+                        if (bufferWidth > 0 && bufferHeight > 0) {
+                            runCatching { surfaceTexture.setDefaultBufferSize(bufferWidth, bufferHeight) }
+                            previewBufferSize = bufferWidth to bufferHeight
                         }
                         runCatching { player.setSurface(previewSurface) }
                     }
@@ -894,9 +917,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     }
                     updatePreviewTextureBounds()
                 }
-                override fun onSurfaceTextureSizeChanged(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                    updatePreviewTextureBounds()
-                }
+                // TextureView 的尺寸由 layoutPreview 单点决定；Surface 尺寸回调不再反向触发布局。
+                override fun onSurfaceTextureSizeChanged(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
                 override fun onSurfaceTextureUpdated(surfaceTexture: android.graphics.SurfaceTexture) = Unit
                 override fun onSurfaceTextureDestroyed(surfaceTexture: android.graphics.SurfaceTexture): Boolean {
                     previewStartPending = previewPlaying
@@ -913,33 +935,66 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     }
 
     private fun updatePreviewTextureBounds() {
+        val player = previewPlayer
+        val videoWidth = player?.videoWidth?.takeIf { it > 0 } ?: previewStreamWidth
+        val videoHeight = player?.videoHeight?.takeIf { it > 0 } ?: previewStreamHeight
+        layoutPreview(videoWidth, videoHeight)
+    }
+
+    /**
+     * 唯一的视频预览布局入口：
+     * - 可用尺寸来自预览区域，不读取 TextureView 自身尺寸；
+     * - View 尺寸负责 contain 和宽高比；
+     * - TextureView 矩阵只负责必要的 90/270 度旋转，不叠加补偿缩放。
+     */
+    private fun layoutPreview(videoW: Int, videoH: Int) {
         val texture = previewTextureView ?: return
         val host = texture.parent as? ViewGroup ?: return
-        if (previewImageArea.isEmpty || width <= 0 || height <= 0) {
+        val frame = previewBitmap?.takeIf { !it.isRecycled }
+        if (frame == null || previewImageArea.isEmpty || width <= 0 || height <= 0) {
             texture.alpha = 0f
             return
         }
+
+        val availW = previewImageArea.width().roundToInt().coerceAtLeast(1)
+        val availH = previewImageArea.height().roundToInt().coerceAtLeast(1)
+        val frameW = frame.width
+        val frameH = frame.height
+        val frameRatio = frameW.toFloat() / frameH.coerceAtLeast(1)
+        val hasVideoSize = videoW > 0 && videoH > 0
+        val rawRatio = if (hasVideoSize) videoW.toFloat() / videoH else frameRatio
+        val directDiff = kotlin.math.abs(rawRatio - frameRatio)
+        val swappedDiff = kotlin.math.abs(1f / rawRatio - frameRatio)
+        val metadataRotation = ((previewVideoRotation % 360) + 360) % 360
+        val rotation = when {
+            metadataRotation == 90 || metadataRotation == 270 ->
+                if (swappedDiff + 0.0001f < directDiff) metadataRotation else 0
+            else -> 0
+        }
+        previewLayoutRotation = rotation
+
+        val displayW = if (rotation == 90 || rotation == 270) videoH.toFloat()
+            else if (hasVideoSize) videoW.toFloat() else frameW.toFloat()
+        val displayH = if (rotation == 90 || rotation == 270) videoW.toFloat()
+            else if (hasVideoSize) videoH.toFloat() else frameH.toFloat()
+        val scale = minOf(availW / displayW, availH / displayH)
+        val targetW = (displayW * scale).roundToInt().coerceIn(1, availW)
+        val targetH = (displayH * scale).roundToInt().coerceIn(1, availH)
+
         val panelLocation = IntArray(2)
         val hostLocation = IntArray(2)
         getLocationInWindow(panelLocation)
         host.getLocationInWindow(hostLocation)
+        val left = panelLocation[0] - hostLocation[0] + previewImageArea.centerX() - targetW / 2f
+        val top = panelLocation[1] - hostLocation[1] + previewImageArea.centerY() -
+            targetH / 2f - contentScroll.offset
 
-        // 第 2 步：TextureView 本身只占静态预览图最终显示的矩形。
-        // previewImageBounds 已按静态帧方向和原始宽高比完成 contain，
-        // 因此视频 View 与静态帧、裁剪框使用同一矩形，不再覆盖整个预览占位区。
-        val playbackBounds = RectF(
-            if (!previewImageBounds.isEmpty) previewImageBounds else previewImageArea
-        )
-        val left = panelLocation[0] - hostLocation[0] + playbackBounds.left
-        val top = panelLocation[1] - hostLocation[1] + playbackBounds.top - contentScroll.offset
-        val boxWidth = playbackBounds.width().roundToInt().coerceAtLeast(1)
-        val boxHeight = playbackBounds.height().roundToInt().coerceAtLeast(1)
         val params = texture.layoutParams as? FrameLayout.LayoutParams
-            ?: FrameLayout.LayoutParams(boxWidth, boxHeight)
-        val layoutParamsChanged = params.width != boxWidth || params.height != boxHeight
+            ?: FrameLayout.LayoutParams(targetW, targetH)
+        val layoutParamsChanged = params.width != targetW || params.height != targetH
         if (layoutParamsChanged) {
-            params.width = boxWidth
-            params.height = boxHeight
+            params.width = targetW
+            params.height = targetH
             texture.layoutParams = params
         }
         texture.x = left
@@ -947,88 +1002,77 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         texture.visibility = View.VISIBLE
         texture.clipToOutline = false
         texture.clipBounds = null
-        texture.alpha = if (previewPlayer != null && previewSurface != null) 1f else 0f
 
-        if (texture.width != boxWidth || texture.height != boxHeight || layoutParamsChanged) {
+        if (hasVideoSize && previewBufferSize != (videoW to videoH)) {
+            runCatching { texture.surfaceTexture?.setDefaultBufferSize(videoW, videoH) }
+            previewBufferSize = videoW to videoH
+        }
+
+        val logKey = "$videoW:$videoH:$rotation:$availW:$availH:$targetW:$targetH:$frameW:$frameH"
+        if (previewLayoutLogKey != logKey) {
+            previewLayoutLogKey = logKey
+            Log.d(
+                "VIDEO_PREVIEW_LAYOUT",
+                "video=${videoW}x${videoH} frame=${frameW}x${frameH} rotation=$rotation " +
+                    "avail=${availW}x${availH} texture=${targetW}x${targetH}",
+            )
+        }
+
+        fun applyRotationWhenLaidOut() {
+            if (!texture.isAttachedToWindow || texture.width != targetW || texture.height != targetH) return
+            applyPreviewTextureRotation(texture)
+            texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
+        }
+
+        if (texture.width != targetW || texture.height != targetH || layoutParamsChanged) {
             if (!previewTextureLayoutPending) {
                 previewTextureLayoutPending = true
-                // 监听器始终读取最新 LayoutParams，避免连续调整窗口时捕获旧尺寸。
-                val layoutListener = object : View.OnLayoutChangeListener {
+                val listener = object : View.OnLayoutChangeListener {
                     override fun onLayoutChange(
                         view: View, l: Int, t: Int, r: Int, b: Int,
                         oldL: Int, oldT: Int, oldR: Int, oldB: Int,
                     ) {
-                        val latest = view.layoutParams
-                        if (latest != null && view.width == latest.width && view.height == latest.height) {
+                        if (view.width == view.layoutParams.width && view.height == view.layoutParams.height) {
                             view.removeOnLayoutChangeListener(this)
                             previewTextureLayoutPending = false
-                            if (view.isAttachedToWindow) applyPreviewTextureFit(texture)
+                            applyPreviewTextureRotation(texture)
+                            texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
                         }
                     }
                 }
-                texture.addOnLayoutChangeListener(layoutListener)
+                texture.addOnLayoutChangeListener(listener)
                 texture.requestLayout()
                 texture.post {
-                    val latest = texture.layoutParams
-                    if (latest != null && texture.width == latest.width && texture.height == latest.height) {
-                        texture.removeOnLayoutChangeListener(layoutListener)
+                    if (texture.width == texture.layoutParams.width && texture.height == texture.layoutParams.height) {
+                        texture.removeOnLayoutChangeListener(listener)
                         previewTextureLayoutPending = false
-                        if (texture.isAttachedToWindow) applyPreviewTextureFit(texture)
+                        applyRotationWhenLaidOut()
                     }
                 }
             }
         } else {
-            applyPreviewTextureFit(texture)
+            applyRotationWhenLaidOut()
         }
         texture.bringToFront()
     }
 
-    /** 第 3 步：先抵消 TextureView 默认铺满造成的非等比拉伸，再旋转，最后 contain。 */
-    private fun applyPreviewTextureFit(texture: TextureView) {
-        val player = previewPlayer ?: return
-        val videoWidth = player.videoWidth
-        val videoHeight = player.videoHeight
-        val vw = texture.width.toFloat()
-        val vh = texture.height.toFloat()
-
-        if (videoWidth > 0 && videoHeight > 0 &&
-            vw > 0f && vh > 0f
-        ) {
-            if (previewBufferSize != (videoWidth to videoHeight)) {
-                runCatching { texture.surfaceTexture?.setDefaultBufferSize(videoWidth, videoHeight) }
-                previewBufferSize = videoWidth to videoHeight
-            }
-
-            val frame = previewBitmap?.takeIf { !it.isRecycled }
-            val frameRatio = frame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }
-            val rawRatio = videoWidth.toFloat() / videoHeight
-            val directDiff = if (frameRatio != null) kotlin.math.abs(rawRatio - frameRatio) else Float.MAX_VALUE
-            val swappedDiff = if (frameRatio != null) kotlin.math.abs(1f / rawRatio - frameRatio) else Float.MAX_VALUE
-            // MediaPlayer 可能已经返回旋转后的尺寸；只有 buffer 方向与自动旋转的静态帧不一致时才旋转。
-            val rotation = if (
-                previewVideoRotation % 180 != 0 &&
-                swappedDiff + 0.0001f < directDiff
-            ) previewVideoRotation else 0
-
-            val cx = vw / 2f
-            val cy = vh / 2f
-            val rotated = rotation == 90 || rotation == 270
-            val displayWidth = if (rotated) videoHeight.toFloat() else videoWidth.toFloat()
-            val displayHeight = if (rotated) videoWidth.toFloat() else videoHeight.toFloat()
-
-            val matrix = android.graphics.Matrix()
-            // 1. 抵消 TextureView 默认把 buffer 拉伸到 View 的效果，恢复视频比例。
-            matrix.setScale(videoWidth / vw, videoHeight / vh, cx, cy)
-            // 2. 仅在解码 buffer 尚未应用方向信息时旋转。
-            matrix.postRotate(rotation.toFloat(), cx, cy)
-            // 3. 等比例 contain；View 已与静态帧矩形对齐，不做二次裁切。
-            val scale = minOf(vw / displayWidth, vh / displayHeight)
-            matrix.postScale(scale, scale, cx, cy)
-            texture.setTransform(matrix)
-        } else {
-            texture.setTransform(android.graphics.Matrix())
+    /** 仅旋转；rotation=0 时清空矩阵，绝不再做比例补偿或二次 contain。 */
+    private fun applyPreviewTextureRotation(texture: TextureView) {
+        val rotation = previewLayoutRotation
+        if (rotation == 0 || texture.width <= 0 || texture.height <= 0) {
+            texture.setTransform(null)
+            return
         }
-        texture.alpha = if (previewSurface != null) 1f else 0f
+        val tw = texture.width.toFloat()
+        val th = texture.height.toFloat()
+        val cx = tw / 2f
+        val cy = th / 2f
+        val matrix = Matrix()
+        matrix.postRotate(rotation.toFloat(), cx, cy)
+        if (rotation == 90 || rotation == 270) {
+            matrix.postScale(th / tw, tw / th, cx, cy)
+        }
+        texture.setTransform(matrix)
     }
 
     override fun onDetachedFromWindow() {
