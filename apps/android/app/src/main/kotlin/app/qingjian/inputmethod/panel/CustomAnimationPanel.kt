@@ -190,6 +190,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             previewBitmap = null
             videoInfo = null
             previewImageBounds.setEmpty()
+            previewImageArea.setEmpty()
             cropRegion = null
             cropMode = false
         }
@@ -922,7 +923,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val player = previewPlayer ?: return
         val bufferWidth = player.videoWidth
         val bufferHeight = player.videoHeight
-        if (bufferWidth > 0 && bufferHeight > 0 && previewBufferSize != bufferWidth to bufferHeight) {
+        if (bufferWidth > 0 && bufferHeight > 0 && previewBufferSize != (bufferWidth to bufferHeight)) {
             runCatching { texture.surfaceTexture?.setDefaultBufferSize(bufferWidth, bufferHeight) }
             previewBufferSize = bufferWidth to bufferHeight
         }
