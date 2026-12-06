@@ -843,10 +843,6 @@ class CatalogPanel(
         return true
     }
 
-    private companion object {
-        val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
-    }
-
     private fun customAnimationFiles(): List<File> {
         migrateLegacyCustomAnimations()
         return customAnimationDirectory.listFiles()
@@ -1377,6 +1373,7 @@ class CatalogPanel(
     }
 
     private companion object {
+        val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
         const val CUSTOM_EMOJI_CATEGORY = "自定义表情"
         const val BOTTOM_DP = 52f
         const val EMOJI_BOTTOM_DP = 58f
