@@ -60,6 +60,25 @@ data class VideoSamplingOptions(
     }
 }
 
+/** Calculates an aspect-preserving integer canvas that cannot exceed the aggregate bitmap budget. */
+internal fun videoFrameCanvasSize(width: Int, height: Int, maxPixels: Long): Pair<Int, Int> {
+    require(width > 0 && height > 0 && maxPixels >= 1L)
+    val sourcePixels = width.toLong() * height.toLong()
+    if (sourcePixels <= maxPixels) return width to height
+    val scale = kotlin.math.sqrt(maxPixels.toDouble() / sourcePixels)
+    var targetWidth = (width * scale).toInt().coerceAtLeast(1)
+    var targetHeight = (height * scale).toInt().coerceAtLeast(1)
+    // Integer rounding must never push the final frame sequence over its byte budget.
+    while (targetWidth.toLong() * targetHeight.toLong() > maxPixels) {
+        if (targetWidth.toDouble() / width >= targetHeight.toDouble() / height) {
+            targetWidth = (targetWidth - 1).coerceAtLeast(1)
+        } else {
+            targetHeight = (targetHeight - 1).coerceAtLeast(1)
+        }
+    }
+    return targetWidth to targetHeight
+}
+
 /** Samples a short silent clip into the same full-canvas frame sequence used by GIF/WebP/APNG. */
 object VideoFrameSampler {
     @Throws(IOException::class)
@@ -89,12 +108,11 @@ object VideoFrameSampler {
             val firstDecoded = cropFrame(decodedFirst, options.cropRegion)
             // Fit the selected frame count into the IME memory budget by reducing resolution only.
             val maxPixelsPerFrame = (options.maxTotalFrameBytes / 4L / frameCount).coerceAtLeast(1L)
-            val firstPixels = firstDecoded.width.toLong() * firstDecoded.height.toLong()
-            val scale = if (firstPixels > maxPixelsPerFrame) kotlin.math.sqrt(maxPixelsPerFrame.toDouble() / firstPixels).toFloat() else 1f
-            val first = if (scale < 0.999f) {
-                Bitmap.createScaledBitmap(firstDecoded,
-                    (firstDecoded.width * scale).roundToInt().coerceAtLeast(1),
-                    (firstDecoded.height * scale).roundToInt().coerceAtLeast(1), true).also {
+            val (targetWidth, targetHeight) = videoFrameCanvasSize(
+                firstDecoded.width, firstDecoded.height, maxPixelsPerFrame,
+            )
+            val first = if (targetWidth != firstDecoded.width || targetHeight != firstDecoded.height) {
+                Bitmap.createScaledBitmap(firstDecoded, targetWidth, targetHeight, true).also {
                     if (it !== firstDecoded) firstDecoded.recycle()
                 }
             } else firstDecoded
