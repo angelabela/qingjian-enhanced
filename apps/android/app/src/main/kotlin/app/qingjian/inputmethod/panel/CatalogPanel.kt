@@ -1049,13 +1049,13 @@ class CatalogPanel(
                 else -> "原始文件／未记录"
             }
             val info = if (metadata == null) {
-                "文件名：${file.name}\\n格式：${file.extension.uppercase()}\\n${formatCustomAnimationSize(file.length())} · 无法读取动画帧信息\\n清晰度：$qualityLabel"
+                "文件名：${file.name}\n格式：${file.extension.uppercase()}\n${formatCustomAnimationSize(file.length())} · 无法读取动画帧信息\n清晰度：$qualityLabel"
             } else {
                 val duration = metadata.totalDurationMs.coerceAtLeast(1L)
                 val fps = metadata.frameCount * 1000.0 / duration.toDouble()
                 val fpsText = String.format(java.util.Locale.ROOT, "%.1f FPS", fps)
                 val seconds = String.format(java.util.Locale.ROOT, "%.2f 秒", duration / 1000.0)
-                "文件名：${file.name}\\n格式：${file.extension.uppercase()}\\n${formatCustomAnimationSize(file.length())} · ${metadata.width}×${metadata.height}\\n清晰度：$qualityLabel\\n${metadata.frameCount} 帧 · $fpsText · $seconds"
+                "文件名：${file.name}\n格式：${file.extension.uppercase()}\n${formatCustomAnimationSize(file.length())} · ${metadata.width}×${metadata.height}\n清晰度：$qualityLabel\n${metadata.frameCount} 帧 · $fpsText · $seconds"
             }
             post { if (file.isFile) { customAnimationInfoText = info; invalidate(); notifyAccessibilityContentChanged() } }
         }
