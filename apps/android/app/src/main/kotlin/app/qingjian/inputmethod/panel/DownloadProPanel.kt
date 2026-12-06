@@ -637,6 +637,7 @@ class DownloadProPanel(
         worker.execute {
             try {
                 ensureRuntime()
+                ensureFfmpeg()
                 val outputDir = File(context.cacheDir, "download-pro/${System.currentTimeMillis()}").apply { mkdirs() }
                 val request = YoutubeDLRequest(url).apply {
                     addOption("--no-playlist")
@@ -750,7 +751,11 @@ class DownloadProPanel(
     }
 
     private fun ensureRuntime() {
-        DownloadProRuntime.ensure(context.applicationContext)
+        DownloadProRuntime.ensureYoutubeDl(context.applicationContext)
+    }
+
+    private fun ensureFfmpeg() {
+        DownloadProRuntime.ensureFfmpeg(context.applicationContext)
     }
 
     private fun saveToAlbum(file: File): Uri {
@@ -909,13 +914,21 @@ class DownloadProPanel(
 }
 
 private object DownloadProRuntime {
-    @Volatile private var initialized = false
+    @Volatile private var youtubeDlInitialized = false
+    @Volatile private var ffmpegInitialized = false
 
     @Synchronized
-    fun ensure(context: Context) {
-        if (initialized) return
+    fun ensureYoutubeDl(context: Context) {
+        if (youtubeDlInitialized) return
         YoutubeDL.getInstance().init(context.applicationContext)
+        youtubeDlInitialized = true
+    }
+
+    @Synchronized
+    fun ensureFfmpeg(context: Context) {
+        ensureYoutubeDl(context)
+        if (ffmpegInitialized) return
         FFmpeg.getInstance().init(context.applicationContext)
-        initialized = true
+        ffmpegInitialized = true
     }
 }
