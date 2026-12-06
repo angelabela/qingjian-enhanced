@@ -656,10 +656,26 @@ impl Engine {
         auto_word: bool,
         buffer_left: bool,
     ) {
-        self.learner
-            .record_transition(self.chain.context(), text, times);
-        self.recording
-            .push(Transition::new(self.chain.context(), text, times));
+        let context = self.chain.context();
+        self.learner.record_transition(context, text, times);
+        self.recording.push(Transition::new(context, text, times));
+
+        // 同一短语被逐字/逐词学习时，再记一条「前两个词合起来 → 当前词」的上下文别名。
+        // 例如依次选择「智」「能」「化」，会同时学到「智能 → 化」；以后完整输入「智能」也能接出「化」。
+        // 别名和原始转移一起放进撤销记录，避免退格重选后留下错误联想。
+        if let (Some(earlier), Some(previous)) = (context.earlier, context.previous) {
+            let prefix = format!("{earlier}{previous}");
+            let chars = prefix.chars().count();
+            if (2..=4).contains(&chars) && prefix.chars().all(sentence::is_han) {
+                let phrase_context = sentence::Context {
+                    previous: Some(&prefix),
+                    earlier: None,
+                };
+                self.learner.record_transition(phrase_context, text, times);
+                self.recording
+                    .push(Transition::new(phrase_context, text, times));
+            }
+        }
         if auto_word {
             let threshold = if self.chain.same_buffer() {
                 AUTO_WORD_THRESHOLD_SAME_BUFFER
