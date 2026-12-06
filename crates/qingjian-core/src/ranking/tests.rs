@@ -16,7 +16,7 @@ fn hit<'a>(text: &'a str, pinyin: &'a str, frequency: u32, exact: bool) -> Match
 }
 
 #[test]
-fn exact_beats_frequency_and_weight_beats_static_frequency() {
+fn exact_and_reading_structure_still_beat_frequency() {
     let mut items = vec![
         Scored {
             hit: hit("开发者", "kai fa zhe", 99999, false),
@@ -55,6 +55,34 @@ fn exact_beats_frequency_and_weight_beats_static_frequency() {
 }
 
 #[test]
+#[test]
+fn high_static_frequency_beats_personal_weight_within_same_reading_tier() {
+    let mut items = vec![
+        Scored {
+            hit: hit("低频词", "shi", 120_000, true),
+            full_last: true,
+            coverage: 3,
+            abbreviated: 0,
+            weight: 50,
+            penalty: 0.0,
+            tone_cost: 0,
+            split: false,
+        },
+        Scored {
+            hit: hit("常用词", "shi", 2_000_000, true),
+            full_last: true,
+            coverage: 3,
+            abbreviated: 0,
+            weight: 0,
+            penalty: 0.0,
+            tone_cost: 0,
+            split: false,
+        },
+    ];
+    rank(&mut items, usize::MAX, |_| (0, 0.0));
+    assert_eq!(items[0].hit.text, "常用词");
+}
+
 fn context_score_orders_within_the_same_structure() {
     let mut items = vec![
         Scored {
@@ -83,7 +111,8 @@ fn context_score_orders_within_the_same_structure() {
     rank(&mut items, usize::MAX, by_context);
     let texts: Vec<&str> = items.iter().map(|s| s.hit.text).collect();
     assert_eq!(texts, ["把", "吧"]);
-    // 同一输入串下选过的仍优先
+    // 同一输入串下选过的记录在词频相同的情况下仍然有效。
+    for item in &mut items { item.hit.frequency = 2_000_000; }
     rank(&mut items, usize::MAX, |s| {
         (
             u32::from(s.hit.text == "把"),
