@@ -110,21 +110,82 @@ impl TrigramModel {
         if limit == 0 {
             return Vec::new();
         }
-        let Some(previous_id) = self.word(previous) else {
-            return Vec::new();
-        };
-        let (start, end) = self.segment(self.bi_start, previous_id as usize);
-        let mut candidates: Vec<(String, f64)> = (start..end)
-            .filter_map(|index| {
-                let word_id = read_u32(&self.map, self.bi_w + 4 * index) as usize;
-                let word = std::str::from_utf8(self.word_bytes(word_id)).ok()?;
-                Some((word.to_owned(), self.value(self.bi_p, index)))
+        let mut candidates: Vec<(String, f64)> = self
+            .word(previous)
+            .map(|previous_id| {
+                let (start, end) = self.segment(self.bi_start, previous_id as usize);
+                (start..end)
+                    .filter_map(|index| {
+                        let word_id = read_u32(&self.map, self.bi_w + 4 * index) as usize;
+                        let word = std::str::from_utf8(self.word_bytes(word_id)).ok()?;
+                        if word.is_empty() || !word.chars().all(qingjian_core::sentence::is_han) {
+                            return None;
+                        }
+                        Some((word.to_owned(), self.value(self.bi_p, index)))
+                    })
+                    .collect()
             })
-            .collect();
+            .unwrap_or_default();
         candidates.sort_by(|left, right| {
             right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
         });
-        candidates.into_iter().take(limit).map(|(word, _)| word).collect()
+        let mut results: Vec<String> = candidates
+            .into_iter()
+            .take(limit)
+            .map(|(word, _)| word)
+            .collect();
+
+        // 单字/词组不一定作为独立 token 出现在二元历史中。用有序词表做前缀补全兜底：
+        // 「明」可补「明天/明明」，「智能」可从「智能化」补出后缀「化」。
+        // 词表按 UTF-8 字节序排列，二分定位前缀区间，避免每次扫描整个词表。
+        if results.len() < limit {
+            let prefix = previous.as_bytes();
+            let mut low = 0usize;
+            let mut high = self.n1;
+            while low < high {
+                let middle = low + (high - low) / 2;
+                if self.word_bytes(middle) < prefix {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            let multi_char_prefix = previous.chars().count() > 1;
+            let mut prefix_words: Vec<(String, f64)> = Vec::new();
+            for word_id in low..self.n1 {
+                let bytes = self.word_bytes(word_id);
+                if !bytes.starts_with(prefix) {
+                    break;
+                }
+                let Ok(word) = std::str::from_utf8(bytes) else {
+                    continue;
+                };
+                if word == previous || !word.chars().all(qingjian_core::sentence::is_han) {
+                    continue;
+                }
+                let suggestion = if multi_char_prefix {
+                    word.strip_prefix(previous).unwrap_or(word)
+                } else {
+                    word
+                };
+                if suggestion.is_empty() || results.iter().any(|existing| existing == suggestion) {
+                    continue;
+                }
+                prefix_words.push((suggestion.to_owned(), self.unigram(word_id as u32)));
+            }
+            prefix_words.sort_by(|left, right| {
+                right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+            });
+            for (word, _) in prefix_words {
+                if results.len() >= limit {
+                    break;
+                }
+                if !results.contains(&word) {
+                    results.push(word);
+                }
+            }
+        }
+        results
     }
 
     pub fn trigram_count(&self) -> usize {
