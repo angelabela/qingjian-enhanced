@@ -647,6 +647,8 @@ class Toolbar(
             pill.hide()
             lastPillIndex = -1
         }
+        // 横滑时让图标产生错相上下波浪和轻微弹性缩放；幅度限制在安全绘制区域内。
+        val scrollWavePhase = offset / slot.coerceAtLeast(1f) * 1.15f
         canvas.save()
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
         val contentLayer = canvas.saveLayer(logoSlot, 0f, divider, barHeight, null)
@@ -655,12 +657,16 @@ class Toolbar(
         // 胶囊先采样并折射底层背景；选中图标随后画入玻璃体积，最后叠加反光/色散边缘。
         // 这样背景采样不会把图标擦掉，非「切换键盘」工具也能透过胶囊看见动画图标。
         if (selectedIndex >= 0) {
+            val wave = sin(selectedIndex * 0.92f - scrollWavePhase)
+            val save = canvas.save()
+            canvas.translate(0f, wave * 3.8f * density)
             pill.drawBase(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
             val cx = pill.centerX
             val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
-            // 选中图标也进入玻璃折射层；与未选中图标采用同一材质，避免选中时突然变成普通线框。
-            // 胶囊本体先折射背景，图标再折射胶囊内部纹理，最后叠加胶囊高光与色散边缘。
+            canvas.save()
+            canvas.scale(1f + kotlin.math.abs(wave) * 0.055f, 1f + kotlin.math.abs(wave) * 0.055f, cx, cy)
+            // 选中图标也进入玻璃折射层；横滑时与胶囊同步产生轻微弹性。
             if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 27 * density, backdrop, viewWidth, iconColor)
             } else {
@@ -668,16 +674,23 @@ class Toolbar(
                 selectedIconPaint.strokeWidth = 1.9f * density
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, selectedIconPaint)
             }
+            canvas.restore()
             pill.drawOptics(canvas, cy)
+            canvas.restoreToCount(save)
             requestInvalidate()
         } else {
             pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
         }
-        // 未选中图标保持在胶囊上方，避免被胶囊遮挡；选中图标不再绘制在原始槽位。
+        // 未选中图标按槽位错相上下起伏，横滑时形成连续波浪而不是整排僵硬平移。
         tools.forEachIndexed { i, tool ->
             if (i == selectedIndex) return@forEachIndexed
             val cx = logoSlot + slot * (i + 0.5f)
             val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
+            val wave = sin(i * 0.92f - scrollWavePhase)
+            val save = canvas.save()
+            canvas.translate(0f, wave * 4.2f * density)
+            val elasticScale = 1f + kotlin.math.abs(wave) * 0.075f
+            canvas.scale(elasticScale, elasticScale, cx, cy)
             if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
             } else {
@@ -685,6 +698,7 @@ class Toolbar(
                 stroke.color = iconColor
                 PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
             }
+            canvas.restoreToCount(save)
         }
         // 工具栏可横向滚动，左右边缘用连续 alpha 遮罩收口，避免图标突然被硬裁切。
         canvas.translate(offset, 0f)
