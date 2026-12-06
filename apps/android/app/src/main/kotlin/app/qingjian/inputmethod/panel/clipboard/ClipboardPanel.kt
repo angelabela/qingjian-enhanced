@@ -82,7 +82,7 @@ class ClipboardPanel(
     phrasesFirst: Boolean,
 ) : PanelView(context, palette, actions, headerHeight) {
     private val tabs = Tabs(ink, scrollable(true) { _, _ -> false }, Tabs.Style.UNDERLINE).apply {
-        labels = listOf("剪贴板", "常用语")
+        labels = listOf("剪贴板", "常用语", "下载pro")
         selected = if (phrasesFirst) PHRASES else CLIPS
     }
     private val showingPhrases get() = tabs.selected == PHRASES
@@ -1524,6 +1524,11 @@ class ClipboardPanel(
     }
 
     private fun switchTab(index: Int) {
+        // 下载器是剪贴板/常用语后面的独立子面板，避免把下载界面混进剪贴板列表状态。
+        if (index == 2) {
+            actions.openPanel(PanelKind.DOWNLOAD_PRO)
+            return
+        }
         if (index == tabs.selected) return
         tabs.selected = index
         collapse()
