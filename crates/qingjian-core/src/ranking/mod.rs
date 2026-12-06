@@ -109,7 +109,7 @@ pub fn rank(
         .collect();
     keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0));
 
-    // 相同拼音的候选共享同一组展示位置，再按个人使用次数、当前串选择次数和词库词频排序。
+    // 相同拼音的候选共享同一组展示位置，再按词库词频、个人使用次数和当前串选择次数排序。
     // 只在相同拼音的槽位之间交换，不改变不同读音候选原有的整体位置；单字和词汇一视同仁。
     let mut positions_by_pinyin: HashMap<&str, Vec<usize>> = HashMap::new();
     for (index, (_, item)) in keyed.iter().enumerate() {
