@@ -214,8 +214,19 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val previewTop = formatApng.bottom + ink.dp(8f)
         val videoHeight = ink.dp(220f)
         previewViewportBounds.set(0f, previewTop, panelWidth.toFloat(), previewTop + videoHeight)
-        // 视频画面使用完整预览宽度；信息文字叠加在实际视频画面上，宽度稍后按视频等比缩放后的宽度计算。
-        previewImageArea.set(margin, previewTop, panelWidth - margin, previewTop + videoHeight)
+        // 左侧为独立视频信息栏，右侧视频保持固定预览高度并按源视频宽高比计算显示宽度。
+        val availablePreviewWidth = (panelWidth - margin * 2f).coerceAtLeast(1f)
+        val sourceFrame = previewBitmap?.takeIf { !it.isRecycled }
+        val sourceRatio = sourceFrame?.let { frame ->
+            val rotated = previewVideoRotation == 90 || previewVideoRotation == 270
+            if (rotated) frame.height.toFloat() / frame.width.coerceAtLeast(1)
+            else frame.width.toFloat() / frame.height.coerceAtLeast(1)
+        } ?: (16f / 9f)
+        val videoAreaWidth = (videoHeight * sourceRatio).coerceAtMost(availablePreviewWidth * 0.62f)
+            .coerceAtLeast(ink.dp(72f))
+        val infoVideoGap = ink.dp(10f)
+        val videoLeft = (panelWidth - margin - videoAreaWidth).coerceAtLeast(margin)
+        previewImageArea.set(videoLeft, previewTop, panelWidth - margin, previewTop + videoHeight)
         previewBounds.set(previewViewportBounds)
         val controlGap = ink.dp(6f)
         val controlSize = ink.dp(38f)
@@ -306,13 +317,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null || bounds.isEmpty) return
-        // 信息直接叠在预览背景上，不再额外绘制黑色卡片，避免播放时出现第二层黑底。
+        // 信息绘制在左侧独立栏位，不覆盖右侧视频画面。
         val rows = listOf("文件大小" to info.size, "视频格式" to info.format, "视频编码" to info.codec,
             "分辨率" to info.resolution, "视频时长" to info.duration, "视频码率" to info.bitrate,
             "音频编码" to info.audioCodec, "帧率" to info.frameRate)
         val left = bounds.left + ink.dp(4f)
         // 按较宽的中文字宽度估算换行，确保文件名不被省略；不限制行数。
-        val infoFontSize = 12f
+        val infoFontSize = 14f
         val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(infoFontSize)).toInt().coerceAtLeast(3)
         val prefix = "文件名："
         val firstCapacity = (maxChars - prefix.length).coerceAtLeast(1)
@@ -325,8 +336,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             }
         }
         var baseline = bounds.top + ink.dp(17f)
-        val nameLineHeight = ink.dp(17f)
-        val rowLineHeight = ink.dp(16.5f)
+        val nameLineHeight = ink.dp(19f)
+        val rowLineHeight = ink.dp(18f)
         canvas.save()
         canvas.clipRect(bounds)
         nameLines.forEach { line ->
@@ -1032,18 +1043,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 videoInfo?.let { info ->
                     val texture = previewTextureView
                     val margin = ink.dp(8f)
-                    // 信息区跟随视频实际 contain 后的宽度，而不是固定占面板 1/3；
-                    // 竖屏视频也不会把标签挤到视频外侧的空白栏。
-                    val videoLeft = texture?.x ?: previewImageArea.left
-                    val videoTop = texture?.y ?: 0f
-                    val videoWidth = texture?.width?.takeIf { it > 1 }?.toFloat() ?: previewImageArea.width()
-                    val videoHeight = texture?.height?.takeIf { it > 1 }?.toFloat() ?: previewImageArea.height()
-                    val infoWidth = (videoWidth * 0.78f).coerceAtMost(videoWidth - margin * 2f)
+                    val gap = ink.dp(10f)
+                    // TextureView 位于右侧；信息栏止于视频左边缘之前，二者完全分离。
+                    val videoLeft = texture?.x?.takeIf { it > 1f }
+                        ?: (previewImageArea.left - previewViewportBounds.left)
+                    val infoRight = (videoLeft - gap).coerceAtLeast(margin + ink.dp(24f))
                     infoBounds.set(
-                        videoLeft + margin,
-                        videoTop + margin,
-                        videoLeft + margin + infoWidth,
-                        videoTop + videoHeight - margin,
+                        margin,
+                        margin,
+                        infoRight,
+                        (height - margin).coerceAtLeast(margin + 1f),
                     )
                     drawVideoInfo(canvas, infoBounds, info)
                 }
@@ -1087,7 +1096,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             return
         }
 
-        // 容器尺寸严格等于固定预览区域；clipChildren 保证视频层不会扩展到面板其他区域。
+        // 容器尺寸等于左右信息+视频的整体预览区域；TextureView 仅占右侧视频栏。
         val availW = previewImageArea.width().roundToInt().coerceAtLeast(1)
         val availH = previewImageArea.height().roundToInt().coerceAtLeast(1)
         val containerW = previewViewportBounds.width().roundToInt().coerceAtLeast(1)
