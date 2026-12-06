@@ -357,8 +357,10 @@ impl LanguageModel for BigramModel {
                     continue;
                 }
                 let continuation = if prefix_chars == 1 {
-                    suffix.to_owned()
+                    // 单字上屏时给完整常用词（「明」→「明天/明明」），不只给剩余单字。
+                    word.to_owned()
                 } else {
+                    // 多字前缀续写仍只补紧接着的字（「智能」→「化」）。
                     suffix.chars().next().unwrap().to_string()
                 };
                 *completions.entry(continuation).or_default() +=
@@ -459,8 +461,18 @@ mod tests {
             "",
         )
         .unwrap();
-        // 「文」不在一元词表中，也没有 bigram；仍应从已知词语中补出后续字。
-        assert_eq!(model.successors("文", 4), ["章", "字", "学", "明"]);
+        // 「文」不在一元词表中，也没有 bigram；应返回完整词，而不是只返回后缀字。
+        assert_eq!(model.successors("文", 4), ["文章", "文字", "文学", "文明"]);
+    }
+
+    #[test]
+    fn common_single_character_suggests_complete_words() {
+        let model = BigramModel::parse(
+            "<s>\t100\n明天\t100\n明明\t90\n明白\t80\n明亮\t70\n",
+            "",
+        )
+        .unwrap();
+        assert_eq!(model.successors("明", 4), ["明天", "明明", "明白", "明亮"]);
     }
 
     #[test]
