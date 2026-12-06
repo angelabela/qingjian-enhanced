@@ -774,14 +774,14 @@ class CatalogPanel(
             when (extension) {
                 "webp" -> {
                     val header = ByteArray(12)
-                    if (input.read(header) != 12 ||
+                    if (!readAnimationBytes(input, header) ||
                         String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
                         String(header, 8, 4, Charsets.US_ASCII) != "WEBP"
                     ) return@use false
                     var consumed = 12L
                     while (consumed + 8L <= file.length()) {
                         val chunk = ByteArray(8)
-                        if (input.read(chunk) != 8) break
+                        if (!readAnimationBytes(input, chunk)) break
                         val type = String(chunk, 0, 4, Charsets.US_ASCII)
                         val size = (chunk[4].toLong() and 0xff) or
                             ((chunk[5].toLong() and 0xff) shl 8) or
@@ -804,11 +804,11 @@ class CatalogPanel(
                 }
                 "png", "apng" -> {
                     val signature = ByteArray(8)
-                    if (input.read(signature) != 8 || !signature.contentEquals(PNG_SIGNATURE)) return@use false
+                    if (!readAnimationBytes(input, signature) || !signature.contentEquals(PNG_SIGNATURE)) return@use false
                     var consumed = 8L
                     while (consumed + 8L <= file.length()) {
                         val chunk = ByteArray(8)
-                        if (input.read(chunk) != 8) break
+                        if (!readAnimationBytes(input, chunk)) break
                         val size = ((chunk[0].toLong() and 0xff) shl 24) or
                             ((chunk[1].toLong() and 0xff) shl 16) or
                             ((chunk[2].toLong() and 0xff) shl 8) or
@@ -827,6 +827,16 @@ class CatalogPanel(
                 else -> false
             }
         }
+    }
+
+    private fun readAnimationBytes(input: java.io.InputStream, buffer: ByteArray): Boolean {
+        var offset = 0
+        while (offset < buffer.size) {
+            val count = input.read(buffer, offset, buffer.size - offset)
+            if (count < 0) return false
+            offset += count
+        }
+        return true
     }
 
     private fun skipAnimationBytes(input: java.io.InputStream, byteCount: Long): Boolean {
