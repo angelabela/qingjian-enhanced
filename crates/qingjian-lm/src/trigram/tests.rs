@@ -195,6 +195,9 @@ fn as_a_language_model_uses_the_earlier_word_and_ignores_unknown_history() {
         ln(-1.8)
     ));
     assert_eq!(model.log_prob(None, "没有这个词"), None);
+    // Real model successor enumeration must expose the actual bigram continuation.
+    assert_eq!(model.successors("灾害", 8), ["是"]);
+    assert_eq!(model.successors("还", 8), Vec::<String>::new());
 }
 
 #[test]
