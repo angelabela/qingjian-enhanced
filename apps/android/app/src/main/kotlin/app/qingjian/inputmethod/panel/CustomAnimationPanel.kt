@@ -220,7 +220,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewImageArea.set(infoWidth + previewGap, previewTop, panelWidth - margin, previewTop + videoHeight)
         previewBounds.set(previewViewportBounds)
         val controlGap = ink.dp(6f)
-        val controlSize = ink.dp(34f)
+        val controlSize = ink.dp(38f)
         val controlsWidth = controlSize * 3f + controlGap * 2f
         val rowTop = previewBounds.bottom + ink.dp(12f)
         // 时间轴与三个图标统一 34dp 高，时间轴自适应占据剩余宽度。
@@ -270,10 +270,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 imageArea.centerX() + drawWidth / 2f, imageArea.centerY() + drawHeight / 2f)
             previewImageBounds.set(target)
             if (!previewPlaying || !previewFirstFramePresented) canvas.drawBitmap(bitmap, null, target, null)
-            videoInfo?.let { info ->
-                val infoBounds = RectF(ink.dp(16f), previewViewportBounds.top + ink.dp(6f),
-                    previewImageArea.left - ink.dp(8f), previewViewportBounds.bottom - ink.dp(6f))
-                drawVideoInfo(canvas, infoBounds, info)
+            // 首帧真正显示后，信息只由 TextureView 上方的覆盖层绘制，避免 Canvas 与覆盖层叠出双层背景/文字。
+            if (!previewPlaying || !previewFirstFramePresented) {
+                videoInfo?.let { info ->
+                    val infoBounds = RectF(ink.dp(16f), previewViewportBounds.top + ink.dp(6f),
+                        previewImageArea.left - ink.dp(8f), previewViewportBounds.bottom - ink.dp(6f))
+                    drawVideoInfo(canvas, infoBounds, info)
+                }
             }
             cropRegion?.let { canvas.drawRect(cropRectFor(it, target), cropBorderPaint) }
             drawPreviewControlIcons(canvas)
@@ -312,13 +315,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null || bounds.isEmpty) return
-        canvas.drawRoundRect(bounds, ink.dp(7f), ink.dp(7f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() })
+        // 信息直接叠在预览背景上，不再额外绘制黑色卡片，避免播放时出现第二层黑底。
         val rows = listOf("文件大小" to info.size, "视频格式" to info.format, "视频编码" to info.codec,
             "分辨率" to info.resolution, "视频时长" to info.duration, "视频码率" to info.bitrate,
             "音频编码" to info.audioCodec, "帧率" to info.frameRate)
         val left = bounds.left + ink.dp(4f)
         // 按较宽的中文字宽度估算换行，确保文件名不被省略；不限制行数。
-        val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(8.2f)).toInt().coerceAtLeast(3)
+        val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(9.5f)).toInt().coerceAtLeast(3)
         val prefix = "文件名："
         val firstCapacity = (maxChars - prefix.length).coerceAtLeast(1)
         val nameLines = buildList {
@@ -329,17 +332,17 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 remaining = remaining.drop(maxChars)
             }
         }
-        var baseline = bounds.top + ink.dp(12f)
-        val nameLineHeight = ink.dp(11.5f)
-        val rowLineHeight = ink.dp(12.5f)
+        var baseline = bounds.top + ink.dp(14f)
+        val nameLineHeight = ink.dp(14.5f)
+        val rowLineHeight = ink.dp(14f)
         canvas.save()
         canvas.clipRect(bounds)
         nameLines.forEach { line ->
-            ink.textStart(canvas, line, 7.8f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
+            ink.textStart(canvas, line, 9.5f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
             baseline += nameLineHeight
         }
         rows.forEach { row ->
-            ink.textStart(canvas, "${row.first}：${row.second}", 7.8f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
+            ink.textStart(canvas, "${row.first}：${row.second}", 9.5f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
             baseline += rowLineHeight
         }
         canvas.restore()
@@ -366,10 +369,22 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         val mx=muteButtonBounds.centerX(); val my=muteButtonBounds.centerY()
         // 音量图标收进按钮安全区，避免扬声器与静音斜线被圆角按钮边缘裁掉。
-        val speaker=android.graphics.Path().apply { moveTo(mx-ink.dp(6f),my-ink.dp(2.8f)); lineTo(mx-ink.dp(2.8f),my-ink.dp(2.8f)); lineTo(mx+ink.dp(1.8f),my-ink.dp(6f)); lineTo(mx+ink.dp(1.8f),my+ink.dp(6f)); lineTo(mx-ink.dp(2.8f),my+ink.dp(2.8f)); lineTo(mx-ink.dp(6f),my-ink.dp(2.8f)); close() }
+        // 图标采用更紧凑的居中扬声器轮廓，并把静音斜线完全收在 38dp 按钮的安全区内。
+        val speaker=android.graphics.Path().apply {
+            moveTo(mx-ink.dp(5.5f),my-ink.dp(2.6f))
+            lineTo(mx-ink.dp(2.5f),my-ink.dp(2.6f))
+            lineTo(mx+ink.dp(1.2f),my-ink.dp(5.2f))
+            lineTo(mx+ink.dp(1.2f),my+ink.dp(5.2f))
+            lineTo(mx-ink.dp(2.5f),my+ink.dp(2.6f))
+            lineTo(mx-ink.dp(5.5f),my+ink.dp(2.6f))
+            close()
+        }
         canvas.drawPath(speaker,fill)
-        if (previewMuted) canvas.drawLine(mx+ink.dp(3.5f),my-ink.dp(5.5f),mx+ink.dp(7.5f),my+ink.dp(5.5f),stroke)
-        else canvas.drawArc(RectF(mx+ink.dp(1f),my-ink.dp(4.5f),mx+ink.dp(7.5f),my+ink.dp(4.5f)),-55f,110f,false,stroke)
+        if (previewMuted) {
+            canvas.drawLine(mx+ink.dp(2.4f),my-ink.dp(4.8f),mx+ink.dp(6.5f),my+ink.dp(4.8f),stroke)
+        } else {
+            canvas.drawArc(RectF(mx+ink.dp(1.8f),my-ink.dp(4f),mx+ink.dp(7f),my+ink.dp(4f)),-55f,110f,false,stroke)
+        }
     }
 
     private fun drawTimeline(canvas: Canvas) {
@@ -395,7 +410,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             labelY, bold = true, maxWidth = columnWidth - ink.dp(4f))
         ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 9.5f, palette.text,
             right - columnWidth * 0.5f, labelY, maxWidth = columnWidth - ink.dp(4f))
-        val trackY = timelineBounds.top + ink.dp(26f)
+        val trackY = timelineBounds.top + ink.dp(29f)
         canvas.drawRoundRect(RectF(left, trackY - ink.dp(3f), right, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineTrackPaint)
         canvas.drawRoundRect(RectF(startX, trackY - ink.dp(3f), endX, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineSelectedPaint)
         canvas.drawCircle(startX, trackY, ink.dp(8f), timelineThumbPaint)
