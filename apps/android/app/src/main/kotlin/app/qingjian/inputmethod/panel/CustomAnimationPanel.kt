@@ -956,7 +956,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 override fun onSurfaceTextureUpdated(surfaceTexture: android.graphics.SurfaceTexture) {
                     if (previewPlaying && !previewFirstFramePresented) {
                         previewFirstFramePresented = true
-                        AppLog.info("[VIDEO_PREVIEW_SURFACE] firstFramePresented texture=${width}x${height} surfaceValid=${previewSurface?.isValid}")
+                        // layoutPreview() initially keeps TextureView transparent until a real frame arrives.
+                        // Reveal it here as well: invalidate() only redraws the Canvas and does not update View alpha.
+                        val texture = previewTextureView
+                        if (texture != null && previewSurface?.isValid == true && previewPlayer != null) {
+                            texture.alpha = 1f
+                            texture.bringToFront()
+                        }
+                        AppLog.info("[VIDEO_PREVIEW_SURFACE] firstFramePresented texture=${width}x${height} " +
+                            "surfaceValid=${previewSurface?.isValid} textureAlpha=${texture?.alpha} " +
+                            "player=${previewPlayer != null} playing=$previewPlaying")
                         invalidate()
                     }
                 }
