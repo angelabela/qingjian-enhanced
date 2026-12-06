@@ -118,7 +118,7 @@ impl TrigramModel {
                     .filter_map(|index| {
                         let word_id = read_u32(&self.map, self.bi_w + 4 * index) as usize;
                         let word = std::str::from_utf8(self.word_bytes(word_id)).ok()?;
-                        if word.is_empty() || !word.chars().all(qingjian_core::sentence::is_han) {
+                        if word.is_empty() || !word.chars().all(is_cjk_char) {
                             return None;
                         }
                         Some((word.to_owned(), self.value(self.bi_p, index)))
@@ -294,6 +294,14 @@ impl TrigramModel {
             .get(self.words + start..self.words + end)
             .unwrap_or_default()
     }
+}
+
+/// CJK 汉字范围；联想结果只保留汉字词，不把模型控制符或标点带到候选栏。
+fn is_cjk_char(c: char) -> bool {
+    matches!(c as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF |
+        0x20000..=0x2A6DF | 0x2A700..=0x2B73F | 0x2B740..=0x2B81F |
+        0x2B820..=0x2CEAF | 0x2CEB0..=0x2EBEF | 0x30000..=0x3134F)
 }
 
 /// 顺序切出各数组：每个数组先对齐到 8 字节，越界就报错。
