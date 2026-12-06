@@ -297,11 +297,11 @@ class DownloadProPanel(
                     val resolution = if (info.width > 0 && info.height > 0) "${info.width}×${info.height}" else info.resolution ?: "未知"
                     infoText.text = buildString {
                         append(title)
-                        append("\\n来源：").append(info.extractor ?: "未知")
-                        if (!info.uploader.isNullOrBlank()) append("\\n作者：").append(info.uploader)
-                        append("\\n时长：").append(durationText)
+                        append("\n来源：").append(info.extractor ?: "未知")
+                        if (!info.uploader.isNullOrBlank()) append("\n作者：").append(info.uploader)
+                        append("\n时长：").append(durationText)
                         append("    画质：").append(resolution)
-                        append("\\n格式：").append(info.ext ?: info.format ?: "未知")
+                        append("\n格式：").append(info.ext ?: info.format ?: "未知")
                     }
                     infoText.visibility = View.VISIBLE
                     val preview = videoView.parent as? View
@@ -366,7 +366,7 @@ class DownloadProPanel(
                     ?.filter { it.isFile && it.length() > 0L }
                     ?.maxByOrNull { it.lastModified() }
                     ?: error("下载完成但没有找到视频文件")
-                val saved = saveToAlbum(file)
+                saveToAlbum(file)
                 post {
                     progressBar.progress = 100
                     statusText.text = "已保存到相册：${file.name}"
