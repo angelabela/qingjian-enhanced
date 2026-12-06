@@ -952,12 +952,14 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (texture.width != boxWidth || texture.height != boxHeight || layoutParamsChanged) {
             if (!previewTextureLayoutPending) {
                 previewTextureLayoutPending = true
+                // 监听器始终读取最新 LayoutParams，避免连续调整窗口时捕获旧尺寸。
                 val layoutListener = object : View.OnLayoutChangeListener {
                     override fun onLayoutChange(
                         view: View, l: Int, t: Int, r: Int, b: Int,
                         oldL: Int, oldT: Int, oldR: Int, oldB: Int,
                     ) {
-                        if (view.width == boxWidth && view.height == boxHeight) {
+                        val latest = view.layoutParams
+                        if (latest != null && view.width == latest.width && view.height == latest.height) {
                             view.removeOnLayoutChangeListener(this)
                             previewTextureLayoutPending = false
                             if (view.isAttachedToWindow) applyPreviewTextureFit(texture)
@@ -967,7 +969,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 texture.addOnLayoutChangeListener(layoutListener)
                 texture.requestLayout()
                 texture.post {
-                    if (texture.width == boxWidth && texture.height == boxHeight) {
+                    val latest = texture.layoutParams
+                    if (latest != null && texture.width == latest.width && texture.height == latest.height) {
                         texture.removeOnLayoutChangeListener(layoutListener)
                         previewTextureLayoutPending = false
                         if (texture.isAttachedToWindow) applyPreviewTextureFit(texture)
