@@ -1092,7 +1092,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
         val textureParams = texture.layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(targetW, targetH, android.view.Gravity.CENTER)
-        if (textureParams.width != targetW || textureParams.height != targetH) {
+        val textureChanged = textureParams.width != targetW || textureParams.height != targetH
+        if (textureChanged) {
             textureParams.width = targetW
             textureParams.height = targetH
             texture.layoutParams = textureParams
