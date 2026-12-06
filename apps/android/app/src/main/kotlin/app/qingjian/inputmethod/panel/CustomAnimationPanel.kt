@@ -665,6 +665,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                     .build())
                 player.setDataSource(source.absolutePath)
+                // 明确要求解码画面完整适配 Surface，禁止 MediaPlayer 使用裁剪填充模式。
+                player.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
                 player.setOnVideoSizeChangedListener { _, _, _ ->
                     post { if (previewPlayer === player) updatePreviewTextureBounds() }
                 }
@@ -826,9 +828,15 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val videoWidth = player.videoWidth.toFloat()
         val videoHeight = player.videoHeight.toFloat()
         if (videoWidth <= 0f || videoHeight <= 0f || viewWidth <= 0f || viewHeight <= 0f) return
-        val fit = minOf(viewWidth / videoWidth, viewHeight / videoHeight)
-        val sx = (fit * videoWidth / viewWidth).coerceIn(0f, 1f)
-        val sy = (fit * videoHeight / viewHeight).coerceIn(0f, 1f)
+        // TextureView 会先把解码缓冲区铺到 View 尺寸；再按统一 FIT 比例缩回，
+        // 让画面完整落在静态预览计算出的目标矩形内，横竖屏都不裁边、不拉伸。
+        val videoAspect = videoWidth / videoHeight
+        val viewAspect = viewWidth / viewHeight
+        val (sx, sy) = if (videoAspect > viewAspect) {
+            1f to (viewAspect / videoAspect)
+        } else {
+            (videoAspect / viewAspect) to 1f
+        }
         texture.setTransform(android.graphics.Matrix().apply {
             setScale(sx, sy, viewWidth / 2f, viewHeight / 2f)
         })
