@@ -159,8 +159,12 @@ class CatalogPanel(
         selected = (if (symbols) symbolSection else emojiSection).coerceIn(0, (labels.size - 1).coerceAtLeast(0))
     }
 
-    /** Emoji 与颜文字共用同一分类栏；自定义动画分类沿用旧版网格首格添加入口。 */
-    private fun sections() = if (emojiWorkspace) all + CatalogSection(Catalog.EMOJI, CUSTOM_EMOJI_CATEGORY, emptyList()) else all
+    /** 自定义表情固定排在分类栏第二位；其他内置分类顺序保持不变。 */
+    private fun sections(): List<CatalogSection> {
+        if (!emojiWorkspace) return all
+        val custom = CatalogSection(Catalog.EMOJI, CUSTOM_EMOJI_CATEGORY, emptyList())
+        return all.toMutableList().apply { add(1.coerceAtMost(size), custom) }
+    }
 
     private val section get() = sections().getOrNull(
         if (emojiWorkspace && animatedContentCategory >= 0) animatedContentCategory else categories.selected

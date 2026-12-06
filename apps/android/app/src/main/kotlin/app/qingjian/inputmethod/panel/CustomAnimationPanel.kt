@@ -271,13 +271,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             previewImageBounds.set(target)
             if (!previewPlaying || !previewFirstFramePresented) canvas.drawBitmap(bitmap, null, target, null)
             // 首帧真正显示后，信息只由 TextureView 上方的覆盖层绘制，避免 Canvas 与覆盖层叠出双层背景/文字。
-            if (!previewPlaying || !previewFirstFramePresented) {
-                videoInfo?.let { info ->
-                    val infoBounds = RectF(ink.dp(16f), previewViewportBounds.top + ink.dp(6f),
-                        previewImageArea.left - ink.dp(8f), previewViewportBounds.bottom - ink.dp(6f))
-                    drawVideoInfo(canvas, infoBounds, info)
-                }
-            }
             cropRegion?.let { canvas.drawRect(cropRectFor(it, target), cropBorderPaint) }
             drawPreviewControlIcons(canvas)
         } ?: run {
@@ -1003,7 +996,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                         val texture = previewTextureView
                         if (texture != null && previewSurface?.isValid == true && previewPlayer != null) {
                             texture.alpha = 1f
-                            previewInfoOverlay?.alpha = 1f
+                            previewInfoOverlay?.alpha = if (videoInfo != null) 1f else 0f
                         }
                         AppLog.info("[VIDEO_PREVIEW_SURFACE] firstFramePresented texture=${width}x${height} " +
                             "surfaceValid=${previewSurface?.isValid} textureAlpha=${texture?.alpha} " +
@@ -1207,7 +1200,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         } else {
             applyRotationWhenLaidOut()
         }
-        previewInfoOverlay?.alpha = if (previewPlaying && previewFirstFramePresented) 1f else 0f
+        previewInfoOverlay?.alpha = if (videoInfo != null) 1f else 0f
     }
 
     override fun onDetachedFromWindow() {

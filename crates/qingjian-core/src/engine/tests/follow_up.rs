@@ -117,6 +117,23 @@ fn learned_character_sequence_suggests_the_next_word_from_a_combined_prefix() {
 }
 
 #[test]
+fn a_whole_learned_word_teaches_its_internal_prefixes() {
+    let mut engine = follow_engine();
+    let phrase = Candidate {
+        text: "智能化".to_owned(),
+        kind: CandidateKind::Chinese,
+        syllables: vec!["zhi".into(), "neng".into(), "hua".into()],
+        reading: None,
+        translation: None,
+        aux_code: None,
+    };
+    engine.set_input("zhinenghua");
+    assert_eq!(engine.commit(&phrase), "智能化");
+    assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
+    assert_eq!(engine.follow_ups(8).first().map(String::as_str), Some("化"));
+}
+
+#[test]
 fn follow_ups_follow_traditional_output() {
     let mut engine = follow_engine();
     engine.set_traditional(TraditionalVariant::Taiwan);

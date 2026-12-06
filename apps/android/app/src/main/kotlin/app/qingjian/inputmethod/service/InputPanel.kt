@@ -1324,6 +1324,7 @@ class InputPanel(
                 keyRects,
                 keyboard.left + main.left,
                 keyboard.top + main.top,
+                entering = false,
             ) {
                 if (fallingKeyboardOverlay === it) fallingKeyboardOverlay = null
                 if (it.parent === stack) stack.removeView(it)
@@ -1349,6 +1350,7 @@ class InputPanel(
         private val keyRects: List<RectF>,
         private val originX: Int,
         private val originY: Int,
+        val entering: Boolean = false,
         private val onFinished: (FallingKeyboardOverlay) -> Unit,
     ) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -1393,30 +1395,44 @@ class InputPanel(
             bitmap.takeUnless { it.isRecycled }?.recycle()
         }
 
+        // 根据真实键帽中心分行，再按每行从左到右排序，避免依赖 slots 的内部存储顺序。
+        private val dominoOrder: Map<Int, Int> = run {
+            val rows = mutableListOf<MutableList<Int>>()
+            keyRects.indices.sortedBy { keyRects[it].centerY() }.forEach { index ->
+                val row = rows.lastOrNull()
+                if (row == null || kotlin.math.abs(keyRects[index].centerY() - keyRects[row.first()].centerY()) > resources.displayMetrics.density * 12f) {
+                    rows += mutableListOf(index)
+                } else {
+                    row += index
+                }
+            }
+            val ordered = rows.flatMap { row -> row.sortedBy { keyRects[it].centerX() } }
+            (if (entering) ordered else ordered.asReversed()).mapIndexed { rank, index -> index to rank }.toMap()
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (disposed || bitmap.isRecycled || keyRects.isEmpty()) return
-            val density = resources.displayMetrics.density
             keyRects.forEachIndexed { index, bounds ->
-                val stagger = if (keyRects.size <= 1) 0f else index.toFloat() / (keyRects.size - 1) * 0.48f
-                // 尚未轮到坠落的键仍停留在原位；不能跳过绘制，否则整块键盘会先闪空一帧。
-                val fall = ((progress - stagger) / (1f - stagger).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                val rank = dominoOrder[index] ?: index
+                val stagger = if (keyRects.size <= 1) 0f else rank.toFloat() / (keyRects.size - 1) * 0.58f
+                val phase = ((progress - stagger) / (1f - stagger).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                val motion = if (entering) 1f - phase else phase
                 val left = bounds.left.toInt().coerceIn(0, bitmap.width - 1)
                 val top = bounds.top.toInt().coerceIn(0, bitmap.height - 1)
                 val right = bounds.right.toInt().coerceIn(left + 1, bitmap.width)
                 val bottom = bounds.bottom.toInt().coerceIn(top + 1, bitmap.height)
-                val width = (right - left).toFloat()
-                val height = (bottom - top).toFloat()
+                val keyWidth = (right - left).toFloat()
+                val keyHeight = (bottom - top).toFloat()
                 val centerX = originX + bounds.centerX()
                 val centerY = originY + bounds.centerY()
-                val travel = height * 0.35f + density * 52f
-                paint.alpha = ((1f - fall) * 255f).toInt().coerceIn(0, 255)
+                paint.alpha = ((if (entering) phase else 1f - phase) * 255f).toInt().coerceIn(0, 255)
                 canvas.save()
-                canvas.translate(centerX, centerY + travel * fall)
-                canvas.rotate((if (index % 2 == 0) 1f else -1f) * 13f * fall)
-                val scale = 1f - 0.08f * fall
+                canvas.translate(centerX + (if (entering) -1f else 1f) * keyWidth * 0.42f * motion, centerY)
+                canvas.rotate((if (entering) -1f else 1f) * 9f * motion)
+                val scale = 1f - 0.055f * motion
                 canvas.scale(scale, scale)
-                val destination = RectF(-width / 2f, -height / 2f, width / 2f, height / 2f)
+                val destination = RectF(-keyWidth / 2f, -keyHeight / 2f, keyWidth / 2f, keyHeight / 2f)
                 canvas.drawBitmap(bitmap, android.graphics.Rect(left, top, right, bottom), destination, paint)
                 canvas.restore()
             }
@@ -1620,19 +1636,54 @@ class InputPanel(
         fallingKeyboardOverlay = null
         bar.setAiMode(false)
         bar.setActivePanel(null)
+        val returningFromPanel = panelView != null || outgoingPanelView != null || voiceView != null
         main.visibility = View.VISIBLE
         keyboard.animate().cancel()
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
-        keyboard.alpha = 0f
-        keyboard.translationY = 14f * density
-        keyboard.visibility = View.VISIBLE
-        keyboard.animate()
-            .alpha(1f)
-            .translationY(0f)
-            .setDuration(240L)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
-            .start()
+        if (returningFromPanel && keyboard.width > 0 && keyboard.height > 0) {
+            val keyBitmap = runCatching {
+                Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                    keyboard.draw(Canvas(bitmap))
+                }
+            }.getOrNull()
+            val keyRects = keyboard.keyBoundsSnapshot()
+            if (keyBitmap != null && keyRects.isNotEmpty()) {
+                keyboard.alpha = 1f
+                keyboard.visibility = View.INVISIBLE
+                val entering = FallingKeyboardOverlay(
+                    context, keyBitmap, keyRects,
+                    keyboard.left + main.left, keyboard.top + main.top,
+                    entering = true,
+                ) {
+                    if (fallingKeyboardOverlay === it) fallingKeyboardOverlay = null
+                    if (it.parent === stack) stack.removeView(it)
+                    keyboard.visibility = View.VISIBLE
+                    keyboard.alpha = 1f
+                    keyboard.translationX = 0f
+                    keyboard.translationY = 0f
+                    keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
+                }
+                fallingKeyboardOverlay = entering
+                stack.addView(entering, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                ))
+                entering.start()
+                overlay?.bringToFront()
+                entering.bringToFront()
+            } else {
+                keyBitmap?.takeUnless { it.isRecycled }?.recycle()
+                keyboard.alpha = 0f
+                keyboard.translationY = 14f * density
+                keyboard.visibility = View.VISIBLE
+                keyboard.animate().alpha(1f).translationY(0f).setDuration(240L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+            }
+        } else {
+            keyboard.alpha = 1f
+            keyboard.translationY = 0f
+            keyboard.visibility = View.VISIBLE
+        }
         bottomActions?.animate()?.cancel()
         bottomActions?.alpha = 0f
         bottomActions?.translationX = 0f

@@ -676,6 +676,24 @@ impl Engine {
                     .push(Transition::new(phrase_context, text, times));
             }
         }
+
+        // 整个多字词一次上屏时，也学习词内部的短前缀接续，而不只依赖用户逐字选择。
+        // 例如一次选择「智能化」，同时学习「智能 → 化」；每条别名都纳入撤销记录。
+        let chars: Vec<char> = text.chars().collect();
+        if chars.len() >= 3 && chars.len() == syllables.len() && chars.iter().all(|ch| sentence::is_han(*ch)) {
+            for next_index in 2..chars.len() {
+                for prefix_len in 2..=4.min(next_index) {
+                    let prefix: String = chars[next_index - prefix_len..next_index].iter().collect();
+                    let next = chars[next_index].to_string();
+                    let phrase_context = sentence::Context {
+                        previous: Some(&prefix),
+                        earlier: None,
+                    };
+                    self.learner.record_transition(phrase_context, &next, times);
+                    self.recording.push(Transition::new(phrase_context, &next, times));
+                }
+            }
+        }
         if auto_word {
             let threshold = if self.chain.same_buffer() {
                 AUTO_WORD_THRESHOLD_SAME_BUFFER
