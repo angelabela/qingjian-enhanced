@@ -200,7 +200,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val videoHeight = (previewWidth / videoRatio.coerceIn(0.45f, 2.4f))
             .coerceIn(ink.dp(96f), ink.dp(220f))
         // 视频画面独占整行；文件元数据放在画面下方的独立信息区，不再挤占左右窄栏。
-        val infoHeight = if (videoInfo != null) ink.dp(112f) else 0f
+        val infoHeight = if (videoInfo != null) ink.dp(132f) else 0f
         val controlsHeight = ink.dp(38f)
         previewImageArea.set(margin, previewTop, panelWidth - margin, previewTop + videoHeight)
         previewBounds.set(margin, previewTop, panelWidth - margin,
@@ -247,15 +247,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
         drawSectionLabel(canvas, "视频预览", previewBounds.top - ink.dp(10f))
         previewBitmap?.takeIf { !it.isRecycled }?.let { bitmap ->
-            // 画面区域使用整行宽度；信息区域位于画面下方，七项信息不会被视频或控制按钮覆盖。
+            // 静态预览按原始宽高比完整适配显示区域，不裁剪、不拉伸。
             val imageArea = RectF(previewImageArea)
-            videoInfo?.let { info ->
-                val infoBounds = RectF(
-                    previewBounds.left, imageArea.bottom,
-                    previewBounds.right, previewBounds.bottom - ink.dp(38f),
-                )
-                drawVideoInfo(canvas, infoBounds, info)
-            }
             val scale = minOf(imageArea.width() / bitmap.width, imageArea.height() / bitmap.height)
             val drawWidth = bitmap.width * scale
             val drawHeight = bitmap.height * scale
@@ -263,6 +256,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 imageArea.centerX() + drawWidth / 2f, imageArea.centerY() + drawHeight / 2f)
             previewImageBounds.set(target)
             if (!previewPlaying) canvas.drawBitmap(bitmap, null, target, null)
+            videoInfo?.let { info ->
+                val infoBounds = RectF(
+                    previewBounds.left, imageArea.bottom,
+                    previewBounds.right, previewBounds.bottom - ink.dp(38f),
+                )
+                drawVideoInfo(canvas, infoBounds, info)
+            }
             cropRegion?.let { canvas.drawRect(cropRectFor(it, target), cropBorderPaint) }
             ink.round(canvas, cropButtonBounds, 8f, if (cropMode) palette.accent else palette.keyShadow)
             ink.text(canvas, if (cropMode) "拖动选区" else if (cropRegion == null) "选择区域" else "重新选择",
@@ -308,11 +308,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null || bounds.isEmpty) return
-        // 第一行文件名占满宽度；其余六项分成两行三列，字段和值分别绘制。
-        // 信息区采用「文件名一整行 + 两列三行」，避免三列窄栏把编码、分辨率和码率挤没。
+        // 文件名独占一行，其余六项采用两列三行；预留足够空间，避免字段被裁切。
         val gap = ink.dp(12f)
         val columnWidth = (bounds.width() - gap) / 2f
-        val rowHeight = ink.dp(26f)
+        val rowHeight = ink.dp(30f)
         val left = bounds.left
         val top = bounds.top + ink.dp(4f)
         val labelSize = 8f
@@ -893,10 +892,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val left = panelLocation[0] - hostLocation[0] + playbackBounds.left
         val top = panelLocation[1] - hostLocation[1] + playbackBounds.top - contentScroll.offset
         val frame = previewBitmap?.takeIf { !it.isRecycled }
-        val playerWidth = previewPlayer?.videoWidth?.takeIf { it > 0 } ?: frame?.width ?: 0
-        val playerHeight = previewPlayer?.videoHeight?.takeIf { it > 0 } ?: frame?.height ?: 0
-        val sourceWidth = (frame?.width ?: playerWidth).toFloat()
-        val sourceHeight = (frame?.height ?: playerHeight).toFloat()
+        // 播放阶段以 MediaPlayer 实际解码输出尺寸为准，避免 Retriever 静态帧
+        // 与 Surface 输出尺寸不一致时，TextureView 被设置成错误宽高比而裁切画面。
+        val playerWidth = previewPlayer?.videoWidth?.takeIf { it > 0 }
+        val playerHeight = previewPlayer?.videoHeight?.takeIf { it > 0 }
+        val sourceWidth = (playerWidth ?: frame?.width ?: 0).toFloat()
+        val sourceHeight = (playerHeight ?: frame?.height ?: 0).toFloat()
         val boxWidth = playbackBounds.width().roundToInt().coerceAtLeast(1)
         val boxHeight = playbackBounds.height().roundToInt().coerceAtLeast(1)
         val fitScale = if (sourceWidth > 0f && sourceHeight > 0f)
