@@ -201,6 +201,23 @@ fn as_a_language_model_uses_the_earlier_word_and_ignores_unknown_history() {
 }
 
 #[test]
+fn single_character_and_multi_character_prefixes_fall_back_to_vocabulary() {
+    let file = build(
+        &["<unk>", "明", "明天", "明明", "明白", "明亮", "智能化", "化"],
+        &[
+            (-8.0, 0.0), (-2.0, 0.0), (-1.0, 0.0), (-1.2, 0.0),
+            (-1.4, 0.0), (-1.6, 0.0), (-0.8, 0.0), (-1.1, 0.0),
+        ],
+        &[],
+        &[],
+        "prefix-follow-up",
+    );
+    let model = TrigramModel::open(file.path()).unwrap();
+    assert_eq!(model.successors("明", 3), ["明天", "明明", "明白"]);
+    assert_eq!(model.successors("智能", 3), ["化"]);
+}
+
+#[test]
 fn vocabulary_lists_every_word_with_its_unigram() {
     let (_file, model) = model("vocabulary");
     let words: Vec<(&str, f64)> = model.vocabulary().collect();
