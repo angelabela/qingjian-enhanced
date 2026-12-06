@@ -153,17 +153,22 @@ impl FuzzyRules {
             index += 1;
         }
         if !pattern.complete {
-            // 前缀之间去覆盖：被别的更短前缀包含的去掉
+            // 前缀规则不能用更短的替代项覆盖原文：例如输入「zh」时换成「z」会把 za/ze/zu
+            // 等完全无关的音节也放进候选。若原文较短（「z」），它本身已经覆盖「zh」，
+            // 这时丢掉更长的替代项即可；若替代项较短，则保留原文、丢掉会扩大范围的替代项。
+            let original = pattern.text;
             let snapshot = forms.clone();
-            forms.retain(|f| !snapshot.iter().any(|o| o != f && f.starts_with(o.as_str())));
-            // 原文若被去掉了，把覆盖它的那个放到第一位，保证第一种写法仍能匹配原文能匹配的
-            if forms.first().map(String::as_str) != Some(pattern.text)
-                && let Some(position) = forms
+            forms.retain(|form| {
+                if form == original {
+                    return true;
+                }
+                if original.starts_with(form.as_str()) || form.starts_with(original) {
+                    return false;
+                }
+                !snapshot
                     .iter()
-                    .position(|f| pattern.text.starts_with(f.as_str()))
-            {
-                forms.swap(0, position);
-            }
+                    .any(|other| other != form && form.starts_with(other.as_str()))
+            });
         }
         forms
     }
@@ -272,9 +277,12 @@ mod tests {
     #[test]
     fn prefixes_only_get_initial_rules_and_never_overlap() {
         let rules = FuzzyRules::ALL;
-        // 前缀 zh 换成 z 后 z 已覆盖 zh，只留 z
-        assert_eq!(forms(&rules, SyllablePattern::prefix("zh")), ["z"]);
+        // 输入 zh 时不能缩成 z，否则会把 za/ze/zu 等不相关音节也加入候选；
+        // 输入 z 时原始 z 前缀已经覆盖 zh，无需再重复添加。
+        assert_eq!(forms(&rules, SyllablePattern::prefix("zh")), ["zh"]);
         assert_eq!(forms(&rules, SyllablePattern::prefix("z")), ["z"]);
+        assert_eq!(forms(&rules, SyllablePattern::prefix("ch")), ["ch"]);
+        assert_eq!(forms(&rules, SyllablePattern::prefix("sh")), ["sh"]);
         let mut fe = forms(&rules, SyllablePattern::prefix("fe"));
         fe.sort();
         assert_eq!(fe, ["fe", "he"]);
