@@ -215,20 +215,23 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val videoHeight = ink.dp(220f)
         previewViewportBounds.set(0f, previewTop, panelWidth.toFloat(), previewTop + videoHeight)
         val infoWidth = panelWidth / 3f
-        previewImageArea.set(infoWidth, previewTop, panelWidth.toFloat(), previewTop + videoHeight)
+        val previewGap = ink.dp(8f)
+        // 信息列与上方控件共用左右边距；视频画面列占右侧约 2/3，右边缘也与控件对齐。
+        previewImageArea.set(infoWidth + previewGap, previewTop, panelWidth - margin, previewTop + videoHeight)
         previewBounds.set(previewViewportBounds)
         val controlGap = ink.dp(6f)
         val controlSize = ink.dp(34f)
         val controlsWidth = controlSize * 3f + controlGap * 2f
         val rowTop = previewBounds.bottom + ink.dp(12f)
-        timelineBounds.set(margin, rowTop, panelWidth - margin - controlsWidth - ink.dp(8f), rowTop + ink.dp(58f))
+        // 时间轴与三个图标统一 34dp 高，时间轴自适应占据剩余宽度。
+        timelineBounds.set(margin, rowTop, panelWidth - margin - controlsWidth - ink.dp(8f), rowTop + controlSize)
         val controlsLeft = timelineBounds.right + ink.dp(8f)
-        cropButtonBounds.set(controlsLeft, rowTop + ink.dp(10f), controlsLeft + controlSize, rowTop + ink.dp(44f))
-        playButtonBounds.set(cropButtonBounds.right + controlGap, rowTop + ink.dp(10f),
-            cropButtonBounds.right + controlGap + controlSize, rowTop + ink.dp(44f))
-        muteButtonBounds.set(playButtonBounds.right + controlGap, rowTop + ink.dp(10f),
-            playButtonBounds.right + controlGap + controlSize, rowTop + ink.dp(44f))
-        val processTop = timelineBounds.bottom + ink.dp(24f)
+        cropButtonBounds.set(controlsLeft, rowTop, controlsLeft + controlSize, rowTop + controlSize)
+        playButtonBounds.set(cropButtonBounds.right + controlGap, rowTop,
+            cropButtonBounds.right + controlGap + controlSize, rowTop + controlSize)
+        muteButtonBounds.set(playButtonBounds.right + controlGap, rowTop,
+            playButtonBounds.right + controlGap + controlSize, rowTop + controlSize)
+        val processTop = timelineBounds.bottom + ink.dp(16f)
         processBounds.set(margin, processTop, panelWidth - margin, processTop + ink.dp(64f))
         contentBottom = processBounds.bottom + margin
         contentScroll.max = (contentBottom - viewport.bottom).coerceAtLeast(0f)
@@ -268,8 +271,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             previewImageBounds.set(target)
             if (!previewPlaying || !previewFirstFramePresented) canvas.drawBitmap(bitmap, null, target, null)
             videoInfo?.let { info ->
-                val infoBounds = RectF(previewViewportBounds.left + ink.dp(6f), previewViewportBounds.top + ink.dp(6f),
-                    previewImageArea.left - ink.dp(6f), previewViewportBounds.bottom - ink.dp(6f))
+                val infoBounds = RectF(ink.dp(16f), previewViewportBounds.top + ink.dp(6f),
+                    previewImageArea.left - ink.dp(8f), previewViewportBounds.bottom - ink.dp(6f))
                 drawVideoInfo(canvas, infoBounds, info)
             }
             cropRegion?.let { canvas.drawRect(cropRectFor(it, target), cropBorderPaint) }
@@ -278,7 +281,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             ink.text(canvas, "视频信息", 10f, palette.faint, previewViewportBounds.left + (previewImageArea.left - previewViewportBounds.left) / 2f, previewViewportBounds.centerY())
             ink.text(canvas, "选择视频后显示预览", 12f, palette.faint, previewImageArea.centerX(), previewImageArea.centerY())
         }
-        drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
+        drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(4f))
         drawTimeline(canvas)
 
         val canConvert = selectedSource() != null && !isProcessing
@@ -314,21 +317,30 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             "分辨率" to info.resolution, "视频时长" to info.duration, "视频码率" to info.bitrate,
             "音频编码" to info.audioCodec, "帧率" to info.frameRate)
         val left = bounds.left + ink.dp(4f)
-        val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(5.1f)).toInt().coerceAtLeast(5)
-        val nameLines = info.fileName.chunked(maxChars).take(3)
-        var baseline = bounds.top + ink.dp(14f)
-        val lineHeight = ink.dp(16f)
+        // 按较宽的中文字宽度估算换行，确保文件名不被省略；不限制行数。
+        val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(8.2f)).toInt().coerceAtLeast(3)
+        val prefix = "文件名："
+        val firstCapacity = (maxChars - prefix.length).coerceAtLeast(1)
+        val nameLines = buildList {
+            add(prefix + info.fileName.take(firstCapacity))
+            var remaining = info.fileName.drop(firstCapacity)
+            while (remaining.isNotEmpty()) {
+                add(remaining.take(maxChars))
+                remaining = remaining.drop(maxChars)
+            }
+        }
+        var baseline = bounds.top + ink.dp(12f)
+        val nameLineHeight = ink.dp(11.5f)
+        val rowLineHeight = ink.dp(12.5f)
         canvas.save()
         canvas.clipRect(bounds)
-        ink.textStart(canvas, "文件名：${nameLines.firstOrNull().orEmpty()}", 8.7f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
-        baseline += lineHeight
-        nameLines.drop(1).forEach { line ->
-            ink.textStart(canvas, line, 8.7f, palette.text, left + ink.dp(2f), baseline, bounds.width() - ink.dp(10f))
-            baseline += lineHeight
+        nameLines.forEach { line ->
+            ink.textStart(canvas, line, 7.8f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
+            baseline += nameLineHeight
         }
         rows.forEach { row ->
-            ink.textStart(canvas, "${row.first}：${row.second}", 8.7f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
-            baseline += lineHeight
+            ink.textStart(canvas, "${row.first}：${row.second}", 7.8f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
+            baseline += rowLineHeight
         }
         canvas.restore()
     }
@@ -353,10 +365,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             canvas.drawPath(path,fill)
         }
         val mx=muteButtonBounds.centerX(); val my=muteButtonBounds.centerY()
-        val speaker=android.graphics.Path().apply { moveTo(mx-ink.dp(7f),my-ink.dp(3f)); lineTo(mx-ink.dp(3f),my-ink.dp(3f)); lineTo(mx+ink.dp(2f),my-ink.dp(7f)); lineTo(mx+ink.dp(2f),my+ink.dp(7f)); lineTo(mx-ink.dp(3f),my+ink.dp(3f)); lineTo(mx-ink.dp(7f),my-ink.dp(3f)); close() }
+        // 音量图标收进按钮安全区，避免扬声器与静音斜线被圆角按钮边缘裁掉。
+        val speaker=android.graphics.Path().apply { moveTo(mx-ink.dp(6f),my-ink.dp(2.8f)); lineTo(mx-ink.dp(2.8f),my-ink.dp(2.8f)); lineTo(mx+ink.dp(1.8f),my-ink.dp(6f)); lineTo(mx+ink.dp(1.8f),my+ink.dp(6f)); lineTo(mx-ink.dp(2.8f),my+ink.dp(2.8f)); lineTo(mx-ink.dp(6f),my-ink.dp(2.8f)); close() }
         canvas.drawPath(speaker,fill)
-        if (previewMuted) canvas.drawLine(mx+ink.dp(4f),my-ink.dp(6f),mx+ink.dp(9f),my+ink.dp(6f),stroke)
-        else canvas.drawArc(RectF(mx+ink.dp(1f),my-ink.dp(5f),mx+ink.dp(10f),my+ink.dp(5f)),-55f,110f,false,stroke)
+        if (previewMuted) canvas.drawLine(mx+ink.dp(3.5f),my-ink.dp(5.5f),mx+ink.dp(7.5f),my+ink.dp(5.5f),stroke)
+        else canvas.drawArc(RectF(mx+ink.dp(1f),my-ink.dp(4.5f),mx+ink.dp(7.5f),my+ink.dp(4.5f)),-55f,110f,false,stroke)
     }
 
     private fun drawTimeline(canvas: Canvas) {
