@@ -1032,10 +1032,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         previewLayoutRotation = rotation
 
-        val displayW = if (rotation == 90 || rotation == 270) videoH.toFloat()
-            else if (hasVideoSize) videoW.toFloat() else frameW.toFloat()
-        val displayH = if (rotation == 90 || rotation == 270) videoW.toFloat()
-            else if (hasVideoSize) videoH.toFloat() else frameH.toFloat()
+        // 静态预览帧已经由 MediaMetadataRetriever 按显示方向解码；
+        // 以这张帧的实际尺寸作为唯一布局基准，确保播放层与刚加载时的静态画面
+        // 使用完全相同的 contain 尺寸。MediaPlayer 的 videoWidth/videoHeight
+        // 只用于 Surface 缓冲区，不能再拿来改变 TextureView 的显示区域。
+        val displayW = frameW.toFloat()
+        val displayH = frameH.toFloat()
         val scale = minOf(availW / displayW, availH / displayH)
         val targetW = (displayW * scale).roundToInt().coerceIn(1, availW)
         val targetH = (displayH * scale).roundToInt().coerceIn(1, availH)
