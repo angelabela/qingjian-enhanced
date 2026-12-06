@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.graphics.RectF
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
+import android.media.MediaExtractor
 import android.media.AudioAttributes
 import android.os.Handler
 import android.os.Looper
@@ -111,7 +112,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private data class VideoInfo(
         val fileName: String, val format: String, val codec: String,
-        val resolution: String, val duration: String, val size: String,
+        val resolution: String, val duration: String, val size: String, val bitrate: String,
     )
     private data class VideoPreviewResult(
         val bitmap: Bitmap, val startSeconds: Int, val endSeconds: Int,
@@ -317,8 +318,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         ink.textStart(canvas, info.codec, valueSize, palette.text, right, top + line, sideWidth - ink.dp(6f))
         ink.textStart(canvas, "分辨率", labelSize, palette.faint, right, top + line * 2, sideWidth - ink.dp(6f))
         ink.textStart(canvas, info.resolution, valueSize, palette.text, right, top + line * 3, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, "时长", labelSize, palette.faint, right, top + line * 4, sideWidth - ink.dp(6f))
-        ink.textStart(canvas, info.duration, valueSize, palette.text, right, top + line * 5, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, "码率", labelSize, palette.faint, right, top + line * 4, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, info.bitrate, valueSize, palette.text, right, top + line * 5, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, "时长", labelSize, palette.faint, right, top + line * 6, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, info.duration, valueSize, palette.text, right, top + line * 7, sideWidth - ink.dp(6f))
         canvas.restore()
     }
 
@@ -642,15 +645,27 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                     val displayWidth = if (rotation == 90 || rotation == 270) height else width
                     val displayHeight = if (rotation == 90 || rotation == 270) width else height
-                    val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "未知"
                     val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
+                    val codecMime = runCatching {
+                        val extractor = MediaExtractor()
+                        try {
+                            extractor.setDataSource(file.absolutePath)
+                            (0 until extractor.trackCount).firstNotNullOfOrNull { index ->
+                                val trackMime = extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)
+                                trackMime?.takeIf { it.startsWith("video/") }
+                            }
+                        } finally {
+                            extractor.release()
+                        }
+                    }.getOrNull()
                     val info = VideoInfo(
                         fileName = file.name,
                         format = file.extension.uppercase().ifBlank { "未知" },
-                        codec = mime.substringAfter("/", mime).uppercase(),
+                        codec = codecMime?.substringAfter("/")?.uppercase() ?: "未知",
                         resolution = "${displayWidth}×${displayHeight}",
                         duration = formatTimelineTime(maximumSeconds),
-                        size = formatFileSize(file.length()) + (bitrate?.takeIf { it > 0 }?.let { " · ${it / 1000}kbps" } ?: ""),
+                        size = formatFileSize(file.length()),
+                        bitrate = bitrate?.takeIf { it > 0 }?.let { "${it / 1000} kbps" } ?: "未知",
                     )
                     VideoPreviewResult(bitmap, startSeconds, endSeconds, maximumSeconds, info)
                 } finally {
