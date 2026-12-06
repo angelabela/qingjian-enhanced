@@ -60,6 +60,7 @@ class DownloadProPanel(
     private var douyinTitle: String? = null
     private var busy = false
     private var douyinWebView: WebView? = null
+    private var douyinPollStarted = false
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
@@ -368,6 +369,7 @@ class DownloadProPanel(
         destroyDouyinWebView()
         val web = WebView(context)
         douyinWebView = web
+        douyinPollStarted = false
         web.alpha = 0f
         web.isFocusable = false
         web.isClickable = false
@@ -380,21 +382,19 @@ class DownloadProPanel(
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         addView(web, LayoutParams(1, 1))
 
-        val documentStartSupported =
-            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-        if (documentStartSupported) {
+        val documentStartInstalled = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching {
                 WebViewCompat.addDocumentStartJavaScript(web, DOUYIN_DETAIL_HOOK_JS, setOf("*"))
-            }.onFailure {
-                statusText.text = "页面脚本初始化失败，正在尝试兼容解析…"
-            }
-        }
+                true
+            }.getOrDefault(false)
+        } else false
+        if (!documentStartInstalled) statusText.text = "正在使用兼容页面解析模式…"
 
         val startedAt = SystemClock.elapsedRealtime()
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, pageUrl, favicon)
-                if (!documentStartSupported) {
+                if (!documentStartInstalled) {
                     // 旧版 WebView 的降级注入；若站点脚本先执行，后续仍会尝试读取 SSR/DOM 数据。
                     view?.evaluateJavascript(DOUYIN_DETAIL_HOOK_JS, null)
                 }
@@ -402,7 +402,10 @@ class DownloadProPanel(
 
             override fun onPageFinished(view: WebView?, pageUrl: String?) {
                 super.onPageFinished(view, pageUrl)
-                if (view === douyinWebView) pollDouyinPage(web, url, startedAt)
+                if (view === douyinWebView && !douyinPollStarted) {
+                    douyinPollStarted = true
+                    pollDouyinPage(web, url, startedAt)
+                }
             }
         }
         web.loadUrl(url)
@@ -474,6 +477,7 @@ class DownloadProPanel(
     private fun destroyDouyinWebView() {
         val web = douyinWebView ?: return
         douyinWebView = null
+        douyinPollStarted = false
         runCatching { web.stopLoading() }
         runCatching { (web.parent as? ViewGroup)?.removeView(web) }
         runCatching { web.destroy() }
@@ -791,6 +795,7 @@ class DownloadProPanel(
     }
 
     override fun onDetachedFromWindow() {
+        destroyDouyinWebView()
         runCatching { videoView.stopPlayback() }
         super.onDetachedFromWindow()
     }
@@ -892,7 +897,7 @@ class DownloadProPanel(
                 }
                 url = String(url || '').replace('/playwm/', '/play/');
                 var title = (detail && (detail.desc || detail.title)) || document.title || '';
-                title = String(title).replace(/\\s*-\\s*抖音\\s*$/, '').trim();
+                title = String(title).replace(/\s*-\s*抖音\s*$/, '').trim();
                 var author = detail && detail.author ? (detail.author.nickname || detail.author.unique_id || '') : '';
                 return { url: url, title: title, author: author };
               } catch (e) {
