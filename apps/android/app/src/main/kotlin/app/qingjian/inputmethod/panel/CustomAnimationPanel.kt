@@ -224,7 +224,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         } ?: (16f / 9f)
         val videoAreaWidth = (videoHeight * sourceRatio).coerceAtMost(availablePreviewWidth * 0.62f)
             .coerceAtLeast(ink.dp(72f))
-        val infoVideoGap = ink.dp(10f)
         val videoLeft = (panelWidth - margin - videoAreaWidth).coerceAtLeast(margin)
         previewImageArea.set(videoLeft, previewTop, panelWidth - margin, previewTop + videoHeight)
         previewBounds.set(previewViewportBounds)
