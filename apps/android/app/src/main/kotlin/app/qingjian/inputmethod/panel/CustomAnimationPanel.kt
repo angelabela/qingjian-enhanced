@@ -35,7 +35,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val importAnimation = RectF()
     private val importVideo = RectF()
     private val fpsOptions = listOf(10, 15, 25)
-    private val dimensionOptions = listOf(320, 420, 480)
+    private val dimensionOptions = listOf(360, 480, 720)
     private val fpsBounds = fpsOptions.map { RectF() }
     private val dimensionBounds = dimensionOptions.map { RectF() }
     private val formatWebp = RectF()
@@ -90,7 +90,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val prefs = context.getSharedPreferences("custom_animations", Context.MODE_PRIVATE)
     private var outputFormat = prefs.getString(KEY_OUTPUT_FORMAT, FORMAT_WEBP) ?: FORMAT_WEBP
     private var videoFps = prefs.getInt(KEY_VIDEO_FPS, 10).let { value -> value.takeIf { it in fpsOptions } ?: 10 }
-    private var videoMaxDimension = prefs.getInt(KEY_VIDEO_SIZE, 420).coerceIn(320, 480)
+    private var videoMaxDimension = prefs.getInt(KEY_VIDEO_SIZE, 480).let { value -> value.takeIf { it in dimensionOptions } ?: 480 }
     private var clipStartSeconds = prefs.getInt(KEY_CLIP_START, 0).coerceAtLeast(0)
     private var clipEndSeconds = prefs.getInt(KEY_CLIP_END, 0).coerceAtLeast(0)
     private var sourceDurationSeconds = 0
@@ -217,9 +217,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         fpsBounds.forEachIndexed { index, bounds ->
             drawOption(canvas, bounds, "${fpsOptions[index]} FPS", videoFps == fpsOptions[index])
         }
-        drawSectionLabel(canvas, "输出宽度（最长边）", dimensionBounds.first().top - ink.dp(12f))
+        drawSectionLabel(canvas, "转换清晰度（最长边）", dimensionBounds.first().top - ink.dp(12f))
         dimensionBounds.forEachIndexed { index, bounds ->
-            drawOption(canvas, bounds, "${dimensionOptions[index]} px", videoMaxDimension == dimensionOptions[index])
+            drawOption(canvas, bounds, when (dimensionOptions[index]) { 360 -> "标准 360px"; 480 -> "高清 480px"; else -> "超清 720px" }, videoMaxDimension == dimensionOptions[index])
         }
 
         drawSectionLabel(canvas, "输出格式", formatWebp.top - ink.dp(14f))
@@ -292,13 +292,18 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         timelineSelectedPaint.color = palette.accent
         timelineThumbPaint.color = palette.surface
         timelineThumbBorderPaint.color = palette.accent
-        val labelY = timelineBounds.top + ink.dp(12f)
-        ink.text(canvas, "开始 " + formatTimelineTime(clipStartSeconds), 10f, palette.text, (left + startX) / 2f, labelY)
-        ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 10f, palette.text, (endX + right) / 2f, labelY)
+        val labelY = timelineBounds.top + ink.dp(15f)
         val selectedDuration = (clipEndSeconds - clipStartSeconds).coerceAtLeast(0)
-        ink.text(canvas, "时长 " + formatTimelineTime(selectedDuration), 10f, palette.brand,
-            ((startX + endX) / 2f).coerceIn(left + ink.dp(28f), right - ink.dp(28f)), timelineBounds.top + ink.dp(30f), bold = true)
-        val trackY = timelineBounds.top + ink.dp(46f)
+        // 三个状态统一在一行、统一颜色；时长仍以选区中心为锚点，并限制在中间栏避免文字互相覆盖。
+        val columnWidth = width / 3f
+        ink.text(canvas, "开始 " + formatTimelineTime(clipStartSeconds), 9.5f, palette.brand,
+            left + columnWidth * 0.5f, labelY, maxWidth = columnWidth - ink.dp(4f))
+        ink.text(canvas, "时长 " + formatTimelineTime(selectedDuration), 9.5f, palette.brand,
+            ((startX + endX) / 2f).coerceIn(left + columnWidth * 1.5f, right - columnWidth * 1.5f),
+            labelY, bold = true, maxWidth = columnWidth - ink.dp(4f))
+        ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 9.5f, palette.brand,
+            right - columnWidth * 0.5f, labelY, maxWidth = columnWidth - ink.dp(4f))
+        val trackY = timelineBounds.top + ink.dp(44f)
         canvas.drawRoundRect(RectF(left, trackY - ink.dp(3f), right, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineTrackPaint)
         canvas.drawRoundRect(RectF(startX, trackY - ink.dp(3f), endX, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineSelectedPaint)
         canvas.drawCircle(startX, trackY, ink.dp(8f), timelineThumbPaint)
@@ -659,6 +664,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                     .build())
                 player.setDataSource(source.absolutePath)
+                player.setOnVideoSizeChangedListener { _, _, _ ->
+                    post { if (previewPlayer === player) updatePreviewTextureBounds() }
+                }
                 player.setVolume(if (previewMuted) 0f else 1f, if (previewMuted) 0f else 1f)
                 player.prepare()
                 player.seekTo(clipStartSeconds * 1000)
@@ -748,7 +756,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     updatePreviewTextureBounds()
                 }
                 override fun onSurfaceTextureSizeChanged(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
-                    surfaceTexture.setDefaultBufferSize(width.coerceAtLeast(1), height.coerceAtLeast(1))
                     updatePreviewTextureBounds()
                 }
                 override fun onSurfaceTextureUpdated(surfaceTexture: android.graphics.SurfaceTexture) = Unit
@@ -783,27 +790,28 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         params.width = previewImageBounds.width().roundToInt().coerceAtLeast(1)
         params.height = previewImageBounds.height().roundToInt().coerceAtLeast(1)
         texture.layoutParams = params
-        texture.surfaceTexture?.setDefaultBufferSize(params.width, params.height)
         texture.x = left
         texture.y = top
         texture.visibility = View.VISIBLE
         texture.alpha = if (previewPlayer != null && previewSurface != null) 1f else 0f
-        previewPlayer?.let { player ->
-            val videoWidth = player.videoWidth.coerceAtLeast(1).toFloat()
-            val videoHeight = player.videoHeight.coerceAtLeast(1).toFloat()
-            val viewWidth = params.width.toFloat()
-            val viewHeight = params.height.toFloat()
-            // TextureView 默认会把纹理拉满 View；这里仅补偿横纵比例差，保证视频内容等比落在静态预览的实际矩形内。
+        texture.clipBounds = android.graphics.Rect(0, 0, params.width, params.height)
+        texture.requestLayout()
+        // 等 TextureView 完成新尺寸的 layout 后再计算矩阵，避免使用旧尺寸导致视频被原始帧大小裁切。
+        texture.post {
+            if (!texture.isAttachedToWindow) return@post
+            val player = previewPlayer ?: return@post
+            val viewWidth = texture.width.toFloat().takeIf { it > 0f } ?: params.width.toFloat()
+            val viewHeight = texture.height.toFloat().takeIf { it > 0f } ?: params.height.toFloat()
+            val videoWidth = player.videoWidth.toFloat()
+            val videoHeight = player.videoHeight.toFloat()
+            if (videoWidth <= 0f || videoHeight <= 0f || viewWidth <= 0f || viewHeight <= 0f) return@post
             val fit = minOf(viewWidth / videoWidth, viewHeight / videoHeight)
-            val sx = (fit * videoWidth / viewWidth).coerceAtMost(1f)
-            val sy = (fit * videoHeight / viewHeight).coerceAtMost(1f)
-            val transform = android.graphics.Matrix().apply {
+            val sx = (fit * videoWidth / viewWidth).coerceIn(0f, 1f)
+            val sy = (fit * videoHeight / viewHeight).coerceIn(0f, 1f)
+            texture.setTransform(android.graphics.Matrix().apply {
                 setScale(sx, sy, viewWidth / 2f, viewHeight / 2f)
-            }
-            texture.clipBounds = android.graphics.Rect(0, 0, params.width, params.height)
-            texture.setTransform(transform)
-            // layoutParams 变更后再应用一次，避免 TextureView 在下一轮布局时沿用旧的纹理变换。
-            texture.post { if (texture.isAttachedToWindow) texture.setTransform(transform) }
+            })
+            texture.alpha = if (previewSurface != null) 1f else 0f
         }
         texture.bringToFront()
     }
@@ -886,6 +894,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 result.onSuccess { file ->
                     progressPercent = 100
                     conversionResultMessage = "转换成功 · 已添加到自定义表情"
+                    prefs.edit().putInt("$KEY_QUALITY_PREFIX${file.name}", videoMaxDimension).apply()
                     actions.toast("动画已添加到自定义表情：${file.name}")
                     invalidate()
                     notifyAccessibilityContentChanged()
@@ -926,6 +935,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         private const val KEY_LAST_IMPORTED_ANIMATION = "last_imported_animation_path"
         private const val KEY_VIDEO_FPS = "video_frames_per_second"
         private const val KEY_VIDEO_SIZE = "video_max_dimension"
+        private const val KEY_QUALITY_PREFIX = "quality_"
         private const val KEY_CLIP_START = "video_clip_start_seconds"
         private const val KEY_CLIP_END = "video_clip_end_seconds"
         private const val FORMAT_WEBP = "animated_webp"
