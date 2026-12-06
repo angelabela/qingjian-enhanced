@@ -138,7 +138,7 @@ impl TrigramModel {
         // 单字/词组不一定作为独立 token 出现在二元历史中。用有序词表做前缀补全兜底：
         // 「明」可补「明天/明明」，「智能」可从「智能化」补出后缀「化」。
         // 词表按 UTF-8 字节序排列，二分定位前缀区间，避免每次扫描整个词表。
-        if results.len() < limit {
+        {
             let prefix = previous.as_bytes();
             let mut low = 0usize;
             let mut high = self.n1;
@@ -176,14 +176,16 @@ impl TrigramModel {
             prefix_words.sort_by(|left, right| {
                 right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
             });
-            for (word, _) in prefix_words {
-                if results.len() >= limit {
-                    break;
-                }
-                if !results.contains(&word) {
-                    results.push(word);
+            let mut merged: Vec<String> = prefix_words
+                .into_iter()
+                .map(|(word, _)| word)
+                .collect();
+            for word in results {
+                if !merged.contains(&word) {
+                    merged.push(word);
                 }
             }
+            results = merged;
         }
         results
     }
