@@ -57,6 +57,12 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         debug {
             // 手机上装着发版签名的包时并排装调试版（-PsideBySide），不用卸载、不丢数据
