@@ -271,7 +271,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
     private companion object {
-        const val DURATION_MS = 150L
+        const val DURATION_MS = 185L
         const val FAST_INPUT_SKIP_MS = 82L
         const val EFFECT_BLUR_FADE = 8
         const val EFFECT_CHARACTER_FLIP = 9
