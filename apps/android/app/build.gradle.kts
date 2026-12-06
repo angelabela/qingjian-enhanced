@@ -178,6 +178,7 @@ dependencies {
     // Download Pro: local yt-dlp runtime and FFmpeg muxing for supported public video URLs (GPL-3.0).
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+    implementation("androidx.webkit:webkit:1.14.0")
     // Format decoders for imported GIF, Animated WebP and APNG sources (Apache-2.0).
     implementation("com.github.penfeizhou.android.animation:gif:3.0.5")
     implementation("com.github.penfeizhou.android.animation:awebp:3.0.5")
