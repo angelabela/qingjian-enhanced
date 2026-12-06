@@ -22,6 +22,7 @@ internal class InertiaScroller(
     private val maxScroll: () -> Float,
     private val overscrollLimit: () -> Float,
     private val onChange: (Float) -> Unit,
+    private val looping: () -> Boolean = { false },
 ) {
     var offset = 0f
         private set
@@ -53,6 +54,7 @@ internal class InertiaScroller(
         addEndListener { _, canceled, value, velocity ->
             if (canceled || isDragging) return@addEndListener
             offset = value
+            if (looping()) return@addEndListener
             val max = maxScroll()
             val hitEdge = value <= 0.5f || value >= max - 0.5f
             if (hitEdge && abs(velocity) > 300f) {
@@ -83,7 +85,7 @@ internal class InertiaScroller(
 
     fun scrollTo(value: Float) {
         stop()
-        offset = value.coerceIn(0f, maxScroll())
+        offset = if (looping()) value else value.coerceIn(0f, maxScroll())
         onChange(offset)
     }
 
@@ -129,6 +131,18 @@ internal class InertiaScroller(
     }
 
     private fun release(velocity: Float) {
+        if (looping()) {
+            // 圆环没有边缘：松手后只保留自然减速，不触发端点回弹。
+            if (abs(velocity) > minFlingVelocity) {
+                fling.setFriction(friction)
+                fling.setStartValue(offset)
+                    .setStartVelocity(velocity)
+                    .setMinValue(-1_000_000_000f)
+                    .setMaxValue(1_000_000_000f)
+                    .start()
+            }
+            return
+        }
         val max = maxScroll()
         when {
             offset < 0f || offset > max -> settle(velocity)
@@ -167,6 +181,7 @@ internal class InertiaScroller(
     }
 
     private fun rubberMap(raw: Float): Float {
+        if (looping()) return raw
         val max = maxScroll()
         return when {
             raw < 0f -> -rubber(-raw)
@@ -176,6 +191,7 @@ internal class InertiaScroller(
     }
 
     private fun unrubber(shown: Float): Float {
+        if (looping()) return shown
         val max = maxScroll()
         val over = when {
             shown < 0f -> -shown
