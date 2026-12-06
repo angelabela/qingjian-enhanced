@@ -81,10 +81,20 @@ impl Engine {
             .map(|(word, _)| word)
             .collect();
 
-        // 词库前缀补全优先保证可见；上下文 bigram 继续补在后面，个人接续仍按下方规则优先。
-        // 这样即使模型没有收录「明天」或「智能化」，也不会被一串无关的模型后继占满候选位。
-        dictionary_words.extend(model_words);
-        model_words = dictionary_words;
+        // 只把模型确实缺少的词库补全加入候选，避免重复的前缀字（如「开发者」的「者」）
+        // 抢到上下文 bigram（如「了」）前面。多字前缀的缺失下一字放最前，确保「智能→化」可见；
+        // 单字场景把词库完整词补在模型接续之后，保留上下文排序。
+        let missing_dictionary_words: Vec<String> = dictionary_words
+            .into_iter()
+            .filter(|word| !model_words.contains(word))
+            .collect();
+        if multi_char_prefix {
+            let mut merged = missing_dictionary_words;
+            merged.extend(model_words);
+            model_words = merged;
+        } else {
+            model_words.extend(missing_dictionary_words);
+        }
         model_words.dedup();
 
         tracing::debug!(
