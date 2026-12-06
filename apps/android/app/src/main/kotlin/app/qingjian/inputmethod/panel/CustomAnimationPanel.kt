@@ -65,6 +65,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var cropRegion: VideoCropRegion? = null
     private var previewPlayer: MediaPlayer? = null
     private var previewTextureView: TextureView? = null
+    /** 固定预览视口：裁剪视频层，避免 TextureView 越界覆盖面板。 */
+    private var previewTextureContainer: FrameLayout? = null
+    /** 播放时绘制在 TextureView 上方的视频信息覆盖层。 */
+    private var previewInfoOverlay: View? = null
     private var previewSurface: Surface? = null
     private var previewStartPending = false
     /** 只有 TextureView 确认收到首帧后，才隐藏静态预览图。 */
@@ -887,6 +891,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewLayoutRotation = 0
         previewLayoutLogKey = null
         previewTextureView?.setTransform(null)
+        previewTextureContainer?.let { container -> (container.parent as? ViewGroup)?.removeView(container) }
+        previewTextureContainer = null
+        previewInfoOverlay = null
         if (player != null) runCatching { player.release() }
     }
 
@@ -958,7 +965,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                         val texture = previewTextureView
                         if (texture != null && previewSurface?.isValid == true && previewPlayer != null) {
                             texture.alpha = 1f
-                            texture.bringToFront()
+                            previewInfoOverlay?.alpha = 1f
                         }
                         AppLog.info("[VIDEO_PREVIEW_SURFACE] firstFramePresented texture=${width}x${height} " +
                             "surfaceValid=${previewSurface?.isValid} textureAlpha=${texture?.alpha} " +
@@ -979,15 +986,39 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             }
         }
         previewTextureView = texture
-        host.addView(texture, FrameLayout.LayoutParams(1, 1))
-        // TextureView 与 Canvas 面板是同级 View；bringToFront 只调整子项顺序，
-        // 若宿主/其他同级 View 带有 elevation，仍可能压在视频层上方。
-        // 明确提高视频层 Z，确保视频画面覆盖宿主面板绘制的静态预览图。
-        texture.elevation = maxOf(this.elevation, host.elevation) + ink.dp(4f)
-        texture.bringToFront()
-        AppLog.info("[VIDEO_PREVIEW_SURFACE] " + "textureAdded parent=${host.javaClass.simpleName} panelZ=${this.z} hostZ=${host.z} " +
-                "textureZ=${texture.z} panelIndex=${host.indexOfChild(this)} textureIndex=${host.indexOfChild(texture)}"
-        )
+        val previewContainer = FrameLayout(context).apply {
+            clipChildren = true
+            clipToPadding = true
+            isClickable = false
+            isFocusable = false
+            elevation = maxOf(this@CustomAnimationPanel.elevation, host.elevation) + ink.dp(4f)
+        }
+        previewTextureContainer = previewContainer
+        previewContainer.addView(texture, FrameLayout.LayoutParams(1, 1, android.view.Gravity.CENTER))
+        val infoOverlay = object : View(context) {
+            private val infoBounds = RectF()
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                videoInfo?.let { info ->
+                    val inset = ink.dp(8f)
+                    val infoHeight = minOf(height.toFloat() - inset * 2f, ink.dp(166f))
+                    infoBounds.set(inset, inset, width.toFloat() - inset, inset + infoHeight)
+                    drawVideoInfo(canvas, infoBounds, info)
+                }
+            }
+        }.apply {
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            alpha = 0f
+        }
+        previewInfoOverlay = infoOverlay
+        previewContainer.addView(infoOverlay, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+        host.addView(previewContainer, FrameLayout.LayoutParams(1, 1))
+        AppLog.info("[VIDEO_PREVIEW_SURFACE] textureAdded clippedContainer=true " +
+            "panelZ=${this.z} hostZ=${host.z} containerZ=${previewContainer.z}")
     }
 
     private fun updatePreviewTextureBounds() {
@@ -1005,13 +1036,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
      */
     private fun layoutPreview(videoW: Int, videoH: Int) {
         val texture = previewTextureView ?: return
-        val host = texture.parent as? ViewGroup ?: return
+        val container = previewTextureContainer ?: return
+        val host = container.parent as? ViewGroup ?: return
         val frame = previewBitmap?.takeIf { !it.isRecycled }
         if (frame == null || previewImageArea.isEmpty || width <= 0 || height <= 0) {
             texture.alpha = 0f
+            previewInfoOverlay?.alpha = 0f
             return
         }
 
+        // 容器尺寸严格等于固定预览区域；clipChildren 保证视频层不会扩展到面板其他区域。
         val availW = previewImageArea.width().roundToInt().coerceAtLeast(1)
         val availH = previewImageArea.height().roundToInt().coerceAtLeast(1)
         val frameW = frame.width
@@ -1028,16 +1062,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             else -> 0
         }
         previewLayoutRotation = rotation
-
-        // 按视频播放流的实际尺寸进行 contain；若需要 90°/270° 旋转，
-        // 先交换显示宽高，再计算 TextureView 尺寸，确保完整显示且不拉伸、不裁切。
-        // 静态帧尺寸只作为视频尺寸暂不可用时的回退值。
         val sourceW = videoW.takeIf { it > 0 } ?: frameW
         val sourceH = videoH.takeIf { it > 0 } ?: frameH
         val displayW = if (rotation == 90 || rotation == 270) sourceH.toFloat() else sourceW.toFloat()
         val displayH = if (rotation == 90 || rotation == 270) sourceW.toFloat() else sourceH.toFloat()
-        if (availW <= 0 || availH <= 0 || displayW <= 0f || displayH <= 0f) {
+        if (displayW <= 0f || displayH <= 0f) {
             texture.alpha = 0f
+            previewInfoOverlay?.alpha = 0f
             return
         }
         val scale = minOf(availW.toFloat() / displayW, availH.toFloat() / displayH)
@@ -1048,23 +1079,34 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val hostLocation = IntArray(2)
         getLocationInWindow(panelLocation)
         host.getLocationInWindow(hostLocation)
-        val left = panelLocation[0] - hostLocation[0] + previewImageArea.centerX() - targetW / 2f
-        val top = panelLocation[1] - hostLocation[1] + previewImageArea.centerY() -
-            targetH / 2f - contentScroll.offset
-
-        val params = texture.layoutParams as? FrameLayout.LayoutParams
-            ?: FrameLayout.LayoutParams(targetW, targetH)
-        val layoutParamsChanged = params.width != targetW || params.height != targetH
-        if (layoutParamsChanged) {
-            params.width = targetW
-            params.height = targetH
-            texture.layoutParams = params
+        val containerLeft = panelLocation[0] - hostLocation[0] + previewImageArea.left
+        val containerTop = panelLocation[1] - hostLocation[1] + previewImageArea.top - contentScroll.offset
+        val containerParams = container.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(availW, availH)
+        if (containerParams.width != availW || containerParams.height != availH) {
+            containerParams.width = availW
+            containerParams.height = availH
+            container.layoutParams = containerParams
         }
-        texture.x = left
-        texture.y = top
+        container.x = containerLeft
+        container.y = containerTop
+
+        val textureParams = texture.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(targetW, targetH, android.view.Gravity.CENTER)
+        if (textureParams.width != targetW || textureParams.height != targetH) {
+            textureParams.width = targetW
+            textureParams.height = targetH
+            texture.layoutParams = textureParams
+        }
+        texture.x = (availW - targetW) / 2f
+        texture.y = (availH - targetH) / 2f
         texture.visibility = View.VISIBLE
         texture.clipToOutline = false
         texture.clipBounds = null
+        previewInfoOverlay?.apply {
+            alpha = if (previewPlaying && previewFirstFramePresented) 1f else 0f
+            invalidate()
+        }
 
         if (hasVideoSize && previewBufferSize != (videoW to videoH)) {
             runCatching { texture.surfaceTexture?.setDefaultBufferSize(videoW, videoH) }
@@ -1075,7 +1117,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (previewLayoutLogKey != logKey) {
             previewLayoutLogKey = logKey
             AppLog.info("[VIDEO_PREVIEW_LAYOUT] " + "video=${videoW}x${videoH} frame=${frameW}x${frameH} rotation=$rotation " +
-                    "avail=${availW}x${availH} texture=${targetW}x${targetH}",)
+                "viewport=${availW}x${availH} texture=${targetW}x${targetH} container=${container.width}x${container.height}")
         }
 
         fun applyRotationWhenLaidOut() {
