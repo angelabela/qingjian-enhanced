@@ -322,7 +322,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             "音频编码" to info.audioCodec, "帧率" to info.frameRate)
         val left = bounds.left + ink.dp(4f)
         // 按较宽的中文字宽度估算换行，确保文件名不被省略；不限制行数。
-        val infoFontSize = 14f
+        val infoFontSize = 12f
         val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(infoFontSize)).toInt().coerceAtLeast(3)
         val prefix = "文件名："
         val firstCapacity = (maxChars - prefix.length).coerceAtLeast(1)
@@ -335,8 +335,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             }
         }
         var baseline = bounds.top + ink.dp(17f)
-        val nameLineHeight = ink.dp(19f)
-        val rowLineHeight = ink.dp(18f)
+        val nameLineHeight = ink.dp(16f)
+        val rowLineHeight = ink.dp(15f)
         canvas.save()
         canvas.clipRect(bounds)
         nameLines.forEach { line ->
