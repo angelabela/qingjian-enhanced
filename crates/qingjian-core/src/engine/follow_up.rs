@@ -62,8 +62,11 @@ impl Engine {
                 if !fits(&suggestion) {
                     continue;
                 }
-                if let Some((_, count)) = prefix_words.iter_mut().find(|(existing, _)| existing == &suggestion) {
-                    *count = count.saturating_add(frequency);
+                if let Some((_, count)) = prefix_words
+                    .iter_mut()
+                    .find(|(existing, _)| existing.as_str() == suggestion.as_str())
+                {
+                    *count = (*count).saturating_add(frequency);
                 } else {
                     prefix_words.push((suggestion, frequency));
                 }
