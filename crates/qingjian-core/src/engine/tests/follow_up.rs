@@ -88,6 +88,8 @@ fn model_continuations_keep_a_slot_when_personal_history_is_present() {
     assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
     assert_eq!(commit_first(&mut engine, "kafei"), "咖啡");
     assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
+    assert_eq!(commit_first(&mut engine, "kafei"), "咖啡");
+    assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
     assert_eq!(commit_first(&mut engine, "kaifa"), "开发");
     assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
 
