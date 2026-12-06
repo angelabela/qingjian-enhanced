@@ -158,6 +158,22 @@ fn a_whole_learned_word_teaches_its_internal_prefixes() {
 }
 
 #[test]
+fn dictionary_prefixes_supply_common_follow_ups_when_the_lm_has_no_entry() {
+    let dictionary = crate::dictionary::Dictionary::parse(
+        "明\\tming\\t9000\\n明天\\tming tian\\t8000\\n明明\\tming ming\\t7000\\n明白\\tming bai\\t6000\\n明亮\\tming liang\\t5000\\n智能\\tzhi neng\\t9000\\n智能化\\tzhi neng hua\\t8500\\n智能手机\\tzhi neng shou ji\\t7000\\n"
+    ).unwrap();
+    let mut engine = Engine::new(dictionary).with_learner(Box::new(WordLearner::default()));
+
+    // 句首刚提交「明」时，不能依赖 LM 的 bigram 词表才能给出常见词。
+    assert_eq!(engine.commit_follow_up("明"), "明");
+    assert_eq!(engine.follow_ups(3), ["明天", "明明", "明白"]);
+
+    // 多字前缀只给下一字，不把整个长词重复显示。
+    assert_eq!(engine.commit_follow_up("智能"), "智能");
+    assert_eq!(engine.follow_ups(3), ["化"]);
+}
+
+#[test]
 fn follow_ups_follow_traditional_output() {
     let mut engine = follow_engine();
     engine.set_traditional(TraditionalVariant::Taiwan);
