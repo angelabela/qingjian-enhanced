@@ -7,7 +7,7 @@ import android.graphics.RectF
 
 /** 工具栏、面板与 App 页面的线条图标，画在 24×24 的格子里再按尺寸缩放；与 [app.qingjian.inputmethod.keyboard.paint.KeyIcons] 同一种画法。 */
 object PanelIcons {
-    enum class Icon { BACK, CHEVRON, EXPAND, COLLAPSE, HIDE, EMOJI, KEYBOARD, SYMBOLS, RESIZE, MIC, CLIPBOARD, TRANSLATE, CLEAR, PLUS, TRASH, PEN, TOP, SPLIT, COPY, SETTINGS, GLOBE, LOCK, UNLOCK, CHECK, INFO, HOME, BOOK, USER, CHART, CLOUD, PALETTE, PHRASES, TUNE, MINUS, TRADITIONAL, LEFT_HAND, GAMEPAD, CAMERA, OBJECTS, PHONE, AI_CHAT, QR_SCAN, SCAN_RECTANGLE, SCAN_WIDE, SCAN_SQUARE, FLASHLIGHT, FLASHLIGHT_ON, DRAG, WAVEFORM, CLOSE, BACKSPACE, ENTER, NEXT_CELL, SEARCH }
+    enum class Icon { BACK, CHEVRON, EXPAND, COLLAPSE, HIDE, EMOJI, KEYBOARD, SYMBOLS, RESIZE, MIC, CLIPBOARD, TRANSLATE, CLEAR, PLUS, TRASH, PEN, TOP, SPLIT, COPY, SETTINGS, GLOBE, LOCK, UNLOCK, CHECK, INFO, HOME, BOOK, USER, CHART, CLOUD, PALETTE, PHRASES, TUNE, MINUS, TRADITIONAL, LEFT_HAND, GAMEPAD, CAMERA, OBJECTS, PHONE, AI_CHAT, QR_SCAN, SCAN_RECTANGLE, SCAN_WIDE, SCAN_SQUARE, FLASHLIGHT, FLASHLIGHT_ON, DRAG, WAVEFORM, CLOSE, BACKSPACE, ENTER, NEXT_CELL, SEARCH, DOWNLOAD }
 
     private val path = Path()
     private val oval = RectF()
@@ -45,6 +45,7 @@ object PanelIcons {
             Icon.USER -> user()
             Icon.CHART -> chart()
             Icon.CLOUD -> cloud()
+            Icon.DOWNLOAD -> download()
             Icon.AI_CHAT -> aiChat()
             Icon.PALETTE -> palette()
             Icon.PHRASES -> phrases()
@@ -267,6 +268,13 @@ object PanelIcons {
         path.arcTo(oval, 190f, 150f)
         oval.set(13f, 10f, 21f, 18f)
         path.arcTo(oval, 270f, 180f)
+    }
+
+    /** 下载：向下箭头落入托盘，与云朵/AI 图标明确区分。 */
+    private fun download() {
+        polyline(12f, 3f, 12f, 14f)
+        polyline(8f, 10f, 12f, 14f, 16f, 10f)
+        polyline(4f, 17f, 4f, 20f, 20f, 20f, 20f, 17f)
     }
 
     /** AI 对话：单一消息气泡配智能星芒，简洁清楚，不与常用语的文字气泡混淆。 */
