@@ -36,12 +36,12 @@ pub struct Scored<'a> {
 
 /// 预选键：结构项之后按用户选择次数与词库词频，命中太多时先用它砍到够排的量（不必算上下文得分）。
 /// 打包成一个整数、越大越靠前：单字母简拼一键命中几万条，逐条比元组太慢。
-/// 位从高到低：不是拆开的读法(1) 精确(1) 覆盖字母数(8) 简拼数的补(8) 末音节完整(1) 声调代价的补(8) 选择次数(32) 打折后词频(32) 原样命中(1) 字数的补(8)；
+/// 位从高到低：不是拆开的读法(1) 精确(1) 覆盖字母数(8) 简拼数的补(8) 末音节完整(1) 声调代价的补(8) 词库词频(32) 选择次数(32) 原样命中(1) 字数的补(8)；
 /// 与 [`SortKey`] 的前几项同序，只是不拿文本做最后的平手项（预选边界上的平手谁留下无所谓）。
 pub type PreselectKey = u128;
 
-/// 排序键，越小越靠前。保留读音结构优先级后，依次比较个人累计使用次数、当前输入串选择次数、词库静态词频，
-/// 最后才比较上下文分；这样高频词在同一读音结构档内稳定靠前。
+/// 排序键，越小越靠前。保留读音结构优先级后，先比较词库静态词频，再比较个人累计使用次数、当前输入串选择次数，
+/// 最后比较上下文分；高频常用词不会被少量个人选择记录或短时上下文轻易压到后面。
 pub type SortKey<'a> = (
     Reverse<bool>,
     Reverse<usize>,
@@ -82,8 +82,8 @@ impl<'a> Scored<'a> {
             | ((0xFF - abbreviated) << 82)
             | (u128::from(self.full_last) << 81)
             | (u128::from(0xFF - self.tone_cost) << 73)
-            | (u128::from(self.weight) << 41)
-            | (u128::from(frequency) << 9)
+            | (u128::from(frequency) << 41)
+            | (u128::from(self.weight) << 9)
             | (u128::from(!self.altered()) << 8)
             | (0xFF - chars)
     }
@@ -97,9 +97,9 @@ impl<'a> Scored<'a> {
             Reverse(self.full_last),
             self.tone_cost,
             (
+                Reverse(self.hit.frequency),
                 Reverse(self.weight),
                 Reverse(choice),
-                Reverse(self.hit.frequency),
                 Reverse((score * 1000.0).round() as i64),
             ),
             self.altered(),
