@@ -819,11 +819,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                         AppLog.info("[VIDEO_PREVIEW_SURFACE] mediaPlayer videoRenderingStart extra=$extra")
                         // MediaPlayer 的信息回调线程不保证是主线程；切回宿主 View 线程更新绘制状态。
+                        // Rendering-start only means the decoder began rendering; it does not
+                        // prove that TextureView received a frame. Keep the static preview until
+                        // onSurfaceTextureUpdated() confirms an actual texture update.
                         post {
-                            if (previewPlayer === player && previewPlaying && !previewFirstFramePresented) {
-                                previewFirstFramePresented = true
-                                AppLog.info("[VIDEO_PREVIEW_SURFACE] firstFramePresentedByMediaInfo")
-                                invalidate()
+                            if (previewPlayer === player && previewPlaying) {
+                                AppLog.info("[VIDEO_PREVIEW_SURFACE] renderingStartedAwaitingTextureFrame " +
+                                    "surfaceValid=${previewSurface?.isValid} textureAttached=${previewTextureView?.isAttachedToWindow}")
                             }
                         }
                     }
