@@ -104,6 +104,9 @@ pub struct Dictionary {
 
     /// 多音字全部读音的词频之和，加载时从单音节的键算出来，不落盘。
     readings: Readings,
+
+    /// 按词面排序的词目编号，供上屏后按汉字前缀补全；只存编号，不复制词文本。
+    prefix_order: Vec<u32>,
 }
 
 impl Dictionary {
@@ -377,7 +380,21 @@ impl Dictionary {
 
     fn with_readings(mut self) -> Self {
         self.readings = Readings::build(&self);
+        self.build_prefix_order();
         self
+    }
+
+    fn build_prefix_order(&mut self) {
+        let mut order: Vec<u32> = (0..self.slots.len() as u32).collect();
+        order.sort_unstable_by(|left, right| {
+            let left_slot = &self.slots[*left as usize];
+            let right_slot = &self.slots[*right as usize];
+            self.text(left_slot)
+                .cmp(self.text(right_slot))
+                .then_with(|| right_slot.frequency.cmp(&left_slot.frequency))
+                .then_with(|| left.cmp(right))
+        });
+        self.prefix_order = order;
     }
 
     /// 写成 `.qj`：内存里的四段原样落盘。`metadata.entries` 会填成词条数。
@@ -446,6 +463,40 @@ impl Dictionary {
                 }
             })
         })
+    }
+
+    /// 按汉字前缀查词，按词频累计多音字的重复词目；结果不依赖语言模型是否收录该词。
+    /// 词面索引在词库加载时一次建立，查询只遍历匹配前缀的连续区间。
+    pub fn complete_prefix<'a>(&'a self, prefix: &str, limit: usize) -> Vec<(&'a str, u64)> {
+        if prefix.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let start = self.prefix_order.partition_point(|&slot_id| {
+            self.text(&self.slots[slot_id as usize]) < prefix
+        });
+        let mut completions: Vec<(&str, u64)> = Vec::new();
+        for &slot_id in &self.prefix_order[start..] {
+            let slot = &self.slots[slot_id as usize];
+            let word = self.text(slot);
+            if !word.starts_with(prefix) {
+                break;
+            }
+            if word == prefix {
+                continue;
+            }
+            if let Some((last, count)) = completions.last_mut() {
+                if *last == word {
+                    *count = count.saturating_add(u64::from(slot.frequency));
+                    continue;
+                }
+            }
+            completions.push((word, u64::from(slot.frequency)));
+        }
+        completions.sort_unstable_by(|(left, left_count), (right, right_count)| {
+            right_count.cmp(left_count).then_with(|| left.cmp(right))
+        });
+        completions.truncate(limit);
+        completions
     }
 
     /// 只查音节数与模式长度**恰好相等**的词：整句转换的词图每个格子只要正好覆盖这几个音节的词，
