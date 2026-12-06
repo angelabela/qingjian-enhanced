@@ -1,5 +1,6 @@
 //! 打开 `.ngram` 文件、校验各数组的边界，并按 ARPA 的回退规则查 log10 P。
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::path::Path;
 
@@ -178,17 +179,27 @@ impl TrigramModel {
             prefix_words.sort_by(|left, right| {
                 right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
             });
-            let mut merged: Vec<String> = prefix_words
-                .into_iter()
-                .map(|(word, _)| word)
-                .collect();
+            let mut merged: Vec<String> = Vec::with_capacity(limit);
+            let mut seen = HashSet::new();
+            for (word, _) in prefix_words {
+                if seen.insert(word.clone()) {
+                    merged.push(word);
+                    if merged.len() >= limit {
+                        break;
+                    }
+                }
+            }
             for word in results {
-                if !merged.contains(&word) {
+                if merged.len() >= limit {
+                    break;
+                }
+                if seen.insert(word.clone()) {
                     merged.push(word);
                 }
             }
             results = merged;
         }
+        results.truncate(limit);
         results
     }
 
