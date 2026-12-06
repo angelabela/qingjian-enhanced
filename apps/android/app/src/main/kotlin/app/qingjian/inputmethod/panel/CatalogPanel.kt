@@ -739,33 +739,22 @@ class CatalogPanel(
             actions.commitImage(file.absolutePath)
             return
         }
-        val temporarySource = File(context.cacheDir, "send_${System.currentTimeMillis()}.${extension}")
-        val copied = runCatching { file.copyTo(temporarySource, overwrite = true); true }.getOrDefault(false)
-        if (!copied) {
-            actions.toast("动画发送准备失败")
-            return
-        }
+        // 先读取容器元数据判断是否真的是动画。静态 WebP/PNG 不再整帧解码、复制再编码，
+        // 直接交给宿主应用，避免点击后长时间没有发送框；只有动画格式需要兼容转 GIF。
         CUSTOM_SEND_EXECUTOR.execute {
             val result = runCatching {
-                val animatedPng = if (extension == "png") {
-                    val probe = AnimationDecoderRegistry.decode(
-                        temporarySource,
-                        AnimationDecodeOptions(maxFrameCount = 600, sampleExcessFrames = true),
-                    )
-                    val animated = probe.frames.size > 1
-                    probe.frames.forEach { it.bitmap.takeUnless { bitmap -> bitmap.isRecycled }?.recycle() }
-                    animated
-                } else false
-                if (extension == "webp" || extension == "apng" || animatedPng) {
+                val metadata = AnimationDecoderRegistry.inspect(file)
+                if (metadata.frameCount <= 1) null else {
+                    val outputDirectory = ClipboardImageProvider.imageDir(context)
+                    require(outputDirectory.isDirectory || outputDirectory.mkdirs()) { "无法创建图片发送缓存目录" }
                     app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor.convert(
-                        temporarySource,
-                        customAnimationDirectory,
+                        file,
+                        outputDirectory,
                         "gif",
                         AnimationDecodeOptions(maxFrameCount = 600, sampleExcessFrames = true),
                     )
-                } else null
+                }
             }
-            temporarySource.delete()
             post {
                 result.onSuccess { gif ->
                     actions.commitImage(gif?.absolutePath ?: file.absolutePath)
@@ -973,14 +962,22 @@ class CatalogPanel(
         invalidate()
         CUSTOM_THUMB_EXECUTOR.execute {
             val metadata = runCatching { AnimationDecoderRegistry.inspect(file) }.getOrNull()
+            val storedQuality = context.getSharedPreferences("custom_animations", Context.MODE_PRIVATE)
+                .getInt("quality_${file.name}", 0)
+            val qualityLabel = when (storedQuality) {
+                360 -> "标准（最长边 360px）"
+                480 -> "高清（最长边 480px）"
+                720 -> "超清（最长边 720px）"
+                else -> "原始文件／未记录"
+            }
             val info = if (metadata == null) {
-                "文件名：${file.name}\n格式：${file.extension.uppercase()}\n${formatCustomAnimationSize(file.length())} · 无法读取动画帧信息"
+                "文件名：${file.name}\\n格式：${file.extension.uppercase()}\\n${formatCustomAnimationSize(file.length())} · 无法读取动画帧信息\\n清晰度：$qualityLabel"
             } else {
                 val duration = metadata.totalDurationMs.coerceAtLeast(1L)
                 val fps = metadata.frameCount * 1000.0 / duration.toDouble()
                 val fpsText = String.format(java.util.Locale.ROOT, "%.1f FPS", fps)
                 val seconds = String.format(java.util.Locale.ROOT, "%.2f 秒", duration / 1000.0)
-                "文件名：${file.name}\n格式：${file.extension.uppercase()}\n${formatCustomAnimationSize(file.length())} · ${metadata.width}×${metadata.height}\n${metadata.frameCount} 帧 · $fpsText · $seconds"
+                "文件名：${file.name}\\n格式：${file.extension.uppercase()}\\n${formatCustomAnimationSize(file.length())} · ${metadata.width}×${metadata.height}\\n清晰度：$qualityLabel\\n${metadata.frameCount} 帧 · $fpsText · $seconds"
             }
             post { if (file.isFile) { customAnimationInfoText = info; invalidate(); notifyAccessibilityContentChanged() } }
         }
