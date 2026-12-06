@@ -100,6 +100,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var sourceDurationSeconds = 0
     private var previewBitmap: Bitmap? = null
     private var videoInfo: VideoInfo? = null
+    /** 视频轨道方向；仅在解码输出尺寸与静态帧方向不一致时用于旋转 TextureView。 */
+    private var previewVideoRotation = 0
     private var previewSourcePath: String? = null
     private var previewRequestKey: String? = null
     private val sourceDirectory = File(context.filesDir, "custom-animations/sources")
@@ -115,10 +117,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private data class VideoInfo(
         val fileName: String, val format: String, val codec: String,
         val resolution: String, val duration: String, val size: String, val bitrate: String,
+        val audioCodec: String, val frameRate: String,
     )
     private data class VideoPreviewResult(
         val bitmap: Bitmap, val startSeconds: Int, val endSeconds: Int,
-        val durationSeconds: Int, val info: VideoInfo,
+        val durationSeconds: Int, val info: VideoInfo, val rotation: Int,
     )
 
     override fun onBack() = actions.openPanel(PanelKind.EMOJI)
@@ -189,6 +192,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             previewBitmap?.takeIf { !it.isRecycled }?.recycle()
             previewBitmap = null
             videoInfo = null
+            previewVideoRotation = 0
             previewImageBounds.setEmpty()
             previewImageArea.setEmpty()
             cropRegion = null
@@ -200,7 +204,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val videoHeight = (previewWidth / videoRatio.coerceIn(0.45f, 2.4f))
             .coerceIn(ink.dp(96f), ink.dp(220f))
         // 视频画面独占整行；文件元数据放在画面下方的独立信息区，不再挤占左右窄栏。
-        val infoHeight = if (videoInfo != null) ink.dp(132f) else 0f
+        // 文件名 + 8 项元数据逐行显示；信息区独立占位，避免窄屏两列文字被裁切。
+        val infoHeight = if (videoInfo != null) ink.dp(166f) else 0f
         val controlsHeight = ink.dp(38f)
         previewImageArea.set(margin, previewTop, panelWidth - margin, previewTop + videoHeight)
         previewBounds.set(margin, previewTop, panelWidth - margin,
@@ -308,32 +313,28 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null || bounds.isEmpty) return
-        // 文件名独占一行；其余六项按两列三行排列，每项在同一行显示标签和值，
-        // 避免标签和值分开占行后被预览区域或控制区挤出可视范围。
-        val gap = ink.dp(10f)
-        val columnWidth = (bounds.width() - gap) / 2f
-        val rowHeight = ink.dp(25f)
+        // 单列逐行显示全部元数据；不再使用窄列布局，避免编码、分辨率、时长被挤掉。
+        val rows = listOf(
+            "文件名" to info.fileName,
+            "文件大小" to info.size,
+            "视频格式" to info.format,
+            "视频编码" to info.codec,
+            "分辨率" to info.resolution,
+            "视频时长" to info.duration,
+            "视频码率" to info.bitrate,
+            "音频编码" to info.audioCodec,
+            "帧率" to info.frameRate,
+        )
         val left = bounds.left
-        val top = bounds.top + ink.dp(4f)
+        val rowHeight = ink.dp(17f)
+        val firstBaseline = bounds.top + ink.dp(15f)
         canvas.save()
         canvas.clipRect(bounds)
-        ink.textStart(canvas, "文件名：${info.fileName}", 9.5f, palette.text,
-            left, top + ink.dp(16f), bounds.width())
-        val fields = listOf(
-            "格式" to info.format,
-            "编码" to info.codec,
-            "分辨率" to info.resolution,
-            "时长" to info.duration,
-            "码率" to info.bitrate,
-            "大小" to info.size,
-        )
-        fields.forEachIndexed { index, field ->
-            val row = index / 2
-            val column = index % 2
-            val x = left + column * (columnWidth + gap)
-            val y = top + (row + 1) * rowHeight + ink.dp(16f)
-            ink.textStart(canvas, "${field.first}：${field.second}", 9.5f,
-                palette.text, x, y, columnWidth)
+        rows.forEachIndexed { index, row ->
+            ink.textStart(
+                canvas, "${row.first}：${row.second}", 9.2f, palette.text,
+                left, firstBaseline + rowHeight * index, bounds.width(),
+            )
         }
         canvas.restore()
     }
@@ -659,28 +660,66 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     val displayWidth = if (rotation == 90 || rotation == 270) height else width
                     val displayHeight = if (rotation == 90 || rotation == 270) width else height
                     val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
-                    val codecMime = runCatching {
+                    var codecMime: String? = null
+                    var audioMime: String? = null
+                    var trackFrameRate: Float? = null
+                    var trackBitrate: Long? = null
+                    runCatching {
                         val extractor = MediaExtractor()
                         try {
                             extractor.setDataSource(file.absolutePath)
-                            (0 until extractor.trackCount).firstNotNullOfOrNull { index ->
-                                val trackMime = extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)
-                                trackMime?.takeIf { it.startsWith("video/") }
+                            for (index in 0 until extractor.trackCount) {
+                                val trackFormat = extractor.getTrackFormat(index)
+                                val trackMime = trackFormat.getString(android.media.MediaFormat.KEY_MIME) ?: continue
+                                if (trackMime.startsWith("video/") && codecMime == null) {
+                                    codecMime = trackMime
+                                    trackFrameRate = runCatching {
+                                        trackFormat.getInteger(android.media.MediaFormat.KEY_FRAME_RATE).toFloat()
+                                    }.getOrNull()
+                                    trackBitrate = runCatching {
+                                        trackFormat.getInteger(android.media.MediaFormat.KEY_BIT_RATE).toLong()
+                                    }.getOrNull()
+                                } else if (trackMime.startsWith("audio/") && audioMime == null) {
+                                    audioMime = trackMime
+                                }
                             }
                         } finally {
                             extractor.release()
                         }
-                    }.getOrNull()
+                    }
+                    val codecLabel = when (codecMime?.lowercase()) {
+                        "video/avc" -> "H.264 / AVC"
+                        "video/hevc" -> "H.265 / HEVC"
+                        "video/av01" -> "AV1"
+                        "video/mp4v-es" -> "MPEG-4"
+                        "video/x-vnd.on2.vp9" -> "VP9"
+                        "video/x-vnd.on2.vp8" -> "VP8"
+                        else -> codecMime?.substringAfter("/")?.uppercase() ?: "未知"
+                    }
+                    val audioLabel = when (audioMime?.lowercase()) {
+                        "audio/mp4a-latm" -> "AAC"
+                        "audio/mpeg" -> "MP3"
+                        "audio/opus" -> "Opus"
+                        "audio/vorbis" -> "Vorbis"
+                        "audio/ac3" -> "AC-3"
+                        "audio/eac3" -> "E-AC-3"
+                        "audio/flac" -> "FLAC"
+                        else -> audioMime?.substringAfter("/")?.uppercase() ?: "无音轨 / 未知"
+                    }
                     val info = VideoInfo(
                         fileName = file.name,
                         format = file.extension.uppercase().ifBlank { "未知" },
-                        codec = codecMime?.substringAfter("/")?.uppercase() ?: "未知",
+                        codec = codecLabel,
                         resolution = "${displayWidth}×${displayHeight}",
                         duration = formatTimelineTime(maximumSeconds),
                         size = formatFileSize(file.length()),
-                        bitrate = bitrate?.takeIf { it > 0 }?.let { "${it / 1000} kbps" } ?: "未知",
+                        bitrate = (bitrate?.takeIf { it > 0 } ?: trackBitrate?.takeIf { it > 0 })
+                            ?.let { "${it / 1000} kbps" } ?: "未知",
+                        audioCodec = audioLabel,
+                        frameRate = trackFrameRate?.takeIf { it > 0f }
+                            ?.let { String.format(java.util.Locale.ROOT, "%.2f FPS", it) } ?: "未知",
                     )
-                    VideoPreviewResult(bitmap, startSeconds, endSeconds, maximumSeconds, info)
+                    VideoPreviewResult(bitmap, startSeconds, endSeconds, maximumSeconds, info, rotation)
                 } finally {
                     runCatching { retriever.release() }
                 }
@@ -692,6 +731,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                         previewBitmap = preview.bitmap
                         previewSourcePath = file.absolutePath
                         videoInfo = preview.info
+                        previewVideoRotation = preview.rotation
                         sourceDurationSeconds = preview.durationSeconds
                         val startSeconds = preview.startSeconds
                         val endSeconds = preview.endSeconds
@@ -890,12 +930,17 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val left = panelLocation[0] - hostLocation[0] + playbackBounds.left
         val top = panelLocation[1] - hostLocation[1] + playbackBounds.top - contentScroll.offset
         val frame = previewBitmap?.takeIf { !it.isRecycled }
-        // 播放阶段以 MediaPlayer 实际解码输出尺寸为准，避免 Retriever 静态帧
-        // 与 Surface 输出尺寸不一致时，TextureView 被设置成错误宽高比而裁切画面。
         val playerWidth = previewPlayer?.videoWidth?.takeIf { it > 0 }
         val playerHeight = previewPlayer?.videoHeight?.takeIf { it > 0 }
-        val sourceWidth = (playerWidth ?: frame?.width ?: 0).toFloat()
-        val sourceHeight = (playerHeight ?: frame?.height ?: 0).toFloat()
+        // 静态帧已由 Retriever 按旋转元数据摆正。若播放器回报未旋转缓冲区，
+        // 以静态帧宽高比判断是否需要交换宽高，确保播放窗口与静态图片使用同一 FIT 比例。
+        val frameRatio = frame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }
+        val rawRatio = if (playerWidth != null && playerHeight != null) playerWidth.toFloat() / playerHeight else null
+        val directDiff = if (frameRatio != null && rawRatio != null) kotlin.math.abs(rawRatio - frameRatio) else Float.MAX_VALUE
+        val swappedDiff = if (frameRatio != null && rawRatio != null) kotlin.math.abs(1f / rawRatio - frameRatio) else Float.MAX_VALUE
+        val rotateBuffer = previewVideoRotation % 180 != 0 && swappedDiff + 0.0001f < directDiff
+        val sourceWidth = (if (rotateBuffer) playerHeight else playerWidth)?.toFloat() ?: frame?.width?.toFloat() ?: 0f
+        val sourceHeight = (if (rotateBuffer) playerWidth else playerHeight)?.toFloat() ?: frame?.height?.toFloat() ?: 0f
         val boxWidth = playbackBounds.width().roundToInt().coerceAtLeast(1)
         val boxHeight = playbackBounds.height().roundToInt().coerceAtLeast(1)
         val fitScale = if (sourceWidth > 0f && sourceHeight > 0f)
@@ -930,7 +975,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         texture.bringToFront()
     }
 
-    /** 缓冲区按解码尺寸输出；TextureView 自身已按 FIT 后的比例居中，不再叠加二次矩阵缩放。 */
+    /** 对实际解码缓冲区执行 Center-Fit 矩阵；必要时先按静态帧方向旋转，再等比缩小居中。 */
     private fun applyPreviewTextureFit(texture: TextureView, fallbackWidth: Int, fallbackHeight: Int) {
         val player = previewPlayer ?: return
         val bufferWidth = player.videoWidth
@@ -939,9 +984,27 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             runCatching { texture.surfaceTexture?.setDefaultBufferSize(bufferWidth, bufferHeight) }
             previewBufferSize = bufferWidth to bufferHeight
         }
-        // View 的宽高已在 updatePreviewTextureBounds 中按预览帧比例 FIT，保持单位矩阵，
-        // 避免 TextureView 再按编码缓冲区宽高做一次错误的缩放。
-        texture.setTransform(android.graphics.Matrix())
+        if (bufferWidth > 0 && bufferHeight > 0 && texture.width > 0 && texture.height > 0) {
+            val frame = previewBitmap?.takeIf { !it.isRecycled }
+            val frameRatio = frame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }
+            val rawRatio = bufferWidth.toFloat() / bufferHeight
+            val directDiff = if (frameRatio != null) kotlin.math.abs(rawRatio - frameRatio) else Float.MAX_VALUE
+            val swappedDiff = if (frameRatio != null) kotlin.math.abs(1f / rawRatio - frameRatio) else Float.MAX_VALUE
+            val rotateBuffer = previewVideoRotation % 180 != 0 && swappedDiff + 0.0001f < directDiff
+            val rotation = if (rotateBuffer) previewVideoRotation else 0
+            val rotateMatrix = android.graphics.Matrix().apply {
+                setRotate(rotation.toFloat(), bufferWidth / 2f, bufferHeight / 2f)
+            }
+            val rotatedBounds = RectF(0f, 0f, bufferWidth.toFloat(), bufferHeight.toFloat())
+            rotateMatrix.mapRect(rotatedBounds)
+            val destination = RectF(0f, 0f, texture.width.toFloat(), texture.height.toFloat())
+            val fitMatrix = android.graphics.Matrix().apply {
+                setRectToRect(rotatedBounds, destination, android.graphics.Matrix.ScaleToFit.CENTER)
+            }
+            texture.setTransform(android.graphics.Matrix().apply { setConcat(fitMatrix, rotateMatrix) })
+        } else {
+            texture.setTransform(android.graphics.Matrix())
+        }
         texture.alpha = if (previewSurface != null) 1f else 0f
     }
 
