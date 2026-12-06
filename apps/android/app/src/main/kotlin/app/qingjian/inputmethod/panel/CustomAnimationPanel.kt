@@ -820,8 +820,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     /** Fit-center the decoded video texture into exactly the same rectangle used for the still preview. */
     private fun applyPreviewTextureFit(texture: TextureView, fallbackWidth: Int, fallbackHeight: Int) {
         val player = previewPlayer ?: return
-        val viewWidth = texture.width.toFloat().takeIf { it > 0f } ?: fallbackWidth.toFloat()
-        val viewHeight = texture.height.toFloat().takeIf { it > 0f } ?: fallbackHeight.toFloat()
+        // 以面板静态预览矩形为唯一目标尺寸，不采用 TextureView 尚未完成 layout 的旧宽高。
+        val viewWidth = fallbackWidth.toFloat()
+        val viewHeight = fallbackHeight.toFloat()
         val videoWidth = player.videoWidth.toFloat()
         val videoHeight = player.videoHeight.toFloat()
         if (videoWidth <= 0f || videoHeight <= 0f || viewWidth <= 0f || viewHeight <= 0f) return
