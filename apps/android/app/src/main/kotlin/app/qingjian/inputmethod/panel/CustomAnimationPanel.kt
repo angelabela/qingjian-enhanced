@@ -1059,7 +1059,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val logKey = "$videoW:$videoH:$rotation:$availW:$availH:$targetW:$targetH:$frameW:$frameH"
         if (previewLayoutLogKey != logKey) {
             previewLayoutLogKey = logKey
-            AppLog.debug("[VIDEO_PREVIEW_LAYOUT] " + "video=${videoW}x${videoH} frame=${frameW}x${frameH} rotation=$rotation " +
+            AppLog.info("[VIDEO_PREVIEW_LAYOUT] " + "video=${videoW}x${videoH} frame=${frameW}x${frameH} rotation=$rotation " +
                     "avail=${availW}x${availH} texture=${targetW}x${targetH}",)
         }
 
@@ -1067,7 +1067,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             if (!texture.isAttachedToWindow || texture.width != targetW || texture.height != targetH) return
             applyPreviewTextureRotation(texture)
             texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
-            AppLog.debug("[VIDEO_PREVIEW_SURFACE] " + "textureReady size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
+            AppLog.info("[VIDEO_PREVIEW_SURFACE] " + "textureReady size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
                     "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
                     "firstFrame=$previewFirstFramePresented z=${texture.z}")
         }
@@ -1085,7 +1085,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             previewTextureLayoutPending = false
                             applyPreviewTextureRotation(texture)
                             texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
-                            AppLog.debug("[VIDEO_PREVIEW_SURFACE] " + "textureLaidOut size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
+                            AppLog.info("[VIDEO_PREVIEW_SURFACE] " + "textureLaidOut size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
                                     "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
                                     "firstFrame=$previewFirstFramePresented z=${texture.z}")
                         }
