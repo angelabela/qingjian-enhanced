@@ -24,6 +24,7 @@ impl LanguageModel for FollowModel {
             ],
             "了" => &["吧"],
             "智能" => &["化", "手机", "助手"],
+            "明" => &["明天", "明明", "明白", "明亮"],
             _ => &[],
         };
         words.iter().take(limit).map(|w| (*w).to_owned()).collect()
@@ -53,6 +54,13 @@ fn commit_exact(engine: &mut Engine, input: &str, text: &str) -> String {
         .find(|candidate| candidate.kind == CandidateKind::Chinese && candidate.text == text)
         .unwrap_or_else(|| panic!("missing candidate {text} for {input}"));
     engine.commit(&candidate)
+}
+
+#[test]
+fn a_common_single_character_can_offer_multiple_continuations() {
+    let mut engine = follow_engine();
+    assert_eq!(engine.commit_follow_up("明"), "明");
+    assert_eq!(engine.follow_ups(8), ["明天", "明明", "明白", "明亮"]);
 }
 
 #[test]
