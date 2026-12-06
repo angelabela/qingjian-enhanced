@@ -1788,11 +1788,9 @@ class QingjianInputMethodService :
                 return
             }
             val connection = currentInputConnection
-            // 首选 InputConnection 的只读选区接口；部分表格/富文本编辑器未实现该接口时，
-            // 再从 ExtractedText 快照按选区范围取值。两条路径都只读，不调用 cut 或 commitText。
+            // 只通过 ExtractedText 快照读取选区；不调用可能被宿主自定义实现的 getSelectedText，
+            // 不调用 cut、commitText 或任何删除动作，避免表格/富文本编辑器的选区副作用。
             val textToCopy = runCatching {
-                val selected = connection?.getSelectedText(0)?.toString().orEmpty()
-                if (selected.isNotEmpty()) return@runCatching selected
                 val extracted = connection?.getExtractedText(ExtractedTextRequest(), 0)
                     ?: return@runCatching ""
                 val snapshot = extracted.text?.toString().orEmpty()
