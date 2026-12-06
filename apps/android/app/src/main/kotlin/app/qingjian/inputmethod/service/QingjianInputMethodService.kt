@@ -2606,7 +2606,7 @@ class QingjianInputMethodService :
         val clipboardText = ScanContent.normalizePhoneSpacing(text)
         val manager = getSystemService(ClipboardManager::class.java)
         if (manager == null) {
-            AppLog.error("[EDIT_SHORTCUT] copy_failed reason=clipboard_manager_unavailable")
+            AppLog.error("[EDIT_SHORTCUT] copy_failed reason=clip_manager_unavailable")
             toast("复制失败：系统剪贴板不可用")
             return
         }
@@ -2614,7 +2614,7 @@ class QingjianInputMethodService :
             manager.setPrimaryClip(ClipData.newPlainText("青简", clipboardText))
             val readBack = manager.primaryClip?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)?.coerceToText(this)?.toString()
-            AppLog.info("[EDIT_SHORTCUT] clipboard_write length=${clipboardText.length} verified=${readBack == clipboardText}")
+            AppLog.info("[EDIT_SHORTCUT] clip_write length=${clipboardText.length} verified=${readBack == clipboardText}")
             // 主动捕获一次，避免 ROM 未及时派发 OnPrimaryClipChanged 回调时历史记录漏项。
             // Watcher 的短时去重会合并这次主动捕获与系统回调。
             clipboardWatcher.capture()
