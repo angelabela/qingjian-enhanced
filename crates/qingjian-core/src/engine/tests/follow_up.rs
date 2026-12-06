@@ -41,6 +41,19 @@ fn commit_first(engine: &mut Engine, input: &str) -> String {
     engine.commit(&first)
 }
 
+fn commit_exact(engine: &mut Engine, input: &str, text: &str) -> String {
+    engine.set_input(input);
+    let candidate = engine
+        .query()
+        .unwrap()
+        .candidates
+        .items
+        .into_iter()
+        .find(|candidate| candidate.kind == CandidateKind::Chinese && candidate.text == text)
+        .unwrap_or_else(|| panic!("missing candidate {text} for {input}"));
+    engine.commit(&candidate)
+}
+
 #[test]
 fn follow_ups_list_short_han_words_after_a_committed_word() {
     let mut engine = follow_engine();
@@ -77,6 +90,30 @@ fn committing_a_follow_up_moves_the_context_on() {
     // 联想词照常记转移：下次「开发」后面「了」排第一
     commit_first(&mut engine, "kaifa");
     assert_eq!(engine.follow_ups(8)[0], "了");
+}
+
+#[test]
+fn learned_character_sequence_suggests_the_next_word_from_a_combined_prefix() {
+    let mut engine = follow_engine();
+
+    // 用户第一次逐字选择「智能化一点」：前两个字分别上屏，也要学出「智能 → 化」。
+    for (input, text) in [
+        ("zhi", "智"),
+        ("neng", "能"),
+        ("hua", "化"),
+        ("yi", "一"),
+        ("dian", "点"),
+    ] {
+        assert_eq!(commit_exact(&mut engine, input, text), text);
+    }
+
+    // 后来把「智能」作为一个完整词上屏，联想应当从之前逐字学习的短语中接出「化」。
+    assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
+    assert_eq!(engine.follow_ups(8).first().map(String::as_str), Some("化"));
+
+    // 「化」上屏后，上下文向前推进，自动联想下一段「一」。
+    assert_eq!(engine.commit_follow_up("化"), "化");
+    assert_eq!(engine.follow_ups(8).first().map(String::as_str), Some("一"));
 }
 
 #[test]
