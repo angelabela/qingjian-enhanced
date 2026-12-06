@@ -23,8 +23,11 @@ import android.widget.Toast
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebSettings
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.UserAgentMetadata
 import android.os.SystemClock
 import android.widget.VideoView
 import app.qingjian.inputmethod.theme.Palette
@@ -377,13 +380,22 @@ class DownloadProPanel(
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.databaseEnabled = true
+        web.settings.useWideViewPort = true
+        web.settings.loadWithOverviewMode = true
         web.settings.loadsImagesAutomatically = false
+        // 抖音详情页需要桌面渲染分支；只有能同步对齐 Client Hints 时才切换桌面 UA。
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            val desktopUa = buildDesktopUserAgent()
+            web.settings.userAgentString = desktopUa
+            alignDesktopClientHints(web.settings, desktopUa)
+        }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         addView(web, LayoutParams(1, 1))
 
         val documentStartInstalled = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching {
+                WebViewCompat.addDocumentStartJavaScript(web, DOUYIN_PLATFORM_JS, setOf("*"))
                 WebViewCompat.addDocumentStartJavaScript(web, DOUYIN_DETAIL_HOOK_JS, setOf("*"))
                 true
             }.getOrDefault(false)
@@ -396,6 +408,7 @@ class DownloadProPanel(
                 super.onPageStarted(view, pageUrl, favicon)
                 if (!documentStartInstalled) {
                     // 旧版 WebView 的降级注入；若站点脚本先执行，后续仍会尝试读取 SSR/DOM 数据。
+                    view?.evaluateJavascript(DOUYIN_PLATFORM_JS, null)
                     view?.evaluateJavascript(DOUYIN_DETAIL_HOOK_JS, null)
                 }
             }
@@ -479,6 +492,41 @@ class DownloadProPanel(
                 }
             }
         }
+    }
+
+    private fun buildDesktopUserAgent(): String {
+        val major = runCatching {
+            Regex("Chrome/(\\d+)").find(WebSettings.getDefaultUserAgent(context))?.groupValues?.get(1)
+        }.getOrNull() ?: "131"
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
+    }
+
+    private fun alignDesktopClientHints(settings: WebSettings, userAgent: String) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+        val major = Regex("Chrome/(\\d+)").find(userAgent)?.groupValues?.get(1) ?: "131"
+        val full = "$major.0.0.0"
+        val brands = listOf(
+            Triple("Google Chrome", major, full),
+            Triple("Chromium", major, full),
+            Triple("Not_A Brand", "24", "24.0.0.0"),
+        ).map { (brand, brandMajor, brandFull) ->
+            UserAgentMetadata.BrandVersion.Builder()
+                .setBrand(brand)
+                .setMajorVersion(brandMajor)
+                .setFullVersion(brandFull)
+                .build()
+        }
+        val metadata = UserAgentMetadata.Builder()
+            .setBrandVersionList(brands)
+            .setFullVersion(full)
+            .setPlatform("Windows")
+            .setPlatformVersion("10.0.0")
+            .setArchitecture("x86")
+            .setModel("")
+            .setMobile(false)
+            .setWow64(false)
+            .build()
+        WebSettingsCompat.setUserAgentMetadata(settings, metadata)
     }
 
     private fun destroyDouyinWebView() {
@@ -815,6 +863,9 @@ class DownloadProPanel(
     private companion object {
         const val PROCESS_ID = "qingjian-download-pro"
         const val DOUYIN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
+
+        // 桌面 UA 下 navigator.platform 也要一致，避免页面检测到 Android WebView 环境。
+        const val DOUYIN_PLATFORM_JS = """(function(){try{Object.defineProperty(navigator,'platform',{get:function(){return 'Win32';},configurable:true});}catch(e){}})();"""
 
         // 只捕获页面自己请求的作品详情响应，不尝试构造签名接口请求。
         const val DOUYIN_DETAIL_HOOK_JS = """
