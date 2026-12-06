@@ -1023,8 +1023,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 videoInfo?.let { info ->
-                    val inset = ink.dp(6f)
-                    infoBounds.set(inset, inset, width.toFloat() / 3f - inset, height.toFloat() - inset)
+                    val leftInset = ink.dp(16f)
+                    val rightInset = ink.dp(8f)
+                    infoBounds.set(leftInset, ink.dp(6f), width.toFloat() / 3f - rightInset,
+                        height.toFloat() - ink.dp(6f))
                     drawVideoInfo(canvas, infoBounds, info)
                 }
             }
