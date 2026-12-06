@@ -220,6 +220,9 @@ class QingjianInputMethodService :
     }
 
     private val clipboardWatcher by lazy { ClipboardWatcher(this) }
+    /** 最近一次由键盘快捷手势复制的选区；短时间内防止后续误触 CUT 把原文删除。 */
+    private var lastCopiedSelection: String? = null
+    private var lastCopiedSelectionAt = 0L
     private var clipboardNoticeRetryPending = false
     /** 自上次提示显示后是否真的收到过新的系统剪贴板事件；不依赖提示 View 当前是否可见。 */
     private var clipboardNoticeEventPending = false
@@ -1805,6 +1808,8 @@ class QingjianInputMethodService :
                 return
             }
             copyToClipboard(textToCopy)
+            lastCopiedSelection = textToCopy
+            lastCopiedSelectionAt = android.os.SystemClock.elapsedRealtime()
             AppLog.info("[EDIT_SHORTCUT] copy_completed length=${textToCopy.length}; editor text was not modified")
             return
         }
@@ -1825,6 +1830,28 @@ class QingjianInputMethodService :
                 val pasted = runCatching { connection.commitText(clipText, 1) }.getOrDefault(false)
                 if (pasted) {
                     composer.invalidateEditHistory()
+                    return
+                }
+            }
+        }
+
+        // 复制后微信等编辑器可能仍保留原选区；紧接着的误触 CUT 会让用户误以为复制内容丢失。
+        // 若剪切目标仍是刚复制的同一段文字，短暂拦截破坏性操作，要求重新选择后再剪切。
+        if (action == KeyboardView.EditShortcut.CUT) {
+            val copied = lastCopiedSelection
+            val age = android.os.SystemClock.elapsedRealtime() - lastCopiedSelectionAt
+            if (!copied.isNullOrEmpty() && age in 0L..5_000L) {
+                val selectedNow = runCatching {
+                    val extracted = currentInputConnection?.getExtractedText(ExtractedTextRequest(), 0)
+                        ?: return@runCatching ""
+                    val snapshot = extracted.text?.toString().orEmpty()
+                    val start = minOf(extracted.selectionStart, extracted.selectionEnd)
+                    val end = maxOf(extracted.selectionStart, extracted.selectionEnd)
+                    if (start >= 0 && end > start && end <= snapshot.length) snapshot.substring(start, end) else ""
+                }.getOrDefault("")
+                if (selectedNow == copied) {
+                    AppLog.warn("[EDIT_SHORTCUT] cut_blocked_recent_copy ageMs=$age length=${copied.length}")
+                    toast("刚复制的文字已保留；如需剪切，请重新选择后操作")
                     return
                 }
             }
@@ -2577,10 +2604,25 @@ class QingjianInputMethodService :
         // 复制出口也统一规范化：历史记录的号码清理不能代替系统剪贴板实际写入。
         // 仅当整段内容可识别为单个电话号码时去掉空白，普通文本保持原样。
         val clipboardText = ScanContent.normalizePhoneSpacing(text)
-        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-            ClipData.newPlainText("青简", clipboardText),
-        )
-        toast("已复制")
+        val manager = getSystemService(ClipboardManager::class.java)
+        if (manager == null) {
+            AppLog.error("[EDIT_SHORTCUT] copy_failed reason=clipboard_manager_unavailable")
+            toast("复制失败：系统剪贴板不可用")
+            return
+        }
+        runCatching {
+            manager.setPrimaryClip(ClipData.newPlainText("青简", clipboardText))
+            val readBack = manager.primaryClip?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)?.coerceToText(this)?.toString()
+            AppLog.info("[EDIT_SHORTCUT] clipboard_write length=${clipboardText.length} verified=${readBack == clipboardText}")
+            // 主动捕获一次，避免 ROM 未及时派发 OnPrimaryClipChanged 回调时历史记录漏项。
+            // Watcher 的短时去重会合并这次主动捕获与系统回调。
+            clipboardWatcher.capture()
+            toast("已复制")
+        }.onFailure {
+            AppLog.error("[EDIT_SHORTCUT] copy_failed reason=${it.javaClass.simpleName}: ${it.message}")
+            toast("复制失败，请重试")
+        }
     }
 
     /**
