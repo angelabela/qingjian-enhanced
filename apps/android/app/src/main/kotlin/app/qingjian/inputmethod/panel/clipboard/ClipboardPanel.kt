@@ -52,6 +52,7 @@ import app.qingjian.inputmethod.keyboard.Haptics
 import app.qingjian.inputmethod.keyboard.layout.Key
 import java.lang.ref.WeakReference
 import app.qingjian.inputmethod.panel.PanelActions
+import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.Tabs
