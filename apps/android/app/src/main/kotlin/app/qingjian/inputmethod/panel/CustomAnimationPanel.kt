@@ -205,26 +205,21 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             cropRegion = null
             cropMode = false
         }
-        val previewTop = formatWebp.bottom + ink.dp(42f)
-        val previewWidth = (panelWidth - margin * 2f).coerceAtLeast(1f)
-        val videoRatio = previewBitmap?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: (16f / 9f)
-        val videoHeight = (previewWidth / videoRatio.coerceIn(0.45f, 2.4f))
-            .coerceIn(ink.dp(96f), ink.dp(220f))
-        // 视频画面独占整行；文件元数据放在画面下方的独立信息区，不再挤占左右窄栏。
-        // 文件名 + 8 项元数据逐行显示；信息区独立占位，避免窄屏两列文字被裁切。
-        val infoHeight = if (videoInfo != null) ink.dp(166f) else 0f
-        val controlsHeight = ink.dp(38f)
-        previewImageArea.set(margin, previewTop, panelWidth - margin, previewTop + videoHeight)
-        previewBounds.set(margin, previewTop, panelWidth - margin,
-            previewTop + videoHeight + infoHeight + controlsHeight)
+        // 固定视频区域从三个输出格式按钮的下边缘开始，横向铺满整个面板；
+        // 下边缘紧邻三个视频操作按钮的上边缘。视频信息只作为画面覆盖层，不参与布局。
+        val previewTop = formatApng.bottom
+        val videoHeight = ink.dp(220f)
+        val controlsGap = ink.dp(8f)
         val buttonGap = ink.dp(6f)
-        val buttonWidth = (previewBounds.width() - buttonGap * 2f) / 3f
-        val buttonTop = previewBounds.bottom - ink.dp(32f)
-        cropButtonBounds.set(previewBounds.left, buttonTop, previewBounds.left + buttonWidth, previewBounds.bottom - ink.dp(2f))
-        playButtonBounds.set(cropButtonBounds.right + buttonGap, buttonTop,
-            cropButtonBounds.right + buttonGap + buttonWidth, previewBounds.bottom - ink.dp(2f))
-        muteButtonBounds.set(playButtonBounds.right + buttonGap, buttonTop,
-            previewBounds.right, previewBounds.bottom - ink.dp(2f))
+        val buttonWidth = (panelWidth - buttonGap * 2f) / 3f
+        val buttonTop = previewTop + videoHeight + controlsGap
+        previewImageArea.set(0f, previewTop, panelWidth.toFloat(), buttonTop - controlsGap)
+        previewBounds.set(0f, previewTop, panelWidth.toFloat(), buttonTop + ink.dp(34f))
+        cropButtonBounds.set(0f, buttonTop, buttonWidth, buttonTop + ink.dp(32f))
+        playButtonBounds.set(buttonWidth + buttonGap, buttonTop,
+            buttonWidth * 2f + buttonGap, buttonTop + ink.dp(32f))
+        muteButtonBounds.set(buttonWidth * 2f + buttonGap * 2f, buttonTop,
+            panelWidth.toFloat(), buttonTop + ink.dp(32f))
         val clipTop = previewBounds.bottom + ink.dp(28f)
         timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(58f))
         // Source paths are internal conversion inputs; the maker no longer exposes a file-label list.
@@ -257,7 +252,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         drawFormat(canvas, formatGif, "GIF", FORMAT_GIF)
         drawFormat(canvas, formatApng, "APNG", FORMAT_APNG)
 
-        drawSectionLabel(canvas, "视频预览", previewBounds.top - ink.dp(10f))
         previewBitmap?.takeIf { !it.isRecycled }?.let { bitmap ->
             // 静态预览按原始宽高比完整适配显示区域，不裁剪、不拉伸。
             val imageArea = RectF(previewImageArea)
@@ -268,10 +262,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 imageArea.centerX() + drawWidth / 2f, imageArea.centerY() + drawHeight / 2f)
             previewImageBounds.set(target)
             if (!previewPlaying || !previewFirstFramePresented) canvas.drawBitmap(bitmap, null, target, null)
+            // 元数据叠加在预览画面左上方，不额外占用视频区域或面板高度。
             videoInfo?.let { info ->
+                val infoHeight = minOf(imageArea.height() - ink.dp(12f), ink.dp(166f))
                 val infoBounds = RectF(
-                    previewBounds.left, imageArea.bottom,
-                    previewBounds.right, previewBounds.bottom - ink.dp(38f),
+                    imageArea.left + ink.dp(8f), imageArea.top + ink.dp(8f),
+                    imageArea.right - ink.dp(8f), imageArea.top + ink.dp(8f) + infoHeight,
                 )
                 drawVideoInfo(canvas, infoBounds, info)
             }
@@ -320,7 +316,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null || bounds.isEmpty) return
-        // 单列逐行显示全部元数据；不再使用窄列布局，避免编码、分辨率、时长被挤掉。
+        canvas.drawRoundRect(bounds, ink.dp(7f), ink.dp(7f),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() })
+        // 单列逐行显示全部元数据；半透明底板覆盖在视频画面上，不占用独立布局空间。
         val rows = listOf(
             "文件名" to info.fileName,
             "文件大小" to info.size,
