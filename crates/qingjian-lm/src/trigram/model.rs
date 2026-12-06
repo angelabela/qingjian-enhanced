@@ -104,6 +104,29 @@ impl TrigramModel {
         self.n2
     }
 
+    /// 按二元模型概率列出接在 previous 后面的词；用于上屏后的连续联想。
+    /// 文件中的二元分段按后词编号排列，展示前先按条件概率从高到低排序。
+    pub(super) fn successors(&self, previous: &str, limit: usize) -> Vec<String> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let Some(previous_id) = self.word(previous) else {
+            return Vec::new();
+        };
+        let (start, end) = self.segment(self.bi_start, previous_id as usize);
+        let mut candidates: Vec<(String, f64)> = (start..end)
+            .filter_map(|index| {
+                let word_id = read_u32(&self.map, self.bi_w + 4 * index) as usize;
+                let word = std::str::from_utf8(self.word_bytes(word_id)).ok()?;
+                Some((word.to_owned(), self.value(self.bi_p, index)))
+            })
+            .collect();
+        candidates.sort_by(|left, right| {
+            right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+        });
+        candidates.into_iter().take(limit).map(|(word, _)| word).collect()
+    }
+
     pub fn trigram_count(&self) -> usize {
         self.n3
     }
