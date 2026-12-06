@@ -75,7 +75,7 @@ impl Engine {
         prefix_words.sort_unstable_by(|(left, left_count), (right, right_count)| {
             right_count.cmp(left_count).then_with(|| left.cmp(right))
         });
-        let mut dictionary_words: Vec<String> = prefix_words
+        let dictionary_words: Vec<String> = prefix_words
             .into_iter()
             .take(limit * 4)
             .map(|(word, _)| word)
