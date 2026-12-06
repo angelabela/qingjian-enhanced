@@ -1317,7 +1317,7 @@ class InputPanel(
         panel.animate().alpha(1f).translationY(0f).setStartDelay(95L).setDuration(290L)
             .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
 
-        if (isAiWorkspace && keyBitmap != null && keyRects.isNotEmpty()) {
+        if (keyBitmap != null && keyRects.isNotEmpty()) {
             val falling = FallingKeyboardOverlay(
                 context,
                 keyBitmap,
