@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.text.Html
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +27,9 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import com.yausername.youtubedl_android.mapper.VideoInfo
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 /**
@@ -44,6 +48,10 @@ class DownloadProPanel(
         Thread(task, "QingjianDownloadPro").apply { isDaemon = true }
     }
     private var parsedInfo: VideoInfo? = null
+    private var parsedReady = false
+    private var douyinDownloadUrl: String? = null
+    private var douyinPreviewUrl: String? = null
+    private var douyinTitle: String? = null
     private var busy = false
 
     private val urlInput = EditText(context)
@@ -70,7 +78,7 @@ class DownloadProPanel(
             orientation = VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(18))
         }
-        scroll.addView(body, ScrollView.LayoutParams(
+        scroll.addView(body, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
         addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -150,7 +158,7 @@ class DownloadProPanel(
         })
 
         val note = TextView(context).apply {
-            text = "优先获取源站提供的最高可用画质。部分平台可能受地区、登录状态或网络限制；不支持私密、DRM 或付费保护视频。"
+            text = "优先获取源站提供的最高画质；无水印仅限源站提供无水印视频流，不会移除画面内嵌水印。部分平台受地区或网络限制；不支持私密、DRM 或付费保护视频。"
             textSize = 11f
             setTextColor(palette.gloss)
             setPadding(dp(2), dp(10), dp(2), 0)
@@ -170,12 +178,12 @@ class DownloadProPanel(
         urlInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (parsedInfo != null) resetParsedState()
+                if (parsedReady) resetParsedState()
             }
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
         searchButton.setOnClickListener {
-            if (parsedInfo == null) searchVideo() else downloadVideo()
+            if (!parsedReady) searchVideo() else downloadVideo()
         }
         playButton.setOnClickListener {
             if (videoView.isPlaying) {
@@ -258,6 +266,10 @@ class DownloadProPanel(
 
     private fun resetParsedState() {
         parsedInfo = null
+        parsedReady = false
+        douyinDownloadUrl = null
+        douyinPreviewUrl = null
+        douyinTitle = null
         runCatching { videoView.stopPlayback() }
         playButton.isEnabled = false
         playButton.text = "播放"
@@ -272,6 +284,10 @@ class DownloadProPanel(
         val uri = runCatching { Uri.parse(url) }.getOrNull()
         if (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
             statusText.text = "请粘贴有效的 http 或 https 视频网址"
+            return
+        }
+        if (isDouyinHost(uri.host.orEmpty())) {
+            searchDouyin(url)
             return
         }
         if (busy) return
@@ -291,6 +307,7 @@ class DownloadProPanel(
                 val info = YoutubeDL.getInstance().getInfo(request)
                 post {
                     parsedInfo = info
+                    parsedReady = true
                     val title = info.title?.takeIf { it.isNotBlank() } ?: "未获取到标题"
                     val duration = info.duration.coerceAtLeast(0)
                     val durationText = "%02d:%02d".format(duration / 60, duration % 60)
@@ -335,6 +352,11 @@ class DownloadProPanel(
     }
 
     private fun downloadVideo() {
+        val douyinUrl = douyinDownloadUrl
+        if (douyinUrl != null) {
+            downloadDouyin(douyinUrl, douyinTitle ?: "douyin")
+            return
+        }
         val info = parsedInfo ?: return
         val url = urlInput.text.toString().trim()
         if (busy) return
@@ -367,6 +389,8 @@ class DownloadProPanel(
                     ?.maxByOrNull { it.lastModified() }
                     ?: error("下载完成但没有找到视频文件")
                 saveToAlbum(file)
+                file.delete()
+                outputDir.delete()
                 post {
                     progressBar.progress = 100
                     statusText.text = "已保存到相册：${file.name}"
