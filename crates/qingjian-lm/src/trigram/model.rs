@@ -160,7 +160,7 @@ impl TrigramModel {
                 let Ok(word) = std::str::from_utf8(bytes) else {
                     continue;
                 };
-                if word == previous || !word.chars().all(qingjian_core::sentence::is_han) {
+                if word == previous || !word.chars().all(is_cjk_char) {
                     continue;
                 }
                 let suggestion = if multi_char_prefix {
