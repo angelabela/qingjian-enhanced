@@ -384,7 +384,8 @@ class DownloadProPanel(
         web.settings.loadWithOverviewMode = true
         web.settings.loadsImagesAutomatically = false
         // 抖音详情页需要桌面渲染分支；只有能同步对齐 Client Hints 时才切换桌面 UA。
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+        val desktopUaEnabled = WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)
+        if (desktopUaEnabled) {
             val desktopUa = buildDesktopUserAgent()
             web.settings.userAgentString = desktopUa
             alignDesktopClientHints(web.settings, desktopUa)
@@ -395,7 +396,9 @@ class DownloadProPanel(
 
         val documentStartInstalled = if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching {
-                WebViewCompat.addDocumentStartJavaScript(web, DOUYIN_PLATFORM_JS, setOf("*"))
+                if (desktopUaEnabled) {
+                    WebViewCompat.addDocumentStartJavaScript(web, DOUYIN_PLATFORM_JS, setOf("*"))
+                }
                 WebViewCompat.addDocumentStartJavaScript(web, DOUYIN_DETAIL_HOOK_JS, setOf("*"))
                 true
             }.getOrDefault(false)
@@ -408,7 +411,7 @@ class DownloadProPanel(
                 super.onPageStarted(view, pageUrl, favicon)
                 if (!documentStartInstalled) {
                     // 旧版 WebView 的降级注入；若站点脚本先执行，后续仍会尝试读取 SSR/DOM 数据。
-                    view?.evaluateJavascript(DOUYIN_PLATFORM_JS, null)
+                    if (desktopUaEnabled) view?.evaluateJavascript(DOUYIN_PLATFORM_JS, null)
                     view?.evaluateJavascript(DOUYIN_DETAIL_HOOK_JS, null)
                 }
             }
