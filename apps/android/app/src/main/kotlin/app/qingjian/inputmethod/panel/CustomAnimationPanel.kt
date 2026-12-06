@@ -862,7 +862,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         if (previewTextureView != null) return
         val texture = TextureView(context).apply {
             isOpaque = false
-            clipToOutline = true
+            clipToOutline = false
             isClickable = false
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -923,54 +923,40 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val hostLocation = IntArray(2)
         getLocationInWindow(panelLocation)
         host.getLocationInWindow(hostLocation)
-        // 不再让 TextureView 自身铺满预览框后再缩放纹理（部分系统仍按缓冲区尺寸裁切）。
-        // 直接把 TextureView 本身设为视频 FIT 后的尺寸并居中，视图与视频宽高比一致，
-        // 从布局层面消除播放时二次放大/裁边。
+        // TextureView 始终覆盖完整预览框；视频缓冲区只通过 FIT 矩阵等比缩放。
+        // 不再把 TextureView 自身缩成视频比例后又对纹理做第二次变换，避免
+        // 部分 Android/ColorOS 对 SurfaceTexture 缓冲区再次裁切导致画面缺边。
         val playbackBounds = RectF(previewImageArea)
         val left = panelLocation[0] - hostLocation[0] + playbackBounds.left
         val top = panelLocation[1] - hostLocation[1] + playbackBounds.top - contentScroll.offset
-        val frame = previewBitmap?.takeIf { !it.isRecycled }
-        val playerWidth = previewPlayer?.videoWidth?.takeIf { it > 0 }
-        val playerHeight = previewPlayer?.videoHeight?.takeIf { it > 0 }
-        // 静态帧已由 Retriever 按旋转元数据摆正。若播放器回报未旋转缓冲区，
-        // 以静态帧宽高比判断是否需要交换宽高，确保播放窗口与静态图片使用同一 FIT 比例。
-        val frameRatio = frame?.let { it.width.toFloat() / it.height.coerceAtLeast(1) }
-        val rawRatio = if (playerWidth != null && playerHeight != null) playerWidth.toFloat() / playerHeight else null
-        val directDiff = if (frameRatio != null && rawRatio != null) kotlin.math.abs(rawRatio - frameRatio) else Float.MAX_VALUE
-        val swappedDiff = if (frameRatio != null && rawRatio != null) kotlin.math.abs(1f / rawRatio - frameRatio) else Float.MAX_VALUE
-        val rotateBuffer = previewVideoRotation % 180 != 0 && swappedDiff + 0.0001f < directDiff
-        val sourceWidth = (if (rotateBuffer) playerHeight else playerWidth)?.toFloat() ?: frame?.width?.toFloat() ?: 0f
-        val sourceHeight = (if (rotateBuffer) playerWidth else playerHeight)?.toFloat() ?: frame?.height?.toFloat() ?: 0f
         val boxWidth = playbackBounds.width().roundToInt().coerceAtLeast(1)
         val boxHeight = playbackBounds.height().roundToInt().coerceAtLeast(1)
-        val fitScale = if (sourceWidth > 0f && sourceHeight > 0f)
-            minOf(boxWidth / sourceWidth, boxHeight / sourceHeight) else 1f
-        val targetWidth = (sourceWidth * fitScale).roundToInt().coerceIn(1, boxWidth)
-        val targetHeight = (sourceHeight * fitScale).roundToInt().coerceIn(1, boxHeight)
-        val params = texture.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(targetWidth, targetHeight)
-        val layoutParamsChanged = params.width != targetWidth || params.height != targetHeight
+        val params = texture.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(boxWidth, boxHeight)
+        val layoutParamsChanged = params.width != boxWidth || params.height != boxHeight
         if (layoutParamsChanged) {
-            params.width = targetWidth
-            params.height = targetHeight
+            params.width = boxWidth
+            params.height = boxHeight
             texture.layoutParams = params
         }
-        texture.x = left + (boxWidth - targetWidth) / 2f
-        texture.y = top + (boxHeight - targetHeight) / 2f
+        texture.x = left
+        texture.y = top
         texture.visibility = View.VISIBLE
+        texture.clipToOutline = false
+        texture.clipBounds = null
         texture.alpha = if (previewPlayer != null && previewSurface != null) 1f else 0f
-        texture.clipBounds = android.graphics.Rect(0, 0, targetWidth, targetHeight)
 
-        if (texture.width != targetWidth || texture.height != targetHeight) {
+        if (texture.width != boxWidth || texture.height != boxHeight) {
             if (!previewTextureLayoutPending) {
                 previewTextureLayoutPending = true
                 texture.requestLayout()
                 texture.post {
                     previewTextureLayoutPending = false
-                    if (texture.isAttachedToWindow) applyPreviewTextureFit(texture, targetWidth, targetHeight)
+                    if (texture.isAttachedToWindow) applyPreviewTextureFit(texture, boxWidth, boxHeight)
                 }
             }
         } else {
-            applyPreviewTextureFit(texture, targetWidth, targetHeight)
+            applyPreviewTextureFit(texture, boxWidth, boxHeight)
         }
         texture.bringToFront()
     }
