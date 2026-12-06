@@ -223,7 +223,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val controlSize = ink.dp(38f)
         val controlsWidth = controlSize * 3f + controlGap * 2f
         val rowTop = previewBounds.bottom + ink.dp(12f)
-        // 时间轴与三个图标统一 34dp 高，时间轴自适应占据剩余宽度。
+        // 时间轴与三个图标统一 38dp 高，时间轴自适应占据剩余宽度。
         timelineBounds.set(margin, rowTop, panelWidth - margin - controlsWidth - ink.dp(8f), rowTop + controlSize)
         val controlsLeft = timelineBounds.right + ink.dp(8f)
         cropButtonBounds.set(controlsLeft, rowTop, controlsLeft + controlSize, rowTop + controlSize)
