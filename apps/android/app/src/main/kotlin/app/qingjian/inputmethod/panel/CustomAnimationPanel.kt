@@ -214,10 +214,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val previewTop = formatApng.bottom + ink.dp(8f)
         val videoHeight = ink.dp(220f)
         previewViewportBounds.set(0f, previewTop, panelWidth.toFloat(), previewTop + videoHeight)
-        val infoWidth = panelWidth / 3f
-        val previewGap = ink.dp(8f)
-        // 信息列与上方控件共用左右边距；视频画面列占右侧约 2/3，右边缘也与控件对齐。
-        previewImageArea.set(infoWidth + previewGap, previewTop, panelWidth - margin, previewTop + videoHeight)
+        // 视频画面使用完整预览宽度；信息文字叠加在实际视频画面上，宽度稍后按视频等比缩放后的宽度计算。
+        previewImageArea.set(margin, previewTop, panelWidth - margin, previewTop + videoHeight)
         previewBounds.set(previewViewportBounds)
         val controlGap = ink.dp(6f)
         val controlSize = ink.dp(38f)
@@ -314,7 +312,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             "音频编码" to info.audioCodec, "帧率" to info.frameRate)
         val left = bounds.left + ink.dp(4f)
         // 按较宽的中文字宽度估算换行，确保文件名不被省略；不限制行数。
-        val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(9.5f)).toInt().coerceAtLeast(3)
+        val infoFontSize = 12f
+        val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(infoFontSize)).toInt().coerceAtLeast(3)
         val prefix = "文件名："
         val firstCapacity = (maxChars - prefix.length).coerceAtLeast(1)
         val nameLines = buildList {
@@ -325,17 +324,17 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 remaining = remaining.drop(maxChars)
             }
         }
-        var baseline = bounds.top + ink.dp(14f)
-        val nameLineHeight = ink.dp(14.5f)
-        val rowLineHeight = ink.dp(14f)
+        var baseline = bounds.top + ink.dp(17f)
+        val nameLineHeight = ink.dp(17f)
+        val rowLineHeight = ink.dp(16.5f)
         canvas.save()
         canvas.clipRect(bounds)
         nameLines.forEach { line ->
-            ink.textStart(canvas, line, 9.5f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
+            ink.textStart(canvas, line, infoFontSize, palette.text, left, baseline, bounds.width() - ink.dp(8f))
             baseline += nameLineHeight
         }
         rows.forEach { row ->
-            ink.textStart(canvas, "${row.first}：${row.second}", 9.5f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
+            ink.textStart(canvas, "${row.first}：${row.second}", infoFontSize, palette.text, left, baseline, bounds.width() - ink.dp(8f))
             baseline += rowLineHeight
         }
         canvas.restore()
@@ -1031,10 +1030,21 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 videoInfo?.let { info ->
-                    val leftInset = ink.dp(16f)
-                    val rightInset = ink.dp(8f)
-                    infoBounds.set(leftInset, ink.dp(6f), width.toFloat() / 3f - rightInset,
-                        height.toFloat() - ink.dp(6f))
+                    val texture = previewTextureView
+                    val margin = ink.dp(8f)
+                    // 信息区跟随视频实际 contain 后的宽度，而不是固定占面板 1/3；
+                    // 竖屏视频也不会把标签挤到视频外侧的空白栏。
+                    val videoLeft = texture?.x ?: previewImageArea.left
+                    val videoTop = texture?.y ?: 0f
+                    val videoWidth = texture?.width?.takeIf { it > 1 }?.toFloat() ?: previewImageArea.width()
+                    val videoHeight = texture?.height?.takeIf { it > 1 }?.toFloat() ?: previewImageArea.height()
+                    val infoWidth = (videoWidth * 0.78f).coerceAtMost(videoWidth - margin * 2f)
+                    infoBounds.set(
+                        videoLeft + margin,
+                        videoTop + margin,
+                        videoLeft + margin + infoWidth,
+                        videoTop + videoHeight - margin,
+                    )
                     drawVideoInfo(canvas, infoBounds, info)
                 }
             }
