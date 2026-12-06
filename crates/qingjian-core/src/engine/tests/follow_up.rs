@@ -23,6 +23,7 @@ impl LanguageModel for FollowModel {
                 "共同创造美好生活",
             ],
             "了" => &["吧"],
+            "智能" => &["化", "手机", "助手"],
             _ => &[],
         };
         words.iter().take(limit).map(|w| (*w).to_owned()).collect()
@@ -79,6 +80,19 @@ fn the_users_own_continuations_come_first() {
         engine.follow_ups(8),
         ["咖啡", "了", "开发区管委会", "者", "共同创造美好生活"]
     );
+}
+
+#[test]
+fn model_continuations_keep_a_slot_when_personal_history_is_present() {
+    let mut engine = follow_engine();
+    assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
+    assert_eq!(commit_first(&mut engine, "kafei"), "咖啡");
+    assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
+    assert_eq!(commit_first(&mut engine, "kaifa"), "开发");
+    assert_eq!(commit_exact(&mut engine, "zhineng", "智能"), "智能");
+
+    // 即使个人 n-gram 已有多个后续词，模型的直接词内补全「化」仍应留在候选区。
+    assert_eq!(engine.follow_ups(2), ["咖啡", "化"]);
 }
 
 #[test]
