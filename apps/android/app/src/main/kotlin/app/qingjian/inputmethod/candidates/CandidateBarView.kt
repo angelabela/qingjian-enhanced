@@ -516,7 +516,8 @@ class CandidateBarView(
             toolbar.scrollToElastic(offset, width, (height * 0.50f).coerceAtLeast(1f))
             invalidate()
         },
-    )
+        looping = { toolbar.isLoopingScroll },
+    ).apply { friction = 1.28f }
 
     /** 这一下按在拼音行上：左右拖是挪光标，不滚候选、不弹译词。 */
     private var onPreedit = false
