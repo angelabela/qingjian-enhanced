@@ -1090,7 +1090,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val hostLocation = IntArray(2)
         getLocationInWindow(panelLocation)
         host.getLocationInWindow(hostLocation)
-        val containerLeft = panelLocation[0] - hostLocation[0] + previewImageArea.left
+        val containerLeft = panelLocation[0] - hostLocation[0] + previewViewportBounds.left
         val containerTop = panelLocation[1] - hostLocation[1] + previewImageArea.top - contentScroll.offset
         val containerParams = container.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(containerW, containerH)
         if (containerParams.width != containerW || containerParams.height != containerH) {
