@@ -10,7 +10,7 @@ impl LanguageModel for TrigramModel {
     }
 
     fn successors(&self, previous: &str, limit: usize) -> Vec<String> {
-        self.successors(previous, limit)
+        TrigramModel::successors(self, previous, limit)
     }
 
     fn log_prob_trigram(
