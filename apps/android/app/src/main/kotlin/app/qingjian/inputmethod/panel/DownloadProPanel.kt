@@ -409,6 +409,13 @@ class DownloadProPanel(
             }
         }
         web.loadUrl(url)
+        // 即使页面没有触发 onPageFinished，也从加载后开始轮询；避免网络加载卡住时永远没有超时。
+        web.postDelayed({
+            if (web === douyinWebView && !douyinPollStarted) {
+                douyinPollStarted = true
+                pollDouyinPage(web, url, startedAt)
+            }
+        }, 1_500L)
     }
 
     private fun pollDouyinPage(web: WebView, originalUrl: String, startedAt: Long) {
