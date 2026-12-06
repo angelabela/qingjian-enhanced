@@ -244,6 +244,7 @@ impl Dictionary {
             metadata: None,
             secondary: false,
             readings: Readings::default(),
+            prefix_order: Vec::new(),
         }
         .with_readings()
     }
@@ -374,6 +375,7 @@ impl Dictionary {
             metadata: Some(container.metadata().clone()),
             secondary: false,
             readings: Readings::default(),
+            prefix_order: Vec::new(),
         }
         .with_readings())
     }
