@@ -1328,7 +1328,7 @@ class QingjianInputMethodService :
                         val rankedStable = protectedPrefix + rankedTail
                         val remainingIndices = candidates.indices.drop(rankableTexts.size)
                         val order = rankedStable.map { value -> candidates.indexOfFirst { it.text == value } } + remainingIndices
-                        if (rankedPrefix.size == rankableTexts.size &&
+                        if (rankedStable.size == rankableTexts.size &&
                             order.size == candidates.size && order != candidates.indices.toList()
                         ) {
                             candidateIndexMap = order
