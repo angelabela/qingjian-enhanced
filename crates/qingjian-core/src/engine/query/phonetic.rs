@@ -410,18 +410,28 @@ impl Engine {
         // 这串键下选过的词不进预选，并按主词库的词排：预选只看结构与词频，排序先比是不是主词库，
         // `ss` 选过几次的 屎山（知意词表里的词，低主词库一档）会排在几千个主词库两字词后面被截掉，轮不到按选择次数排
         let rank_keeping_chosen = |items: &mut Vec<Scored<'_>>, limit: usize| {
-            let (mut chosen, rest): (Vec<_>, Vec<_>) = std::mem::take(items)
+            let (mut chosen, mut rest): (Vec<_>, Vec<_>) = std::mem::take(items)
                 .into_iter()
                 .partition(|item| choice(item) > 0);
             for item in &mut chosen {
                 item.hit.secondary = false;
             }
-            *items = rest;
-            ranking::rank(items, limit, context);
-            if !chosen.is_empty() {
-                items.extend(chosen);
-                ranking::rank(items, limit, context);
+            if chosen.is_empty() {
+                ranking::rank(&mut rest, limit, context);
+                *items = rest;
+                return;
             }
+            // 先独立保留用户明确选过的词，再用剩余名额预选普通候选。
+            // 以前把两组重新合并后再 rank，预选阶段会按静态词频裁掉低频但用户反复选择的词。
+            ranking::rank(&mut chosen, limit, context);
+            let remaining = limit.saturating_sub(chosen.len());
+            if remaining > 0 {
+                ranking::rank(&mut rest, remaining, context);
+            } else {
+                rest.clear();
+            }
+            chosen.extend(rest);
+            *items = chosen;
         };
         rank_keeping_chosen(&mut scored, MAX_CANDIDATES);
         rank_keeping_chosen(&mut singles, ranking::FIRST_SYLLABLE_CHARS_KEPT);
