@@ -68,6 +68,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var previewTextureView: TextureView? = null
     private var previewSurface: Surface? = null
     private var previewStartPending = false
+    /** 只有 TextureView 确认收到首帧后，才隐藏静态预览图。 */
+    private var previewFirstFramePresented = false
     private var previewTextureLayoutPending = false
     @Volatile private var previewStreamWidth = 0
     @Volatile private var previewStreamHeight = 0
@@ -266,7 +268,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             val target = RectF(imageArea.centerX() - drawWidth / 2f, imageArea.centerY() - drawHeight / 2f,
                 imageArea.centerX() + drawWidth / 2f, imageArea.centerY() + drawHeight / 2f)
             previewImageBounds.set(target)
-            if (!previewPlaying) canvas.drawBitmap(bitmap, null, target, null)
+            if (!previewPlaying || !previewFirstFramePresented) canvas.drawBitmap(bitmap, null, target, null)
             videoInfo?.let { info ->
                 val infoBounds = RectF(
                     previewBounds.left, imageArea.bottom,
@@ -776,7 +778,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 if (surface == null) {
                     previewStartPending = true
                 } else {
+                    previewFirstFramePresented = false
                     existing.setSurface(surface)
+                    Log.i("VIDEO_PREVIEW_SURFACE", "existing player surface attached valid=${surface.isValid}")
                     existing.start()
                     previewPlaying = true
                     previewHandler.removeCallbacks(previewTick)
@@ -800,6 +804,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 player.setDataSource(source.absolutePath)
                 // 明确要求解码画面完整适配 Surface，禁止 MediaPlayer 使用裁剪填充模式。
                 player.setOnVideoSizeChangedListener { _, videoWidth, videoHeight ->
+                    Log.i("VIDEO_PREVIEW_SURFACE", "videoSizeChanged=${videoWidth}x${videoHeight}")
                     if (videoWidth > 0 && videoHeight > 0 &&
                         (previewStreamWidth != videoWidth || previewStreamHeight != videoHeight)
                     ) {
@@ -809,6 +814,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             if (selectedSourcePath == source.absolutePath) updatePreviewTextureBounds()
                         }
                     }
+                }
+                player.setOnInfoListener { _, what, extra ->
+                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                        Log.i("VIDEO_PREVIEW_SURFACE", "mediaPlayer videoRenderingStart extra=$extra")
+                    }
+                    false
+                }
+                player.setOnErrorListener { _, what, extra ->
+                    Log.e("VIDEO_PREVIEW_SURFACE", "mediaPlayer error what=$what extra=$extra")
+                    false
                 }
                 player.setVolume(if (previewMuted) 0f else 1f, if (previewMuted) 0f else 1f)
                 player.prepare()
@@ -822,13 +837,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     result.exceptionOrNull()?.let { actions.toast("视频预览无法播放：${it.message ?: "未知错误"}") }
                 } else {
                     previewPlayer = player
+                    previewFirstFramePresented = false
                     previewStreamWidth = player.videoWidth.coerceAtLeast(0)
                     previewStreamHeight = player.videoHeight.coerceAtLeast(0)
                     val surface = previewSurface
                     if (surface == null) {
                         previewStartPending = true
                     } else {
+                        previewFirstFramePresented = false
                         player.setSurface(surface)
+                        Log.i("VIDEO_PREVIEW_SURFACE", "new player surface attached valid=${surface.isValid}")
                         player.start()
                         previewPlaying = true
                         previewHandler.removeCallbacks(previewTick)
@@ -851,6 +869,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private fun stopPreviewPlayback() {
         previewPlaying = false
         previewStartPending = false
+        previewFirstFramePresented = false
         previewHandler.removeCallbacks(previewTick)
         previewTextureView?.alpha = 0f
         val player = previewPlayer
@@ -893,6 +912,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 override fun onSurfaceTextureAvailable(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
                     previewSurface?.release()
                     previewSurface = Surface(surfaceTexture)
+                    Log.i("VIDEO_PREVIEW_SURFACE", "surfaceAvailable=${width}x${height} valid=${previewSurface?.isValid} player=${previewPlayer != null}")
                     previewBufferSize = null
                     previewPlayer?.let { player ->
                         val bufferWidth = player.videoWidth.takeIf { it > 0 } ?: previewStreamWidth
@@ -902,10 +922,14 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             previewBufferSize = bufferWidth to bufferHeight
                         }
                         runCatching { player.setSurface(previewSurface) }
+                                .onSuccess { Log.i("VIDEO_PREVIEW_SURFACE", "surface attached onAvailable valid=${previewSurface?.isValid}") }
+                                .onFailure { Log.e("VIDEO_PREVIEW_SURFACE", "surface attach failed", it) }
                     }
                     if (previewStartPending) {
                         previewStartPending = false
                         runCatching { previewPlayer?.start() }.onSuccess {
+                            Log.i("VIDEO_PREVIEW_SURFACE", "pending player start surfaceValid=${previewSurface?.isValid}")
+                            previewFirstFramePresented = false
                             previewPlaying = true
                             previewHandler.removeCallbacks(previewTick)
                             previewHandler.post(previewTick)
@@ -919,8 +943,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 }
                 // TextureView 的尺寸由 layoutPreview 单点决定；Surface 尺寸回调不再反向触发布局。
                 override fun onSurfaceTextureSizeChanged(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
-                override fun onSurfaceTextureUpdated(surfaceTexture: android.graphics.SurfaceTexture) = Unit
+                override fun onSurfaceTextureUpdated(surfaceTexture: android.graphics.SurfaceTexture) {
+                    if (previewPlaying && !previewFirstFramePresented) {
+                        previewFirstFramePresented = true
+                        Log.i("VIDEO_PREVIEW_SURFACE", "firstFramePresented texture=${width}x${height} surfaceValid=${previewSurface?.isValid}")
+                        invalidate()
+                    }
+                }
                 override fun onSurfaceTextureDestroyed(surfaceTexture: android.graphics.SurfaceTexture): Boolean {
+                    Log.w("VIDEO_PREVIEW_SURFACE", "surfaceDestroyed texture=${width}x${height} playing=$previewPlaying")
+                    previewFirstFramePresented = false
                     previewStartPending = previewPlaying
                     previewPlaying = false
                     runCatching { previewPlayer?.pause() }
