@@ -112,7 +112,9 @@ fn context_score_orders_within_the_same_structure() {
     let texts: Vec<&str> = items.iter().map(|s| s.hit.text).collect();
     assert_eq!(texts, ["把", "吧"]);
     // 同一输入串下选过的记录在词频相同的情况下仍然有效。
-    for item in &mut items { item.hit.frequency = 2_000_000; }
+    for item in &mut items {
+        item.hit.frequency = 2_000_000;
+    }
     rank(&mut items, usize::MAX, |s| {
         (
             u32::from(s.hit.text == "把"),
