@@ -1111,12 +1111,16 @@ class KeyboardView(
                 if (swipeOn && slot.key is Key.Letter && pressed.isEmpty()) {
                     trail.begin(pointer, event.getX(index), event.getY(index), slot.bounds.width())
                 }
-                editShortcutOf(slot.key)?.let { action ->
-                    editPointer = pointer
-                    editAction = action
-                    editStartX = event.getX(index)
-                    editStartY = event.getY(index)
-                    editTriggered = false
+                // 编辑快捷手势必须从真实键帽区域起手；slotAt 会把键缝映射到最近按键，
+                // 不能让键缝上的误触被解释成 X/C 等剪切、复制动作。
+                if (slot.bounds.contains(event.getX(index), event.getY(index))) {
+                    editShortcutOf(slot.key)?.let { action ->
+                        editPointer = pointer
+                        editAction = action
+                        editStartX = event.getX(index)
+                        editStartY = event.getY(index)
+                        editTriggered = false
+                    }
                 }
                 pressed[pointer] = slot
                 pressGlowStates[pointer] = PressGlowState(slot)
@@ -1332,9 +1336,14 @@ class KeyboardView(
         if (at < 0) return
         val dx = event.getX(at) - editStartX
         val dy = event.getY(at) - editStartY
-        if (dy > metrics.density * EDIT_SWIPE_DP && abs(dx) < dy * EDIT_SWIPE_MAX_SLOPE) {
+        // CUT 属于破坏性操作，采用更长距离和更窄的垂直轨迹，降低误剪切；
+        // COPY / SELECT_ALL / PASTE 保留原有灵敏度。
+        val cutGesture = editAction == EditShortcut.CUT
+        val requiredDistance = if (cutGesture) CUT_EDIT_SWIPE_DP else EDIT_SWIPE_DP
+        val maxSlope = if (cutGesture) CUT_EDIT_SWIPE_MAX_SLOPE else EDIT_SWIPE_MAX_SLOPE
+        if (dy > metrics.density * requiredDistance && abs(dx) < dy * maxSlope) {
             // 记录实际命中的 Z/X/C/V 动作，便于区分复制手势是否被识别成剪切。
-            android.util.Log.i("QJ_EDIT_GESTURE", "down_swipe action=$editAction dx=${dx.toInt()} dy=${dy.toInt()}")
+            android.util.Log.i("QJ_EDIT_GESTURE", "down_swipe action=$editAction dx=${dx.toInt()} dy=${dy.toInt()} cutThreshold=$requiredDistance")
             editTriggered = true
             trail.clear()
             releasePressed(editPointer)
@@ -1823,6 +1832,8 @@ class KeyboardView(
         const val FLICK_DP = 18f
         const val EDIT_SWIPE_DP = 26f
         const val EDIT_SWIPE_MAX_SLOPE = 1.35f
+        const val CUT_EDIT_SWIPE_DP = 38f
+        const val CUT_EDIT_SWIPE_MAX_SLOPE = .9f
 
         /**
          * 上滑的扇形：横向挪的不超过往上的这么多倍，约偏离竖直 50°（tan 50° ≈ 1.2），比横竖一样多（45°）再宽一点，
