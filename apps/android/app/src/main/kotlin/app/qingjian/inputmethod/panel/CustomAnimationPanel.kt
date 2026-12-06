@@ -892,9 +892,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewLayoutRotation = 0
         previewLayoutLogKey = null
         previewTextureView?.setTransform(null)
-        previewTextureContainer?.let { container -> (container.parent as? ViewGroup)?.removeView(container) }
-        previewTextureContainer = null
-        previewInfoOverlay = null
+        previewInfoOverlay?.alpha = 0f
         if (player != null) runCatching { player.release() }
     }
 
@@ -1166,9 +1164,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     override fun onDetachedFromWindow() {
         removeCallbacks(resetConversionResult)
         stopPreviewPlayback()
-        previewTextureView?.let { texture ->
-            (texture.parent as? ViewGroup)?.removeView(texture)
+        previewTextureContainer?.let { container ->
+            (container.parent as? ViewGroup)?.removeView(container)
         }
+        previewTextureContainer = null
+        previewInfoOverlay = null
         previewTextureView = null
         previewTextureLayoutPending = false
         previewSurface?.release()
