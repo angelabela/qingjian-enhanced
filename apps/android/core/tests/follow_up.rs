@@ -73,11 +73,11 @@ fn real_bigram_model_suggests_complete_words_after_single_character_and_prefix()
 
     let frame = commit_exact(&mut session, "ming", "明");
     assert_eq!(frame.commit, "明");
-    assert_eq!(texts(&session.complete("明")), ["明天", "明明", "明白", "明亮"]);
+    assert_eq!(texts(&frame), ["明天", "明明", "明白", "明亮"]);
 
     let frame = commit_exact(&mut session, "zhineng", "智能");
     assert_eq!(frame.commit, "智能");
-    assert_eq!(texts(&session.complete("智能")), ["化", "手", "助"]);
+    assert_eq!(texts(&frame), ["化", "手", "助"]);
 }
 
 #[test]
