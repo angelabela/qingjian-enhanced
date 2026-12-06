@@ -50,6 +50,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private val playButtonBounds = RectF()
     private val muteButtonBounds = RectF()
     private val previewImageBounds = RectF()
+    private val previewViewportBounds = RectF()
     private val previewImageArea = RectF()
     private var previewBufferSize: Pair<Int, Int>? = null
     private val progressFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF }
@@ -170,10 +171,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         layoutOptionGrid(dimensionBounds, optionTop, 3, panelWidth, margin)
 
         val formatTop = dimensionBounds.last().bottom + ink.dp(48f)
-        val formatWidth = (panelWidth - margin * 2f - gap * 2f) / 3f
-        formatWebp.set(margin, formatTop, margin + formatWidth, formatTop + ink.dp(44f))
-        formatGif.set(formatWebp.right + gap, formatTop, formatWebp.right + gap + formatWidth, formatTop + ink.dp(44f))
-        formatApng.set(formatGif.right + gap, formatTop, panelWidth - margin, formatTop + ink.dp(44f))
+        val formatGap = ink.dp(8f)
+        val formatWidth = (panelWidth - margin * 2f - formatGap * 2f) / 3f
+        formatWebp.set(margin, formatTop, margin + formatWidth, formatTop + ink.dp(34f))
+        formatGif.set(formatWebp.right + formatGap, formatTop, formatWebp.right + formatGap + formatWidth, formatTop + ink.dp(34f))
+        formatApng.set(formatGif.right + formatGap, formatTop, panelWidth - margin, formatTop + ink.dp(34f))
 
         val files = sourceFiles()
         val importedVideo = prefs.getString(KEY_LAST_IMPORTED_VIDEO, null)
@@ -209,25 +211,24 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             cropRegion = null
             cropMode = false
         }
-        // 固定视频区域从三个输出格式按钮的下边缘开始，横向铺满整个面板；
-        // 下边缘紧邻三个视频操作按钮的上边缘。视频信息只作为画面覆盖层，不参与布局。
-        val previewTop = formatApng.bottom
+        val previewTop = formatApng.bottom + ink.dp(8f)
         val videoHeight = ink.dp(220f)
-        val controlsGap = ink.dp(8f)
-        val buttonGap = ink.dp(6f)
-        val buttonWidth = (panelWidth - buttonGap * 2f) / 3f
-        val buttonTop = previewTop + videoHeight + controlsGap
-        previewImageArea.set(0f, previewTop, panelWidth.toFloat(), buttonTop - controlsGap)
-        previewBounds.set(0f, previewTop, panelWidth.toFloat(), buttonTop + ink.dp(34f))
-        cropButtonBounds.set(0f, buttonTop, buttonWidth, buttonTop + ink.dp(32f))
-        playButtonBounds.set(buttonWidth + buttonGap, buttonTop,
-            buttonWidth * 2f + buttonGap, buttonTop + ink.dp(32f))
-        muteButtonBounds.set(buttonWidth * 2f + buttonGap * 2f, buttonTop,
-            panelWidth.toFloat(), buttonTop + ink.dp(32f))
-        val clipTop = previewBounds.bottom + ink.dp(28f)
-        timelineBounds.set(margin + ink.dp(12f), clipTop, panelWidth - margin - ink.dp(12f), clipTop + ink.dp(58f))
-        // Source paths are internal conversion inputs; the maker no longer exposes a file-label list.
-        val processTop = timelineBounds.bottom + ink.dp(42f)
+        previewViewportBounds.set(0f, previewTop, panelWidth.toFloat(), previewTop + videoHeight)
+        val infoWidth = panelWidth / 3f
+        previewImageArea.set(infoWidth, previewTop, panelWidth.toFloat(), previewTop + videoHeight)
+        previewBounds.set(previewViewportBounds)
+        val controlGap = ink.dp(6f)
+        val controlSize = ink.dp(34f)
+        val controlsWidth = controlSize * 3f + controlGap * 2f
+        val rowTop = previewBounds.bottom + ink.dp(12f)
+        timelineBounds.set(margin, rowTop, panelWidth - margin - controlsWidth - ink.dp(8f), rowTop + ink.dp(58f))
+        val controlsLeft = timelineBounds.right + ink.dp(8f)
+        cropButtonBounds.set(controlsLeft, rowTop + ink.dp(10f), controlsLeft + controlSize, rowTop + ink.dp(44f))
+        playButtonBounds.set(cropButtonBounds.right + controlGap, rowTop + ink.dp(10f),
+            cropButtonBounds.right + controlGap + controlSize, rowTop + ink.dp(44f))
+        muteButtonBounds.set(playButtonBounds.right + controlGap, rowTop + ink.dp(10f),
+            playButtonBounds.right + controlGap + controlSize, rowTop + ink.dp(44f))
+        val processTop = timelineBounds.bottom + ink.dp(24f)
         processBounds.set(margin, processTop, panelWidth - margin, processTop + ink.dp(64f))
         contentBottom = processBounds.bottom + margin
         contentScroll.max = (contentBottom - viewport.bottom).coerceAtLeast(0f)
@@ -266,28 +267,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 imageArea.centerX() + drawWidth / 2f, imageArea.centerY() + drawHeight / 2f)
             previewImageBounds.set(target)
             if (!previewPlaying || !previewFirstFramePresented) canvas.drawBitmap(bitmap, null, target, null)
-            // 元数据叠加在预览画面左上方，不额外占用视频区域或面板高度。
             videoInfo?.let { info ->
-                val infoHeight = minOf(imageArea.height() - ink.dp(12f), ink.dp(166f))
-                val infoBounds = RectF(
-                    imageArea.left + ink.dp(8f), imageArea.top + ink.dp(8f),
-                    imageArea.right - ink.dp(8f), imageArea.top + ink.dp(8f) + infoHeight,
-                )
+                val infoBounds = RectF(previewViewportBounds.left + ink.dp(6f), previewViewportBounds.top + ink.dp(6f),
+                    previewImageArea.left - ink.dp(6f), previewViewportBounds.bottom - ink.dp(6f))
                 drawVideoInfo(canvas, infoBounds, info)
             }
             cropRegion?.let { canvas.drawRect(cropRectFor(it, target), cropBorderPaint) }
-            ink.round(canvas, cropButtonBounds, 8f, if (cropMode) palette.accent else palette.keyShadow)
-            ink.text(canvas, if (cropMode) "拖动选区" else if (cropRegion == null) "选择区域" else "重新选择",
-                10f, if (cropMode) palette.onBrand else 0xFFFFFFFF.toInt(), cropButtonBounds.centerX(), cropButtonBounds.centerY())
-            ink.round(canvas, playButtonBounds, 8f, palette.keyShadow)
-            ink.text(canvas, if (previewPlaying) "暂停" else "播放", 10f, 0xFFFFFFFF.toInt(),
-                playButtonBounds.centerX(), playButtonBounds.centerY())
-            ink.round(canvas, muteButtonBounds, 8f, palette.keyShadow)
-            ink.text(canvas, if (previewMuted) "静音" else "有声", 10f, 0xFFFFFFFF.toInt(),
-                muteButtonBounds.centerX(), muteButtonBounds.centerY())
+            drawPreviewControlIcons(canvas)
         } ?: run {
-            ink.text(canvas, "选择视频后显示预览", 12f, palette.faint,
-                previewBounds.centerX(), previewBounds.top + (previewBounds.height() - ink.dp(38f)) / 2f)
+            ink.text(canvas, "视频信息", 10f, palette.faint, previewViewportBounds.left + (previewImageArea.left - previewViewportBounds.left) / 2f, previewViewportBounds.centerY())
+            ink.text(canvas, "选择视频后显示预览", 12f, palette.faint, previewImageArea.centerX(), previewImageArea.centerY())
         }
         drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
         drawTimeline(canvas)
@@ -320,32 +309,54 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null || bounds.isEmpty) return
-        canvas.drawRoundRect(bounds, ink.dp(7f), ink.dp(7f),
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() })
-        // 单列逐行显示全部元数据；半透明底板覆盖在视频画面上，不占用独立布局空间。
-        val rows = listOf(
-            "文件名" to info.fileName,
-            "文件大小" to info.size,
-            "视频格式" to info.format,
-            "视频编码" to info.codec,
-            "分辨率" to info.resolution,
-            "视频时长" to info.duration,
-            "视频码率" to info.bitrate,
-            "音频编码" to info.audioCodec,
-            "帧率" to info.frameRate,
-        )
-        val left = bounds.left
-        val rowHeight = ink.dp(17f)
-        val firstBaseline = bounds.top + ink.dp(15f)
+        canvas.drawRoundRect(bounds, ink.dp(7f), ink.dp(7f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99000000.toInt() })
+        val rows = listOf("文件大小" to info.size, "视频格式" to info.format, "视频编码" to info.codec,
+            "分辨率" to info.resolution, "视频时长" to info.duration, "视频码率" to info.bitrate,
+            "音频编码" to info.audioCodec, "帧率" to info.frameRate)
+        val left = bounds.left + ink.dp(4f)
+        val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(5.1f)).toInt().coerceAtLeast(5)
+        val nameLines = info.fileName.chunked(maxChars).take(3)
+        var baseline = bounds.top + ink.dp(14f)
+        val lineHeight = ink.dp(16f)
         canvas.save()
         canvas.clipRect(bounds)
-        rows.forEachIndexed { index, row ->
-            ink.textStart(
-                canvas, "${row.first}：${row.second}", 9.2f, palette.text,
-                left, firstBaseline + rowHeight * index, bounds.width(),
-            )
+        ink.textStart(canvas, "文件名：${nameLines.firstOrNull().orEmpty()}", 8.7f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
+        baseline += lineHeight
+        nameLines.drop(1).forEach { line ->
+            ink.textStart(canvas, line, 8.7f, palette.text, left + ink.dp(2f), baseline, bounds.width() - ink.dp(10f))
+            baseline += lineHeight
+        }
+        rows.forEach { row ->
+            ink.textStart(canvas, "${row.first}：${row.second}", 8.7f, palette.text, left, baseline, bounds.width() - ink.dp(8f))
+            baseline += lineHeight
         }
         canvas.restore()
+    }
+
+    private fun drawPreviewControlIcons(canvas: Canvas) {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill.color; style = Paint.Style.STROKE; strokeWidth = ink.dp(1.8f); strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        ink.round(canvas, cropButtonBounds, 9f, if (cropMode) palette.accent else palette.keyShadow)
+        ink.round(canvas, playButtonBounds, 9f, palette.keyShadow)
+        ink.round(canvas, muteButtonBounds, 9f, palette.keyShadow)
+        val cx = cropButtonBounds.centerX(); val cy = cropButtonBounds.centerY(); val r = ink.dp(7f)
+        canvas.drawLine(cx-r,cy-r/2,cx-r,cy-r,stroke); canvas.drawLine(cx-r,cy-r,cx-r/2,cy-r,stroke)
+        canvas.drawLine(cx+r/2,cy-r,cx+r,cy-r,stroke); canvas.drawLine(cx+r,cy-r,cx+r,cy-r/2,stroke)
+        canvas.drawLine(cx-r,cy+r/2,cx-r,cy+r,stroke); canvas.drawLine(cx-r,cy+r,cx-r/2,cy+r,stroke)
+        canvas.drawLine(cx+r/2,cy+r,cx+r,cy+r,stroke); canvas.drawLine(cx+r,cy+r,cx+r,cy+r/2,stroke)
+        val px=playButtonBounds.centerX(); val py=playButtonBounds.centerY()
+        if (previewPlaying) {
+            canvas.drawRect(px-ink.dp(5f),py-ink.dp(7f),px-ink.dp(1f),py+ink.dp(7f),fill)
+            canvas.drawRect(px+ink.dp(1f),py-ink.dp(7f),px+ink.dp(5f),py+ink.dp(7f),fill)
+        } else {
+            val path=android.graphics.Path().apply { moveTo(px-ink.dp(5f),py-ink.dp(8f)); lineTo(px+ink.dp(7f),py); lineTo(px-ink.dp(5f),py+ink.dp(8f)); close() }
+            canvas.drawPath(path,fill)
+        }
+        val mx=muteButtonBounds.centerX(); val my=muteButtonBounds.centerY()
+        val speaker=android.graphics.Path().apply { moveTo(mx-ink.dp(7f),my-ink.dp(3f)); lineTo(mx-ink.dp(3f),my-ink.dp(3f)); lineTo(mx+ink.dp(2f),my-ink.dp(7f)); lineTo(mx+ink.dp(2f),my+ink.dp(7f)); lineTo(mx-ink.dp(3f),my+ink.dp(3f)); lineTo(mx-ink.dp(7f),my-ink.dp(3f)); close() }
+        canvas.drawPath(speaker,fill)
+        if (previewMuted) canvas.drawLine(mx+ink.dp(4f),my-ink.dp(6f),mx+ink.dp(9f),my+ink.dp(6f),stroke)
+        else canvas.drawArc(RectF(mx+ink.dp(1f),my-ink.dp(5f),mx+ink.dp(10f),my+ink.dp(5f)),-55f,110f,false,stroke)
     }
 
     private fun drawTimeline(canvas: Canvas) {
@@ -999,9 +1010,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 videoInfo?.let { info ->
-                    val inset = ink.dp(8f)
-                    val infoHeight = minOf(height.toFloat() - inset * 2f, ink.dp(166f))
-                    infoBounds.set(inset, inset, width.toFloat() - inset, inset + infoHeight)
+                    val inset = ink.dp(6f)
+                    infoBounds.set(inset, inset, width.toFloat() / 3f - inset, height.toFloat() - inset)
                     drawVideoInfo(canvas, infoBounds, info)
                 }
             }
@@ -1047,6 +1057,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         // 容器尺寸严格等于固定预览区域；clipChildren 保证视频层不会扩展到面板其他区域。
         val availW = previewImageArea.width().roundToInt().coerceAtLeast(1)
         val availH = previewImageArea.height().roundToInt().coerceAtLeast(1)
+        val containerW = previewViewportBounds.width().roundToInt().coerceAtLeast(1)
+        val containerH = previewViewportBounds.height().roundToInt().coerceAtLeast(1)
         val frameW = frame.width
         val frameH = frame.height
         val frameRatio = frameW.toFloat() / frameH.coerceAtLeast(1)
@@ -1080,15 +1092,21 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         host.getLocationInWindow(hostLocation)
         val containerLeft = panelLocation[0] - hostLocation[0] + previewImageArea.left
         val containerTop = panelLocation[1] - hostLocation[1] + previewImageArea.top - contentScroll.offset
-        val containerParams = container.layoutParams as? FrameLayout.LayoutParams
-            ?: FrameLayout.LayoutParams(availW, availH)
-        if (containerParams.width != availW || containerParams.height != availH) {
-            containerParams.width = availW
-            containerParams.height = availH
-            container.layoutParams = containerParams
+        val containerParams = container.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(containerW, containerH)
+        if (containerParams.width != containerW || containerParams.height != containerH) {
+            containerParams.width = containerW; containerParams.height = containerH; container.layoutParams = containerParams
         }
         container.x = containerLeft
         container.y = containerTop
+        val visibleTop = (viewport.top - (previewViewportBounds.top - contentScroll.offset)).coerceIn(0f, containerH.toFloat())
+        val visibleBottom = (viewport.bottom - (previewViewportBounds.top - contentScroll.offset)).coerceIn(0f, containerH.toFloat())
+        if (visibleBottom <= visibleTop) {
+            container.visibility = View.INVISIBLE
+            container.clipBounds = android.graphics.Rect(0, 0, 0, 0)
+        } else {
+            container.visibility = View.VISIBLE
+            container.clipBounds = android.graphics.Rect(0, visibleTop.toInt(), containerW, visibleBottom.toInt())
+        }
 
         val textureParams = texture.layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(targetW, targetH, android.view.Gravity.CENTER)
@@ -1098,7 +1116,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             textureParams.height = targetH
             texture.layoutParams = textureParams
         }
-        texture.x = (availW - targetW) / 2f
+        texture.x = (previewImageArea.left - previewViewportBounds.left) + (availW - targetW) / 2f
         texture.y = (availH - targetH) / 2f
         texture.visibility = View.VISIBLE
         texture.clipToOutline = false
