@@ -31,6 +31,7 @@ import app.qingjian.inputmethod.settings.ToolbarTool
 import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 
 /** 双弹簧滑动选中胶囊：移动方向上的边缘更快，另一侧形成柔和拖尾。 */
@@ -276,7 +277,7 @@ class Toolbar(
             dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
         }
         addUpdateListener { _, value, _ ->
-            offset = value.coerceIn(0f, autoScrollMax)
+            offset = if (isLoopingScroll) value else value.coerceIn(0f, autoScrollMax)
             requestInvalidate()
         }
     }
@@ -286,18 +287,31 @@ class Toolbar(
 
     private fun middleSlot(viewWidth: Int) = middleWidth(viewWidth) / tools.size.coerceIn(1, MAX_VISIBLE_SLOTS)
 
+    val isLoopingScroll: Boolean get() = tools.size > 1
+
     fun maxOffset(viewWidth: Int) = (middleSlot(viewWidth) * tools.size - middleWidth(viewWidth)).coerceAtLeast(0f)
+
+    private fun nearestCycleDelta(index: Int, baseIndex: Long): Int {
+        if (tools.isEmpty()) return 0
+        val count = tools.size.toLong()
+        val forward = Math.floorMod(index.toLong() - baseIndex, count).toInt()
+        return if (forward > tools.size / 2) forward - tools.size else forward
+    }
 
     fun scrollTo(value: Float, viewWidth: Int) {
         autoScroll.cancel()
-        offset = value.coerceIn(0f, maxOffset(viewWidth))
+        offset = if (isLoopingScroll) value else value.coerceIn(0f, maxOffset(viewWidth))
     }
 
-    /** 手指拖动/惯性阶段允许有限越界；回弹完成后仍由 scrollTo 收回正常范围。 */
+    /** 无限循环模式不设边界；普通单项工具栏仍保留有限滚动与橡皮筋回弹。 */
     fun scrollToElastic(value: Float, viewWidth: Int, overscrollLimit: Float) {
         autoScroll.cancel()
-        val limit = overscrollLimit.coerceAtLeast(1f)
-        offset = value.coerceIn(-limit, maxOffset(viewWidth) + limit)
+        if (isLoopingScroll) {
+            offset = value
+        } else {
+            val limit = overscrollLimit.coerceAtLeast(1f)
+            offset = value.coerceIn(-limit, maxOffset(viewWidth) + limit)
+        }
     }
 
     /** 选中项切换到视口外时平滑滚入；不会在用户手动滚动期间持续抢夺滚动位置。 */
@@ -306,19 +320,26 @@ class Toolbar(
             lastAutoScrollViewportWidth = viewWidth
             autoScrolledSelection = -1
             autoScroll.cancel()
-            offset = offset.coerceIn(0f, maxOffset(viewWidth))
+            if (!isLoopingScroll) offset = offset.coerceIn(0f, maxOffset(viewWidth))
         }
         if (index < 0 || index >= tools.size || index == autoScrolledSelection) return
         autoScrolledSelection = index
         val slot = middleSlot(viewWidth)
-        val left = logoSlot + slot * (index + 0.5f) - offset
-        val visibleLeft = logoSlot + slot * 0.55f
-        val visibleRight = viewWidth - hideSlot - slot * 0.55f
-        val target = when {
-            left < visibleLeft -> offset - (visibleLeft - left)
-            left > visibleRight -> offset + (left - visibleRight)
-            else -> offset
-        }.coerceIn(0f, maxOffset(viewWidth))
+        val target = if (isLoopingScroll) {
+            // 把当前面板对应的图标沿圆环最短方向带到视口中心，不会跳到有限列表的端点。
+            val cycle = slot * tools.size
+            val base = slot * (index + 0.5f) - middleWidth(viewWidth) / 2f
+            base + kotlin.math.round((offset - base) / cycle) * cycle
+        } else {
+            val left = logoSlot + slot * (index + 0.5f) - offset
+            val visibleLeft = logoSlot + slot * 0.55f
+            val visibleRight = viewWidth - hideSlot - slot * 0.55f
+            when {
+                left < visibleLeft -> offset - (visibleLeft - left)
+                left > visibleRight -> offset + (left - visibleRight)
+                else -> offset
+            }.coerceIn(0f, maxOffset(viewWidth))
+        }
         if (kotlin.math.abs(target - offset) < 1f) return
         autoScroll.cancel()
         autoScrollMax = maxOffset(viewWidth)
@@ -330,9 +351,20 @@ class Toolbar(
     /** 为每个工具图标分别采样背景 RGB；中间图标随横向滚动更新采样位置。 */
     fun sampleXs(viewWidth: Int): FloatArray {
         val slot = middleSlot(viewWidth)
+        if (!isLoopingScroll) {
+            return FloatArray(tools.size + 1) { index ->
+                if (index < tools.size) logoSlot + slot * (index + 0.5f) - offset
+                else viewWidth - hideSlot / 2f
+            }
+        }
+        val position = offset / slot
+        val baseIndex = floor(position).toLong()
+        val fraction = position - baseIndex.toFloat()
         return FloatArray(tools.size + 1) { index ->
-            if (index < tools.size) logoSlot + slot * (index + 0.5f) - offset
-            else viewWidth - hideSlot / 2f
+            if (index < tools.size) {
+                val relative = nearestCycleDelta(index, baseIndex)
+                logoSlot + slot * (relative + 0.5f - fraction)
+            } else viewWidth - hideSlot / 2f
         }
     }
 
@@ -577,7 +609,10 @@ class Toolbar(
     /** 中间那排 [x] 处的工具；落在空处（全移除了）为 null。 */
     fun toolAt(x: Float, viewWidth: Int): ToolbarTool? {
         if (tools.isEmpty()) return null
-        return tools[((x - logoSlot + offset) / middleSlot(viewWidth)).toInt().coerceIn(0, tools.size - 1)]
+        val position = floor((x - logoSlot + offset) / middleSlot(viewWidth)).toLong()
+        val index = if (isLoopingScroll) Math.floorMod(position, tools.size.toLong()).toInt()
+            else position.toInt().coerceIn(0, tools.size - 1)
+        return tools[index]
     }
 
     /** 工具栏位置上临时放的一句提示（功能要先去设置里配好）：左边提示图标，中间一行字，右边 ›，整条可点。 */
@@ -635,68 +670,90 @@ class Toolbar(
         val divider = viewWidth - hideSlot
         val selectedIndex = tools.indexOfFirst(::isToolActive)
         revealSelection(selectedIndex, viewWidth)
+
+        // 用无界偏移量计算圆环相位；逻辑索引按工具数量取模，因此左右两端都能无缝接回另一端。
+        val slotPosition = offset / slot.coerceAtLeast(1f)
+        val baseIndex = floor(slotPosition).toLong()
+        val fraction = slotPosition - baseIndex.toFloat()
+        val visibleSlots = kotlin.math.ceil((divider - logoSlot) / slot).toInt().coerceAtLeast(1)
+        val selectedRelative = if (selectedIndex >= 0) {
+            if (isLoopingScroll) nearestCycleDelta(selectedIndex, baseIndex)
+            else selectedIndex - baseIndex.toInt()
+        } else Int.MIN_VALUE
+        fun iconIndex(relative: Int): Int {
+            val raw = baseIndex + relative
+            return if (isLoopingScroll) Math.floorMod(raw, tools.size.toLong()).toInt()
+                else raw.toInt().coerceIn(0, tools.lastIndex)
+        }
+        fun arcY(relative: Int): Float {
+            val position = relative + 0.5f - fraction
+            val center = (visibleSlots - 1) / 2f
+            val angle = (position - center) * 0.34f
+            return (1f - cos(angle)) * 3.6f * density
+        }
+        fun arcScale(relative: Int): Float {
+            val position = relative + 0.5f - fraction
+            val center = (visibleSlots - 1) / 2f
+            val angle = (position - center) * 0.34f
+            return 1f - (1f - cos(angle)) * 0.035f
+        }
+        val selectedCx = if (selectedIndex >= 0) {
+            logoSlot + slot * (selectedRelative + 0.5f - fraction)
+        } else 0f
+        val selectedCy = cy + if (selectedIndex >= 0) arcY(selectedRelative) else 0f
         if (selectedIndex >= 0) {
-            val targetCx = logoSlot + slot * (selectedIndex + 0.5f)
             if (lastPillIndex < 0 && !pill.hasPreviousPosition) {
-                // 首次进入面板也要有可见的弹簧位移；已有上次位置时则直接从旧图标滑来。
-                pill.moveTo(targetCx + 18f * density, 56f * density, animate = false)
+                pill.moveTo(selectedCx + 14f * density, 56f * density, animate = false)
             }
-            pill.moveTo(targetCx, 56f * density, animate = true)
+            pill.moveTo(selectedCx, 56f * density, animate = true)
             lastPillIndex = selectedIndex
         } else if (lastPillIndex >= 0) {
             pill.hide()
             lastPillIndex = -1
         }
-        // 横滑时让图标产生错相上下波浪和轻微弹性缩放；幅度限制在安全绘制区域内。
-        val scrollWavePhase = offset / slot.coerceAtLeast(1f) * 1.15f
+
         canvas.save()
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
         val contentLayer = canvas.saveLayer(logoSlot, 0f, divider, barHeight, null)
-        // 胶囊、图标共用内容坐标系，横向拖动时一起移动。
-        canvas.translate(-offset, 0f)
-        // 胶囊先采样并折射底层背景；选中图标随后画入玻璃体积，最后叠加反光/色散边缘。
-        // 这样背景采样不会把图标擦掉，非「切换键盘」工具也能透过胶囊看见动画图标。
+        // 选中胶囊与图标在同一条浅弧线上，弧度收敛，避免图标上下跳动过大。
         if (selectedIndex >= 0) {
-            val wave = sin(selectedIndex * 0.92f - scrollWavePhase)
             val save = canvas.save()
-            canvas.translate(0f, wave * 3.8f * density)
-            pill.drawBase(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
+            pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
-            val cx = pill.centerX
             val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
             canvas.save()
-            canvas.scale(1f + kotlin.math.abs(wave) * 0.055f, 1f + kotlin.math.abs(wave) * 0.055f, cx, cy)
-            // 选中图标也进入玻璃折射层；横滑时与胶囊同步产生轻微弹性。
+            canvas.scale(1.035f, 1.035f, selectedCx, selectedCy)
             if (liquidGlassEnabled) {
-                drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 27 * density, backdrop, viewWidth, iconColor)
+                drawLiquidGlassIcon(canvas, tool.icon, selectedCx, selectedCy, 27 * density, backdrop, viewWidth, iconColor)
             } else {
                 selectedIconPaint.color = withAlpha(iconColor, 248)
                 selectedIconPaint.strokeWidth = 1.9f * density
-                PanelIcons.draw(canvas, tool.icon, cx, cy, 27 * density, selectedIconPaint)
+                PanelIcons.draw(canvas, tool.icon, selectedCx, selectedCy, 27 * density, selectedIconPaint)
             }
             canvas.restore()
-            pill.drawOptics(canvas, cy)
+            pill.drawOptics(canvas, selectedCy)
             canvas.restoreToCount(save)
             requestInvalidate()
         } else {
             pill.draw(canvas, cy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
         }
-        // 未选中图标按槽位错相上下起伏，横滑时形成连续波浪而不是整排僵硬平移。
-        tools.forEachIndexed { i, tool ->
-            if (i == selectedIndex) return@forEachIndexed
-            val cx = logoSlot + slot * (i + 0.5f)
-            val iconColor = iconColors.getOrElse(i) { adaptiveIconColor(palette.surface) }
-            val wave = sin(i * 0.92f - scrollWavePhase)
+
+        // 每帧只画视口内外各一个缓冲槽位；图标索引循环，视觉上没有列表起点或终点。
+        for (relative in -1..(visibleSlots + 1)) {
+            val index = iconIndex(relative)
+            if (index == selectedIndex && relative == selectedRelative) continue
+            val tool = tools[index]
+            val cx = logoSlot + slot * (relative + 0.5f - fraction)
+            val iconColor = iconColors.getOrElse(index) { adaptiveIconColor(palette.surface) }
+            val iconCy = cy + arcY(relative)
             val save = canvas.save()
-            canvas.translate(0f, wave * 4.2f * density)
-            val elasticScale = 1f + kotlin.math.abs(wave) * 0.075f
-            canvas.scale(elasticScale, elasticScale, cx, cy)
+            canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
             if (liquidGlassEnabled) {
-                drawLiquidGlassIcon(canvas, tool.icon, cx, cy, 26 * density, backdrop, viewWidth, iconColor)
+                drawLiquidGlassIcon(canvas, tool.icon, cx, iconCy, 26 * density, backdrop, viewWidth, iconColor)
             } else {
                 stroke.shader = null
                 stroke.color = iconColor
-                PanelIcons.draw(canvas, tool.icon, cx, cy, 26 * density, stroke)
+                PanelIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density, stroke)
             }
             canvas.restoreToCount(save)
         }
