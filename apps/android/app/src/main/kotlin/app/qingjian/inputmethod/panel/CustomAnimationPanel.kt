@@ -96,6 +96,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var clipEndSeconds = prefs.getInt(KEY_CLIP_END, 0).coerceAtLeast(0)
     private var sourceDurationSeconds = 0
     private var previewBitmap: Bitmap? = null
+    private var videoInfo: VideoInfo? = null
     private var previewSourcePath: String? = null
     private var previewRequestKey: String? = null
     private val sourceDirectory = File(context.filesDir, "custom-animations/sources")
@@ -108,8 +109,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var pendingReturnToEmoji = false
     private var contentBottom = 0f
 
-    private data class VideoPreviewResult(val bitmap: Bitmap, val startSeconds: Int, val endSeconds: Int, val durationSeconds: Int)
-
+    private data class VideoInfo(\n        val fileName: String, val format: String, val codec: String,\n        val resolution: String, val duration: String, val size: String,\n    )\n    private data class VideoPreviewResult(\n        val bitmap: Bitmap, val startSeconds: Int, val endSeconds: Int,\n        val durationSeconds: Int, val info: VideoInfo,\n    )\n
     override fun onBack() = actions.openPanel(PanelKind.EMOJI)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -177,6 +177,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             previewRequestKey = null
             previewBitmap?.takeIf { !it.isRecycled }?.recycle()
             previewBitmap = null
+            videoInfo = null
             previewImageBounds.setEmpty()
             cropRegion = null
             cropMode = false
@@ -230,9 +231,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
 
         drawSectionLabel(canvas, "视频预览", previewBounds.top - ink.dp(10f))
         previewBitmap?.takeIf { !it.isRecycled }?.let { bitmap ->
-            // 视频画面透明浮在面板上，只按原视频比例适配横向可用区域；所有操作按钮固定在画面下方。
-            val imageArea = RectF(previewBounds.left, previewBounds.top,
-                previewBounds.right, previewBounds.bottom - ink.dp(38f))
+            // 中间区域只负责视频画面；左右两栏展示文件信息，视频本身始终等比完整显示。
+            val imageArea = RectF(previewBounds.left + previewBounds.width() * 0.23f, previewBounds.top,
+                previewBounds.right - previewBounds.width() * 0.23f, previewBounds.bottom - ink.dp(38f))
+            drawVideoInfo(canvas, previewBounds, videoInfo)
             val scale = minOf(imageArea.width() / bitmap.width, imageArea.height() / bitmap.height)
             val drawWidth = bitmap.width * scale
             val drawHeight = bitmap.height * scale
@@ -250,9 +252,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             ink.round(canvas, muteButtonBounds, 8f, palette.keyShadow)
             ink.text(canvas, if (previewMuted) "静音" else "有声", 10f, 0xFFFFFFFF.toInt(),
                 muteButtonBounds.centerX(), muteButtonBounds.centerY())
-        } ?: ink.text(canvas, "选择视频后显示预览", 12f, palette.faint,
-            previewBounds.centerX(), previewBounds.top + (previewBounds.height() - ink.dp(38f)) / 2f)
-        drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
+        } ?: run {\n            ink.text(canvas, "选择视频后显示预览", 12f, palette.faint,\n                previewBounds.centerX(), previewBounds.top + (previewBounds.height() - ink.dp(38f)) / 2f)\n        }\n        drawSectionLabel(canvas, "拖动滑块设置开始和结束时间", timelineBounds.top - ink.dp(9f))
         drawTimeline(canvas)
 
         val canConvert = selectedSource() != null && !isProcessing
@@ -281,6 +281,35 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         updatePreviewTextureBounds()
     }
 
+    private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
+        if (info == null) return
+        val sideWidth = bounds.width() * 0.22f
+        val left = bounds.left + ink.dp(3f)
+        val right = bounds.right - sideWidth + ink.dp(2f)
+        val top = bounds.top + ink.dp(18f)
+        val line = ink.dp(25f)
+        val valueSize = 9.5f
+        val labelSize = 8.5f
+        canvas.save()
+        canvas.clipRect(bounds.left, bounds.top, bounds.left + sideWidth, bounds.bottom - ink.dp(36f))
+        ink.textStart(canvas, "文件", labelSize, palette.faint, left, top, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, info.fileName, valueSize, palette.text, left, top + line, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, "格式", labelSize, palette.faint, left, top + line * 2, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, info.format, valueSize, palette.text, left, top + line * 3, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, "大小", labelSize, palette.faint, left, top + line * 4, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, info.size, valueSize, palette.text, left, top + line * 5, sideWidth - ink.dp(6f))
+        canvas.restore()
+        canvas.save()
+        canvas.clipRect(bounds.right - sideWidth, bounds.top, bounds.right, bounds.bottom - ink.dp(36f))
+        ink.textStart(canvas, "编码", labelSize, palette.faint, right, top, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, info.codec, valueSize, palette.text, right, top + line, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, "分辨率", labelSize, palette.faint, right, top + line * 2, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, info.resolution, valueSize, palette.text, right, top + line * 3, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, "时长", labelSize, palette.faint, right, top + line * 4, sideWidth - ink.dp(6f))
+        ink.textStart(canvas, info.duration, valueSize, palette.text, right, top + line * 5, sideWidth - ink.dp(6f))
+        canvas.restore()
+    }
+
     private fun drawTimeline(canvas: Canvas) {
         if (timelineBounds.isEmpty) return
         val duration = sourceDurationSeconds.coerceAtLeast(1)
@@ -297,12 +326,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val selectedDuration = (clipEndSeconds - clipStartSeconds).coerceAtLeast(0)
         // 三个状态统一在一行、统一颜色；时长仍以选区中心为锚点，并限制在中间栏避免文字互相覆盖。
         val columnWidth = width / 3f
-        ink.text(canvas, "开始 " + formatTimelineTime(clipStartSeconds), 9.5f, palette.brand,
+        ink.text(canvas, "开始 " + formatTimelineTime(clipStartSeconds), 9.5f, palette.text,
             left + columnWidth * 0.5f, labelY, maxWidth = columnWidth - ink.dp(4f))
-        ink.text(canvas, "时长 " + formatTimelineTime(selectedDuration), 9.5f, palette.brand,
+        ink.text(canvas, "时长 " + formatTimelineTime(selectedDuration), 9.5f, palette.text,
             ((startX + endX) / 2f).coerceIn(left + columnWidth * 1.15f, right - columnWidth * 1.15f),
             labelY, bold = true, maxWidth = columnWidth - ink.dp(4f))
-        ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 9.5f, palette.brand,
+        ink.text(canvas, "结束 " + formatTimelineTime(clipEndSeconds), 9.5f, palette.text,
             right - columnWidth * 0.5f, labelY, maxWidth = columnWidth - ink.dp(4f))
         val trackY = timelineBounds.top + ink.dp(44f)
         canvas.drawRoundRect(RectF(left, trackY - ink.dp(3f), right, trackY + ink.dp(3f)), ink.dp(3f), ink.dp(3f), timelineTrackPaint)
@@ -594,8 +623,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             true,
                         ).also { if (it !== original) original.recycle() }
                     } else original
-                    VideoPreviewResult(bitmap, startSeconds, endSeconds, maximumSeconds)
-                } finally {
+                    val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: original.width\n                    val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: original.height\n                    val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0\n                    val displayWidth = if (rotation == 90 || rotation == 270) height else width\n                    val displayHeight = if (rotation == 90 || rotation == 270) width else height\n                    val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "未知"\n                    val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()\n                    val info = VideoInfo(\n                        fileName = file.name,\n                        format = file.extension.uppercase().ifBlank { "未知" },\n                        codec = mime.substringAfter("/", mime).uppercase(),\n                        resolution = "${displayWidth}×${displayHeight}",\n                        duration = formatTimelineTime(maximumSeconds),\n                        size = formatFileSize(file.length()) + (bitrate?.takeIf { it > 0 }?.let { " · ${it / 1000}kbps" } ?: ""),\n                    )\n                    VideoPreviewResult(bitmap, startSeconds, endSeconds, maximumSeconds, info)\n                } finally {
                     runCatching { retriever.release() }
                 }
             }.getOrNull()
@@ -604,9 +632,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     decoded?.let { preview ->
                         previewBitmap?.takeIf { !it.isRecycled }?.recycle()
                         previewBitmap = preview.bitmap
-                        previewSourcePath = file.absolutePath
-                        sourceDurationSeconds = preview.durationSeconds
-                        val startSeconds = preview.startSeconds
+                        previewSourcePath = file.absolutePath\n                        videoInfo = preview.info\n                        sourceDurationSeconds = preview.durationSeconds\n                        val startSeconds = preview.startSeconds
                         val endSeconds = preview.endSeconds
                         clipStartSeconds = startSeconds
                         clipEndSeconds = endSeconds
@@ -837,9 +863,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         } else {
             (videoAspect / viewAspect) to 1f
         }
-        texture.setTransform(android.graphics.Matrix().apply {
-            setScale(sx, sy, viewWidth / 2f, viewHeight / 2f)
-        })
+        // previewImageBounds 已经按 FIT 计算出视频等比缩放后的最终矩形，TextureView
+        // 也严格使用这个矩形尺寸。再次对纹理做 sx/sy 缩放会造成二次缩放，
+        // 部分解码器因此把画面放大并裁边；重置为单位矩阵，交由 MediaPlayer FIT 显示。
+        texture.setTransform(android.graphics.Matrix())
         texture.alpha = if (previewSurface != null) 1f else 0f
     }
 
