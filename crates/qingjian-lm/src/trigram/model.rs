@@ -164,14 +164,16 @@ impl TrigramModel {
                     continue;
                 }
                 let suggestion = if multi_char_prefix {
-                    word.strip_prefix(previous).unwrap_or(word)
+                    word.strip_prefix(previous)
+                        .and_then(|suffix| suffix.chars().next().map(|ch| ch.to_string()))
+                        .unwrap_or_default()
                 } else {
-                    word
+                    word.to_owned()
                 };
-                if suggestion.is_empty() || results.iter().any(|existing| existing == suggestion) {
+                if suggestion.is_empty() || results.iter().any(|existing| existing == &suggestion) {
                     continue;
                 }
-                prefix_words.push((suggestion.to_owned(), self.unigram(word_id as u32)));
+                prefix_words.push((suggestion, self.unigram(word_id as u32)));
             }
             prefix_words.sort_by(|left, right| {
                 right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
