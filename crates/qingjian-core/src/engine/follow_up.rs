@@ -26,23 +26,55 @@ impl Engine {
             let chars = word.chars().count();
             (1..=MAX_FOLLOW_UP_CHARS).contains(&chars) && word.chars().all(crate::sentence::is_han)
         };
-        let mut words: Vec<String> = Vec::new();
+        let mut user_words: Vec<String> = Vec::new();
         if let Some(ngram) = self.learner.user_ngram() {
             for (word, _) in ngram.successors(previous) {
-                if words.len() >= limit {
-                    break;
-                }
-                if fits(word) {
-                    words.push(word.to_owned());
+                if fits(word) && !user_words.iter().any(|existing| existing == word) {
+                    user_words.push(word.to_owned());
                 }
             }
         }
         // 多取一些：过滤掉的（标点、英文、长片段）不占名额
+        let mut model_words: Vec<String> = Vec::new();
         for word in self.language_model.successors(previous, limit * 4) {
+            if fits(&word) && !model_words.contains(&word) {
+                model_words.push(word);
+            }
+        }
+
+        // 个人接续仍优先，但不能让一长串个人记录把语言模型的直接补全全部挤掉。
+        // 多字前缀（如「智能」）的词内续写排在模型结果前面，因此至少保留 1–2 个模型位置。
+        let reserve_cap = if limit >= 4 { 2 } else if limit >= 2 { 1 } else { 0 };
+        let user_prefix_len = limit.saturating_sub(reserve_cap);
+        let reserved_model: Vec<String> = model_words
+            .iter()
+            .filter(|model| !user_words.iter().take(user_prefix_len).any(|user| user == *model))
+            .take(reserve_cap)
+            .cloned()
+            .collect();
+        let user_budget = limit.saturating_sub(reserved_model.len());
+        let mut words: Vec<String> = user_words.iter().take(user_budget).cloned().collect();
+        for word in reserved_model {
             if words.len() >= limit {
                 break;
             }
-            if fits(&word) && !words.contains(&word) {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        for word in model_words {
+            if words.len() >= limit {
+                break;
+            }
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        for word in user_words {
+            if words.len() >= limit {
+                break;
+            }
+            if !words.contains(&word) {
                 words.push(word);
             }
         }
