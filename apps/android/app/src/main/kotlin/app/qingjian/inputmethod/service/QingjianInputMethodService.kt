@@ -2119,6 +2119,7 @@ class QingjianInputMethodService :
         ToolbarTool.VOICE -> voiceInput()
         ToolbarTool.SYMBOLS -> openPanel(PanelKind.SYMBOLS)
         ToolbarTool.CLIPBOARD -> clipboard()
+        ToolbarTool.DOWNLOAD_PRO -> openPanel(PanelKind.DOWNLOAD_PRO)
         ToolbarTool.TRANSLATE -> toggleTranslate()
         ToolbarTool.AI_EXPRESSION -> openPanel(PanelKind.AI_EXPRESSION)
         ToolbarTool.AI_CHAT -> openPanel(PanelKind.AI_CHAT)
