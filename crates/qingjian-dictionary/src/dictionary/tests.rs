@@ -178,6 +178,26 @@ fn narrowing_agrees_with_linear_scan() {
 }
 
 #[test]
+fn completes_words_by_han_prefix_without_scanning_unrelated_entries() {
+    let dictionary = Dictionary::parse(
+        "明天\tming tian\t9000\n明明\tming ming\t7000\n明白\tming bai\t6000\n明亮\tming liang\t5000\n智能化\tzhi neng hua\t8000\n化\thua\t4000\n"
+    ).unwrap();
+    let single: Vec<&str> = dictionary
+        .complete_prefix("明", 3)
+        .into_iter()
+        .map(|(word, _)| word)
+        .collect();
+    assert_eq!(single, ["明天", "明明", "明白"]);
+    let multi: Vec<&str> = dictionary
+        .complete_prefix("智能", 3)
+        .into_iter()
+        .map(|(word, _)| word)
+        .collect();
+    assert_eq!(multi, ["智能化"]);
+    assert!(dictionary.complete_prefix("没有", 8).is_empty());
+}
+
+#[test]
 fn qj_round_trip_preserves_every_lookup() {
     let dictionary = Dictionary::parse(SAMPLE).unwrap();
     let dir = std::env::temp_dir().join("qingjian-dictionary-tests");
@@ -252,6 +272,7 @@ fn legacy_qj_umlaut_keys_remain_queryable() {
         metadata: None,
         secondary: false,
         readings: Default::default(),
+        prefix_order: vec![0, 1],
     };
     let dir = std::env::temp_dir().join("qingjian-dictionary-tests");
     std::fs::create_dir_all(&dir).unwrap();
