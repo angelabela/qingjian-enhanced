@@ -1,6 +1,6 @@
 //! 上屏后的联想：一个中文词上屏、组句也结束了，列出最可能接在它后面的词，点了直接上屏（Android 候选条用）。
 //!
-//! 先列用户自己在这个词后面接过的（个人 n-gram），再补语言模型里最常见的接续；只给全是汉字、不超过
+//! 先列用户自己在这个词后面接过的（个人 n-gram），再补词库前缀与语言模型接续；只给全是汉字、不超过
 //! [`MAX_FOLLOW_UP_CHARS`] 个字的词或短句。上屏的联想词照常记词频与转移，并接着推进上文，可以一路点下去。
 
 use super::commit::LastCommit;
@@ -78,13 +78,10 @@ impl Engine {
             .map(|(word, _)| word)
             .collect();
 
-        // 多字短语前缀的下一字优先保证可见；单字场景保留上下文 bigram 的排序，词库补全只填空位。
-        if multi_char_prefix {
-            dictionary_words.extend(model_words);
-            model_words = dictionary_words;
-        } else {
-            model_words.extend(dictionary_words);
-        }
+        // 词库前缀补全优先保证可见；上下文 bigram 继续补在后面，个人接续仍按下方规则优先。
+        // 这样即使模型没有收录「明天」或「智能化」，也不会被一串无关的模型后继占满候选位。
+        dictionary_words.extend(model_words);
+        model_words = dictionary_words;
         model_words.dedup();
 
         tracing::debug!(
