@@ -1317,11 +1317,17 @@ class QingjianInputMethodService :
                     val liveBefore = runCatching { liveInput?.getTextBeforeCursor(96, 0)?.toString().orEmpty() }.getOrDefault("")
                     val liveAfter = runCatching { liveInput?.getTextAfterCursor(48, 0)?.toString().orEmpty() }.getOrDefault("")
                     if (liveBefore == before && liveAfter == after) {
-                        val remaining = rankableTexts.indices.toMutableList()
-                        val rankedPrefix = ranked.mapNotNull { value ->
-                            remaining.firstOrNull { rankableTexts[it] == value }?.also { remaining.remove(it) }
+                        // Rust 原始排序已包含读音结构、词库词频和个人学习；保护前三个本地候选，
+                        // 只让上下文模型调整后续候选，避免一次语义推断把高频首选整体挤下去。
+                        val protectedCount = minOf(3, rankableTexts.size)
+                        val protectedPrefix = rankableTexts.take(protectedCount)
+                        val remaining = rankableTexts.drop(protectedCount).toMutableList()
+                        val rankedTail = ranked.mapNotNull { value ->
+                            remaining.firstOrNull { it == value }?.also { remaining.remove(it) }
                         }
-                        val order = rankedPrefix + candidates.indices.drop(rankableTexts.size)
+                        val rankedStable = protectedPrefix + rankedTail
+                        val remainingIndices = candidates.indices.drop(rankableTexts.size)
+                        val order = rankedStable.map { value -> candidates.indexOfFirst { it.text == value } } + remainingIndices
                         if (rankedPrefix.size == rankableTexts.size &&
                             order.size == candidates.size && order != candidates.indices.toList()
                         ) {
