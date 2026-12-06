@@ -1253,7 +1253,7 @@ class InputPanel(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         ).apply {
-            if (isAiWorkspace) topMargin = bar.barHeight.toInt()
+            if (isAiWorkspace || kind == PanelKind.DOWNLOAD_PRO) topMargin = bar.barHeight.toInt()
         }
         panel.alpha = 0f
         panel.translationX = if (previousPanel != null) flyDistance * 0.08f else 0f
