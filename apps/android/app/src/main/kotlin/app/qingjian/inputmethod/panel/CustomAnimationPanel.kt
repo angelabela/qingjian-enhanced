@@ -972,6 +972,16 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         previewTextureView = texture
         host.addView(texture, FrameLayout.LayoutParams(1, 1))
+        // TextureView 与 Canvas 面板是同级 View；bringToFront 只调整子项顺序，
+        // 若宿主/其他同级 View 带有 elevation，仍可能压在视频层上方。
+        // 明确提高视频层 Z，确保视频画面覆盖宿主面板绘制的静态预览图。
+        texture.elevation = maxOf(this.elevation, host.elevation) + ink.dp(4f)
+        texture.bringToFront()
+        Log.i(
+            "VIDEO_PREVIEW_SURFACE",
+            "textureAdded parent=${host.javaClass.simpleName} panelZ=${this.z} hostZ=${host.z} " +
+                "textureZ=${texture.z} panelIndex=${host.indexOfChild(this)} textureIndex=${host.indexOfChild(texture)}"
+        )
     }
 
     private fun updatePreviewTextureBounds() {
@@ -1062,6 +1072,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             if (!texture.isAttachedToWindow || texture.width != targetW || texture.height != targetH) return
             applyPreviewTextureRotation(texture)
             texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
+            Log.d(
+                "VIDEO_PREVIEW_SURFACE",
+                "textureReady size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
+                    "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
+                    "firstFrame=$previewFirstFramePresented z=${texture.z}"
+            )
         }
 
         if (texture.width != targetW || texture.height != targetH || layoutParamsChanged) {
@@ -1077,6 +1093,12 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                             previewTextureLayoutPending = false
                             applyPreviewTextureRotation(texture)
                             texture.alpha = if (previewSurface != null && previewPlayer != null) 1f else 0f
+                            Log.d(
+                                "VIDEO_PREVIEW_SURFACE",
+                                "textureLaidOut size=${texture.width}x${texture.height} alpha=${texture.alpha} " +
+                                    "surface=${previewSurface?.isValid} player=${previewPlayer != null} playing=$previewPlaying " +
+                                    "firstFrame=$previewFirstFramePresented z=${texture.z}"
+                            )
                         }
                     }
                 }
