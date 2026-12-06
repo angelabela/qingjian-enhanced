@@ -70,7 +70,6 @@ class DownloadProPanel(
         isFocusable = true
         isFocusableInTouchMode = true
 
-        addView(buildHeader(), LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)))
         val scroll = ScrollView(context).apply {
             clipToPadding = false
             isFillViewport = true
@@ -170,8 +169,13 @@ class DownloadProPanel(
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             val copied = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
             if (!copied.isNullOrBlank()) {
-                urlInput.setText(extractUrl(copied))
-                urlInput.setSelection(urlInput.text.length)
+                val extracted = extractUrl(copied)
+                if (extracted.isNotBlank()) {
+                    urlInput.setText(extracted)
+                    urlInput.setSelection(urlInput.text.length)
+                } else {
+                    Toast.makeText(context, "剪贴板中没有识别到视频网址", Toast.LENGTH_SHORT).show()
+                }
             } else {
                 Toast.makeText(context, "剪贴板没有可粘贴的网址", Toast.LENGTH_SHORT).show()
             }
@@ -209,33 +213,6 @@ class DownloadProPanel(
         }
     }
 
-    private fun buildHeader(): View {
-        val header = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), 0, dp(12), 0)
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        }
-        val back = TextView(context).apply {
-            text = "‹"
-            textSize = 30f
-            gravity = Gravity.CENTER
-            setTextColor(palette.text)
-            contentDescription = "返回键盘"
-            setOnClickListener { onBack() }
-        }
-        header.addView(back, LayoutParams(dp(42), ViewGroup.LayoutParams.MATCH_PARENT))
-        val title = TextView(context).apply {
-            text = "下载pro"
-            textSize = 16f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(palette.text)
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        header.addView(title, LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        return header
-    }
-
     private fun rounded(fill: Int, stroke: Int): GradientDrawable =
         GradientDrawable().apply {
             setColor(fill)
@@ -260,11 +237,17 @@ class DownloadProPanel(
         button.background = rounded(palette.surface, palette.faint)
     }
 
+    /** 从分享文案、带说明的剪贴板文本或裸链接中提取第一条 URL，并清理尾部标点。 */
     private fun extractUrl(text: CharSequence): String {
-        val match = Regex("https?://[^\\s<>\\\"']+").find(text)
-        return match?.value?.trimEnd('。', '，', ',', '.', ')', '）', '】') ?: text.toString().trim()
+        val source = text.toString().trim()
+        val pattern = Regex("""(?i)(?:https?://)?(?:www\\.)?(?:[a-z0-9-]+\\.)+[a-z]{2,}(?::\\d+)?(?:/[^\\s<>\\"']*)?""")
+        val candidate = pattern.find(source)?.value
+            ?.trimEnd('。', '，', ',', '.', '！', '!', '?', '？', ')', '）', '】', ']')
+            .orEmpty()
+        if (candidate.isBlank()) return ""
+        return if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) candidate
+        else "https://$candidate"
     }
-
     private fun resetParsedState() {
         parsedInfo = null
         parsedReady = false
@@ -281,7 +264,16 @@ class DownloadProPanel(
     }
 
     private fun searchVideo() {
-        val url = urlInput.text.toString().trim()
+        val original = urlInput.text.toString()
+        val url = extractUrl(original)
+        if (url.isBlank()) {
+            statusText.text = "没有识别到视频网址，请粘贴分享链接或完整网址"
+            return
+        }
+        if (url != original.trim()) {
+            urlInput.setText(url)
+            urlInput.setSelection(urlInput.text.length)
+        }
         val uri = runCatching { Uri.parse(url) }.getOrNull()
         if (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
             statusText.text = "请粘贴有效的 http 或 https 视频网址"
