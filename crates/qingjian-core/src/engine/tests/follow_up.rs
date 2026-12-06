@@ -163,14 +163,14 @@ fn fuzzy_partial_digraphs_do_not_expand_to_unrelated_initials() {
 
     let rules = crate::fuzzy::FuzzyRules::ALL;
     for typed in ["zh", "ch", "sh"] {
-        let positions = rules.expand(&[SyllablePattern::prefix(typed)]).positions();
+        let expanded = rules.expand(&[SyllablePattern::prefix(typed)]);
+        let positions = expanded.positions();
         let forms: Vec<&str> = positions[0].iter().map(|pattern| pattern.text).collect();
         assert_eq!(forms, [typed]);
     }
     // 完整音节仍保留正常的模糊音双向匹配。
-    let complete = rules
-        .expand(&[SyllablePattern::complete("zhi")])
-        .positions();
+    let expanded = rules.expand(&[SyllablePattern::complete("zhi")]);
+    let complete = expanded.positions();
     let forms: Vec<&str> = complete[0].iter().map(|pattern| pattern.text).collect();
     assert_eq!(forms, ["zhi", "zi"]);
 }
