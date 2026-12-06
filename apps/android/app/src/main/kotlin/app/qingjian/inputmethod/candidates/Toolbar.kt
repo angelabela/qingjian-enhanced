@@ -360,9 +360,12 @@ class Toolbar(
         val position = offset / slot
         val baseIndex = floor(position).toLong()
         val fraction = position - baseIndex.toFloat()
+        val visibleSlots = kotlin.math.ceil(middleWidth(viewWidth) / slot).toInt().coerceAtLeast(1)
+        val centerSlot = (visibleSlots - 1) / 2
+        val centerBaseIndex = baseIndex + centerSlot
         return FloatArray(tools.size + 1) { index ->
             if (index < tools.size) {
-                val relative = nearestCycleDelta(index, baseIndex)
+                val relative = centerSlot + nearestCycleDelta(index, centerBaseIndex)
                 logoSlot + slot * (relative + 0.5f - fraction)
             } else viewWidth - hideSlot / 2f
         }
@@ -676,8 +679,9 @@ class Toolbar(
         val baseIndex = floor(slotPosition).toLong()
         val fraction = slotPosition - baseIndex.toFloat()
         val visibleSlots = kotlin.math.ceil((divider - logoSlot) / slot).toInt().coerceAtLeast(1)
+        val centerSlot = (visibleSlots - 1) / 2
         val selectedRelative = if (selectedIndex >= 0) {
-            if (isLoopingScroll) nearestCycleDelta(selectedIndex, baseIndex)
+            if (isLoopingScroll) centerSlot + nearestCycleDelta(selectedIndex, baseIndex + centerSlot)
             else selectedIndex - baseIndex.toInt()
         } else Int.MIN_VALUE
         fun iconIndex(relative: Int): Int {
