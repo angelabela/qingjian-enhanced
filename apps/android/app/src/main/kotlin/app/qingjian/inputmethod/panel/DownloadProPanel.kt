@@ -426,8 +426,8 @@ class DownloadProPanel(
                 it.startsWith("https://") || it.startsWith("http://")
             }
             if (!directUrl.isNullOrBlank()) {
-                val title = payload.optString("title").takeIf { it.isNotBlank() } ?: "douyin_video"
-                val author = payload.optString("author")
+                val title = payload?.optString("title")?.takeIf { it.isNotBlank() } ?: "douyin_video"
+                val author = payload?.optString("author").orEmpty()
                 val cleanUrl = directUrl.replace("/playwm/", "/play/")
                 val downloadUrl = withDouyinRatio(cleanUrl, "default")
                 val previewUrl = withDouyinRatio(cleanUrl, "1080p")
