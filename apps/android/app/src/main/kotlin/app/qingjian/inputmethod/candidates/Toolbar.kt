@@ -739,26 +739,27 @@ class Toolbar(
         }
 
         // 每帧只画视口内外各一个缓冲槽位；图标索引循环，视觉上没有列表起点或终点。
-        for (relative in -1..(visibleSlots + 1)) {
-            val index = iconIndex(relative)
-            if (index == selectedIndex && relative == selectedRelative) continue
-            val tool = tools[index]
-            val cx = logoSlot + slot * (relative + 0.5f - fraction)
-            val iconColor = iconColors.getOrElse(index) { adaptiveIconColor(palette.surface) }
-            val iconCy = cy + arcY(relative)
-            val save = canvas.save()
-            canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
-            if (liquidGlassEnabled) {
-                drawLiquidGlassIcon(canvas, tool.icon, cx, iconCy, 26 * density, backdrop, viewWidth, iconColor)
-            } else {
-                stroke.shader = null
-                stroke.color = iconColor
-                PanelIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density, stroke)
+        if (tools.isNotEmpty()) {
+            for (relative in -1..(visibleSlots + 1)) {
+                val index = iconIndex(relative)
+                if (index == selectedIndex && relative == selectedRelative) continue
+                val tool = tools[index]
+                val cx = logoSlot + slot * (relative + 0.5f - fraction)
+                val iconColor = iconColors.getOrElse(index) { adaptiveIconColor(palette.surface) }
+                val iconCy = cy + arcY(relative)
+                val save = canvas.save()
+                canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
+                if (liquidGlassEnabled) {
+                    drawLiquidGlassIcon(canvas, tool.icon, cx, iconCy, 26 * density, backdrop, viewWidth, iconColor)
+                } else {
+                    stroke.shader = null
+                    stroke.color = iconColor
+                    PanelIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density, stroke)
+                }
+                canvas.restoreToCount(save)
             }
-            canvas.restoreToCount(save)
         }
         // 工具栏可横向滚动，左右边缘用连续 alpha 遮罩收口，避免图标突然被硬裁切。
-        canvas.translate(offset, 0f)
         edgeFadePaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
         val fadeWidth = minOf(24f * density, (divider - logoSlot) / 3f).coerceAtLeast(1f)
         edgeFadePaint.shader = LinearGradient(
