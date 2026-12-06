@@ -1126,7 +1126,11 @@ class InputPanel(
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
         // Repeated taps on the already-open tool must not reconstruct its view or
         // reset its internal state. A different tool replaces the current one.
-        if (openPanel == kind && panelView != null) return
+        if (openPanel == kind && panelView != null) {
+            // 下载 Pro 不再显示独立标题/返回栏；再次点击已选中的工具图标即可收起面板。
+            if (kind == PanelKind.DOWNLOAD_PRO) close()
+            return
+        }
         // Rapid toolbar taps can start a second transition before the first outgoing
         // panel has finished. Remove that older page first so only one outgoing page
         // and one active page can exist in the stack.
