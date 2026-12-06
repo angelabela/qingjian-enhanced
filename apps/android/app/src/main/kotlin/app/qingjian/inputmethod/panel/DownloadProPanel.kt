@@ -20,6 +20,12 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import android.os.SystemClock
 import android.widget.VideoView
 import app.qingjian.inputmethod.theme.Palette
 import com.yausername.ffmpeg.FFmpeg
@@ -53,6 +59,7 @@ class DownloadProPanel(
     private var douyinPreviewUrl: String? = null
     private var douyinTitle: String? = null
     private var busy = false
+    private var douyinWebView: WebView? = null
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
@@ -249,6 +256,7 @@ class DownloadProPanel(
         else "https://$candidate"
     }
     private fun resetParsedState() {
+        destroyDouyinWebView()
         parsedInfo = null
         parsedReady = false
         douyinDownloadUrl = null
@@ -344,6 +352,10 @@ class DownloadProPanel(
         }
     }
 
+    /**
+     * 抖音页面必须执行站点 JavaScript 才能取得作品详情。纯 HTTP 抓分享页会落到
+     * byted_acrawler 校验页；这里用挂在当前面板窗口中的 1×1 透明 WebView 执行页面脚本。
+     */
     private fun searchDouyin(url: String) {
         if (busy) return
         busy = true
@@ -351,17 +363,72 @@ class DownloadProPanel(
         searchButton.text = "解析中…"
         progressBar.isIndeterminate = true
         progressBar.visibility = View.VISIBLE
-        statusText.text = "正在读取抖音公开分享页…"
-        worker.execute {
-            try {
-                val awemeId = resolveDouyinId(url)
-                val html = fetchDouyinSharePage(awemeId)
-                val title = parseDouyinTitle(html, awemeId)
-                val playUrl = extractDouyinPlayUrl(html)
-                    ?: error("分享页没有返回可用的视频播放地址")
-                val noWatermarkBase = playUrl.replace("playwm", "play")
-                val downloadUrl = withDouyinRatio(noWatermarkBase, "default")
-                val previewUrl = withDouyinRatio(noWatermarkBase, "1080p")
+        statusText.text = "正在通过页面验证并读取抖音作品信息…"
+
+        destroyDouyinWebView()
+        val web = WebView(context)
+        douyinWebView = web
+        web.alpha = 0f
+        web.isFocusable = false
+        web.isClickable = false
+        web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.databaseEnabled = true
+        web.settings.loadsImagesAutomatically = false
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        addView(web, LayoutParams(1, 1))
+
+        val documentStartSupported =
+            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (documentStartSupported) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(web, DOUYIN_DETAIL_HOOK_JS, setOf("*"))
+            }.onFailure {
+                statusText.text = "页面脚本初始化失败，正在尝试兼容解析…"
+            }
+        }
+
+        val startedAt = SystemClock.elapsedRealtime()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, pageUrl, favicon)
+                if (!documentStartSupported) {
+                    // 旧版 WebView 的降级注入；若站点脚本先执行，后续仍会尝试读取 SSR/DOM 数据。
+                    view?.evaluateJavascript(DOUYIN_DETAIL_HOOK_JS, null)
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, pageUrl: String?) {
+                super.onPageFinished(view, pageUrl)
+                if (view === douyinWebView) pollDouyinPage(web, url, startedAt)
+            }
+        }
+        web.loadUrl(url)
+    }
+
+    private fun pollDouyinPage(web: WebView, originalUrl: String, startedAt: Long) {
+        if (web !== douyinWebView || !busy) return
+        web.evaluateJavascript(DOUYIN_DETAIL_EXTRACT_JS) { raw ->
+            if (web !== douyinWebView || !busy) return@evaluateJavascript
+            val payloadText = runCatching {
+                val parsed = org.json.JSONTokener(raw ?: "null").nextValue()
+                if (parsed is String) parsed else raw
+            }.getOrNull()
+            val payload = runCatching {
+                payloadText?.takeIf { it.isNotBlank() && it != "null" }?.let(::JSONObject)
+            }.getOrNull()
+            val directUrl = payload?.optString("url")?.takeIf {
+                it.startsWith("https://") || it.startsWith("http://")
+            }
+            if (!directUrl.isNullOrBlank()) {
+                val title = payload.optString("title").takeIf { it.isNotBlank() } ?: "douyin_video"
+                val author = payload.optString("author")
+                val cleanUrl = directUrl.replace("/playwm/", "/play/")
+                val downloadUrl = withDouyinRatio(cleanUrl, "default")
+                val previewUrl = withDouyinRatio(cleanUrl, "1080p")
+                destroyDouyinWebView()
                 post {
                     parsedInfo = null
                     parsedReady = true
@@ -370,9 +437,9 @@ class DownloadProPanel(
                     douyinTitle = title
                     infoText.text = buildString {
                         append(title)
-                        append("\n来源：抖音公开分享页")
-                        append("\n画质：源站原始最高档")
-                        append("\n水印：优先无水印播放地址")
+                        if (author.isNotBlank()) append("\n作者：").append(author)
+                        append("\n来源：抖音页面解析")
+                        append("\n画质：源站可用视频流")
                     }
                     infoText.visibility = View.VISIBLE
                     (videoView.parent as? View)?.visibility = View.VISIBLE
@@ -385,12 +452,15 @@ class DownloadProPanel(
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
                     progressBar.visibility = View.GONE
-                    statusText.text = "抖音解析成功；预览使用兼容画质，下载使用源站原始最高画质"
+                    statusText.text = "抖音解析成功；可预览并下载源站提供的视频流"
                     busy = false
                 }
-            } catch (error: Exception) {
+            } else if (SystemClock.elapsedRealtime() - startedAt < 55_000L) {
+                web.postDelayed({ pollDouyinPage(web, originalUrl, startedAt) }, 650L)
+            } else {
+                destroyDouyinWebView()
                 post {
-                    statusText.text = "抖音解析失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "分享链接暂不可用"}"
+                    statusText.text = "抖音页面未返回可用视频直链。请确认是公开作品分享链接后重试"
                     searchButton.text = "搜索"
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
@@ -399,6 +469,14 @@ class DownloadProPanel(
                 }
             }
         }
+    }
+
+    private fun destroyDouyinWebView() {
+        val web = douyinWebView ?: return
+        douyinWebView = null
+        runCatching { web.stopLoading() }
+        runCatching { (web.parent as? ViewGroup)?.removeView(web) }
+        runCatching { web.destroy() }
     }
 
     private fun isDouyinHost(host: String): Boolean {
@@ -720,6 +798,108 @@ class DownloadProPanel(
     private companion object {
         const val PROCESS_ID = "qingjian-download-pro"
         const val DOUYIN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
+
+        // 只捕获页面自己请求的作品详情响应，不尝试构造签名接口请求。
+        const val DOUYIN_DETAIL_HOOK_JS = """
+            (function () {
+              try {
+                if (window.__qjDetailHookInstalled) return;
+                window.__qjDetailHookInstalled = true;
+                var open = XMLHttpRequest.prototype.open;
+                var send = XMLHttpRequest.prototype.send;
+                XMLHttpRequest.prototype.open = function (method, url) {
+                  this.__qjUrl = String(url || '');
+                  return open.apply(this, arguments);
+                };
+                XMLHttpRequest.prototype.send = function () {
+                  var xhr = this;
+                  try {
+                    xhr.addEventListener('load', function () {
+                      try {
+                        if ((xhr.__qjUrl || '').indexOf('aweme/v1/web/aweme/detail') < 0 || xhr.status !== 200) return;
+                        var text = '';
+                        try { text = xhr.responseText || ''; } catch (e) {}
+                        if (!text && xhr.response) text = typeof xhr.response === 'string' ? xhr.response : JSON.stringify(xhr.response);
+                        if (text) window.__qjAwemeDetail = text;
+                      } catch (e) {}
+                    });
+                  } catch (e) {}
+                  return send.apply(this, arguments);
+                };
+                if (window.fetch) {
+                  var fetch0 = window.fetch;
+                  window.fetch = function () {
+                    var request = arguments[0];
+                    var requestUrl = typeof request === 'string' ? request : (request && request.url) || '';
+                    return fetch0.apply(this, arguments).then(function (response) {
+                      if (String(requestUrl).indexOf('aweme/v1/web/aweme/detail') >= 0) {
+                        response.clone().text().then(function (text) {
+                          if (text) window.__qjAwemeDetail = text;
+                        }).catch(function () {});
+                      }
+                      return response;
+                    });
+                  };
+                }
+              } catch (e) {}
+            })();
+        """
+
+        // 优先读页面自己的详情响应，其次读 SSR；返回值只包含预览/下载所需字段。
+        const val DOUYIN_DETAIL_EXTRACT_JS = """
+            (function () {
+              try {
+                function firstUrl(node) {
+                  if (!node) return '';
+                  var list = node.url_list || node.urlList || node;
+                  if (Array.isArray(list) && list.length) {
+                    var first = list[0];
+                    return String((first && (first.src || first.url)) || first || '');
+                  }
+                  return '';
+                }
+                var detail = null;
+                if (window.__qjAwemeDetail) {
+                  try {
+                    var root = JSON.parse(window.__qjAwemeDetail);
+                    detail = root.aweme_detail || root.awemeDetail || (root.data && root.data.aweme_detail) || null;
+                  } catch (e) {}
+                }
+                if (!detail) {
+                  try {
+                    var node = document.querySelector('#RENDER_DATA');
+                    if (node && node.textContent) {
+                      var render = JSON.parse(decodeURIComponent(node.textContent));
+                      detail = render && render.app && render.app.videoDetail;
+                    }
+                  } catch (e) {}
+                }
+                if (!detail) {
+                  try {
+                    var ssr = window.SSR_RENDER_DATA;
+                    detail = ssr && ssr.app && ssr.app.videoDetail;
+                  } catch (e) {}
+                }
+                var video = detail && detail.video;
+                var url = '';
+                if (video) {
+                  url = firstUrl(video.play_addr) || firstUrl(video.playAddr) || firstUrl(video.play_addr_h264);
+                  if (!url && video.bit_rate && video.bit_rate.length) {
+                    for (var i = 0; i < video.bit_rate.length && !url; i++) {
+                      url = firstUrl(video.bit_rate[i].play_addr);
+                    }
+                  }
+                }
+                url = String(url || '').replace('/playwm/', '/play/');
+                var title = (detail && (detail.desc || detail.title)) || document.title || '';
+                title = String(title).replace(/\\s*-\\s*抖音\\s*$/, '').trim();
+                var author = detail && detail.author ? (detail.author.nickname || detail.author.unique_id || '') : '';
+                return { url: url, title: title, author: author };
+              } catch (e) {
+                return { url: '', error: String(e) };
+              }
+            })();
+        """
     }
 }
 
