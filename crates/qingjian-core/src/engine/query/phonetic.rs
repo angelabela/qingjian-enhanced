@@ -429,6 +429,10 @@ impl Engine {
                 *items = rest;
                 return;
             }
+            // 同一个词可能从不同切分得到不同 coverage，导致同一文本一条进入 chosen、另一条进入 rest。
+            // rank() 只在各自分组内去重，因此合并前先让已选中的版本占位，避免同一候选重复出现。
+            let chosen_texts: HashSet<&str> = chosen.iter().map(|item| item.hit.text).collect();
+            rest.retain(|item| !chosen_texts.contains(item.hit.text));
             // 先独立保留用户明确选过的词，再用剩余名额预选普通候选。
             // 以前把两组重新合并后再 rank，预选阶段会按静态词频裁掉低频但用户反复选择的词。
             ranking::rank(&mut chosen, limit, context);
