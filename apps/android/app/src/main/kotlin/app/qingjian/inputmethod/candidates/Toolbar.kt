@@ -42,7 +42,7 @@ import kotlin.math.sin
 
 /** 双弹簧滑动选中胶囊：移动方向上的边缘更快，另一侧形成柔和拖尾。 */
 
-private data class VoicePanelStyle(val isSpectrumGlow: Boolean, val physicsStyle: PhysicsWaveView.Style) {
+private data class VoicePanelStyle(val isDisabled: Boolean, val isSpectrumGlow: Boolean, val physicsStyle: PhysicsWaveView.Style) {
     companion object {
         fun resolve(context: Context): VoicePanelStyle {
             var selected = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -66,7 +66,7 @@ private data class VoicePanelStyle(val isSpectrumGlow: Boolean, val physicsStyle
                 14 -> PhysicsWaveView.Style.PERSPECTIVE_TUNNEL
                 else -> PhysicsWaveView.Style.SPECTRUM_BARS
             }
-            return VoicePanelStyle(selected == VoicePanel.ANIMATION_SPECTRUM_GLOW, style)
+            return VoicePanelStyle(selected == VoicePanel.ANIMATION_DISABLED, selected == VoicePanel.ANIMATION_SPECTRUM_GLOW, style)
         }
     }
 }
@@ -294,15 +294,21 @@ class Toolbar(
 
     fun setCompactVoiceEffect(expanded: Boolean, bands: FloatArray? = null) {
         if (bands != null) {
-            if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.feedBands(bands)
-            else compactPhysicsView.updateSpectrum(bands)
+            if (!compactVoiceStyle.isDisabled) {
+                if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.feedBands(bands)
+                else compactPhysicsView.updateSpectrum(bands)
+            }
         }
         if (expanded) {
-            if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.resetCollapse()
-            else compactPhysicsView.listening = true
+            if (!compactVoiceStyle.isDisabled) {
+                if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.resetCollapse()
+                else compactPhysicsView.listening = true
+            }
         } else {
-            if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.collapse()
-            else compactPhysicsView.listening = false
+            if (!compactVoiceStyle.isDisabled) {
+                if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.collapse()
+                else compactPhysicsView.listening = false
+            }
         }
         if (compactVoiceExpanded != expanded) {
             compactVoiceExpanded = expanded
@@ -320,6 +326,7 @@ class Toolbar(
     }
 
     fun updateCompactVoiceFrame(frame: VoiceAudioFrame) {
+        if (compactVoiceStyle.isDisabled) return
         if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.feedBands(frame.spectrum)
         else {
             compactPhysicsView.updateSpectrum(frame.spectrum)
@@ -470,60 +477,16 @@ class Toolbar(
      */
     private fun adaptiveIconColor(background: Int, selected: Boolean = false): Int {
         val effectiveBackground = if (selected) {
-            // 胶囊实际由主题染色层、背景透射和白色高光叠加；此处采用保守近似，
-            // 使图标颜色在浅/深主题以及旧系统无实时模糊时仍有足够对比度。
             val tinted = blendColor(background, palette.brand, 0.22f)
             blendColor(tinted, Color.WHITE, 0.10f)
         } else background
-        val bgLuminance = relativeLuminance(effectiveBackground)
-        // 与键帽文字使用同一主题文字色；仅在动态背景对比度不足时回退黑/白。
+        val luminance = relativeLuminance(effectiveBackground)
+        // 与键帽文字保持同一颜色；动态背景反差不足时才选黑/白中的高对比色。
         val keyTextColor = palette.text
-        if (contrastRatio(bgLuminance, relativeLuminance(keyTextColor)) >= 4.5f) return keyTextColor
-        val brandHsv = FloatArray(3).also { Color.colorToHSV(palette.brand, it) }
-        val accentHsv = FloatArray(3).also { Color.colorToHSV(palette.accent, it) }
-        val bgHsv = FloatArray(3).also { Color.colorToHSV(effectiveBackground, it) }
-        val themeHue = if (bgHsv[1] < 0.12f) brandHsv[0] else {
-            // 主色与辅助色的圆周中间色，保留主题色彩倾向而不机械复制背景色相。
-            val delta = ((accentHsv[0] - brandHsv[0] + 540f) % 360f) - 180f
-            (brandHsv[0] + delta * 0.35f + 360f) % 360f
-        }
-        val hues = floatArrayOf(
-            brandHsv[0], accentHsv[0], themeHue,
-            (themeHue + 28f) % 360f, (themeHue - 28f + 360f) % 360f,
-            (themeHue + 180f) % 360f,
-        )
-        val saturations = floatArrayOf(
-            maxOf(brandHsv[1], 0.62f).coerceAtMost(0.92f),
-            maxOf(accentHsv[1], 0.62f).coerceAtMost(0.92f),
-            0.78f, 0.88f, 0.70f,
-        )
-        val values = floatArrayOf(0.98f, 0.86f, 0.72f, 0.56f, 0.40f, 0.28f)
-        var best = if (bgLuminance < 0.18f) Color.WHITE else Color.BLACK
-        var bestScore = Float.NEGATIVE_INFINITY
-        for ((hueIndex, hue) in hues.withIndex()) {
-            for (sat in saturations) for (value in values) {
-                val candidate = Color.HSVToColor(floatArrayOf(hue, sat, value))
-                val contrast = contrastRatio(bgLuminance, relativeLuminance(candidate))
-                if (contrast < 4.5f) continue
-                val hueDistance = minOf(
-                    abs(hue - brandHsv[0]),
-                    360f - abs(hue - brandHsv[0]),
-                ) / 180f
-                val themeAffinity = if (hueIndex == 0 || hueIndex == 1) 1f else 0f
-                val score = contrast * 0.72f + themeAffinity * 1.2f - hueDistance * 0.45f
-                if (score > bestScore) {
-                    bestScore = score
-                    best = candidate
-                }
-            }
-        }
-        // 极端背景下若主题彩色候选无法达到 4.5:1，使用黑/白保证可读性。
-        if (bestScore == Float.NEGATIVE_INFINITY) {
-            val blackContrast = contrastRatio(bgLuminance, 0f)
-            val whiteContrast = contrastRatio(bgLuminance, 1f)
-            best = if (whiteContrast >= blackContrast) Color.WHITE else Color.BLACK
-        }
-        return best
+        if (contrastRatio(luminance, relativeLuminance(keyTextColor)) >= 4.5f) return keyTextColor
+        val blackContrast = contrastRatio(luminance, 0f)
+        val whiteContrast = contrastRatio(luminance, 1f)
+        return if (whiteContrast >= blackContrast) Color.WHITE else Color.BLACK
     }
 
     private fun blendColor(background: Int, foreground: Int, amount: Float): Int {
@@ -806,7 +769,7 @@ class Toolbar(
         val voiceCenterX = if (voiceRelative == Int.MIN_VALUE) 0f
             else logoSlot + slot * (voiceRelative + 0.5f - fraction)
         val voiceEffectWidth = if (voiceRelative != Int.MIN_VALUE &&
-            voiceCenterX in logoSlot..divider && compactVoiceProgress > 0f
+            voiceCenterX in logoSlot..divider && compactVoiceProgress > 0f && !compactVoiceStyle.isDisabled
         ) minOf(96f * density, (divider - voiceCenterX - 34f * density).coerceAtLeast(0f)) * compactVoiceProgress else 0f
         val selectedRelative = if (selectedIndex >= 0) {
             if (isLoopingScroll) centerSlot + nearestCycleDelta(selectedIndex, baseIndex + centerSlot)
