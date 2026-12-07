@@ -74,6 +74,7 @@ class FunctionPanel(
     private var textEffectOptionDownX = 0f
     private var textEffectOptionDownY = 0f
     private var selectedVoiceStyle = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
+    private var compactVoiceMode = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(VoicePanel.PREF_CANDIDATE_MODE, false)
     private var voiceGlassStrength = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
         .getInt(VoicePanel.PREF_GLASS_STRENGTH, VoicePanel.DEFAULT_GLASS_STRENGTH).coerceIn(1, 50)
     private var selectedVoiceSpectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -208,6 +209,7 @@ class FunctionPanel(
         selectedAiLoadingStyle = prefs.getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 15)
         selectedVoiceStyle = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
+        compactVoiceMode = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(VoicePanel.PREF_CANDIDATE_MODE, false)
         selectedVoiceSpectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 5)
         selectedCandidateFontSize = prefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
@@ -276,7 +278,12 @@ class FunctionPanel(
         if (voiceEffectPage) {
             val result = mutableListOf<AccessibilityElement>()
             val labels = VoicePanel.ANIMATION_STYLE_LABELS
-            val rowTop = card.top + ink.dp(42f)
+            val rowTop = card.top + ink.dp(76f)
+            result += AccessibilityElement(
+                "语音动效显示在候选栏，${if (compactVoiceMode) "已开启" else "已关闭"}",
+                RectF(card.left + ink.dp(12f), card.top + ink.dp(36f), card.right - ink.dp(12f), card.top + ink.dp(68f)),
+                selected = compactVoiceMode, virtualId = 9000,
+            )
             val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
             val itemHeight = ink.dp(PanelMetrics.EFFECT_CARD_HEIGHT_DP)
             val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
@@ -526,12 +533,16 @@ class FunctionPanel(
 
     private fun drawVoiceEffectSettings(canvas: Canvas) {
         val top = card.top + ink.dp(8f)
-        ink.textStart(canvas, "再次点击已选效果可关闭；关闭后语音面板不显示动效", 11f, palette.gloss,
+        ink.textStart(canvas, "再次点击已选效果可关闭；候选栏模式使用精简实时频谱", 11f, palette.gloss,
             card.left + ink.dp(16f), top + ink.dp(22f), card.right - ink.dp(12f))
 
         val labels = VoicePanel.ANIMATION_STYLE_LABELS
         val rows = (labels.size + 1) / 2
-        val rowTop = top + ink.dp(34f)
+        val modeY = top + ink.dp(49f)
+        ink.textStart(canvas, "候选栏显示语音动效", 11.5f, palette.text,
+            card.left + ink.dp(14f), modeY + ink.dp(4f), card.right - ink.dp(70f))
+        drawSwitch(canvas, card.right - ink.dp(38f), modeY, compactVoiceMode)
+        val rowTop = top + ink.dp(76f)
         // 底部预留频谱渐变选择器与磨砂强度滑动条，样式列表独立滚动。
         val viewportBottom = card.bottom - ink.dp(136f)
         val viewportHeight = (viewportBottom - rowTop).coerceAtLeast(0f)
@@ -1701,6 +1712,14 @@ class FunctionPanel(
             }
                 }
             tabs.selected == 0 && voiceEffectPage -> {
+                val modeY = card.top + ink.dp(8f + 49f)
+                if (y in (modeY - ink.dp(17f))..(modeY + ink.dp(17f))) {
+                    compactVoiceMode = !compactVoiceMode
+                    context.getSharedPreferences("voice", Context.MODE_PRIVATE).edit()
+                        .putBoolean(VoicePanel.PREF_CANDIDATE_MODE, compactVoiceMode).apply()
+                    invalidate()
+                    return
+                }
                 val swatchTop = card.bottom - ink.dp(119f)
                 val swatchBottom = card.bottom - ink.dp(84f)
                 if (y in swatchTop..swatchBottom) {
@@ -1716,7 +1735,7 @@ class FunctionPanel(
                     }
                     return
                 }
-                val rowTop = card.top + ink.dp(8f + 34f)
+                val rowTop = card.top + ink.dp(8f + 76f)
                 val rowStep = ink.dp(64f)
                 val viewportBottom = card.bottom - ink.dp(136f)
                 val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
