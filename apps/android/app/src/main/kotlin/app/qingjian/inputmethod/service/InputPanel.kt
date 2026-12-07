@@ -1142,8 +1142,12 @@ class InputPanel(
         keyboard.visibility = View.VISIBLE
         val measuredKeyboardHeight = keyboard.height.takeIf { it > 0 }
             ?: (stack.height * 0.42f).toInt()
-        val availablePanelHeight = (stack.height - bar.barHeight.toInt() - measuredKeyboardHeight)
-            .coerceAtLeast((180f * context.resources.displayMetrics.density).toInt())
+        // Align the panel's bottom edge to the keyboard's actual top, not an assumed keyboard height.
+        val keyboardTopInStack = main.top + keyboard.top
+        val availablePanelHeight = (
+            if (keyboardTopInStack > bar.barHeight.toInt()) keyboardTopInStack - bar.barHeight.toInt()
+            else stack.height - bar.barHeight.toInt() - measuredKeyboardHeight
+        ).coerceAtLeast((140f * context.resources.displayMetrics.density).toInt())
         val params = (active.layoutParams as? FrameLayout.LayoutParams)
             ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         params.height = availablePanelHeight
