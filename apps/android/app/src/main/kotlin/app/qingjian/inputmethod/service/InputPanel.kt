@@ -1131,30 +1131,19 @@ class InputPanel(
     fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean =
         (panelView as? WifiPanel)?.handleInternalEditShortcut(action) == true
 
-    /** Expand the Wi-Fi panel above the existing Qingjian keyboard when a field is focused. */
+    /** Wi-Fi is a real row in main's vertical layout: the keyboard is below it, never behind it. */
     fun showWifiKeyboard() {
         val active = panelView as? WifiPanel ?: return
         main.visibility = View.VISIBLE
+        bottomActions?.visibility = View.GONE
         keyboard.animate().cancel()
         keyboard.translationX = 0f
         keyboard.translationY = 0f
         keyboard.alpha = 1f
         keyboard.visibility = View.VISIBLE
-        val measuredKeyboardHeight = keyboard.height.takeIf { it > 0 }
-            ?: (stack.height * 0.42f).toInt()
-        // Align the panel's bottom edge to the keyboard's actual top, not an assumed keyboard height.
-        val keyboardTopInStack = main.top + keyboard.top
-        val availablePanelHeight = (
-            if (keyboardTopInStack > bar.barHeight.toInt()) keyboardTopInStack - bar.barHeight.toInt()
-            else stack.height - bar.barHeight.toInt() - measuredKeyboardHeight
-        ).coerceAtLeast((140f * context.resources.displayMetrics.density).toInt())
-        val params = (active.layoutParams as? FrameLayout.LayoutParams)
-            ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        params.height = availablePanelHeight
-        params.topMargin = bar.barHeight.toInt()
-        active.layoutParams = params
-        bottomActions?.animate()?.cancel()
-        bottomActions?.alpha = 0f
+        active.activateInput()
+        active.requestFocus()
+        main.requestLayout()
         active.requestLayout()
         active.invalidate()
     }
@@ -1304,10 +1293,40 @@ class InputPanel(
         panelView = panel
         openPanel = kind
 
+        // Keep Wi-Fi inside the same vertical content column as the toolbar and keyboard.
+        // A Stack overlay would be drawn above the keyboard and intercept all keyboard touches.
+        if (kind == PanelKind.WIFI) {
+            main.visibility = View.VISIBLE
+            keyboard.animate().cancel()
+            keyboard.visibility = View.GONE
+            bottomActions?.animate()?.cancel()
+            bottomActions?.visibility = View.GONE
+            main.addView(
+                panel,
+                1,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+            )
+            previousPanel?.animate()?.cancel()
+            previousPanel?.animate()
+                ?.translationX(-flyDistance * 0.08f)
+                ?.alpha(0f)
+                ?.setDuration(180L)
+                ?.withEndAction {
+                    if (previousPanel.parent === stack) stack.removeView(previousPanel)
+                    else if (previousPanel.parent === main) main.removeView(previousPanel)
+                }
+                ?.start()
+            panel.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(240L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+            overlay?.bringToFront()
+            return
+        }
+
         if (previousPanel != null) {
             // 面板到面板：旧页向左退出，新页从右侧进入；不经过键盘，不触发按键退场动画。
             if (keepsToolbarVisible) {
                 main.visibility = View.VISIBLE
+                if (bottomActions?.visibility == View.GONE) bottomActions.visibility = View.VISIBLE
                 keyboard.visibility = View.INVISIBLE
                 keyboard.animate().cancel()
                 keyboard.translationX = 0f
@@ -1329,6 +1348,7 @@ class InputPanel(
                 .withEndAction {
                     if (outgoingPanelView === previousPanel) outgoingPanelView = null
                     if (previousPanel.parent === stack) stack.removeView(previousPanel)
+                    else if (previousPanel.parent === main) main.removeView(previousPanel)
                 }
                 .start()
             panel.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(260L)
@@ -1664,6 +1684,13 @@ class InputPanel(
     fun close() {
         val density = context.resources.displayMetrics.density
         val exitDistance = 8f * density
+        val wifiPanelOpen = openPanel == PanelKind.WIFI
+        if (wifiPanelOpen) {
+            main.visibility = View.VISIBLE
+            keyboard.visibility = View.VISIBLE
+            bottomActions?.visibility = View.VISIBLE
+            main.requestLayout()
+        }
         val leaving = listOfNotNull(panelView, outgoingPanelView, voiceView).distinct()
         leaving.forEach { view ->
             view.animate().cancel()
@@ -1674,6 +1701,7 @@ class InputPanel(
                 .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
                 .withEndAction {
                     if (view.parent === stack) stack.removeView(view)
+                    else if (view.parent === main) main.removeView(view)
                 }
                 .start()
         }
@@ -1686,7 +1714,7 @@ class InputPanel(
         keyboard.animate().cancel()
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
-        if (returningFromPanel && keyboard.width > 0 && keyboard.height > 0) {
+        if (returningFromPanel && !wifiPanelOpen && keyboard.width > 0 && keyboard.height > 0) {
             val keyBitmap = runCatching {
                 Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
                     keyboard.draw(Canvas(bitmap))
