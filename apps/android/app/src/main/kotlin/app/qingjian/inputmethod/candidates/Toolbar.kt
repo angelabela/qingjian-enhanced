@@ -274,6 +274,11 @@ class Toolbar(
     private var compactVoiceExpanded = false
     private var compactVoiceProgress = 0f
     private var compactVoiceAnimator: ValueAnimator? = null
+    // 语音动效展开时，先把话筒工具平滑带到工具栏首槽；收起后恢复原滚动位置。
+    private var compactVoiceOffsetAnimator: ValueAnimator? = null
+    private var compactVoiceRestoreOffset: Float? = null
+    private var compactVoicePinRequested = false
+    private var lastDrawViewWidth = 0
     private val compactVoiceStyle = VoicePanelStyle.resolve(context)
     private val compactPhysicsView = PhysicsWaveView(context).apply {
         style = compactVoiceStyle.physicsStyle
@@ -300,11 +305,23 @@ class Toolbar(
             }
         }
         if (expanded) {
+            if (!compactVoiceExpanded) {
+                compactVoiceRestoreOffset = offset
+                compactVoicePinRequested = true
+            }
             if (!compactVoiceStyle.isDisabled) {
                 if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.resetCollapse()
                 else compactPhysicsView.listening = true
             }
         } else {
+            if (compactVoiceExpanded) {
+                compactVoicePinRequested = false
+                compactVoiceOffsetAnimator?.cancel()
+                compactVoiceRestoreOffset?.let { saved ->
+                    if (lastDrawViewWidth > 0) animateCompactVoiceOffset(saved, lastDrawViewWidth)
+                }
+                compactVoiceRestoreOffset = null
+            }
             if (!compactVoiceStyle.isDisabled) {
                 if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.collapse()
                 else compactPhysicsView.listening = false
@@ -333,6 +350,34 @@ class Toolbar(
             compactPhysicsView.updateWaveform(frame.waveform, frame.rms, frame.peak)
         }
         requestInvalidate()
+    }
+
+    /** 将话筒图标所在槽位平滑移动到工具栏最左侧；循环工具栏按最短等价滚动距离移动。 */
+    private fun animateCompactVoiceOffset(targetOffset: Float, viewWidth: Int) {
+        if (viewWidth <= 0 || tools.isEmpty()) return
+        val target = if (isLoopingScroll) {
+            val cycle = (middleSlot(viewWidth) * tools.size).coerceAtLeast(1f)
+            targetOffset + kotlin.math.round((offset - targetOffset) / cycle) * cycle
+        } else targetOffset.coerceIn(0f, maxOffset(viewWidth))
+        if (abs(target - offset) < 0.5f) return
+        autoScroll.cancel()
+        compactVoiceOffsetAnimator?.cancel()
+        compactVoiceOffsetAnimator = ValueAnimator.ofFloat(offset, target).apply {
+            duration = 320L
+            interpolator = DecelerateInterpolator(1.25f)
+            addUpdateListener {
+                offset = it.animatedValue as Float
+                requestInvalidate()
+            }
+            start()
+        }
+    }
+
+    private fun pinVoiceToLeadingEdge(viewWidth: Int) {
+        val voiceIndex = tools.indexOf(ToolbarTool.VOICE)
+        if (voiceIndex < 0) return
+        // offset = voiceIndex * slot 时，话筒中心恰好落在首个可见槽位中心。
+        animateCompactVoiceOffset(middleSlot(viewWidth) * voiceIndex, viewWidth)
     }
 
     fun setActivePanel(kind: PanelKind?) {
@@ -400,18 +445,22 @@ class Toolbar(
 
     fun scrollTo(value: Float, viewWidth: Int) {
         autoScroll.cancel()
+        compactVoiceOffsetAnimator?.cancel()
         offset = if (isLoopingScroll) value else value.coerceIn(0f, maxOffset(viewWidth))
+        if (compactVoiceExpanded) compactVoiceRestoreOffset = offset
     }
 
     /** 无限循环模式不设边界；普通单项工具栏仍保留有限滚动与橡皮筋回弹。 */
     fun scrollToElastic(value: Float, viewWidth: Int, overscrollLimit: Float) {
         autoScroll.cancel()
+        compactVoiceOffsetAnimator?.cancel()
         if (isLoopingScroll) {
             offset = value
         } else {
             val limit = overscrollLimit.coerceAtLeast(1f)
             offset = value.coerceIn(-limit, maxOffset(viewWidth) + limit)
         }
+        if (compactVoiceExpanded) compactVoiceRestoreOffset = offset
     }
 
     /** 选中项切换到视口外时平滑滚入；不会在用户手动滚动期间持续抢夺滚动位置。 */
@@ -717,6 +766,11 @@ class Toolbar(
     }
 
     fun draw(canvas: Canvas, viewWidth: Int) {
+        lastDrawViewWidth = viewWidth
+        if (compactVoiceExpanded && compactVoicePinRequested) {
+            compactVoicePinRequested = false
+            pinVoiceToLeadingEdge(viewWidth)
+        }
         val capsuleColor = capsuleColorPrefs.getInt("toolbar_capsule_custom_color", 0)
         if (capsuleColor != lastCapsuleColor) {
             lastCapsuleColor = capsuleColor
@@ -755,7 +809,7 @@ class Toolbar(
         val slot = middleSlot(viewWidth)
         val divider = viewWidth - hideSlot
         val selectedIndex = tools.indexOfFirst(::isToolActive)
-        revealSelection(selectedIndex, viewWidth)
+        if (!compactVoiceExpanded) revealSelection(selectedIndex, viewWidth)
         // 用无界偏移量计算圆环相位；逻辑索引按工具数量取模，因此左右两端都能无缝接回另一端。
         val slotPosition = offset / slot.coerceAtLeast(1f)
         val baseIndex = floor(slotPosition).toLong()
