@@ -67,6 +67,9 @@ class DownloadProPanel(
     private var xDownloadUrl: String? = null
     private var xTitle: String? = null
     private lateinit var previewContainer: FrameLayout
+    // VideoView itself does not expose videoWidth/videoHeight; cache dimensions from MediaPlayer.
+    private var videoWidth = 0
+    private var videoHeight = 0
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
@@ -215,6 +218,8 @@ class DownloadProPanel(
         }
         videoView.setOnPreparedListener { player ->
             player.isLooping = true
+            videoWidth = player.videoWidth
+            videoHeight = player.videoHeight
             adjustVideoViewSize()
             playButton.text = "播放"
             playButton.isEnabled = true
@@ -236,8 +241,8 @@ class DownloadProPanel(
         if (!::previewContainer.isInitialized) return
         val areaW = previewContainer.width - previewContainer.paddingLeft - previewContainer.paddingRight
         val areaH = previewContainer.height - previewContainer.paddingTop - previewContainer.paddingBottom
-        val videoW = videoView.videoWidth
-        val videoH = videoView.videoHeight
+        val videoW = videoWidth
+        val videoH = videoHeight
         if (areaW <= 0 || areaH <= 0 || videoW <= 0 || videoH <= 0) return
         val scale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH)
         val outW = (videoW * scale).toInt().coerceAtLeast(1)
@@ -429,6 +434,8 @@ class DownloadProPanel(
                         previewContainer.visibility = View.VISIBLE
                         playButton.visibility = View.GONE
                         playButton.isEnabled = false
+                        videoWidth = 0
+                        videoHeight = 0
                         videoView.setVideoURI(Uri.parse(xInfo.url), mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/"))
                         adjustVideoViewSize()
                         statusText.text = "X 视频解析成功；预览准备完成后显示播放按钮"
@@ -452,6 +459,8 @@ class DownloadProPanel(
                             previewContainer.visibility = View.VISIBLE
                             playButton.visibility = View.GONE
                             playButton.isEnabled = false
+                            videoWidth = 0
+                            videoHeight = 0
                             videoView.setVideoURI(Uri.parse(parsed.url), parsed.httpHeaders ?: emptyMap())
                             adjustVideoViewSize()
                             statusText.text = "解析成功；预览准备完成后显示播放按钮，可下载视频"
