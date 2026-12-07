@@ -59,8 +59,11 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
             invalidate()
             return
         }
-        if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            status = "需要位置权限读取附近 Wi-Fi；也可手动输入网络名称"
+        val hasLocation = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasNearby = Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+        if (!hasLocation || !hasNearby) {
+            status = "点击右上角刷新，授权后扫描附近 Wi-Fi"
             invalidate()
             return
         }
@@ -118,13 +121,17 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
 
     override fun onTap(x: Float, y: Float) {
         if (isRightIcon(x, y)) {
-            refreshNetworks()
+            val hasLocation = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val hasNearby = Build.VERSION.SDK_INT < 33 ||
+                context.checkSelfPermission(android.Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+            if (!hasLocation || !hasNearby) actions.requestWifiPermission() else refreshNetworks()
             return
         }
         rows.firstOrNull { it.second.contains(x, y) }?.let { (result, _) ->
             ssid = result.SSID
             security = when {
                 result.capabilities.contains("SAE") -> "WPA3"
+                result.capabilities.contains("OWE") -> "OWE"
                 result.capabilities.contains("WEP") -> "WEP"
                 result.capabilities.contains("WPA") -> "WPA2"
                 else -> "OPEN"
@@ -149,7 +156,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
         when (key) {
             is Key.Letter -> append(if (shifted) key.char.uppercaseChar().toString() else key.char.toString())
             is Key.Digit -> append(key.digit.toString())
-            is Key.Zhuyin -> append(key.code.toString())
+            is Key.Zhuyin -> append(key.label)
             is Key.Text -> if (key.text.isNotEmpty()) append(key.text)
             is Key.Space -> append(" ")
             Key.Backspace -> {
@@ -157,11 +164,13 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
                 else if (!editingPassword && ssid.isNotEmpty()) ssid = ssid.dropLast(1)
             }
             Key.Shift -> shifted = !shifted
+            Key.Clear -> { if (editingPassword) password = "" else ssid = "" }
             is Key.Enter -> {
                 if (!editingPassword) editingPassword = true else submitSuggestion()
             }
-            Key.Tab, Key.TabWide -> editingPassword = !editingPassword
-            is Key.NumberPage, is Key.SymbolPage, is Key.Letters -> return false
+            Key.Tab, Key.TabWide, Key.TabPrevious -> editingPassword = !editingPassword
+            is Key.NumberPage, is Key.SymbolPage, is Key.Letters, is Key.Symbols -> return false
+            Key.Language -> return false
             else -> return true
         }
         invalidate()
@@ -185,7 +194,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
             invalidate()
             return
         }
-        val open = security == "OPEN"
+        val open = security == "OPEN" || security == "OWE"
         if (!open && password.length !in 8..63) {
             status = "WPA 密码通常需要 8–63 个字符"
             invalidate()
@@ -200,6 +209,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
             val builder = WifiNetworkSuggestion.Builder().setSsid(ssid)
             when (security) {
                 "OPEN" -> Unit
+                "OWE" -> builder.setIsEnhancedOpen(true)
                 "WPA3" -> builder.setWpa3Passphrase(password)
                 else -> builder.setWpa2Passphrase(password)
             }
