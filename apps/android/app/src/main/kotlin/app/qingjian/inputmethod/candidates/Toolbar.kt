@@ -734,6 +734,12 @@ class Toolbar(
         val divider = viewWidth - hideSlot
         val selectedIndex = tools.indexOfFirst(::isToolActive)
         revealSelection(selectedIndex, viewWidth)
+        // 用无界偏移量计算圆环相位；逻辑索引按工具数量取模，因此左右两端都能无缝接回另一端。
+        val slotPosition = offset / slot.coerceAtLeast(1f)
+        val baseIndex = floor(slotPosition).toLong()
+        val fraction = slotPosition - baseIndex.toFloat()
+        val visibleSlots = kotlin.math.ceil((divider - logoSlot) / slot).toInt().coerceAtLeast(1)
+        val centerSlot = (visibleSlots - 1) / 2
         val voiceIndex = tools.indexOf(ToolbarTool.VOICE)
         val voiceRelative = if (voiceIndex < 0) Int.MIN_VALUE else if (isLoopingScroll) {
             centerSlot + nearestCycleDelta(voiceIndex, baseIndex + centerSlot)
@@ -743,13 +749,6 @@ class Toolbar(
         val voiceEffectWidth = if (voiceRelative != Int.MIN_VALUE &&
             voiceCenterX in logoSlot..divider && compactVoiceProgress > 0f
         ) minOf(96f * density, (divider - voiceCenterX - 34f * density).coerceAtLeast(0f)) * compactVoiceProgress else 0f
-
-        // 用无界偏移量计算圆环相位；逻辑索引按工具数量取模，因此左右两端都能无缝接回另一端。
-        val slotPosition = offset / slot.coerceAtLeast(1f)
-        val baseIndex = floor(slotPosition).toLong()
-        val fraction = slotPosition - baseIndex.toFloat()
-        val visibleSlots = kotlin.math.ceil((divider - logoSlot) / slot).toInt().coerceAtLeast(1)
-        val centerSlot = (visibleSlots - 1) / 2
         val selectedRelative = if (selectedIndex >= 0) {
             if (isLoopingScroll) centerSlot + nearestCycleDelta(selectedIndex, baseIndex + centerSlot)
             else selectedIndex - baseIndex.toInt()
