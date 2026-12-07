@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.wifi.ScanResult
+import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
@@ -35,10 +36,16 @@ class WifiPanel(
         val copyBounds: RectF = RectF(),
         val connectBounds: RectF = RectF(),
     )
+    private data class SavedNetworkRow(
+        val config: WifiConfiguration,
+        val bounds: RectF = RectF(),
+    )
 
     private val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val density = resources.displayMetrics.density
     private val networkRows = mutableListOf<NetworkRow>()
+    private val savedRows = mutableListOf<SavedNetworkRow>()
+    private val savedEmptyBounds = RectF()
     private val viewport = RectF()
     private val refreshBounds = RectF()
     private val manualSsidBounds = RectF()
@@ -56,6 +63,7 @@ class WifiPanel(
     private var editingPassword = true
     private var shifted = false
     private var selectedAll = false
+    private var inputActive = false
     private var security = "WPA2"
     private var selectedSsid: String? = null
     private var connectedSsid: String? = null
@@ -89,17 +97,13 @@ class WifiPanel(
             return
         }
         connectedSsid = readConnectedSsid()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            status = "当前 Android 版本不支持应用内网络建议"
-            invalidate()
-            return
-        }
         if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             status = "需要位置权限读取附近 Wi-Fi；点击右上角刷新并授权"
             invalidate()
             return
         }
 
+        readSystemSavedNetworks(manager)
         runCatching { manager.startScan() }
         val results = runCatching { manager.scanResults }.getOrElse {
             status = "读取 Wi-Fi 列表失败，请检查系统定位开关"
@@ -111,12 +115,90 @@ class WifiPanel(
             .distinctBy { it.SSID }
             .sortedByDescending { it.level }
             .forEach { networkRows += NetworkRow(it) }
-        status = if (networkRows.isEmpty()) {
-            "暂时没有可见网络；可在列表末尾手动输入 SSID"
-        } else {
-            "点击网络展开密码框；列表可上下滑动"
+        status = when {
+            networkRows.isNotEmpty() -> "点击附近网络展开密码框；列表可上下滑动"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && savedRows.isEmpty() ->
+                "Android 10+ 限制第三方应用读取系统已保存网络；仍可扫描附近网络或手动输入"
+            else -> "暂时没有可见网络；可在下方查看系统已保存网络或手动输入 SSID"
         }
         networkScroll.reset()
+        invalidate()
+    }
+
+    /** Best-effort: Android 10+ may return only app-owned configurations or an empty list. */
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun readSystemSavedNetworks(manager: WifiManager) {
+        savedRows.clear()
+        val configs = runCatching { manager.configuredNetworks.orEmpty() }.getOrDefault(emptyList())
+        configs.asSequence()
+            .filter { !it.SSID.isNullOrBlank() && it.SSID != "<unknown ssid>" }
+            .distinctBy { it.SSID.removeSurrounding("\\\"") }
+            .sortedBy { it.SSID }
+            .forEach { savedRows += SavedNetworkRow(it) }
+    }
+
+    private fun savedSsid(config: WifiConfiguration): String =
+        config.SSID.orEmpty().removeSurrounding("\\\"")
+
+    private fun savedSecurity(config: WifiConfiguration): String = when {
+        config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.WPA_EAP) ||
+            config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.IEEE8021X) -> "EAP"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.SAE) -> "WPA3"
+        config.wepKeys?.any { !it.isNullOrBlank() } == true -> "WEP"
+        config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.WPA_PSK) -> "WPA2"
+        else -> "OPEN"
+    }
+
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun connectSaved(row: SavedNetworkRow) {
+        val manager = wifi ?: return
+        val name = savedSsid(row.config)
+        if (name.isBlank()) return
+        if (connectedSsid == name) {
+            status = "「$name」已经是当前连接的 Wi-Fi"
+            invalidate()
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val accepted = runCatching {
+                manager.enableNetwork(row.config.networkId, true) && manager.reconnect()
+            }.getOrDefault(false)
+            status = if (accepted) "已请求连接「$name」" else "系统拒绝连接「$name」"
+            invalidate()
+            return
+        }
+        val kind = savedSecurity(row.config)
+        if (kind == "EAP" || kind == "WEP") {
+            status = "「$name」是 $kind 网络；Android 不允许青简直接读取系统保存的凭据"
+            invalidate()
+            return
+        }
+        val passphrase = row.config.preSharedKey?.removeSurrounding("\\\"")
+            ?.takeIf { it.isNotBlank() && it != "*" }
+        if (kind != "OPEN" && passphrase == null) {
+            status = "「$name」已保存在系统中，但 Android 10+ 不向第三方应用开放保存的密码或强制连接接口"
+            invalidate()
+            return
+        }
+        val suggestion = runCatching {
+            val builder = WifiNetworkSuggestion.Builder().setSsid(name)
+            when (kind) {
+                "WPA3" -> builder.setWpa3Passphrase(passphrase!!)
+                "WPA2" -> builder.setWpa2Passphrase(passphrase!!)
+            }
+            builder.build()
+        }.getOrElse {
+            status = "无法提交「$name」的连接请求"
+            invalidate()
+            return
+        }
+        val result = runCatching { manager.addNetworkSuggestions(listOf(suggestion)) }.getOrDefault(-1)
+        status = if (result == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
+            "已向 Android 提交「$name」；系统决定是否自动连接"
+        } else {
+            "Android 未接受「$name」的连接请求（$result）"
+        }
         invalidate()
     }
 
@@ -141,24 +223,31 @@ class WifiPanel(
         canvas.clipRect(viewport)
 
         var contentY = viewportTop + dp(4f) - networkScroll.offset
+        ink.textStart(canvas, "附近网络", 11f, palette.gloss, left + dp(2f), contentY + dp(14f), right - left)
+        contentY += dp(22f)
         networkRows.forEach { row ->
-            row.bounds.set(left, contentY, right, contentY + dp(46f))
+            row.bounds.set(left, contentY, right, contentY + dp(54f))
             val selected = selectedSsid == row.result.SSID
             val connected = connectedSsid == row.result.SSID
             ink.round(canvas, row.bounds, 12f,
                 if (selected) palette.keyShadow else palette.surface)
-            ink.icon(canvas, app.qingjian.inputmethod.panel.base.PanelIcons.Icon.WIFI,
-                left + dp(17f), row.bounds.centerY(), 19f,
-                if (connected) palette.brand else palette.text)
             val labelColor = if (connected) palette.brand else palette.text
+            val band = when (row.result.frequency) {
+                in 2400..2500 -> "2.4 GHz"
+                in 4900..5924 -> "5 GHz"
+                in 5925..7125 -> "6 GHz"
+                else -> "频段未知"
+            }
+            ink.textStart(canvas, band, 9.5f, palette.gloss,
+                left + dp(12f), row.bounds.top + dp(17f), right - left - dp(130f))
             ink.textStart(canvas, row.result.SSID + if (connected) "  已连接" else "",
-                13f, labelColor, left + dp(36f), row.bounds.centerY() + dp(4f), right - left - dp(142f))
+                13f, labelColor, left + dp(12f), row.bounds.top + dp(39f), right - left - dp(130f))
             val level = signalLevel(row.result.level)
             drawSignal(canvas, right - dp(80f), row.bounds.centerY(), level)
             ink.text(canvas, "${row.result.level} dBm", 10f, palette.gloss,
                 right - dp(35f), row.bounds.centerY() + dp(4f))
 
-            contentY += dp(50f)
+            contentY += dp(58f)
             if (selected) {
                 val expansionTop = contentY
                 row.passwordBounds.set(left + dp(4f), expansionTop, right - dp(4f), expansionTop + dp(40f))
@@ -180,6 +269,29 @@ class WifiPanel(
                     13f, palette.onBrand, row.connectBounds.centerX(), row.connectBounds.centerY() + dp(4f))
                 contentY += dp(88f)
             }
+        }
+
+        ink.textStart(canvas, "系统已保存", 11f, palette.gloss,
+            left + dp(2f), contentY + dp(14f), right - left)
+        contentY += dp(22f)
+        savedRows.forEach { saved ->
+            val name = savedSsid(saved.config)
+            val connected = connectedSsid == name
+            saved.bounds.set(left, contentY, right, contentY + dp(42f))
+            ink.round(canvas, saved.bounds, 11f, if (connected) palette.keyShadow else palette.surface)
+            ink.textStart(canvas, name + if (connected) "  已连接" else "",
+                12.5f, if (connected) palette.brand else palette.text,
+                left + dp(12f), saved.bounds.centerY() + dp(4f), right - left - dp(24f))
+            contentY += dp(46f)
+        }
+        if (savedRows.isEmpty()) {
+            savedEmptyBounds.set(left, contentY, right, contentY + dp(42f))
+            ink.round(canvas, savedEmptyBounds, 10f, palette.surface)
+            val emptyText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                "系统已保存列表受 Android 隐私限制" else "系统暂未返回已保存网络"
+            ink.text(canvas, emptyText, 10.5f, palette.gloss,
+                savedEmptyBounds.centerX(), savedEmptyBounds.centerY() + dp(4f))
+            contentY += dp(46f)
         }
 
         // Hidden networks can still be entered manually; selected visible networks expand inline above.
@@ -247,6 +359,10 @@ class WifiPanel(
             } else refreshNetworks()
             return
         }
+        savedRows.firstOrNull { viewport.contains(x, y) && it.bounds.contains(x, y) }?.let { saved ->
+            connectSaved(saved)
+            return
+        }
         networkRows.firstOrNull { viewport.contains(x, y) && it.bounds.contains(x, y) }?.let { row ->
             selectedSsid = row.result.SSID
             ssid = row.result.SSID
@@ -260,6 +376,7 @@ class WifiPanel(
             password = ""
             selectedAll = false
             editingPassword = true
+            inputActive = true
             requestFocus()
             onKeyboardRequested()
             invalidate()
@@ -274,6 +391,7 @@ class WifiPanel(
                 selectedRow.connectBounds.contains(x, y) -> submitSuggestion()
                 else -> return
             }
+            inputActive = true
             requestFocus()
             onKeyboardRequested()
             invalidate()
@@ -287,8 +405,18 @@ class WifiPanel(
             manualConnectBounds.contains(x, y) -> submitSuggestion()
             else -> return
         }
+        inputActive = true
         requestFocus()
         onKeyboardRequested()
+        invalidate()
+    }
+
+    /** Explicit focus ownership survives taps on the custom keyboard surface. */
+    fun activateInput() {
+        inputActive = true
+        isFocusable = true
+        isFocusableInTouchMode = true
+        requestFocus()
         invalidate()
     }
 
@@ -304,7 +432,7 @@ class WifiPanel(
 
     /** Consume keyboard input here; never send Wi-Fi password characters to the host editor. */
     fun handleInternalKey(key: Key): Boolean {
-        if (!isFocused) return false
+        if (!inputActive) return false
         when (key) {
             is Key.Letter -> append(if (shifted) key.char.uppercaseChar().toString() else key.char.toString())
             is Key.Digit -> append(key.digit.toString())
