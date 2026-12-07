@@ -422,7 +422,7 @@ class DownloadProPanel(
         val videoW = videoWidth
         val videoH = videoHeight
         if (areaW <= 0 || areaH <= 0 || videoW <= 0 || videoH <= 0) return
-        // 先按完整比例适配，再放大 2 倍；超出预览框的边缘由 videoArea 裁切。
+        // 按原始宽高比完整适配预览框，不放大裁切；超出屏幕的面板内容由外层 ScrollView 上下滚动。
         // 以宽高两个方向中较小的缩放比例适配，保证视频四边完整可见。
         val fitScale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH)
         val outW = (videoW * fitScale).toInt().coerceAtLeast(1)
