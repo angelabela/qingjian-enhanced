@@ -360,18 +360,28 @@ class DownloadProPanel(
                     post { statusText.text = "X 视频解析器可能过旧，正在更新后重试…" }
                     // X 的公开视频提取接口会变化；只在 X 首次解析失败时更新 yt-dlp Nightly，
                     // 不影响其他平台的离线运行，也不在每次搜索时重复更新。
-                    runCatching {
+                    // 更新仅作为增强步骤：网络、GitHub 或 CDN 不可用时，不应阻断当前版本解析。
+                    val updateResult = runCatching {
                         YoutubeDL.getInstance().updateYoutubeDL(
                             context.applicationContext,
                             YoutubeDL.UpdateChannel.NIGHTLY,
                         )
-                    }.getOrElse { updateError ->
-                        throw IllegalStateException(
-                            "X 解析器更新失败：" + (updateError.message ?: firstError.message),
-                            firstError,
-                        )
                     }
-                    YoutubeDL.getInstance().getInfo(infoRequest())
+                    if (updateResult.isFailure) {
+                        post { statusText.text = "解析器更新暂不可用，正在用当前版本重试…" }
+                    }
+                    try {
+                        YoutubeDL.getInstance().getInfo(infoRequest())
+                    } catch (retryError: Exception) {
+                        val updateMessage = updateResult.exceptionOrNull()?.message
+                        if (!updateMessage.isNullOrBlank()) {
+                            throw IllegalStateException(
+                                "X 视频解析失败；更新源暂不可用：$updateMessage；当前解析错误：${retryError.message ?: firstError.message}",
+                                retryError,
+                            )
+                        }
+                        throw retryError
+                    }
                 }
                 post {
                     parsedInfo = info
