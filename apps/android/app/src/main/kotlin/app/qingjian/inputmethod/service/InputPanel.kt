@@ -1131,6 +1131,30 @@ class InputPanel(
     fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean =
         (panelView as? WifiPanel)?.handleInternalEditShortcut(action) == true
 
+    /** Expand the Wi-Fi panel above the existing Qingjian keyboard when a field is focused. */
+    fun showWifiKeyboard() {
+        val active = panelView as? WifiPanel ?: return
+        main.visibility = View.VISIBLE
+        keyboard.animate().cancel()
+        keyboard.translationX = 0f
+        keyboard.translationY = 0f
+        keyboard.alpha = 1f
+        keyboard.visibility = View.VISIBLE
+        val measuredKeyboardHeight = keyboard.height.takeIf { it > 0 }
+            ?: (stack.height * 0.42f).toInt()
+        val availablePanelHeight = (stack.height - bar.barHeight.toInt() - measuredKeyboardHeight)
+            .coerceAtLeast((180f * context.resources.displayMetrics.density).toInt())
+        val params = (active.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        params.height = availablePanelHeight
+        params.topMargin = bar.barHeight.toInt()
+        active.layoutParams = params
+        bottomActions?.animate()?.cancel()
+        bottomActions?.alpha = 0f
+        active.requestLayout()
+        active.invalidate()
+    }
+
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
         // Repeated taps on the already-open tool must not reconstruct its view or
         // reset its internal state. A different tool replaces the current one.
@@ -1167,7 +1191,7 @@ class InputPanel(
             PanelKind.KEY_EFFECTS -> KeyEffectsPanel(context, palette, actions, header)
             PanelKind.KEYBOARDS -> KeyboardPickerPanel(context, palette, actions, header, settings.layout)
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
-            PanelKind.WIFI -> WifiPanel(context, palette, actions, header)
+            PanelKind.WIFI -> WifiPanel(context, palette, actions, header) { showWifiKeyboard() }
             PanelKind.SYMBOLS, PanelKind.EMOJI -> CatalogPanel(
                 context, palette, actions, header, kind,
                 leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
