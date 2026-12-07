@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.MediaController
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import android.webkit.CookieManager
@@ -78,7 +79,20 @@ class DownloadProPanel(
     private val infoText = TextView(context)
     private val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
     private val videoView = VideoView(context)
-    private val playButton = Button(context)
+    private val playOverlay = TextView(context)
+    private val seekBar = SeekBar(context)
+    private val downloadButton = Button(context)
+    private val clearInputButton = TextView(context)
+    private val playbackUpdate = object : Runnable {
+        override fun run() {
+            if (!::previewContainer.isInitialized || previewContainer.visibility != View.VISIBLE) return
+            if (videoView.duration > 0 && !seekBar.isPressed) {
+                seekBar.max = videoView.duration
+                seekBar.progress = videoView.currentPosition.coerceIn(0, videoView.duration)
+            }
+            if (videoView.isPlaying) postDelayed(this, 500L)
+        }
+    }
 
     init {
         orientation = VERTICAL
@@ -117,19 +131,29 @@ class DownloadProPanel(
             isFocusable = true
             isFocusableInTouchMode = true
         }
-        urlRow.addView(urlInput, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-            marginEnd = dp(7)
+        val inputFrame = FrameLayout(context)
+        urlInput.setPadding(dp(12), 0, dp(38), 0)
+        inputFrame.addView(urlInput, FrameLayout.LayoutParams(-1, -1))
+        clearInputButton.apply {
+            text = "×"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(palette.gloss)
+            visibility = View.GONE
+            isClickable = true
+            setOnClickListener { urlInput.text.clear() }
+        }
+        inputFrame.addView(clearInputButton, FrameLayout.LayoutParams(dp(36), -1, Gravity.END or Gravity.CENTER_VERTICAL))
+        urlRow.addView(inputFrame, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginEnd = dp(6)
         })
         pasteButton.text = "粘贴"
         styleSecondary(pasteButton)
-        urlRow.addView(pasteButton, LinearLayout.LayoutParams(dp(64), dp(48)))
-        body.addView(urlRow)
-
+        urlRow.addView(pasteButton, LinearLayout.LayoutParams(dp(64), dp(48)).apply { marginEnd = dp(6) })
         searchButton.text = "搜索"
         stylePrimary(searchButton)
-        body.addView(searchButton, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
-            topMargin = dp(10)
-        })
+        urlRow.addView(searchButton, LinearLayout.LayoutParams(dp(64), dp(48)))
+        body.addView(urlRow)
 
         statusText.apply {
             text = "粘贴视频网址后点击搜索"
@@ -163,15 +187,53 @@ class DownloadProPanel(
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adjustVideoViewSize() }
         }
         previewContainer.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
+        playOverlay.apply {
+            text = "▶"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x99000000.toInt())
+                setStroke(dp(1), 0x66FFFFFF)
+            }
+            visibility = View.GONE
+            alpha = 1f
+            elevation = dp(6).toFloat()
+        }
+        previewContainer.addView(playOverlay, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+        seekBar.apply {
+            max = 1
+            progress = 0
+            isEnabled = false
+            progressTintList = android.content.res.ColorStateList.valueOf(palette.brand)
+            thumbTintList = android.content.res.ColorStateList.valueOf(palette.onBrand)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x88FFFFFF.toInt())
+            background = rounded(0xAA000000.toInt(), 0x44FFFFFF)
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) = Unit
+                override fun onStartTrackingTouch(bar: SeekBar?) { removeCallbacks(playbackUpdate) }
+                override fun onStopTrackingTouch(bar: SeekBar?) {
+                    if (videoView.duration > 0) videoView.seekTo(bar?.progress?.coerceIn(0, videoView.duration) ?: 0)
+                    if (videoView.isPlaying) postDelayed(playbackUpdate, 250L)
+                }
+            })
+        }
+        previewContainer.addView(seekBar, FrameLayout.LayoutParams(-1, dp(34), Gravity.BOTTOM).apply {
+            leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(9)
+        })
+        downloadButton.apply {
+            text = "下载"
+            styleSecondary(this)
+            visibility = View.GONE
+            elevation = dp(8).toFloat()
+        }
+        previewContainer.addView(downloadButton, FrameLayout.LayoutParams(dp(68), dp(36), Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = dp(12); bottomMargin = dp(52)
+        })
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(184)).apply {
             topMargin = dp(10)
-        })
-        playButton.text = "播放"
-        styleSecondary(playButton)
-        playButton.isEnabled = false
-        playButton.visibility = View.GONE
-        body.addView(playButton, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
-            topMargin = dp(8)
         })
 
         val note = TextView(context).apply {
@@ -200,20 +262,23 @@ class DownloadProPanel(
         urlInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                clearInputButton.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
                 if (parsedReady) resetParsedState()
             }
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
-        searchButton.setOnClickListener {
-            if (!parsedReady) searchVideo() else downloadVideo()
-        }
-        playButton.setOnClickListener {
+        searchButton.setOnClickListener { searchVideo() }
+        downloadButton.setOnClickListener { downloadVideo() }
+        videoView.setOnClickListener { showPlaybackOverlay(if (videoView.isPlaying) "Ⅱ" else "▶", autoHide = false) }
+        playOverlay.setOnClickListener {
             if (videoView.isPlaying) {
                 videoView.pause()
-                playButton.text = "播放"
+                showPlaybackOverlay("▶", autoHide = false)
             } else {
                 videoView.start()
-                playButton.text = "暂停"
+                showPlaybackOverlay("Ⅱ", autoHide = true)
+                removeCallbacks(playbackUpdate)
+                post(playbackUpdate)
             }
         }
         videoView.setOnPreparedListener { player ->
@@ -221,18 +286,33 @@ class DownloadProPanel(
             videoWidth = player.videoWidth
             videoHeight = player.videoHeight
             adjustVideoViewSize()
-            playButton.text = "播放"
-            playButton.isEnabled = true
-            playButton.visibility = View.VISIBLE
+            seekBar.max = player.duration.coerceAtLeast(1)
+            seekBar.progress = 0
+            seekBar.isEnabled = player.duration > 0
+            showPlaybackOverlay("▶", autoHide = false)
+            downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
         }
         videoView.setOnCompletionListener {
-            playButton.text = "播放"
+            showPlaybackOverlay("▶", autoHide = false)
         }
         videoView.setOnErrorListener { _, what, extra ->
             statusText.text = "在线预览暂不可用（$what/$extra），仍可尝试下载"
-            playButton.isEnabled = false
-            playButton.visibility = View.GONE
+            playOverlay.visibility = View.GONE
+            seekBar.isEnabled = false
+            downloadButton.visibility = View.GONE
             true
+        }
+    }
+
+    private fun showPlaybackOverlay(symbol: String, autoHide: Boolean) {
+        playOverlay.animate().cancel()
+        playOverlay.text = symbol
+        playOverlay.alpha = 1f
+        playOverlay.visibility = View.VISIBLE
+        if (autoHide) {
+            playOverlay.animate().alpha(0f).setStartDelay(650L).setDuration(450L).withEndAction {
+                if (videoView.isPlaying) playOverlay.visibility = View.GONE
+            }.start()
         }
     }
 
@@ -338,9 +418,12 @@ class DownloadProPanel(
         douyinPreviewUrl = null
         douyinTitle = null
         runCatching { videoView.stopPlayback() }
-        playButton.isEnabled = false
-        playButton.visibility = View.GONE
-        playButton.text = "播放"
+        playOverlay.animate().cancel()
+        playOverlay.visibility = View.GONE
+        seekBar.progress = 0
+        seekBar.isEnabled = false
+        downloadButton.visibility = View.GONE
+        removeCallbacks(playbackUpdate)
         searchButton.text = "搜索"
         infoText.visibility = View.GONE
         previewContainer.visibility = View.GONE
@@ -432,8 +515,9 @@ class DownloadProPanel(
                         }
                         infoText.visibility = View.VISIBLE
                         previewContainer.visibility = View.VISIBLE
-                        playButton.visibility = View.GONE
-                        playButton.isEnabled = false
+                        playOverlay.visibility = View.GONE
+                        seekBar.isEnabled = false
+                        downloadButton.visibility = View.VISIBLE
                         videoWidth = 0
                         videoHeight = 0
                         videoView.setVideoURI(Uri.parse(xInfo.url), mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/"))
@@ -457,8 +541,9 @@ class DownloadProPanel(
                         infoText.visibility = View.VISIBLE
                         if (!parsed.url.isNullOrBlank()) {
                             previewContainer.visibility = View.VISIBLE
-                            playButton.visibility = View.GONE
-                            playButton.isEnabled = false
+                            playOverlay.visibility = View.GONE
+                            seekBar.isEnabled = false
+                            downloadButton.visibility = View.VISIBLE
                             videoWidth = 0
                             videoHeight = 0
                             videoView.setVideoURI(Uri.parse(parsed.url), parsed.httpHeaders ?: emptyMap())
@@ -466,12 +551,13 @@ class DownloadProPanel(
                             statusText.text = "解析成功；预览准备完成后显示播放按钮，可下载视频"
                         } else {
                             previewContainer.visibility = View.GONE
-                            playButton.visibility = View.GONE
-                            playButton.isEnabled = false
+                            playOverlay.visibility = View.GONE
+                            seekBar.isEnabled = false
+                            downloadButton.visibility = View.GONE
                             statusText.text = "已解析到视频信息，但该格式没有可直接预览的单文件地址；仍可下载"
                         }
                     }
-                    searchButton.text = "下载"
+                    searchButton.text = "搜索"
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
                     progressBar.visibility = View.GONE
@@ -603,8 +689,9 @@ class DownloadProPanel(
                     }
                     infoText.visibility = View.VISIBLE
                     previewContainer.visibility = View.VISIBLE
-                    playButton.visibility = View.GONE
-                    playButton.isEnabled = false
+                    playOverlay.visibility = View.GONE
+                    seekBar.isEnabled = false
+                    downloadButton.visibility = View.VISIBLE
                     videoView.setVideoURI(
                         Uri.parse(previewUrl),
                         mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/"),
@@ -832,8 +919,8 @@ class DownloadProPanel(
         val url = urlInput.text.toString().trim()
         if (busy) return
         busy = true
-        searchButton.isEnabled = false
-        searchButton.text = "下载中…"
+        downloadButton.isEnabled = false
+        downloadButton.text = "下载中…"
         progressBar.isIndeterminate = false
         progressBar.progress = 0
         progressBar.visibility = View.VISIBLE
@@ -866,16 +953,16 @@ class DownloadProPanel(
                 post {
                     progressBar.progress = 100
                     statusText.text = "已保存到相册：${file.name}"
-                    searchButton.text = "下载"
-                    searchButton.isEnabled = true
+                    downloadButton.text = "下载"
+                    downloadButton.isEnabled = true
                     busy = false
                     Toast.makeText(context, "视频已保存到相册「青简下载」", Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 post {
                     statusText.text = "下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "请检查网络或稍后重试"}"
-                    searchButton.text = "下载"
-                    searchButton.isEnabled = true
+                    downloadButton.text = "下载"
+                    downloadButton.isEnabled = true
                     progressBar.visibility = View.GONE
                     busy = false
                 }
@@ -886,8 +973,8 @@ class DownloadProPanel(
     private fun downloadDouyin(url: String, title: String) {
         if (busy) return
         busy = true
-        searchButton.isEnabled = false
-        searchButton.text = "下载中…"
+        downloadButton.isEnabled = false
+        downloadButton.text = "下载中…"
         progressBar.isIndeterminate = false
         progressBar.progress = 0
         progressBar.visibility = View.VISIBLE
@@ -935,16 +1022,16 @@ class DownloadProPanel(
                 post {
                     progressBar.progress = 100
                     statusText.text = "已保存到相册：$title"
-                    searchButton.text = "下载"
-                    searchButton.isEnabled = true
+                    downloadButton.text = "下载"
+                    downloadButton.isEnabled = true
                     busy = false
                     Toast.makeText(context, "抖音视频已保存到相册「青简下载」", Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 post {
                     statusText.text = "下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "请稍后重试"}"
-                    searchButton.text = "下载"
-                    searchButton.isEnabled = true
+                    downloadButton.text = "下载"
+                    downloadButton.isEnabled = true
                     progressBar.visibility = View.GONE
                     busy = false
                 }
@@ -957,8 +1044,8 @@ class DownloadProPanel(
     private fun downloadXVideo(url: String, title: String) {
         if (busy) return
         busy = true
-        searchButton.isEnabled = false
-        searchButton.text = "下载中…"
+        downloadButton.isEnabled = false
+        downloadButton.text = "下载中…"
         progressBar.isIndeterminate = false
         progressBar.progress = 0
         progressBar.visibility = View.VISIBLE
@@ -1004,8 +1091,8 @@ class DownloadProPanel(
                 post {
                     progressBar.progress = 100
                     statusText.text = "已保存到相册：$savedName"
-                    searchButton.text = "下载"
-                    searchButton.isEnabled = true
+                    downloadButton.text = "下载"
+                    downloadButton.isEnabled = true
                     busy = false
                     Toast.makeText(context, "X 视频已保存到相册「青简下载」", Toast.LENGTH_LONG).show()
                 }
@@ -1013,8 +1100,8 @@ class DownloadProPanel(
                 file?.delete()
                 post {
                     statusText.text = "X 视频下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "请稍后重试"}"
-                    searchButton.text = "下载"
-                    searchButton.isEnabled = true
+                    downloadButton.text = "下载"
+                    downloadButton.isEnabled = true
                     progressBar.visibility = View.GONE
                     busy = false
                 }
@@ -1170,6 +1257,7 @@ class DownloadProPanel(
     override fun onDetachedFromWindow() {
         destroyDouyinWebView()
         runCatching { videoView.stopPlayback() }
+        removeCallbacks(playbackUpdate)
         super.onDetachedFromWindow()
     }
 
