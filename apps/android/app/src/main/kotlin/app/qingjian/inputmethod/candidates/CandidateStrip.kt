@@ -29,7 +29,9 @@ class CandidateStrip(
     /** 候选文字入场效果：0–7 为既有动画，8 模糊渐变、9 逐字翻转、10 共享元素过渡。 */
     private var entryEffect: Int = 0) {
     private val emojiAnimations = NotoEmojiAnimations(context, animationCallback)
-    private val customTextColor = styleConfig.firstCandidate.color.takeIf { it != candidateTextColor }
+    private val themeCandidateTextColor = candidateTextColor
+    // Mutable: the user can change the custom color while this CandidateStrip stays alive.
+    private var customTextColor = styleConfig.firstCandidate.color.takeIf { it != themeCandidateTextColor }
     val textStyles = CandidateTextStyleEngine(
         density, 20f * scaledDensity * textScale, candidateTextColor, fontWeight, styleConfig,
         preeditBaseTextSize = 16f * scaledDensity,
@@ -44,7 +46,12 @@ class CandidateStrip(
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         }
+        customTextColor = styleConfig.firstCandidate.color.takeIf { it != themeCandidateTextColor }
         textStyles.updateConfig(styleConfig, 20f * scaledDensity * textScale, fontWeight)
+        // updateConfig reapplies the previous adaptive override; immediately replace it with
+        // the newly selected custom color (or clear it when the user returns to theme color).
+        textStyles.setAdaptiveTextColor(customTextColor)
+        candidateText.color = customTextColor ?: styleConfig.firstCandidate.color
         candidateText.textSize = 20f * scaledDensity * textScale
         candidateText.typeface = fontWeight.typeface
         candidateText.isFakeBoldText = fontWeight.weight >= 600
