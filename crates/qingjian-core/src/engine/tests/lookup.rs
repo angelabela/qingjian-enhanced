@@ -231,6 +231,23 @@ fn ambiguous_segmentation_merges_results() {
 }
 
 #[test]
+fn alternate_split_reading_can_supply_a_sentence_without_displacing_the_primary_word() {
+    // xian 首先按完整音节命中「先」；xi + an 则能组成另一条精确整句「西岸」。
+    let dictionary = "先\\txian\\t9000\\n西\\txi\\t8000\\n岸\\tan\\t7000\\n";
+    let mut engine = Engine::new(Dictionary::parse(dictionary).unwrap());
+    engine.set_input("xian");
+    let items = engine.query().unwrap().candidates.items;
+    let texts: Vec<&str> = items.iter().map(|candidate| candidate.text.as_str()).collect();
+
+    assert_eq!(texts[0], "先", "{texts:?}");
+    let alternate = items.iter().position(|candidate| candidate.text == "西岸");
+    assert!(alternate.is_some(), "缺少拆分读法整句：{texts:?}");
+    let alternate = alternate.unwrap();
+    assert_eq!(items[alternate].kind, CandidateKind::Sentence);
+    assert!(alternate > 0, "备选整句不能挤掉完整音节首选：{texts:?}");
+}
+
+#[test]
 fn complete_syllable_that_is_also_prefix_expands_after_exact() {
     // 下 是完整命中；先 / 想 来自 xia → xian / xiang 的前缀扩展；西安 来自 xi + a… 的次级切分
     assert_eq!(texts("xia"), ["下", "先", "想", "西安"]);
