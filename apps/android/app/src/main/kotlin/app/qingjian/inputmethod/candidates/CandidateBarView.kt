@@ -329,6 +329,11 @@ class CandidateBarView(
 
     fun setAiMode(enabled: Boolean) { toolbar.aiMode = enabled; invalidate() }
     fun setActivePanel(kind: PanelKind?) { toolbar.setActivePanel(kind); invalidate() }
+    /** 显示/更新候选栏精简语音频谱；false 时以动画收起并恢复原有工具槽位。 */
+    fun setCompactVoiceEffect(active: Boolean, bands: FloatArray? = null) {
+        toolbar.setCompactVoiceEffect(active, bands)
+        invalidate()
+    }
     private val resizeHandle = ResizeHandle(
         palette, density, barHeight,
         onDrag = listener::onResizeDrag,
