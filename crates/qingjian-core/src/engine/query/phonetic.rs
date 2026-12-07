@@ -295,9 +295,11 @@ impl Engine {
             if !mixed_readings || index == 0 {
                 for prefix_len in (1..count).rev() {
                     let prefix = &patterns[..prefix_len];
-                    // 只有完整音节边界才允许作为已输入前缀上屏：
-                    // `zt` 的 `z…` + `t…` 不能提前把「智」作为候选，剩余的 `t` 仍是未完成音节。
-                    if prefix.iter().any(|pattern| !pattern.complete) {
+                    // 单字前缀只有在整段输入本身也有匹配时才提前上屏：
+                    // `zt` 没有整段匹配，不能只凭未完成的首字母 `z` 提前给出「智」；
+                    // `kf`、`ss` 等有整段简拼匹配时，仍保留首音节单字候选。
+                    // 多音节前缀（如 `shi sha`）允许末音节未完成，作为跨切分兜底。
+                    if prefix_len == 1 && !prefix[0].complete && hits.is_empty() && user_words.is_empty() {
                         continue;
                     }
                     let prefix_letters: usize = prefix.iter().map(|p| p.text.len()).sum();
