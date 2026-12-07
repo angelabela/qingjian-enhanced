@@ -512,8 +512,8 @@ const SENTENCE_CANDIDATES: usize = 3;
 /// 重排后只显示前 [`SENTENCE_CANDIDATES`] 条（`trim_sentence_alternates`）。
 const CHOICE_SENTENCE_CANDIDATES: usize = 16;
 
-/// 结构上打平的切分（`shang ou` / `shan gou`）最多比几种，见 [`Engine::sentence_segmentation`]。
-const TIED_SEGMENTATIONS: usize = 3;
+/// 结构上打平的切分（`shang ou` / `shan gou`）最多比几种，按词库整句路径分比较，见 [`Engine::sentence_segmentation`]。
+const TIED_SEGMENTATIONS: usize = 8;
 
 /// 短于这么多音节的不给备选整句：那时候选表里的词级候选比另一种读法有用。
 const ALTERNATE_MIN_SYLLABLES: usize = 4;
