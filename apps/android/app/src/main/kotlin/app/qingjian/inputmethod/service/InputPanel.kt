@@ -1127,6 +1127,10 @@ class InputPanel(
     /** 打开 [kind]；拆词要带上那段文字 [text]。 */
     fun dispatchInternalKey(key: Key): Boolean = (panelView as? WifiPanel)?.handleInternalKey(key) == true
 
+    /** Route clipboard shortcuts to the Wi-Fi field instead of the host editor while its panel is active. */
+    fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean =
+        (panelView as? WifiPanel)?.handleInternalEditShortcut(action) == true
+
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
         // Repeated taps on the already-open tool must not reconstruct its view or
         // reset its internal state. A different tool replaces the current one.
@@ -1251,10 +1255,12 @@ class InputPanel(
         applyFontWeight(panel)
         // 键盘选择页始终采用 AI 工作区的透明画布；不依赖用户是否开启动态背景。
         (panel as? app.qingjian.inputmethod.panel.base.PanelView)
-            ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
+            ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS || kind == PanelKind.WIFI)
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.DOWNLOAD_PRO
+        // Wi-Fi shares the live IME toolbar instead of drawing a duplicate panel header.
+        val keepsToolbarVisible = isAiWorkspace || kind == PanelKind.WIFI
         bar.setAiMode(isAiWorkspace)
         bar.setActivePanel(kind)
         val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
@@ -1262,7 +1268,7 @@ class InputPanel(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         ).apply {
-            if (isAiWorkspace || kind == PanelKind.DOWNLOAD_PRO) topMargin = bar.barHeight.toInt()
+            if (keepsToolbarVisible || kind == PanelKind.DOWNLOAD_PRO) topMargin = bar.barHeight.toInt()
         }
         panel.alpha = 0f
         panel.translationX = if (previousPanel != null) flyDistance * 0.08f else 0f
@@ -1272,7 +1278,7 @@ class InputPanel(
 
         if (previousPanel != null) {
             // 面板到面板：旧页向左退出，新页从右侧进入；不经过键盘，不触发按键退场动画。
-            if (isAiWorkspace) {
+            if (keepsToolbarVisible) {
                 main.visibility = View.VISIBLE
                 keyboard.visibility = View.INVISIBLE
                 keyboard.animate().cancel()
@@ -1349,7 +1355,7 @@ class InputPanel(
         } else {
             keyBitmap?.takeUnless { it.isRecycled }?.recycle()
         }
-        if (!isAiWorkspace) main.visibility = View.INVISIBLE
+        if (!keepsToolbarVisible) main.visibility = View.INVISIBLE
         overlay?.bringToFront()
         fallingKeyboardOverlay?.bringToFront()
     }
