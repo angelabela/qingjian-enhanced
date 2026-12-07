@@ -353,6 +353,9 @@ class DownloadProPanel(
             seekBar.isEnabled = player.duration > 0
             currentTimeText.text = "00:00"
             totalTimeText.text = formatVideoTime(player.duration)
+            if (douyinDownloadUrl != null && player.duration > 0) {
+                infoText.text = "时长：${formatVideoTime(player.duration)}    画质：源站可用视频流    格式：MP4"
+            }
             controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             showPlaybackOverlay("▶", autoHide = false)
@@ -541,6 +544,10 @@ class DownloadProPanel(
         infoText.visibility = View.GONE
         progressInfoText.text = "正在解析视频信息…"
         progressInfoText.visibility = View.VISIBLE
+        infoPanel.visibility = View.VISIBLE
+        infoText.visibility = View.GONE
+        progressInfoText.text = "正在解析视频信息…"
+        progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = true
         progressBar.visibility = View.VISIBLE
         statusText.text = "正在本机解析视频信息…"
@@ -653,6 +660,8 @@ class DownloadProPanel(
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
                     progressBar.visibility = View.GONE
+                    progressInfoText.visibility = View.GONE
+                    infoPanel.visibility = View.GONE
                     busy = false
                 }
             }
@@ -660,7 +669,7 @@ class DownloadProPanel(
     }
 
     /**
-     * 抖音页面必须执行站点 JavaScript 才能取得作品详情。纯 HTTP 抓分享页会落到
+     * 抖音页面必须站点 JavaScript 才能取得作品详情。纯 HTTP 抓分享页会落到
      * byted_acrawler 校验页；这里用挂在当前面板窗口中的 1×1 透明 WebView 执行页面脚本。
      */
     private fun searchDouyin(url: String) {
@@ -1041,6 +1050,7 @@ class DownloadProPanel(
                 outputDir.delete()
                 post {
                     progressBar.visibility = View.GONE
+                    progressInfoText.visibility = View.GONE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
@@ -1048,12 +1058,11 @@ class DownloadProPanel(
                 }
             } catch (error: Exception) {
                 post {
-                    statusText.text = "下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "请检查网络或稍后重试"}"
+                    progressInfoText.text = "下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(100) ?: "请检查网络或稍后重试"}"
+                    progressInfoText.visibility = View.VISIBLE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     progressBar.visibility = View.GONE
-                    progressInfoText.visibility = View.GONE
-                    infoPanel.visibility = View.GONE
                     busy = false
                 }
             }
@@ -1114,6 +1123,7 @@ class DownloadProPanel(
                 outputDir.delete()
                 post {
                     progressBar.visibility = View.GONE
+                    progressInfoText.visibility = View.GONE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
@@ -1121,7 +1131,8 @@ class DownloadProPanel(
                 }
             } catch (error: Exception) {
                 post {
-                    statusText.text = "下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "请稍后重试"}"
+                    progressInfoText.text = "下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(100) ?: "请稍后重试"}"
+                    progressInfoText.visibility = View.VISIBLE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     progressBar.visibility = View.GONE
@@ -1186,6 +1197,7 @@ class DownloadProPanel(
                 outputDir.delete()
                 post {
                     progressBar.visibility = View.GONE
+                    progressInfoText.visibility = View.GONE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
@@ -1194,7 +1206,8 @@ class DownloadProPanel(
             } catch (error: Exception) {
                 file?.delete()
                 post {
-                    statusText.text = "X 视频下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "请稍后重试"}"
+                    progressInfoText.text = "下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(100) ?: "请稍后重试"}"
+                    progressInfoText.visibility = View.VISIBLE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     progressBar.visibility = View.GONE
