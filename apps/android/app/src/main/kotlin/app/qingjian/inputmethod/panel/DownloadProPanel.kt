@@ -544,10 +544,6 @@ class DownloadProPanel(
         infoText.visibility = View.GONE
         progressInfoText.text = "正在解析视频信息…"
         progressInfoText.visibility = View.VISIBLE
-        infoPanel.visibility = View.VISIBLE
-        infoText.visibility = View.GONE
-        progressInfoText.text = "正在解析视频信息…"
-        progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = true
         progressBar.visibility = View.VISIBLE
         statusText.text = "正在本机解析视频信息…"
@@ -806,6 +802,8 @@ class DownloadProPanel(
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
                     progressBar.visibility = View.GONE
+                    progressInfoText.visibility = View.GONE
+                    infoPanel.visibility = View.GONE
                     busy = false
                 }
             }
