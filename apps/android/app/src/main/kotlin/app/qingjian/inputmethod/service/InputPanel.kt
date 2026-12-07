@@ -1251,7 +1251,7 @@ class InputPanel(
         applyFontWeight(panel)
         // 键盘选择页始终采用 AI 工作区的透明画布；不依赖用户是否开启动态背景。
         (panel as? app.qingjian.inputmethod.panel.base.PanelView)
-            ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS || kind == PanelKind.WIFI)
+            ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.DOWNLOAD_PRO

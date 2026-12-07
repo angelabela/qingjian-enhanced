@@ -27,6 +27,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
     private var ssid = ""
     private var password = ""
     private var editingPassword = true
+    private var passwordExpanded = false
     private var shifted = false
     private var status = "选择附近网络，或点网络名称输入 SSID"
     private var security = "WPA2"
@@ -77,39 +78,42 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         drawHeader(canvas, null, rightIcon = Icon.SEARCH)
-        val left = dp(16f)
-        val right = width - dp(16f)
-        var y = headerHeight + dp(14f)
-        ink.textStart(canvas, "附近 Wi-Fi", 14f, palette.text, left, y + dp(8f), right - left)
-        y += dp(28f)
+        val left = dp(12f)
+        val right = width - dp(12f)
+        var y = headerHeight + dp(8f)
+        ink.textStart(canvas, "附近 Wi-Fi", 13f, palette.text, left, y + dp(7f), right - left)
+        y += dp(22f)
         rows.forEach { (result, rect) ->
-            rect.set(left, y, right, y + dp(38f))
-            ink.round(canvas, rect, 10f, if (ssid == result.SSID) palette.keyShadow else palette.surface)
-            ink.icon(canvas, Icon.WIFI, left + dp(18f), rect.centerY(), 19f, palette.text)
-            ink.textStart(canvas, result.SSID, 13f, palette.text, left + dp(38f), rect.centerY() + dp(4f), right - left - dp(92f))
+            rect.set(left, y, right, y + dp(29f))
+            ink.round(canvas, rect, 9f, if (ssid == result.SSID) palette.keyShadow else palette.surface)
+            ink.icon(canvas, Icon.WIFI, left + dp(15f), rect.centerY(), 17f, palette.text)
+            ink.textStart(canvas, result.SSID, 12f, palette.text, left + dp(31f), rect.centerY() + dp(4f), right - left - dp(80f))
             val strength = if (result.level >= -55) "强" else if (result.level >= -70) "中" else "弱"
-            ink.text(canvas, strength, 11f, palette.gloss, right - dp(24f), rect.centerY() + dp(4f))
-            y += dp(42f)
+            ink.text(canvas, strength, 10f, palette.gloss, right - dp(18f), rect.centerY() + dp(4f))
+            y += dp(32f)
         }
-        y += dp(4f)
-        ink.textStart(canvas, "SSID", 11f, palette.gloss, left, y + dp(4f), right - left)
-        y += dp(10f)
-        ssidRect.set(left, y, right, y + dp(38f))
-        ink.round(canvas, ssidRect, 10f, palette.surface)
-        ink.textStart(canvas, ssid.ifBlank { "点此输入网络名称" }, 13f, if (ssid.isBlank()) palette.gloss else palette.text, left + dp(12f), ssidRect.centerY() + dp(4f), right - left - dp(24f))
-        y += dp(46f)
-        ink.textStart(canvas, "Wi-Fi 密码（明文显示）", 11f, palette.gloss, left, y + dp(4f), right - left)
-        y += dp(10f)
-        passwordRect.set(left, y, right, y + dp(42f))
-        ink.round(canvas, passwordRect, 10f, palette.surface)
-        ink.textStart(canvas, password.ifBlank { "点击此处，使用青简键盘输入" }, 13f, if (password.isBlank()) palette.gloss else palette.text, left + dp(12f), passwordRect.centerY() + dp(4f), right - left - dp(24f))
-        y += dp(52f)
-        connectRect.set(left, y, right, y + dp(42f))
-        ink.round(canvas, connectRect, 14f, palette.brand)
-        ink.text(canvas, "提交自动连接请求", 14f, palette.onBrand, connectRect.centerX(), connectRect.centerY() + dp(5f))
-        y += dp(54f)
-        ink.textStart(canvas, status, 11f, palette.gloss, left, y + dp(3f), right - left)
-        ink.textStart(canvas, if (editingPassword) "当前输入目标：Wi-Fi 密码" else "当前输入目标：SSID", 10f, palette.brand, left, height - dp(12f), right - left)
+        y += dp(3f)
+        ssidRect.set(left, y, right, y + dp(34f))
+        ink.round(canvas, ssidRect, 9f, palette.surface)
+        ink.textStart(canvas, ssid.ifBlank { "SSID · 点此手动输入网络名称" }, 12f, if (ssid.isBlank()) palette.gloss else palette.text, left + dp(10f), ssidRect.centerY() + dp(4f), right - left - dp(20f))
+        y += dp(40f)
+        if (passwordExpanded) {
+            passwordRect.set(left, y, right, y + dp(36f))
+            ink.round(canvas, passwordRect, 9f, palette.surface)
+            ink.textStart(canvas, password.ifBlank { "密码（明文）· 点击后使用青简键盘输入" }, 12f, if (password.isBlank()) palette.gloss else palette.text, left + dp(10f), passwordRect.centerY() + dp(4f), right - left - dp(20f))
+            y += dp(42f)
+            connectRect.set(left, y, right, y + dp(36f))
+            ink.round(canvas, connectRect, 12f, palette.brand)
+            ink.text(canvas, "提交自动连接请求", 13f, palette.onBrand, connectRect.centerX(), connectRect.centerY() + dp(4f))
+            y += dp(42f)
+        } else {
+            passwordRect.setEmpty()
+            connectRect.setEmpty()
+            ink.textStart(canvas, "点击上方 Wi-Fi 网络，展开明文密码输入框", 10f, palette.gloss, left, y + dp(4f), right - left)
+            y += dp(20f)
+        }
+        ink.textStart(canvas, status, 10f, palette.gloss, left, y + dp(3f), right - left)
+        ink.textStart(canvas, if (editingPassword) "青简键盘输入目标：Wi-Fi 密码" else "青简键盘输入目标：SSID", 9f, palette.brand, left, height - dp(10f), right - left)
     }
 
     override fun onTap(x: Float, y: Float) {
@@ -126,13 +130,14 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
                 else -> "OPEN"
             }
             editingPassword = true
+            passwordExpanded = true
             requestFocus()
             invalidate()
             return
         }
         when {
-            ssidRect.contains(x, y) -> editingPassword = false
-            passwordRect.contains(x, y) -> editingPassword = true
+            ssidRect.contains(x, y) -> { editingPassword = false; passwordExpanded = true }
+            passwordRect.contains(x, y) -> { editingPassword = true; passwordExpanded = true }
             connectRect.contains(x, y) -> submitSuggestion()
         }
         requestFocus()
@@ -141,10 +146,10 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
 
     /** Consume internal typing so password characters never reach the host app's InputConnection. */
     fun handleInternalKey(key: Key): Boolean {
-        if (!isFocused) return false
         when (key) {
             is Key.Letter -> append(if (shifted) key.char.uppercaseChar().toString() else key.char.toString())
             is Key.Digit -> append(key.digit.toString())
+            is Key.Zhuyin -> append(key.code.toString())
             is Key.Text -> if (key.text.isNotEmpty()) append(key.text)
             is Key.Space -> append(" ")
             Key.Backspace -> {
@@ -156,6 +161,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
                 if (!editingPassword) editingPassword = true else submitSuggestion()
             }
             Key.Tab, Key.TabWide -> editingPassword = !editingPassword
+            is Key.NumberPage, is Key.SymbolPage, is Key.Letters -> return false
             else -> return true
         }
         invalidate()
