@@ -87,6 +87,7 @@ import app.qingjian.inputmethod.settings.page.VoiceSettingsActivity
 import app.qingjian.inputmethod.theme.Palette
 import app.qingjian.inputmethod.translate.QuickTranslate
 import app.qingjian.inputmethod.translate.TranslateBar
+import app.qingjian.inputmethod.voice.VoiceAudioFrame
 import app.qingjian.inputmethod.voice.VoiceInput
 import app.qingjian.inputmethod.scan.BarcodeScannerActivity
 import app.qingjian.inputmethod.scan.ScanPreferences
