@@ -247,7 +247,7 @@ class WifiPanel(
             } else refreshNetworks()
             return
         }
-        networkRows.firstOrNull { it.bounds.contains(x, y) }?.let { row ->
+        networkRows.firstOrNull { viewport.contains(x, y) && it.bounds.contains(x, y) }?.let { row ->
             selectedSsid = row.result.SSID
             ssid = row.result.SSID
             security = when {
