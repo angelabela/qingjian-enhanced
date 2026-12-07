@@ -81,20 +81,14 @@ impl Engine {
             .map(|(word, _)| word)
             .collect();
 
-        // 只把模型确实缺少的词库补全加入候选，避免重复的前缀字（如「开发者」的「者」）
-        // 抢到上下文 bigram（如「了」）前面。多字前缀的缺失下一字放最前，确保「智能→化」可见；
-        // 单字场景把词库完整词补在模型接续之后，保留上下文排序。
+        // 只把模型确实缺少的词库补全加入候选，并始终保留语言模型的上下文排序。
+        // 尤其是完整词「开发」后的 bigram「了」，不能被「开发者」的词内前缀「者」抢位。
+        // 当模型没有接续（例如模型词表缺少「明天」）时，词库补全自然成为可见的后备候选。
         let missing_dictionary_words: Vec<String> = dictionary_words
             .into_iter()
             .filter(|word| !model_words.contains(word))
             .collect();
-        if multi_char_prefix {
-            let mut merged = missing_dictionary_words;
-            merged.extend(model_words);
-            model_words = merged;
-        } else {
-            model_words.extend(missing_dictionary_words);
-        }
+        model_words.extend(missing_dictionary_words);
         model_words.dedup();
 
         tracing::debug!(
