@@ -68,6 +68,8 @@ class DownloadProPanel(
     private var xDownloadUrl: String? = null
     private var xTitle: String? = null
     private lateinit var previewContainer: FrameLayout
+    private lateinit var videoArea: FrameLayout
+    private lateinit var controlsRow: LinearLayout
     // VideoView itself does not expose videoWidth/videoHeight; cache dimensions from MediaPlayer.
     private var videoWidth = 0
     private var videoHeight = 0
@@ -82,6 +84,8 @@ class DownloadProPanel(
     private val playOverlay = TextView(context)
     private val seekBar = SeekBar(context)
     private val downloadButton = Button(context)
+    private val currentTimeText = TextView(context)
+    private val totalTimeText = TextView(context)
     private val clearInputButton = TextView(context)
     private val playbackUpdate = object : Runnable {
         override fun run() {
@@ -89,8 +93,9 @@ class DownloadProPanel(
             if (videoView.duration > 0 && !seekBar.isPressed) {
                 seekBar.max = videoView.duration
                 seekBar.progress = videoView.currentPosition.coerceIn(0, videoView.duration)
+                currentTimeText.text = formatVideoTime(videoView.currentPosition)
             }
-            if (videoView.isPlaying) postDelayed(this, 500L)
+            if (videoView.isPlaying) postDelayed(this, 400L)
         }
     }
 
@@ -184,9 +189,16 @@ class DownloadProPanel(
         previewContainer = FrameLayout(context).apply {
             setBackgroundColor(0xFF101010.toInt())
             visibility = View.GONE
-            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adjustVideoViewSize() }
         }
-        previewContainer.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
+        // 视频显示区域与底部控制条分离，四周保留安全边距。
+        videoArea = FrameLayout(context)
+        previewContainer.addView(videoArea, FrameLayout.LayoutParams(-1, -1).apply {
+            leftMargin = dp(16)
+            rightMargin = dp(16)
+            topMargin = dp(12)
+            bottomMargin = dp(58)
+        })
+        videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
         playOverlay.apply {
             text = "▶"
             textSize = 28f
@@ -201,37 +213,67 @@ class DownloadProPanel(
             alpha = 1f
             elevation = dp(6).toFloat()
         }
-        previewContainer.addView(playOverlay, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+        videoArea.addView(playOverlay, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+        controlsRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = rounded(0xCC000000.toInt(), 0x44FFFFFF)
+        }
+        fun timeLabel(view: TextView) {
+            view.textSize = 10f
+            view.setTextColor(android.graphics.Color.WHITE)
+            view.gravity = Gravity.CENTER
+            view.includeFontPadding = false
+        }
+        timeLabel(currentTimeText)
+        currentTimeText.text = "00:00"
+        controlsRow.addView(currentTimeText, LinearLayout.LayoutParams(dp(38), -1))
         seekBar.apply {
             max = 1
             progress = 0
             isEnabled = false
-            visibility = View.GONE
             progressTintList = android.content.res.ColorStateList.valueOf(palette.brand)
             thumbTintList = android.content.res.ColorStateList.valueOf(palette.onBrand)
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x88FFFFFF.toInt())
-            background = rounded(0xAA000000.toInt(), 0x44FFFFFF)
-            setPadding(dp(8), 0, dp(8), 0)
+            background = null
+            setPadding(dp(5), 0, dp(5), 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) = Unit
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) currentTimeText.text = formatVideoTime(value)
+                }
                 override fun onStartTrackingTouch(bar: SeekBar?) { removeCallbacks(playbackUpdate) }
                 override fun onStopTrackingTouch(bar: SeekBar?) {
-                    if (videoView.duration > 0) videoView.seekTo(bar?.progress?.coerceIn(0, videoView.duration) ?: 0)
+                    if (videoView.duration > 0) {
+                        val target = bar?.progress?.coerceIn(0, videoView.duration) ?: 0
+                        videoView.seekTo(target)
+                        currentTimeText.text = formatVideoTime(target)
+                    }
                     if (videoView.isPlaying) postDelayed(playbackUpdate, 250L)
                 }
             })
         }
-        previewContainer.addView(seekBar, FrameLayout.LayoutParams(-1, dp(34), Gravity.BOTTOM).apply {
-            leftMargin = dp(12); rightMargin = dp(12); bottomMargin = dp(9)
-        })
+        controlsRow.addView(seekBar, LinearLayout.LayoutParams(0, dp(38), 1f))
+        timeLabel(totalTimeText)
+        totalTimeText.text = "00:00"
+        controlsRow.addView(totalTimeText, LinearLayout.LayoutParams(dp(38), -1))
         downloadButton.apply {
             text = "下载"
             styleSecondary(this)
-            visibility = View.GONE
-            elevation = dp(8).toFloat()
+            visibility = View.VISIBLE
+            elevation = dp(2).toFloat()
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(5), 0, dp(5), 0)
         }
-        previewContainer.addView(downloadButton, FrameLayout.LayoutParams(dp(68), dp(36), Gravity.BOTTOM or Gravity.END).apply {
-            rightMargin = dp(12); bottomMargin = dp(52)
+        controlsRow.addView(downloadButton, LinearLayout.LayoutParams(dp(64), dp(34)).apply {
+            marginStart = dp(5)
+        })
+        previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
+            leftMargin = dp(12)
+            rightMargin = dp(12)
+            bottomMargin = dp(9)
         })
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(184)).apply {
             topMargin = dp(10)
@@ -290,9 +332,11 @@ class DownloadProPanel(
             seekBar.max = player.duration.coerceAtLeast(1)
             seekBar.progress = 0
             seekBar.isEnabled = player.duration > 0
-            seekBar.visibility = if (player.duration > 0) View.VISIBLE else View.GONE
+            currentTimeText.text = "00:00"
+            totalTimeText.text = formatVideoTime(player.duration)
+            controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
             showPlaybackOverlay("▶", autoHide = false)
-            downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
+            adjustVideoViewSize()
         }
         videoView.setOnCompletionListener {
             showPlaybackOverlay("▶", autoHide = false)
@@ -301,7 +345,7 @@ class DownloadProPanel(
             statusText.text = "在线预览暂不可用（$what/$extra），仍可尝试下载"
             playOverlay.visibility = View.GONE
             seekBar.isEnabled = false
-            seekBar.visibility = View.GONE
+            controlsRow.visibility = View.GONE
             downloadButton.visibility = View.GONE
             true
         }
@@ -319,11 +363,20 @@ class DownloadProPanel(
         }
     }
 
-    /** 保持视频原始比例，在固定预览框内居中显示，不拉伸、不裁切。 */
+    private fun formatVideoTime(milliseconds: Int): String {
+        val totalSeconds = milliseconds.coerceAtLeast(0) / 1000
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+        else "%02d:%02d".format(minutes, seconds)
+    }
+
+    /** 视频在独立安全区域内等比例完整显示，底部控制条不会覆盖画面。 */
     private fun adjustVideoViewSize() {
-        if (!::previewContainer.isInitialized) return
-        val areaW = previewContainer.width - previewContainer.paddingLeft - previewContainer.paddingRight
-        val areaH = previewContainer.height - previewContainer.paddingTop - previewContainer.paddingBottom
+        if (!::videoArea.isInitialized) return
+        val areaW = videoArea.width - videoArea.paddingLeft - videoArea.paddingRight
+        val areaH = videoArea.height - videoArea.paddingTop - videoArea.paddingBottom
         val videoW = videoWidth
         val videoH = videoHeight
         if (areaW <= 0 || areaH <= 0 || videoW <= 0 || videoH <= 0) return
@@ -425,7 +478,9 @@ class DownloadProPanel(
         playOverlay.visibility = View.GONE
         seekBar.progress = 0
         seekBar.isEnabled = false
-        seekBar.visibility = View.GONE
+        controlsRow.visibility = View.GONE
+        currentTimeText.text = "00:00"
+        totalTimeText.text = "00:00"
         downloadButton.visibility = View.GONE
         removeCallbacks(playbackUpdate)
         searchButton.text = "搜索"
@@ -955,12 +1010,11 @@ class DownloadProPanel(
                 file.delete()
                 outputDir.delete()
                 post {
-                    progressBar.progress = 100
-                    statusText.text = "已保存到相册：${file.name}"
+                    progressBar.visibility = View.GONE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
-                    Toast.makeText(context, "视频已保存到相册「青简下载」", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "视频已保存到相册「青简下载」", Toast.LENGTH_SHORT).show()
                 }
             } catch (error: Exception) {
                 post {
@@ -1024,12 +1078,11 @@ class DownloadProPanel(
                 file.delete()
                 outputDir.delete()
                 post {
-                    progressBar.progress = 100
-                    statusText.text = "已保存到相册：$title"
+                    progressBar.visibility = View.GONE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
-                    Toast.makeText(context, "抖音视频已保存到相册「青简下载」", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "抖音视频已保存到相册「青简下载」", Toast.LENGTH_SHORT).show()
                 }
             } catch (error: Exception) {
                 post {
@@ -1093,12 +1146,11 @@ class DownloadProPanel(
                 file!!.delete()
                 outputDir.delete()
                 post {
-                    progressBar.progress = 100
-                    statusText.text = "已保存到相册：$savedName"
+                    progressBar.visibility = View.GONE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
-                    Toast.makeText(context, "X 视频已保存到相册「青简下载」", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "X 视频已保存到相册「青简下载」", Toast.LENGTH_SHORT).show()
                 }
             } catch (error: Exception) {
                 file?.delete()
