@@ -112,6 +112,8 @@ pub fn segment(input: &str) -> Result<Vec<Segmentation>, ParseError> {
                 next.push(Segmentation { syllables });
             }
         }
+        // 每个强制分隔段都可能有多种读法；逐段合并后立即限束，避免歧义段的笛卡尔积指数增长。
+        prune(&mut next);
         results = next;
     }
     prune(&mut results);
@@ -286,6 +288,16 @@ mod tests {
     fn complete_segmentation_ranks_before_partial() {
         let all = segment("xia").unwrap();
         assert_eq!(all[0].syllables, [Syllable::complete("xia")]);
+    }
+
+    #[test]
+    fn many_ambiguous_apostrophe_chunks_stay_bounded() {
+        // 每个 xian 至少有「xian」与「xi an」两种读法；不能先构造 2^24 个组合再截断。
+        let input = (0..24).map(|_| "xian").collect::<Vec<_>>().join("'");
+        let all = segment(&input).unwrap();
+        assert!(all.len() <= MAX_SEGMENTATIONS);
+        assert_eq!(all[0].syllables.len(), 24);
+        assert!(all[0].syllables.iter().all(|syllable| syllable.complete));
     }
 
     #[test]
