@@ -86,6 +86,7 @@ class DownloadProPanel(
     private val playOverlay = TextView(context)
     private val seekBar = SeekBar(context)
     private val downloadButton = Button(context)
+    private val audioButton = Button(context)
     private val currentTimeText = TextView(context)
     private val totalTimeText = TextView(context)
     private val clearInputButton = TextView(context)
@@ -111,6 +112,9 @@ class DownloadProPanel(
         val scroll = ScrollView(context).apply {
             clipToPadding = false
             isFillViewport = true
+            isSmoothScrollingEnabled = true
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
         val body = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -207,7 +211,7 @@ class DownloadProPanel(
         }
         // 视频画面独立成框；底部控制区与画面边框之间保留透明空隙。
         videoArea = FrameLayout(context).apply {
-            // 透明画布承载放大后的画面，超出部分在预览区域边界内裁切。
+            // 透明画布只承载完整视频画面，不放大裁切。
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             clipChildren = true
             clipToPadding = true
@@ -288,15 +292,26 @@ class DownloadProPanel(
             minimumWidth = 0
             setPadding(dp(5), 0, dp(5), 0)
         }
-        controlsRow.addView(downloadButton, LinearLayout.LayoutParams(dp(64), dp(34)).apply {
-            marginStart = dp(5)
+        controlsRow.addView(downloadButton, LinearLayout.LayoutParams(dp(60), dp(34)).apply {
+            marginStart = dp(4)
+        })
+        audioButton.apply {
+            text = "提取音频"
+            styleSecondary(this)
+            visibility = View.VISIBLE
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        controlsRow.addView(audioButton, LinearLayout.LayoutParams(dp(76), dp(34)).apply {
+            marginStart = dp(4)
         })
         previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
             bottomMargin = dp(8)
         })
-        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(184)).apply {
+        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280)).apply {
             topMargin = dp(10)
         })
 
@@ -333,6 +348,7 @@ class DownloadProPanel(
         })
         searchButton.setOnClickListener { searchVideo() }
         downloadButton.setOnClickListener { downloadVideo() }
+        audioButton.setOnClickListener { extractAudio() }
         videoView.setOnClickListener { showPlaybackOverlay(if (videoView.isPlaying) "Ⅱ" else "▶", autoHide = false) }
         playOverlay.setOnClickListener {
             if (videoView.isPlaying) {
@@ -372,6 +388,7 @@ class DownloadProPanel(
             seekBar.isEnabled = false
             controlsRow.visibility = View.GONE
             downloadButton.visibility = View.GONE
+            audioButton.visibility = View.GONE
             true
         }
     }
@@ -406,10 +423,10 @@ class DownloadProPanel(
         val videoH = videoHeight
         if (areaW <= 0 || areaH <= 0 || videoW <= 0 || videoH <= 0) return
         // 先按完整比例适配，再放大 2 倍；超出预览框的边缘由 videoArea 裁切。
+        // 以宽高两个方向中较小的缩放比例适配，保证视频四边完整可见。
         val fitScale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH)
-        val scale = fitScale * 2f
-        val outW = (videoW * scale).toInt().coerceAtLeast(1)
-        val outH = (videoH * scale).toInt().coerceAtLeast(1)
+        val outW = (videoW * fitScale).toInt().coerceAtLeast(1)
+        val outH = (videoH * fitScale).toInt().coerceAtLeast(1)
         val params = videoView.layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(outW, outH, Gravity.CENTER)
         params.width = outW
@@ -509,6 +526,7 @@ class DownloadProPanel(
         currentTimeText.text = "00:00"
         totalTimeText.text = "00:00"
         downloadButton.visibility = View.GONE
+        audioButton.visibility = View.GONE
         removeCallbacks(playbackUpdate)
         searchButton.text = "搜索"
         infoText.visibility = View.GONE
@@ -610,6 +628,7 @@ class DownloadProPanel(
                         playOverlay.visibility = View.GONE
                         seekBar.isEnabled = false
                         downloadButton.visibility = View.VISIBLE
+                        audioButton.visibility = View.VISIBLE
                         videoWidth = 0
                         videoHeight = 0
                         videoView.setVideoURI(Uri.parse(xInfo.url), mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/"))
@@ -634,6 +653,7 @@ class DownloadProPanel(
                             playOverlay.visibility = View.GONE
                             seekBar.isEnabled = false
                             downloadButton.visibility = View.VISIBLE
+                            audioButton.visibility = View.VISIBLE
                             videoWidth = 0
                             videoHeight = 0
                             videoView.setVideoURI(Uri.parse(parsed.url), parsed.httpHeaders ?: emptyMap())
@@ -784,6 +804,7 @@ class DownloadProPanel(
                     playOverlay.visibility = View.GONE
                     seekBar.isEnabled = false
                     downloadButton.visibility = View.VISIBLE
+                    audioButton.visibility = View.VISIBLE
                     videoView.setVideoURI(
                         Uri.parse(previewUrl),
                         mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/"),
@@ -996,6 +1017,92 @@ class DownloadProPanel(
             pattern.replace(url) { it.groupValues[1] + ratio }
         } else {
             url + (if (url.contains('?')) "&" else "?") + "ratio=" + ratio
+        }
+    }
+
+    /** 从当前已解析的视频源提取独立 MP3 音轨，保存到系统音乐库。 */
+    private fun extractAudio() {
+        if (!parsedReady || busy) return
+        val xUrl = xDownloadUrl
+        val douyinUrl = douyinDownloadUrl
+        val sourceUrl = when {
+            !xUrl.isNullOrBlank() -> xUrl
+            !douyinUrl.isNullOrBlank() -> douyinUrl
+            else -> urlInput.text.toString().trim()
+        }
+        if (sourceUrl.isBlank()) {
+            Toast.makeText(context, "请先解析视频", Toast.LENGTH_SHORT).show()
+            return
+        }
+        busy = true
+        audioButton.isEnabled = false
+        audioButton.text = "提取中…"
+        downloadButton.isEnabled = false
+        progressInfoText.text = "正在提取音频：准备读取音轨…"
+        progressInfoText.visibility = View.VISIBLE
+        progressBar.isIndeterminate = false
+        progressBar.progress = 0
+        progressBar.visibility = View.VISIBLE
+        infoPanel.visibility = View.VISIBLE
+        worker.execute {
+            try {
+                ensureRuntime()
+                ensureFfmpeg()
+                val outputDir = File(context.cacheDir, "download-pro/audio-${System.currentTimeMillis()}").apply { mkdirs() }
+                val request = YoutubeDLRequest(sourceUrl).apply {
+                    addOption("--no-playlist")
+                    addOption("--no-mtime")
+                    addOption("-f", "bestaudio/best")
+                    addOption("-x")
+                    addOption("--audio-format", "mp3")
+                    addOption("--audio-quality", "0")
+                    addOption("-o", File(outputDir, "audio.%(ext)s").absolutePath)
+                    if (!xUrl.isNullOrBlank()) {
+                        addOption("--add-headers", "Referer:https://x.com/")
+                        addOption("--add-headers", "User-Agent:" + DESKTOP_VIDEO_UA)
+                    } else if (!douyinUrl.isNullOrBlank()) {
+                        addOption("--add-headers", "Referer:https://www.douyin.com/")
+                        addOption("--add-headers", "User-Agent:" + DOUYIN_UA)
+                    }
+                }
+                YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
+                    post {
+                        val percent = progress.toInt().coerceIn(0, 100)
+                        progressBar.progress = percent
+                        progressInfoText.text = if (line.isNotBlank()) {
+                            "正在提取音频：$percent%  ${line.take(64)}"
+                        } else {
+                            "正在提取音频：$percent%"
+                        }
+                    }
+                }
+                val file = outputDir.listFiles()
+                    ?.filter { it.isFile && it.length() > 0L && it.extension.equals("mp3", true) }
+                    ?.maxByOrNull { it.lastModified() }
+                    ?: error("音频提取完成，但没有找到 MP3 文件")
+                saveAudioToMusic(file)
+                file.delete()
+                outputDir.deleteRecursively()
+                post {
+                    progressBar.visibility = View.GONE
+                    progressInfoText.visibility = View.GONE
+                    audioButton.text = "提取音频"
+                    audioButton.isEnabled = true
+                    downloadButton.isEnabled = true
+                    busy = false
+                    Toast.makeText(context, "音频已保存到音乐「青简下载」", Toast.LENGTH_SHORT).show()
+                }
+            } catch (error: Exception) {
+                post {
+                    progressInfoText.text = "音频提取失败：${error.message?.lineSequence()?.lastOrNull()?.take(100) ?: "请检查网络或稍后重试"}"
+                    progressInfoText.visibility = View.VISIBLE
+                    progressBar.visibility = View.GONE
+                    audioButton.text = "提取音频"
+                    audioButton.isEnabled = true
+                    downloadButton.isEnabled = true
+                    busy = false
+                }
+            }
         }
     }
 
@@ -1321,6 +1428,40 @@ class DownloadProPanel(
 
     private fun ensureFfmpeg() {
         DownloadProRuntime.ensureFfmpeg(context.applicationContext)
+    }
+
+    private fun saveAudioToMusic(file: File): Uri {
+        val mime = "audio/mpeg"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, file.nameWithoutExtension + ".mp3")
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/青简下载")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("无法创建音乐文件")
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("无法写入音乐文件")
+                context.contentResolver.update(uri, ContentValues().apply {
+                    put(MediaStore.Audio.Media.IS_PENDING, 0)
+                }, null, null)
+                return uri
+            } catch (error: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                throw error
+            }
+        }
+        val directory = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+            "青简下载",
+        ).apply { mkdirs() }
+        val target = File(directory, file.nameWithoutExtension + ".mp3")
+        file.copyTo(target, overwrite = true)
+        android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
+        return Uri.fromFile(target)
     }
 
     private fun saveToAlbum(file: File): Uri {
