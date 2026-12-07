@@ -2820,7 +2820,7 @@ class QingjianInputMethodService :
 
     /** 工具栏的话筒、全面屏底栏的语音键：点一下开始说，说完点「完成」。 */
     private fun voiceInput() {
-        voice.start(holding = false)
+        voice.toggle()
     }
 
     override fun onVoiceHold(): Boolean = voice.start(holding = true)
@@ -2969,6 +2969,10 @@ class QingjianInputMethodService :
 
     override fun updateCompactVoiceEffect(bands: FloatArray) {
         panel?.bar?.setCompactVoiceEffect(true, bands)
+    }
+
+    override fun updateCompactVoiceFrame(frame: VoiceAudioFrame) {
+        panel?.bar?.updateCompactVoiceFrame(frame)
     }
 
     override fun hideCompactVoiceEffect() {
