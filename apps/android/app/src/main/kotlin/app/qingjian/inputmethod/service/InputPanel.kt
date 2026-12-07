@@ -1321,6 +1321,8 @@ class InputPanel(
             overlay?.bringToFront()
             return
         }
+        // A previous Wi-Fi page may have hidden this row; restore it for every other panel.
+        if (bottomActions?.visibility == View.GONE) bottomActions.visibility = View.VISIBLE
 
         if (previousPanel != null) {
             // 面板到面板：旧页向左退出，新页从右侧进入；不经过键盘，不触发按键退场动画。
