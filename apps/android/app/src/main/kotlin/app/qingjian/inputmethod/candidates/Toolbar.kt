@@ -26,6 +26,10 @@ import android.text.TextPaint
 import android.text.TextUtils
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.panel.base.PanelIcons
+import app.qingjian.inputmethod.panel.PhysicsWaveView
+import app.qingjian.inputmethod.panel.SpectrumView
+import app.qingjian.inputmethod.panel.VoicePanel
+import app.qingjian.inputmethod.voice.VoiceAudioFrame
 import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
 import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.settings.Settings
@@ -37,6 +41,36 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 /** 双弹簧滑动选中胶囊：移动方向上的边缘更快，另一侧形成柔和拖尾。 */
+
+private data class VoicePanelStyle(val isSpectrumGlow: Boolean, val physicsStyle: PhysicsWaveView.Style) {
+    companion object {
+        fun resolve(context: Context): VoicePanelStyle {
+            var selected = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+                .getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
+            if (selected == VoicePanel.ANIMATION_RANDOM_INDEX) selected = kotlin.random.Random.nextInt(16)
+            val style = when (selected) {
+                0 -> PhysicsWaveView.Style.SPECTRUM_BARS
+                1 -> PhysicsWaveView.Style.RING_SPECTRUM
+                2 -> PhysicsWaveView.Style.SPRING_BARS
+                3 -> PhysicsWaveView.Style.GRAVITY_BALLS
+                4 -> PhysicsWaveView.Style.PEAK_HOLD
+                5 -> PhysicsWaveView.Style.ELASTIC_STRING
+                6 -> PhysicsWaveView.Style.GLOW_ORBS
+                7 -> PhysicsWaveView.Style.SPHERICAL_PARTICLE_MESH
+                8 -> PhysicsWaveView.Style.REALTIME_WAVEFORM
+                9 -> PhysicsWaveView.Style.WAVEFORM_SPECTRUM
+                10 -> PhysicsWaveView.Style.MIRRORED_BARS
+                11 -> PhysicsWaveView.Style.DUAL_LAYER_BARS
+                12 -> PhysicsWaveView.Style.PARTICLE_MATRIX
+                13 -> PhysicsWaveView.Style.STEPPED_BARS
+                14 -> PhysicsWaveView.Style.PERSPECTIVE_TUNNEL
+                else -> PhysicsWaveView.Style.SPECTRUM_BARS
+            }
+            return VoicePanelStyle(selected == VoicePanel.ANIMATION_SPECTRUM_GLOW, style)
+        }
+    }
+}
+
 private class SlidingPill(
     private val invalidate: () -> Unit,
     private val dp: (Float) -> Float,
@@ -239,20 +273,36 @@ class Toolbar(
     private var activePanel: PanelKind? = null
     private var compactVoiceExpanded = false
     private var compactVoiceProgress = 0f
-    private var compactVoiceBands = FloatArray(48)
     private var compactVoiceAnimator: ValueAnimator? = null
-    private val compactVoiceBackground = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val compactVoiceBars = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        strokeCap = Paint.Cap.ROUND
-        strokeWidth = 1.7f * density
+    private val compactVoiceStyle = VoicePanelStyle.resolve(context)
+    private val compactPhysicsView = PhysicsWaveView(context).apply {
+        style = compactVoiceStyle.physicsStyle
+        color = palette.brand
+        spectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+            .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 5)
+    }
+    private val compactSpectrumView = SpectrumView(context).apply {
+        lowColor = Color.rgb(235, 120, 40)
+        highColor = Color.rgb(250, 175, 90)
+        glowNearColor = Color.rgb(200, 212, 123)
+        glowFarColor = Color.rgb(243, 90, 20)
+        additive = true
     }
 
-    /** 候选栏语音模式：只更新频谱快照，不触碰工具栏滚动与选中状态。 */
+    /** 候选栏复用语音面板的原始频谱 View 与样式配置，不另画一套简化柱形。 */
+    val isCompactVoiceActive: Boolean get() = compactVoiceExpanded || compactVoiceProgress > 0.001f
+
     fun setCompactVoiceEffect(expanded: Boolean, bands: FloatArray? = null) {
         if (bands != null) {
-            for (i in compactVoiceBands.indices) {
-                compactVoiceBands[i] = bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
-            }
+            if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.feedBands(bands)
+            else compactPhysicsView.updateSpectrum(bands)
+        }
+        if (expanded) {
+            if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.resetCollapse()
+            else compactPhysicsView.listening = true
+        } else {
+            if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.collapse()
+            else compactPhysicsView.listening = false
         }
         if (compactVoiceExpanded != expanded) {
             compactVoiceExpanded = expanded
@@ -266,9 +316,16 @@ class Toolbar(
                 }
                 start()
             }
-        } else {
-            requestInvalidate()
+        } else requestInvalidate()
+    }
+
+    fun updateCompactVoiceFrame(frame: VoiceAudioFrame) {
+        if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView.feedBands(frame.spectrum)
+        else {
+            compactPhysicsView.updateSpectrum(frame.spectrum)
+            compactPhysicsView.updateWaveform(frame.waveform, frame.rms, frame.peak)
         }
+        requestInvalidate()
     }
 
     fun setActivePanel(kind: PanelKind?) {
@@ -419,6 +476,9 @@ class Toolbar(
             blendColor(tinted, Color.WHITE, 0.10f)
         } else background
         val bgLuminance = relativeLuminance(effectiveBackground)
+        // 与键帽文字使用同一主题文字色；仅在动态背景对比度不足时回退黑/白。
+        val keyTextColor = palette.text
+        if (contrastRatio(bgLuminance, relativeLuminance(keyTextColor)) >= 4.5f) return keyTextColor
         val brandHsv = FloatArray(3).also { Color.colorToHSV(palette.brand, it) }
         val accentHsv = FloatArray(3).also { Color.colorToHSV(palette.accent, it) }
         val bgHsv = FloatArray(3).also { Color.colorToHSV(effectiveBackground, it) }
@@ -669,8 +729,7 @@ class Toolbar(
                 val left = voiceCx + 20f * density
                 val right = left + width
                 if (width > 1f && x in left..right) return null
-                if (width > 1f && x < voiceCx) hitX += width * 0.28f
-                else if (width > 1f && x > right) hitX -= width
+                if (width > 1f && x > right) hitX -= width
             }
         }
         val position = floor((hitX - logoSlot + offset) / middleSlot(viewWidth)).toLong()
@@ -819,7 +878,7 @@ class Toolbar(
                 val tool = tools[index]
                 val baseCx = logoSlot + slot * (relative + 0.5f - fraction)
                 val cx = when {
-                    relative < voiceRelative -> baseCx - voiceEffectWidth * 0.28f
+                    relative < voiceRelative -> baseCx
                     relative > voiceRelative -> baseCx + voiceEffectWidth
                     else -> baseCx
                 }
@@ -842,22 +901,20 @@ class Toolbar(
             val right = left + voiceEffectWidth
             val top = cy - 15f * density
             val bottom = cy + 15f * density
-            compactVoiceBackground.color = withAlpha(palette.functionalKey, 225)
-            canvas.drawRoundRect(left, top, right, bottom, 15f * density, 15f * density, compactVoiceBackground)
-            compactVoiceBackground.color = withAlpha(palette.brand, 75)
-            canvas.drawRoundRect(left + 1f * density, top + 1f * density, right - 1f * density, bottom - 1f * density,
-                14f * density, 14f * density, compactVoiceBackground)
-            val count = 24
-            val innerLeft = left + 8f * density
-            val innerRight = right - 8f * density
-            val step = (innerRight - innerLeft) / (count - 1).coerceAtLeast(1)
-            for (i in 0 until count) {
-                val band = compactVoiceBands[(i * compactVoiceBands.size / count).coerceIn(0, compactVoiceBands.lastIndex)]
-                val height = (2.2f + band * 17f) * density
-                val x = innerLeft + i * step
-                compactVoiceBars.color = withAlpha(palette.brand, (150 + band * 105).toInt())
-                canvas.drawLine(x, cy - height / 2f, x, cy + height / 2f, compactVoiceBars)
-            }
+            // 完全透明：直接绘制语音面板原有的 PhysicsWaveView / SpectrumView。
+            val effectWidth = (right - left).toInt().coerceAtLeast(1)
+            val effectHeight = (30f * density).toInt().coerceAtLeast(1)
+            val effectView = if (compactVoiceStyle.isSpectrumGlow) compactSpectrumView else compactPhysicsView
+            effectView.measure(
+                android.view.View.MeasureSpec.makeMeasureSpec(effectWidth, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(effectHeight, android.view.View.MeasureSpec.EXACTLY),
+            )
+            effectView.layout(0, 0, effectWidth, effectHeight)
+            val saveEffect = canvas.save()
+            canvas.translate(left, cy - effectHeight / 2f)
+            canvas.clipRect(0f, 0f, effectWidth.toFloat(), effectHeight.toFloat())
+            effectView.draw(canvas)
+            canvas.restoreToCount(saveEffect)
             requestInvalidate()
         }
         // 工具栏可横向滚动，左右边缘用连续 alpha 遮罩收口，避免图标突然被硬裁切。
