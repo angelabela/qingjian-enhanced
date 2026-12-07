@@ -207,8 +207,10 @@ class DownloadProPanel(
         }
         // 视频画面独立成框；底部控制区与画面边框之间保留透明空隙。
         videoArea = FrameLayout(context).apply {
-            background = rounded(0xFF101010.toInt(), 0x66888888)
-            clipToOutline = true
+            // 透明画布承载放大后的画面，超出部分在预览区域边界内裁切。
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            clipChildren = true
+            clipToPadding = true
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adjustVideoViewSize() }
         }
         previewContainer.addView(videoArea, FrameLayout.LayoutParams(-1, -1).apply {
@@ -403,7 +405,9 @@ class DownloadProPanel(
         val videoW = videoWidth
         val videoH = videoHeight
         if (areaW <= 0 || areaH <= 0 || videoW <= 0 || videoH <= 0) return
-        val scale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH)
+        // 先按完整比例适配，再放大 2 倍；超出预览框的边缘由 videoArea 裁切。
+        val fitScale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH)
+        val scale = fitScale * 2f
         val outW = (videoW * scale).toInt().coerceAtLeast(1)
         val outH = (videoH * scale).toInt().coerceAtLeast(1)
         val params = videoView.layoutParams as? FrameLayout.LayoutParams
