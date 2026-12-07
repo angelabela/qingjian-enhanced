@@ -1809,6 +1809,8 @@ class QingjianInputMethodService :
 
     /** Z/X/C/V 下滑编辑操作：交由当前输入框执行系统标准上下文菜单动作。 */
     override fun onEditShortcut(action: KeyboardView.EditShortcut) {
+        // The Wi-Fi panel owns its own focused field; never let clipboard shortcuts edit the host app.
+        if (panel?.dispatchInternalEditShortcut(action) == true) return
         if (ClipboardPanel.isSearchEditorActive(this)) return
         AppLog.info("[EDIT_SHORTCUT] action=${action} editor=${currentInputEditorInfo?.packageName} field=${currentInputEditorInfo?.fieldId}")
         // COPY 独立走只读选区读取，绝不调用 cut/copy 上下文菜单，也不向 InputConnection 提交或删除文字。
