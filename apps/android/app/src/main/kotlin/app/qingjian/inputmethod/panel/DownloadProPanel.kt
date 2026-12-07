@@ -309,7 +309,7 @@ class DownloadProPanel(
         previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
-            bottomMargin = dp(8)
+            bottomMargin = dp(16)
         })
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280)).apply {
             topMargin = dp(10)
