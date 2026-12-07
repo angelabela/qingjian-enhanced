@@ -191,7 +191,9 @@ class DownloadProPanel(
             visibility = View.GONE
         }
         // 视频显示区域与底部控制条分离，四周保留安全边距。
-        videoArea = FrameLayout(context)
+        videoArea = FrameLayout(context).apply {
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adjustVideoViewSize() }
+        }
         previewContainer.addView(videoArea, FrameLayout.LayoutParams(-1, -1).apply {
             leftMargin = dp(16)
             rightMargin = dp(16)
@@ -335,6 +337,7 @@ class DownloadProPanel(
             currentTimeText.text = "00:00"
             totalTimeText.text = formatVideoTime(player.duration)
             controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
+            downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             showPlaybackOverlay("▶", autoHide = false)
             adjustVideoViewSize()
         }
