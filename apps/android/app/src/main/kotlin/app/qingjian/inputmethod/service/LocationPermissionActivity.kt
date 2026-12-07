@@ -2,17 +2,22 @@ package app.qingjian.inputmethod.service
 
 import android.Manifest
 import android.app.Activity
+import android.os.Build
 import android.os.Bundle
 
-/** 由输入法以独立 Activity 申请定位权限，避免直接在 InputMethodService 中弹权限框。 */
+/** 由输入法以独立 Activity 申请定位与附近 Wi-Fi 权限，避免直接在 InputMethodService 中弹权限框。 */
 class LocationPermissionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            requestPermissions(
-                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION),
-                REQUEST_LOCATION,
+            val requested = mutableListOf(
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION,
             )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requested += Manifest.permission.NEARBY_WIFI_DEVICES
+            }
+            requestPermissions(requested.toTypedArray(), REQUEST_LOCATION)
         }
     }
 
