@@ -278,7 +278,7 @@ class FunctionPanel(
         if (voiceEffectPage) {
             val result = mutableListOf<AccessibilityElement>()
             val labels = VoicePanel.ANIMATION_STYLE_LABELS
-            val rowTop = card.top + ink.dp(76f)
+            val rowTop = card.top + ink.dp(84f)
             result += AccessibilityElement(
                 "语音动效显示在候选栏，${if (compactVoiceMode) "已开启" else "已关闭"}",
                 RectF(card.left + ink.dp(12f), card.top + ink.dp(36f), card.right - ink.dp(12f), card.top + ink.dp(68f)),
