@@ -2961,6 +2961,20 @@ class QingjianInputMethodService :
     override fun openVoicePanel(actions: VoicePanel.Actions): VoicePanel? =
         panel?.openVoice((editor?.enterLabel ?: enterLabel) ?: getString(R.string.voice_done), actions)
 
+    override fun showCompactVoiceEffect(): Boolean {
+        val bar = panel?.bar ?: return false
+        bar.setCompactVoiceEffect(true)
+        return true
+    }
+
+    override fun updateCompactVoiceEffect(bands: FloatArray) {
+        panel?.bar?.setCompactVoiceEffect(true, bands)
+    }
+
+    override fun hideCompactVoiceEffect() {
+        panel?.bar?.setCompactVoiceEffect(false)
+    }
+
     override fun hideKeyboard() = onHideKeyboard()
 
     override fun closeVoicePanel() {
