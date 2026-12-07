@@ -240,6 +240,7 @@ impl Engine {
             let abbreviated = abbreviated_count(&patterns);
             // 没有替代写法时每条命中都是敲的原音节，`penalty` 直接给 0（单字母简拼能命中几万条）
             let hits = self.lookup_all(&positions);
+            let has_full_word_match = !hits.is_empty() || !user_words.is_empty();
             let whole_split = clean && segmentation.syllables.iter().any(|x| !x.complete);
             if !whole_split && let Some(words) = self.learner.user_words() {
                 user_words.extend(
@@ -299,7 +300,7 @@ impl Engine {
                     // `zt` 没有整段匹配，不能只凭未完成的首字母 `z` 提前给出「智」；
                     // `kf`、`ss` 等有整段简拼匹配时，仍保留首音节单字候选。
                     // 多音节前缀（如 `shi sha`）允许末音节未完成，作为跨切分兜底。
-                    if prefix_len == 1 && !prefix[0].complete && hits.is_empty() && user_words.is_empty() {
+                    if prefix_len == 1 && !prefix[0].complete && !has_full_word_match {
                         continue;
                     }
                     let prefix_letters: usize = prefix.iter().map(|p| p.text.len()).sum();
