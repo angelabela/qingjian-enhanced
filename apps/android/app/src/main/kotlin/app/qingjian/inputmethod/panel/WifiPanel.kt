@@ -97,13 +97,13 @@ class WifiPanel(
             return
         }
         connectedSsid = readConnectedSsid()
+        readSystemSavedNetworks(manager)
         if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             status = "需要位置权限读取附近 Wi-Fi；点击右上角刷新并授权"
             invalidate()
             return
         }
 
-        readSystemSavedNetworks(manager)
         runCatching { manager.startScan() }
         val results = runCatching { manager.scanResults }.getOrElse {
             status = "读取 Wi-Fi 列表失败，请检查系统定位开关"
@@ -209,7 +209,7 @@ class WifiPanel(
             if (selected) {
                 val expansionTop = contentY
                 row.passwordBounds.set(left + dp(4f), expansionTop, right - dp(4f), expansionTop + dp(40f))
-                ink.round(canvas, row.passwordBounds, 10f, palette.surface)
+                ink.round(canvas, row.passwordBounds, 10f, if (inputActive && editingPassword) palette.keyShadow else palette.surface)
                 val actionWidth = dp(48f)
                 row.pasteBounds.set(row.passwordBounds.right - actionWidth * 2 - dp(4f), expansionTop + dp(3f),
                     row.passwordBounds.right - actionWidth - dp(2f), expansionTop + dp(37f))
@@ -248,7 +248,7 @@ class WifiPanel(
             savedEmptyBounds.set(left, contentY, right, contentY + dp(42f))
             ink.round(canvas, savedEmptyBounds, 10f, palette.surface)
             val emptyText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                "系统已保存列表受 Android 隐私限制" else "系统暂未返回已保存网络"
+                "Android 不向普通应用开放系统手动保存列表" else "还没有青简保存的网络建议"
             ink.text(canvas, emptyText, 10.5f, palette.gloss,
                 savedEmptyBounds.centerX(), savedEmptyBounds.centerY() + dp(4f))
             contentY += dp(46f)
@@ -264,7 +264,7 @@ class WifiPanel(
             contentY += dp(46f)
             if (ssid.isNotBlank()) {
                 manualPasswordBounds.set(left, contentY, right, contentY + dp(40f))
-                ink.round(canvas, manualPasswordBounds, 10f, palette.surface)
+                ink.round(canvas, manualPasswordBounds, 10f, if (inputActive && editingPassword) palette.keyShadow else palette.surface)
                 val actionWidth = dp(48f)
                 manualPasteBounds.set(right - actionWidth * 2 - dp(4f), contentY + dp(3f), right - actionWidth - dp(2f), contentY + dp(37f))
                 manualCopyBounds.set(right - actionWidth, contentY + dp(3f), right - dp(2f), contentY + dp(37f))
@@ -413,7 +413,7 @@ class WifiPanel(
     }
 
     fun handleInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean {
-        if (!isFocused) return false
+        if (!inputActive) return false
         when (action) {
             KeyboardView.EditShortcut.SELECT_ALL -> selectedAll = true
             KeyboardView.EditShortcut.COPY -> copyCurrent()
@@ -510,6 +510,7 @@ class WifiPanel(
                 "「$ssid」已存在网络建议；当前连接状态以顶部标记为准"
             else -> "Android 未接受请求（$result）；请检查权限和系统策略"
         }
+        readSystemSavedNetworks(manager)
         invalidate()
         actions.toast(status)
     }
