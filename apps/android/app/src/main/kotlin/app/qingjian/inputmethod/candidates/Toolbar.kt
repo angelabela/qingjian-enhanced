@@ -18,6 +18,8 @@ import androidx.dynamicanimation.animation.SpringForce
 import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import android.util.Log
 import android.graphics.RuntimeShader
 import android.text.TextPaint
@@ -235,6 +237,39 @@ class Toolbar(
     /** 中间那排滑过去的距离（像素）。 */
     var aiMode = false
     private var activePanel: PanelKind? = null
+    private var compactVoiceExpanded = false
+    private var compactVoiceProgress = 0f
+    private var compactVoiceBands = FloatArray(48)
+    private var compactVoiceAnimator: ValueAnimator? = null
+    private val compactVoiceBackground = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val compactVoiceBars = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 1.7f * density
+    }
+
+    /** 候选栏语音模式：只更新频谱快照，不触碰工具栏滚动与选中状态。 */
+    fun setCompactVoiceEffect(expanded: Boolean, bands: FloatArray? = null) {
+        if (bands != null) {
+            for (i in compactVoiceBands.indices) {
+                compactVoiceBands[i] = bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+            }
+        }
+        if (compactVoiceExpanded != expanded) {
+            compactVoiceExpanded = expanded
+            compactVoiceAnimator?.cancel()
+            compactVoiceAnimator = ValueAnimator.ofFloat(compactVoiceProgress, if (expanded) 1f else 0f).apply {
+                duration = 230L
+                interpolator = DecelerateInterpolator(1.5f)
+                addUpdateListener {
+                    compactVoiceProgress = it.animatedValue as Float
+                    requestInvalidate()
+                }
+                start()
+            }
+        } else {
+            requestInvalidate()
+        }
+    }
 
     fun setActivePanel(kind: PanelKind?) {
         if (activePanel == kind) return
@@ -674,6 +709,15 @@ class Toolbar(
         val divider = viewWidth - hideSlot
         val selectedIndex = tools.indexOfFirst(::isToolActive)
         revealSelection(selectedIndex, viewWidth)
+        val voiceIndex = tools.indexOf(ToolbarTool.VOICE)
+        val voiceRelative = if (voiceIndex < 0) Int.MIN_VALUE else if (isLoopingScroll) {
+            centerSlot + nearestCycleDelta(voiceIndex, baseIndex + centerSlot)
+        } else voiceIndex - baseIndex.toInt()
+        val voiceCenterX = if (voiceRelative == Int.MIN_VALUE) 0f
+            else logoSlot + slot * (voiceRelative + 0.5f - fraction)
+        val voiceEffectWidth = if (voiceRelative != Int.MIN_VALUE &&
+            voiceCenterX in logoSlot..divider && compactVoiceProgress > 0f
+        ) minOf(96f * density, (divider - voiceCenterX - 34f * density).coerceAtLeast(0f)) * compactVoiceProgress else 0f
 
         // 用无界偏移量计算圆环相位；逻辑索引按工具数量取模，因此左右两端都能无缝接回另一端。
         val slotPosition = offset / slot.coerceAtLeast(1f)
@@ -749,7 +793,8 @@ class Toolbar(
                 val index = iconIndex(relative)
                 if (index == selectedIndex && relative == selectedRelative) continue
                 val tool = tools[index]
-                val cx = logoSlot + slot * (relative + 0.5f - fraction)
+                val baseCx = logoSlot + slot * (relative + 0.5f - fraction)
+                val cx = baseCx + if (relative > voiceRelative) voiceEffectWidth else 0f
                 val iconColor = iconColors.getOrElse(index) { adaptiveIconColor(palette.surface) }
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
@@ -763,6 +808,29 @@ class Toolbar(
                 }
                 canvas.restoreToCount(save)
             }
+        }
+        if (voiceEffectWidth > 1f && voiceRelative != Int.MIN_VALUE) {
+            val left = voiceCenterX + 20f * density
+            val right = left + voiceEffectWidth
+            val top = cy - 15f * density
+            val bottom = cy + 15f * density
+            compactVoiceBackground.color = withAlpha(palette.functionalKey, 225)
+            canvas.drawRoundRect(left, top, right, bottom, 15f * density, 15f * density, compactVoiceBackground)
+            compactVoiceBackground.color = withAlpha(palette.brand, 75)
+            canvas.drawRoundRect(left + 1f * density, top + 1f * density, right - 1f * density, bottom - 1f * density,
+                14f * density, 14f * density, compactVoiceBackground)
+            val count = 24
+            val innerLeft = left + 8f * density
+            val innerRight = right - 8f * density
+            val step = (innerRight - innerLeft) / (count - 1).coerceAtLeast(1)
+            for (i in 0 until count) {
+                val band = compactVoiceBands[(i * compactVoiceBands.size / count).coerceIn(0, compactVoiceBands.lastIndex)]
+                val height = (2.2f + band * 17f) * density
+                val x = innerLeft + i * step
+                compactVoiceBars.color = withAlpha(palette.brand, (150 + band * 105).toInt())
+                canvas.drawLine(x, cy - height / 2f, x, cy + height / 2f, compactVoiceBars)
+            }
+            requestInvalidate()
         }
         // 工具栏可横向滚动，左右边缘用连续 alpha 遮罩收口，避免图标突然被硬裁切。
         edgeFadePaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
