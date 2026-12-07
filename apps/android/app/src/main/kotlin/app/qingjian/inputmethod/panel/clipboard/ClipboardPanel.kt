@@ -1226,8 +1226,8 @@ class ClipboardPanel(
             phones.size == 1 -> listOf(Icon.PHONE to "电话号码")
             else -> emptyList()
         }
-        if (clip.image != null) return contextual
-        return contextual + listOf(Icon.PEN to "编辑", Icon.PLUS to "常用语", Icon.SPLIT to "拆词", Icon.CAMERA to "二维码")
+        if (clip.image != null) return contextual + listOf(Icon.COPY to "复制")
+        return contextual + listOf(Icon.COPY to "复制", Icon.PEN to "编辑", Icon.PLUS to "常用语", Icon.SPLIT to "拆词", Icon.CAMERA to "二维码")
     }
 
     /** 每个操作的宽度：96dp，剪贴板文字的四个在窄屏上放不下时均分卡片宽度。 */
@@ -1238,8 +1238,8 @@ class ClipboardPanel(
         val cy = (top + bottom) / 2 - ink.dp(4f)
         var x = ink.dp(CARD_MARGIN_DP + CARD_PADDING_DP)
         for ((icon, label) in actionLabels()) {
-            ink.icon(canvas, icon, x + ink.dp(9f), cy, 17f, palette.gloss)
-            ink.textStart(canvas, label, 13.5f, palette.text, x + ink.dp(22f), cy, x + actionWidth())
+            ink.icon(canvas, icon, x + ink.dp(8f), cy, 15f, palette.gloss)
+            ink.textStart(canvas, label, 12.5f, palette.text, x + ink.dp(18f), cy, x + actionWidth())
             x += actionWidth()
         }
     }
@@ -1737,6 +1737,7 @@ class ClipboardPanel(
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             "电话号码", "选择号码" -> showPhoneActions(ScanContent.extractPhones(clipAt(i)?.text.orEmpty()))
+            "复制" -> copyClipToSystemClipboard(i)
             "编辑" -> clipAt(i)?.let { actions.editClip(clipSourceIndex(i), it.text) }
             "常用语" -> {
                 val clipText = clipAt(i)?.text.orEmpty()
@@ -1762,6 +1763,25 @@ class ClipboardPanel(
                 invalidate()
             }
             "删除" -> deleteClipAt(i)
+        }
+    }
+
+    /** 将当前剪贴板条目复制回系统剪贴板；图片使用可授权读取的内容 URI。 */
+    private fun copyClipToSystemClipboard(index: Int) {
+        val item = clipAt(index) ?: return
+        runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val data = if (!item.image.isNullOrBlank()) {
+                val uri = ClipboardImageProvider.uriOf(item.image!!)
+                android.content.ClipData.newUri(context.contentResolver, "青简剪贴板图片", uri)
+            } else {
+                if (item.text.isBlank()) error("这条记录没有可复制的内容")
+                android.content.ClipData.newPlainText("青简剪贴板", item.text)
+            }
+            clipboard.setPrimaryClip(data)
+            actions.toast("已复制")
+        }.onFailure {
+            actions.toast("复制失败：" + (it.message ?: "无法写入系统剪贴板"))
         }
     }
 
