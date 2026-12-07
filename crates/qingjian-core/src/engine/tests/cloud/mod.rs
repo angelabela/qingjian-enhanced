@@ -464,7 +464,12 @@ fn question_mode_falls_back_to_an_english_word_and_skips_the_cloud() {
 fn committing_a_cloud_word_learns_it_and_it_ranks_first_next_time() {
     let mut engine = engine().with_learner(Box::new(WordLearner::default()));
     engine.set_input("zt");
-    assert!(engine.query().unwrap().candidates.items.is_empty());
+    let initial = engine.query().unwrap();
+    assert!(
+        initial.candidates.items.is_empty(),
+        "unexpected local candidates for zt: {:#?}",
+        initial.candidates.items
+    );
     let word = Candidate {
         text: "账套".into(),
         kind: CandidateKind::Cloud,
