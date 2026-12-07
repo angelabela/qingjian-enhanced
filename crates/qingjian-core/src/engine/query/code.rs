@@ -80,6 +80,18 @@ impl Engine {
             );
             (choice, log_prob)
         });
+        // 形码下用户选词是明确的键位意图：在同一精确度层级内优先上次选过的词，
+        // 但不允许前缀词越过已经打全编码的候选。稳定排序保留原有词频/上下文顺序作为平手项。
+        scored.sort_by(|a, b| {
+            b.hit
+                .exact
+                .cmp(&a.hit.exact)
+                .then_with(|| {
+                    let a_choice = self.learner.choice_weight(&letters, a.hit.text);
+                    let b_choice = self.learner.choice_weight(&letters, b.hit.text);
+                    b_choice.cmp(&a_choice)
+                })
+        });
         // 一级简码的码表顺序优先于个人选择与上下文排序。
         if let Some(order) = single_letter_order {
             let mut first_level = Vec::with_capacity(order.len());
