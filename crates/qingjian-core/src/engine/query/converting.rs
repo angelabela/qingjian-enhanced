@@ -51,6 +51,8 @@ impl Engine {
                 // 整段本身就是英文词（`database`）：备选整句会把那条英文候选再往后挤，只给一条
                 let alternates = !self.scope_is_english_word();
                 let sentences = self.plain_sentence(items, best, typos, alternates);
+                // 只有主切分确实没有整句时才考虑备用切分；模型生成的整句也算主结果。
+                let primary_has_sentence = !sentences.is_empty();
                 let position = leading_english(items);
                 // 词图读不通整段时模型直接生成的整句排在词图那几条前面：这时词图给的是把英文段
                 // 硬读成拼音的结果（`yongdockerbushuhenfangbian` → 用的哦乘客仍不熟很方便），排它前面没有可惜的
@@ -69,6 +71,7 @@ impl Engine {
                     }
                 }
                 let mixed = !generated.is_empty();
+                let generated_has_sentence = mixed;
                 // 生成的与词图的整句相同时用词图那条（带读音，上屏能学），但排在生成给的名次上
                 for g in generated {
                     if items.iter().chain(ordered.iter()).any(|c| c.text == g.text) {
@@ -111,7 +114,10 @@ impl Engine {
                 // 主切分没有产出整句时，补一条来自其他音节结构的精确整句读法。
                 // 不跨结构比较累计分数，也不让备选读法越过当前首选词。
                 if english_tail.is_none()
-                    && !items.iter().any(|item| item.kind == CandidateKind::Sentence)
+                    && best.syllables.len() >= 2
+                    && best.syllables.iter().all(|syllable| syllable.complete)
+                    && !primary_has_sentence
+                    && !generated_has_sentence
                     && let Some(alternate) =
                         self.alternate_sentence_candidate(segmentations, best)
                     && !items.iter().any(|item| item.text == alternate.text)
@@ -176,7 +182,14 @@ impl Engine {
                 && first.incomplete_count() == primary_incomplete;
             if !is_primary {
                 let mut best: Option<(f64, Candidate)> = None;
-                for segmentation in segmentations[start..end].iter().take(TIED_SEGMENTATIONS) {
+                for segmentation in segmentations[start..end]
+                    .iter()
+                    .take(TIED_SEGMENTATIONS)
+                    .filter(|segmentation| {
+                        segmentation.syllables.len() >= 2
+                            && segmentation.syllables.iter().all(|syllable| syllable.complete)
+                    })
+                {
                     let Some(conversion) = self
                         .sentence_paths(&segmentation.patterns(), false, false, 1)
                         .into_iter()
