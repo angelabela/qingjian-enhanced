@@ -1161,7 +1161,6 @@ class DownloadProPanel(
     override fun onDetachedFromWindow() {
         destroyDouyinWebView()
         runCatching { videoView.stopPlayback() }
-        worker.shutdownNow()
         super.onDetachedFromWindow()
     }
 
