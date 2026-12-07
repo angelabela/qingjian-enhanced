@@ -233,7 +233,7 @@ fn ambiguous_segmentation_merges_results() {
 #[test]
 fn alternate_split_reading_can_supply_a_sentence_without_displacing_the_primary_word() {
     // xian 首先按完整音节命中「先」；xi + an 则能组成另一条精确整句「西岸」。
-    let dictionary = "先\\txian\\t9000\\n西\\txi\\t8000\\n岸\\tan\\t7000\\n";
+    let dictionary = "先\txian\t9000\n西\txi\t8000\n岸\tan\t7000\n";
     let mut engine = Engine::new(Dictionary::parse(dictionary).unwrap());
     engine.set_input("xian");
     let items = engine.query().unwrap().candidates.items;
