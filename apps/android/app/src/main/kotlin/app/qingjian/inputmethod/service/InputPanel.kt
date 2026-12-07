@@ -1164,7 +1164,7 @@ class InputPanel(
         // reset its internal state. A different tool replaces the current one.
         if (openPanel == kind && panelView != null) {
             // 下载 Pro 不再显示独立标题/返回栏；再次点击已选中的工具图标即可收起面板。
-            if (kind == PanelKind.DOWNLOAD_PRO) close()
+            if (kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.WIFI) close()
             return
         }
         // Rapid toolbar taps can start a second transition before the first outgoing
