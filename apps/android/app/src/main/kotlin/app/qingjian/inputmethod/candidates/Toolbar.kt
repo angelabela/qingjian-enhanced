@@ -648,7 +648,31 @@ class Toolbar(
     /** 中间那排 [x] 处的工具；落在空处（全移除了）为 null。 */
     fun toolAt(x: Float, viewWidth: Int): ToolbarTool? {
         if (tools.isEmpty()) return null
-        val position = floor((x - logoSlot + offset) / middleSlot(viewWidth)).toLong()
+        var hitX = x
+        // 展开的频谱胶囊占用话筒右侧空间；该区域不触发工具点击，
+        // 胶囊右侧的图标命中坐标反向扣除扩展宽度，与绘制位移保持一致。
+        if (compactVoiceProgress > 0f) {
+            val slot = middleSlot(viewWidth)
+            val divider = viewWidth - hideSlot
+            val visibleSlots = kotlin.math.ceil((divider - logoSlot) / slot).toInt().coerceAtLeast(1)
+            val centerSlot = (visibleSlots - 1) / 2
+            val baseIndex = floor(offset / slot.coerceAtLeast(1f)).toLong()
+            val fraction = offset / slot.coerceAtLeast(1f) - baseIndex.toFloat()
+            val voiceIndex = tools.indexOf(ToolbarTool.VOICE)
+            if (voiceIndex >= 0) {
+                val relative = if (isLoopingScroll) centerSlot + nearestCycleDelta(voiceIndex, baseIndex + centerSlot)
+                    else voiceIndex - baseIndex.toInt()
+                val voiceCx = logoSlot + slot * (relative + 0.5f - fraction)
+                val width = if (voiceCx in logoSlot..divider) {
+                    minOf(96f * density, (divider - voiceCx - 34f * density).coerceAtLeast(0f)) * compactVoiceProgress
+                } else 0f
+                val left = voiceCx + 20f * density
+                val right = left + width
+                if (width > 1f && x in left..right) return null
+                if (width > 1f && x > right) hitX -= width
+            }
+        }
+        val position = floor((hitX - logoSlot + offset) / middleSlot(viewWidth)).toLong()
         val index = if (isLoopingScroll) Math.floorMod(position, tools.size.toLong()).toInt()
             else position.toInt().coerceIn(0, tools.size - 1)
         return tools[index]
