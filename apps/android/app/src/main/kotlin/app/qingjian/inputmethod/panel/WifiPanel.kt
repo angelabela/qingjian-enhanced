@@ -83,42 +83,49 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
         drawHeader(canvas, null, rightIcon = Icon.SEARCH)
         val left = dp(12f)
         val right = width - dp(12f)
-        var y = headerHeight + dp(8f)
-        ink.textStart(canvas, "附近 Wi-Fi", 13f, palette.text, left, y + dp(7f), right - left)
-        y += dp(22f)
-        val reservedHeight = if (passwordExpanded) 180f else 135f
-        val visibleRows = ((height - headerHeight - dp(reservedHeight)) / dp(32f)).toInt().coerceIn(0, 3)
-        rows.take(visibleRows).forEach { (result, rect) ->
-            rect.set(left, y, right, y + dp(29f))
-            ink.round(canvas, rect, 9f, if (ssid == result.SSID) palette.keyShadow else palette.surface)
-            ink.icon(canvas, Icon.WIFI, left + dp(15f), rect.centerY(), 17f, palette.text)
-            ink.textStart(canvas, result.SSID, 12f, palette.text, left + dp(31f), rect.centerY() + dp(4f), right - left - dp(80f))
-            val strength = if (result.level >= -55) "强" else if (result.level >= -70) "中" else "弱"
-            ink.text(canvas, strength, 10f, palette.gloss, right - dp(18f), rect.centerY() + dp(4f))
-            y += dp(32f)
+        var y = headerHeight + dp(4f)
+        ink.textStart(canvas, "附近 Wi-Fi", 12f, palette.text, left, y + dp(7f), right - left)
+        y += dp(20f)
+
+        // 面板高度可能随键盘布局变化；只显示当前高度容得下的网络行，避免密码框和按钮被挤出屏幕。
+        val visibleRows = ((height - headerHeight - dp(175f)) / dp(26f)).toInt().coerceIn(1, 3)
+        rows.forEachIndexed { index, item ->
+            val (result, rect) = item
+            if (index >= visibleRows) {
+                rect.setEmpty()
+            } else {
+                rect.set(left, y, right, y + dp(24f))
+                ink.round(canvas, rect, 8f, if (ssid == result.SSID) palette.keyShadow else palette.surface)
+                ink.icon(canvas, Icon.WIFI, left + dp(14f), rect.centerY(), 16f, palette.text)
+                ink.textStart(canvas, result.SSID, 11f, palette.text, left + dp(30f), rect.centerY() + dp(4f), right - left - dp(76f))
+                val strength = if (result.level >= -55) "强" else if (result.level >= -70) "中" else "弱"
+                ink.text(canvas, strength, 10f, palette.gloss, right - dp(18f), rect.centerY() + dp(4f))
+                y += dp(26f)
+            }
         }
-        y += dp(3f)
-        ssidRect.set(left, y, right, y + dp(34f))
-        ink.round(canvas, ssidRect, 9f, palette.surface)
-        ink.textStart(canvas, ssid.ifBlank { "SSID · 点此手动输入网络名称" }, 12f, if (ssid.isBlank()) palette.gloss else palette.text, left + dp(10f), ssidRect.centerY() + dp(4f), right - left - dp(20f))
-        y += dp(40f)
+
+        y += dp(2f)
+        ssidRect.set(left, y, right, y + dp(26f))
+        ink.round(canvas, ssidRect, 8f, palette.surface)
+        val ssidLabel = if (ssid.isBlank()) "SSID · 点此手动输入网络名称" else "网络：$ssid（点此编辑）"
+        ink.textStart(canvas, ssidLabel, 11f, if (ssid.isBlank()) palette.gloss else palette.text, left + dp(9f), ssidRect.centerY() + dp(4f), right - left - dp(18f))
+        y += dp(30f)
+
         if (passwordExpanded) {
-            passwordRect.set(left, y, right, y + dp(36f))
-            ink.round(canvas, passwordRect, 9f, palette.surface)
-            ink.textStart(canvas, password.ifBlank { "密码（明文）· 点击后使用青简键盘输入" }, 12f, if (password.isBlank()) palette.gloss else palette.text, left + dp(10f), passwordRect.centerY() + dp(4f), right - left - dp(20f))
-            y += dp(42f)
-            connectRect.set(left, y, right, y + dp(36f))
-            ink.round(canvas, connectRect, 12f, palette.brand)
-            ink.text(canvas, "提交自动连接请求", 13f, palette.onBrand, connectRect.centerX(), connectRect.centerY() + dp(4f))
-            y += dp(42f)
+            passwordRect.set(left, y, right, y + dp(32f))
+            ink.round(canvas, passwordRect, 8f, palette.surface)
+            ink.textStart(canvas, password.ifBlank { "密码（明文）· 使用青简键盘输入" }, 11f, if (password.isBlank()) palette.gloss else palette.text, left + dp(9f), passwordRect.centerY() + dp(4f), right - left - dp(18f))
+            y += dp(36f)
+            connectRect.set(left, y, right, y + dp(32f))
+            ink.round(canvas, connectRect, 11f, palette.brand)
+            ink.text(canvas, "提交自动连接请求", 12f, palette.onBrand, connectRect.centerX(), connectRect.centerY() + dp(4f))
         } else {
             passwordRect.setEmpty()
             connectRect.setEmpty()
-            ink.textStart(canvas, "点击上方 Wi-Fi 网络，展开明文密码输入框", 10f, palette.gloss, left, y + dp(4f), right - left)
-            y += dp(20f)
+            ink.textStart(canvas, "选择 Wi-Fi 后展开明文密码输入框", 10f, palette.gloss, left, y + dp(4f), right - left)
         }
-        ink.textStart(canvas, status, 10f, palette.gloss, left, y + dp(3f), right - left)
-        ink.textStart(canvas, if (editingPassword) "青简键盘输入目标：Wi-Fi 密码" else "青简键盘输入目标：SSID", 9f, palette.brand, left, height - dp(10f), right - left)
+        ink.textStart(canvas, status, 9f, palette.gloss, left, height - dp(26f), right - left)
+        ink.textStart(canvas, if (editingPassword) "青简键盘输入：Wi-Fi 密码" else "青简键盘输入：SSID", 9f, palette.brand, left, height - dp(9f), right - left)
     }
 
     override fun onTap(x: Float, y: Float) {
@@ -203,8 +210,9 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
             invalidate()
             return
         }
-        if (security == "WEP") {
-            status = "WEP 网络不支持此自动连接方式，请使用系统网络管理"
+        if (security == "WEP" || security == "ENTERPRISE") {
+            status = if (security == "WEP") "WEP 加密较旧，Android 不支持此方式自动添加"
+                else "企业级 802.1X 网络需要证书或账号配置，当前面板暂不支持"
             invalidate()
             return
         }
