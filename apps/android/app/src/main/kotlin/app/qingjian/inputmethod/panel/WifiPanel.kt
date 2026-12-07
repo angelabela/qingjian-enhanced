@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.wifi.ScanResult
-import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
@@ -37,7 +36,8 @@ class WifiPanel(
         val connectBounds: RectF = RectF(),
     )
     private data class SavedNetworkRow(
-        val config: WifiConfiguration,
+        val suggestion: WifiNetworkSuggestion,
+        val ssid: String,
         val bounds: RectF = RectF(),
     )
 
@@ -125,79 +125,37 @@ class WifiPanel(
         invalidate()
     }
 
-    /** Best-effort: Android 10+ may return only app-owned configurations or an empty list. */
+    /** Only app-owned suggestions are readable; Android hides the system's manually saved networks. */
     @Suppress("DEPRECATION", "MissingPermission")
     private fun readSystemSavedNetworks(manager: WifiManager) {
         savedRows.clear()
-        val configs = runCatching { manager.configuredNetworks.orEmpty() }.getOrDefault(emptyList())
-        configs.asSequence()
-            .filter { !it.SSID.isNullOrBlank() && it.SSID != "<unknown ssid>" }
-            .distinctBy { it.SSID.removeSurrounding("\\\"") }
-            .sortedBy { it.SSID }
-            .forEach { savedRows += SavedNetworkRow(it) }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val suggestions = runCatching { manager.networkSuggestions.orEmpty() }.getOrDefault(emptyList())
+        suggestions.mapNotNull { suggestion ->
+            val name = runCatching { suggestion.ssid }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            SavedNetworkRow(suggestion, name)
+        }.distinctBy { it.ssid }
+            .sortedBy { it.ssid }
+            .forEach(savedRows::add)
     }
 
-    private fun savedSsid(config: WifiConfiguration): String =
-        config.SSID.orEmpty().removeSurrounding("\\\"")
-
-    private fun savedSecurity(config: WifiConfiguration): String = when {
-        config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.WPA_EAP) ||
-            config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.IEEE8021X) -> "EAP"
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.SAE) -> "WPA3"
-        config.wepKeys?.any { !it.isNullOrBlank() } == true -> "WEP"
-        config.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.WPA_PSK) -> "WPA2"
-        else -> "OPEN"
-    }
-
-    @Suppress("DEPRECATION", "MissingPermission")
     private fun connectSaved(row: SavedNetworkRow) {
         val manager = wifi ?: return
-        val name = savedSsid(row.config)
-        if (name.isBlank()) return
-        if (connectedSsid == name) {
-            status = "「$name」已经是当前连接的 Wi-Fi"
+        if (connectedSsid == row.ssid) {
+            status = "「${row.ssid}」已经是当前连接的 Wi-Fi"
             invalidate()
             return
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            val accepted = runCatching {
-                manager.enableNetwork(row.config.networkId, true) && manager.reconnect()
-            }.getOrDefault(false)
-            status = if (accepted) "已请求连接「$name」" else "系统拒绝连接「$name」"
-            invalidate()
-            return
-        }
-        val kind = savedSecurity(row.config)
-        if (kind == "EAP" || kind == "WEP") {
-            status = "「$name」是 $kind 网络；Android 不允许青简直接读取系统保存的凭据"
-            invalidate()
-            return
-        }
-        val passphrase = row.config.preSharedKey?.removeSurrounding("\\\"")
-            ?.takeIf { it.isNotBlank() && it != "*" }
-        if (kind != "OPEN" && passphrase == null) {
-            status = "「$name」已保存在系统中，但 Android 10+ 不向第三方应用开放保存的密码或强制连接接口"
-            invalidate()
-            return
-        }
-        val suggestion = runCatching {
-            val builder = WifiNetworkSuggestion.Builder().setSsid(name)
-            when (kind) {
-                "WPA3" -> builder.setWpa3Passphrase(passphrase!!)
-                "WPA2" -> builder.setWpa2Passphrase(passphrase!!)
-            }
-            builder.build()
-        }.getOrElse {
-            status = "无法提交「$name」的连接请求"
-            invalidate()
-            return
-        }
-        val result = runCatching { manager.addNetworkSuggestions(listOf(suggestion)) }.getOrDefault(-1)
-        status = if (result == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
-            "已向 Android 提交「$name」；系统决定是否自动连接"
-        } else {
-            "Android 未接受「$name」的连接请求（$result）"
+        val result = runCatching {
+            manager.addNetworkSuggestions(listOf(row.suggestion))
+        }.getOrDefault(-1)
+        status = when (result) {
+            WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS ->
+                "已重新提交「${row.ssid}」；Android 系统会评估并自动连接，不保证立即切换"
+            WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE ->
+                "「${row.ssid}」已在 Android 网络建议中，系统会自行管理自动连接"
+            else -> "Android 未接受「${row.ssid}」的连接请求（$result）"
         }
         invalidate()
     }
@@ -271,11 +229,13 @@ class WifiPanel(
             }
         }
 
-        ink.textStart(canvas, "系统已保存", 11f, palette.gloss,
-            left + dp(2f), contentY + dp(14f), right - left)
-        contentY += dp(22f)
+        ink.textStart(canvas, "青简已保存", 11f, palette.gloss,
+            left + dp(2f), contentY + dp(13f), right - left)
+        ink.textStart(canvas, "Android 网络建议 · 点击重新提交连接", 9f, palette.gloss,
+            left + dp(2f), contentY + dp(26f), right - left)
+        contentY += dp(32f)
         savedRows.forEach { saved ->
-            val name = savedSsid(saved.config)
+            val name = saved.ssid
             val connected = connectedSsid == name
             saved.bounds.set(left, contentY, right, contentY + dp(42f))
             ink.round(canvas, saved.bounds, 11f, if (connected) palette.keyShadow else palette.surface)
