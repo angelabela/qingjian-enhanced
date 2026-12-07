@@ -24,6 +24,7 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
         /** 候选栏模式下展开/更新/收起精简语音频谱。 */
         fun showCompactVoiceEffect(): Boolean
         fun updateCompactVoiceEffect(bands: FloatArray)
+        fun updateCompactVoiceFrame(frame: VoiceAudioFrame)
         fun hideCompactVoiceEffect()
 
         /** 开始说话前：组句落下，识别出的字接在后面。 */
@@ -90,6 +91,11 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
     private fun pick(): VoiceRecognizer = when {
         engine.voiceAvailable -> EngineRecognizer(engine)
         else -> UnavailableRecognizer
+    }
+
+    /** 工具栏话筒是切换键：录音中再次点击即结束本轮采集。 */
+    fun toggle() {
+        if (recognizer != null) onFinish(act = false, hide = false) else start(holding = false)
     }
 
     /** 开始说话；[holding] 是按着空格说。返回开没开起来：不能用、要先申请权限都是 false。 */
@@ -331,7 +337,7 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
     }
 
     override fun onAudioFrame(frame: VoiceAudioFrame) {
-        if (compactMode) host.updateCompactVoiceEffect(frame.spectrum) else panel?.addAudioFrame(frame)
+        if (compactMode) host.updateCompactVoiceFrame(frame) else panel?.addAudioFrame(frame)
     }
 
     override fun onSpectrum(bands: FloatArray) {
