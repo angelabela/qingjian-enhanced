@@ -295,6 +295,11 @@ impl Engine {
             if !mixed_readings || index == 0 {
                 for prefix_len in (1..count).rev() {
                     let prefix = &patterns[..prefix_len];
+                    // 只有完整音节边界才允许作为已输入前缀上屏：
+                    // `zt` 的 `z…` + `t…` 不能提前把「智」作为候选，剩余的 `t` 仍是未完成音节。
+                    if prefix.iter().any(|pattern| !pattern.complete) {
+                        continue;
+                    }
                     let prefix_letters: usize = prefix.iter().map(|p| p.text.len()).sum();
                     let hits = memo
                         .entry(pattern_key(prefix))
