@@ -206,6 +206,7 @@ class DownloadProPanel(
             max = 1
             progress = 0
             isEnabled = false
+            visibility = View.GONE
             progressTintList = android.content.res.ColorStateList.valueOf(palette.brand)
             thumbTintList = android.content.res.ColorStateList.valueOf(palette.onBrand)
             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x88FFFFFF.toInt())
@@ -289,6 +290,7 @@ class DownloadProPanel(
             seekBar.max = player.duration.coerceAtLeast(1)
             seekBar.progress = 0
             seekBar.isEnabled = player.duration > 0
+            seekBar.visibility = if (player.duration > 0) View.VISIBLE else View.GONE
             showPlaybackOverlay("▶", autoHide = false)
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
         }
@@ -299,6 +301,7 @@ class DownloadProPanel(
             statusText.text = "在线预览暂不可用（$what/$extra），仍可尝试下载"
             playOverlay.visibility = View.GONE
             seekBar.isEnabled = false
+            seekBar.visibility = View.GONE
             downloadButton.visibility = View.GONE
             true
         }
@@ -422,6 +425,7 @@ class DownloadProPanel(
         playOverlay.visibility = View.GONE
         seekBar.progress = 0
         seekBar.isEnabled = false
+        seekBar.visibility = View.GONE
         downloadButton.visibility = View.GONE
         removeCallbacks(playbackUpdate)
         searchButton.text = "搜索"
