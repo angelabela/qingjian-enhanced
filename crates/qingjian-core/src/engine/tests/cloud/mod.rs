@@ -493,7 +493,13 @@ fn committing_a_cloud_word_learns_it_and_it_ranks_first_next_time() {
     kaifa.kind = CandidateKind::Cloud;
     engine.commit(&kaifa);
     engine.set_input("kaifa");
-    assert_eq!(texts_of(&engine).iter().filter(|t| *t == "开发").count(), 1);
+    let candidates = engine.query().unwrap().candidates.items;
+    assert_eq!(
+        candidates.iter().filter(|candidate| candidate.text == "开发").count(),
+        1,
+        "duplicate 开发 candidates: {:#?}",
+        candidates.iter().filter(|candidate| candidate.text == "开发").collect::<Vec<_>>(),
+    );
 }
 
 #[test]
