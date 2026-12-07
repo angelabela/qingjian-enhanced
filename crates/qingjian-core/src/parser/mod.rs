@@ -73,7 +73,7 @@ pub fn is_fully_segmentable(text: &str) -> bool {
 }
 
 /// 切分上限。简拼让歧义切分数量指数增长，每个位置只保留这么多种最优切分。
-const MAX_SEGMENTATIONS: usize = 8;
+const MAX_SEGMENTATIONS: usize = 16;
 
 /// 切分。返回按「音节少、不完整音节少、前面的音节长」排序的切分，最多 `MAX_SEGMENTATIONS` 种。
 pub fn segment(input: &str) -> Result<Vec<Segmentation>, ParseError> {
@@ -118,7 +118,7 @@ pub fn segment(input: &str) -> Result<Vec<Segmentation>, ParseError> {
     Ok(results)
 }
 
-/// 排序并截断到 [`MAX_SEGMENTATIONS`]。
+/// 排序并截断到 [`MAX_SEGMENTATIONS`]。扩大保留束宽，避免词库查询前把合理的字词混合切分剪掉。
 fn prune(segmentations: &mut Vec<Segmentation>) {
     segmentations.sort_by_cached_key(sort_key);
     segmentations.dedup();
