@@ -79,6 +79,8 @@ class DownloadProPanel(
     private val pasteButton = Button(context)
     private val statusText = TextView(context)
     private val infoText = TextView(context)
+    private val infoPanel = LinearLayout(context)
+    private val progressInfoText = TextView(context)
     private val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
     private val videoView = VideoView(context)
     private val playOverlay = TextView(context)
@@ -168,37 +170,52 @@ class DownloadProPanel(
         }
         body.addView(statusText)
 
-        progressBar.max = 100
-        progressBar.progress = 0
-        progressBar.visibility = View.GONE
-        body.addView(progressBar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(5)).apply {
-            topMargin = dp(3)
-        })
+        infoPanel.orientation = VERTICAL
+        infoPanel.visibility = View.GONE
+        infoPanel.background = rounded(palette.surface, palette.faint)
 
         infoText.apply {
             textSize = 13f
             setTextColor(palette.text)
             setPadding(dp(10), dp(9), dp(10), dp(9))
-            background = rounded(palette.surface, palette.faint)
+            background = null
             visibility = View.GONE
         }
-        body.addView(infoText, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        infoPanel.addView(infoText, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        progressInfoText.apply {
+            textSize = 11f
+            setTextColor(palette.gloss)
+            setPadding(dp(10), dp(2), dp(10), dp(3))
+            visibility = View.GONE
+        }
+        infoPanel.addView(progressInfoText, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        progressBar.max = 100
+        progressBar.progress = 0
+        progressBar.visibility = View.GONE
+        infoPanel.addView(progressBar, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(5)).apply {
+            leftMargin = dp(10)
+            rightMargin = dp(10)
+            bottomMargin = dp(9)
+        })
+        body.addView(infoPanel, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(8)
         })
 
         previewContainer = FrameLayout(context).apply {
-            setBackgroundColor(0xFF101010.toInt())
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
             visibility = View.GONE
         }
-        // 视频显示区域与底部控制条分离，四周保留安全边距。
+        // 视频画面独立成框；底部控制区与画面边框之间保留透明空隙。
         videoArea = FrameLayout(context).apply {
+            background = rounded(0xFF101010.toInt(), 0x66888888)
+            clipToOutline = true
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adjustVideoViewSize() }
         }
         previewContainer.addView(videoArea, FrameLayout.LayoutParams(-1, -1).apply {
             leftMargin = dp(16)
             rightMargin = dp(16)
             topMargin = dp(12)
-            bottomMargin = dp(58)
+            bottomMargin = dp(68)
         })
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
         playOverlay.apply {
@@ -275,7 +292,7 @@ class DownloadProPanel(
         previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
-            bottomMargin = dp(9)
+            bottomMargin = dp(8)
         })
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(184)).apply {
             topMargin = dp(10)
@@ -488,6 +505,9 @@ class DownloadProPanel(
         removeCallbacks(playbackUpdate)
         searchButton.text = "搜索"
         infoText.visibility = View.GONE
+        progressInfoText.visibility = View.GONE
+        progressBar.visibility = View.GONE
+        infoPanel.visibility = View.GONE
         previewContainer.visibility = View.GONE
         statusText.text = "网址已更改，点击搜索重新解析"
     }
@@ -517,6 +537,10 @@ class DownloadProPanel(
         busy = true
         searchButton.isEnabled = false
         searchButton.text = "解析中…"
+        infoPanel.visibility = View.VISIBLE
+        infoText.visibility = View.GONE
+        progressInfoText.text = "正在解析视频信息…"
+        progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = true
         progressBar.visibility = View.VISIBLE
         statusText.text = "正在本机解析视频信息…"
@@ -568,13 +592,12 @@ class DownloadProPanel(
                         xDownloadUrl = xInfo.url
                         xTitle = xInfo.title
                         infoText.text = buildString {
-                            append(xInfo.title)
-                            if (xInfo.author.isNotBlank()) append("\n作者：").append(xInfo.author)
-                            append("\n来源：").append(xInfo.source)
-                            append("\n时长：").append(if (xInfo.duration > 0) "%02d:%02d".format(xInfo.duration / 60, xInfo.duration % 60) else "未知")
-                            if (xInfo.width > 0 && xInfo.height > 0) append("    画质：").append(xInfo.width).append("×").append(xInfo.height)
-                            append("\n格式：MP4")
+                            append("时长：").append(if (xInfo.duration > 0) formatVideoTime(xInfo.duration * 1000) else "未知")
+                            append("    画质：").append(if (xInfo.width > 0 && xInfo.height > 0) "${xInfo.width}×${xInfo.height}" else "未知")
+                            append("    格式：MP4")
                         }
+                        progressBar.visibility = View.GONE
+                        progressInfoText.visibility = View.GONE
                         infoText.visibility = View.VISIBLE
                         previewContainer.visibility = View.VISIBLE
                         playOverlay.visibility = View.GONE
@@ -588,18 +611,16 @@ class DownloadProPanel(
                     } else {
                         val parsed = info ?: error("没有取得可用视频信息")
                         parsedInfo = parsed
-                        val title = parsed.title?.takeIf { it.isNotBlank() } ?: "未获取到标题"
                         val duration = parsed.duration.coerceAtLeast(0)
                         val durationText = "%02d:%02d".format(duration / 60, duration % 60)
                         val resolution = if (parsed.width > 0 && parsed.height > 0) "${parsed.width}×${parsed.height}" else parsed.resolution ?: "未知"
                         infoText.text = buildString {
-                            append(title)
-                            append("\n来源：").append(parsed.extractor ?: "未知")
-                            if (!parsed.uploader.isNullOrBlank()) append("\n作者：").append(parsed.uploader)
-                            append("\n时长：").append(durationText)
+                            append("时长：").append(durationText)
                             append("    画质：").append(resolution)
-                            append("\n格式：").append(parsed.ext ?: parsed.format ?: "未知")
+                            append("    格式：").append(parsed.ext ?: parsed.format ?: "未知")
                         }
+                        progressBar.visibility = View.GONE
+                        progressInfoText.visibility = View.GONE
                         infoText.visibility = View.VISIBLE
                         if (!parsed.url.isNullOrBlank()) {
                             previewContainer.visibility = View.VISIBLE
@@ -647,6 +668,10 @@ class DownloadProPanel(
         busy = true
         searchButton.isEnabled = false
         searchButton.text = "解析中…"
+        infoPanel.visibility = View.VISIBLE
+        infoText.visibility = View.GONE
+        progressInfoText.text = "正在解析视频信息…"
+        progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = true
         progressBar.visibility = View.VISIBLE
         statusText.text = "正在通过页面验证并读取抖音作品信息…"
@@ -743,12 +768,8 @@ class DownloadProPanel(
                     douyinDownloadUrl = downloadUrl
                     douyinPreviewUrl = previewUrl
                     douyinTitle = title
-                    infoText.text = buildString {
-                        append(title)
-                        if (author.isNotBlank()) append("\n作者：").append(author)
-                        append("\n来源：抖音页面解析")
-                        append("\n画质：源站可用视频流")
-                    }
+                    infoText.text = "时长：读取预览后显示    画质：源站可用视频流    格式：MP4"
+                    progressInfoText.visibility = View.GONE
                     infoText.visibility = View.VISIBLE
                     previewContainer.visibility = View.VISIBLE
                     playOverlay.visibility = View.GONE
@@ -762,6 +783,7 @@ class DownloadProPanel(
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
                     progressBar.visibility = View.GONE
+                    progressInfoText.visibility = View.GONE
                     statusText.text = "抖音解析成功；可预览并下载源站提供的视频流"
                     busy = false
                 }
@@ -983,6 +1005,9 @@ class DownloadProPanel(
         busy = true
         downloadButton.isEnabled = false
         downloadButton.text = "下载中…"
+        infoPanel.visibility = View.VISIBLE
+        progressInfoText.text = "正在下载：准备连接视频源…"
+        progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = false
         progressBar.progress = 0
         progressBar.visibility = View.VISIBLE
@@ -1001,8 +1026,10 @@ class DownloadProPanel(
                 }
                 YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
                     post {
-                        progressBar.progress = progress.toInt().coerceIn(0, 100)
-                        if (line.isNotBlank()) statusText.text = line.take(120)
+                        val percent = progress.toInt().coerceIn(0, 100)
+                        progressBar.progress = percent
+                        progressInfoText.text = "正在下载：$percent%"
+                        if (line.isNotBlank()) progressInfoText.text = "正在下载：$percent%  ${line.take(70)}"
                     }
                 }
                 val file = outputDir.listFiles()
@@ -1025,6 +1052,8 @@ class DownloadProPanel(
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     progressBar.visibility = View.GONE
+                    progressInfoText.visibility = View.GONE
+                    infoPanel.visibility = View.GONE
                     busy = false
                 }
             }
@@ -1036,6 +1065,9 @@ class DownloadProPanel(
         busy = true
         downloadButton.isEnabled = false
         downloadButton.text = "下载中…"
+        infoPanel.visibility = View.VISIBLE
+        progressInfoText.text = "正在下载抖音视频…"
+        progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = false
         progressBar.progress = 0
         progressBar.visibility = View.VISIBLE
@@ -1070,7 +1102,7 @@ class DownloadProPanel(
                                 val percent = (copied * 100L / total).toInt().coerceIn(0, 100)
                                 post {
                                     progressBar.progress = percent
-                                    statusText.text = "正在下载抖音原画：$percent%"
+                                    progressInfoText.text = "正在下载抖音原画：$percent%"
                                 }
                             }
                         }
@@ -1106,6 +1138,9 @@ class DownloadProPanel(
         busy = true
         downloadButton.isEnabled = false
         downloadButton.text = "下载中…"
+        infoPanel.visibility = View.VISIBLE
+        progressInfoText.text = "正在下载 X 视频…"
+        progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = false
         progressBar.progress = 0
         progressBar.visibility = View.VISIBLE
@@ -1137,8 +1172,9 @@ class DownloadProPanel(
                             output.write(buffer, 0, count)
                             copied += count
                             if (total > 0L) post {
-                                progressBar.progress = (copied * 100L / total).toInt().coerceIn(0, 100)
-                                statusText.text = "正在下载 X 视频：${(copied * 100L / total).toInt().coerceIn(0, 100)}%"
+                                val percent = (copied * 100L / total).toInt().coerceIn(0, 100)
+                                progressBar.progress = percent
+                                progressInfoText.text = "正在下载 X 视频：$percent%"
                             }
                         }
                     }
