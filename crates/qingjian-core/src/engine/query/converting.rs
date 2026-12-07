@@ -111,6 +111,7 @@ impl Engine {
                 // 主切分没有产出整句时，补一条来自其他音节结构的精确整句读法。
                 // 不跨结构比较累计分数，也不让备选读法越过当前首选词。
                 if english_tail.is_none()
+                    && !items.iter().any(|item| item.kind == CandidateKind::Sentence)
                     && let Some(alternate) =
                         self.alternate_sentence_candidate(segmentations, best)
                     && !items.iter().any(|item| item.text == alternate.text)
