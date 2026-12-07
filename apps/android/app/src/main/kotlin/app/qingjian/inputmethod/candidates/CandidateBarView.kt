@@ -30,6 +30,7 @@ import app.qingjian.inputmethod.popup.ChoicePopup
 import app.qingjian.inputmethod.settings.ToolbarTool
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.theme.Palette
+import app.qingjian.inputmethod.voice.VoiceAudioFrame
 
 /**
  * 键盘上方那一条，三种样子：组句中是候选（[CandidateStrip]，布局快照来自 [source]，横向滑动、长按弹译词气泡），
@@ -331,7 +332,12 @@ class CandidateBarView(
     fun setActivePanel(kind: PanelKind?) { toolbar.setActivePanel(kind); invalidate() }
     /** 显示/更新候选栏精简语音频谱；false 时以动画收起并恢复原有工具槽位。 */
     fun setCompactVoiceEffect(active: Boolean, bands: FloatArray? = null) {
+        if (active) toolbarInertia.stop()
         toolbar.setCompactVoiceEffect(active, bands)
+        invalidate()
+    }
+    fun updateCompactVoiceFrame(frame: VoiceAudioFrame) {
+        toolbar.updateCompactVoiceFrame(frame)
         invalidate()
     }
     private val resizeHandle = ResizeHandle(
@@ -930,8 +936,12 @@ class CandidateBarView(
             }
         }
         if (toolbarShown && !resizing && !popup.showing) {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) toolbarInertia.scrollTo(toolbar.offset)
-            toolbarInertia.onTouchEvent(event)
+            if (toolbar.isCompactVoiceActive) {
+                toolbarInertia.stop()
+            } else {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) toolbarInertia.scrollTo(toolbar.offset)
+                toolbarInertia.onTouchEvent(event)
+            }
         }
         return when {
         resizing -> resizeHandle.onTouch(event, width)
