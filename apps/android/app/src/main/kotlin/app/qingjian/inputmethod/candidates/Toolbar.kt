@@ -847,7 +847,8 @@ class Toolbar(
             return 1f - (1f - cos(angle)) * 0.035f
         }
         val selectedCx = if (selectedIndex >= 0) {
-            logoSlot + slot * (selectedRelative + 0.5f - fraction)
+            logoSlot + slot * (selectedRelative + 0.5f - fraction) +
+                if (selectedRelative > voiceRelative) voiceEffectWidth else 0f
         } else 0f
         val selectedCy = cy + if (selectedIndex >= 0) arcY(selectedRelative) else 0f
         if (selectedIndex >= 0) {
