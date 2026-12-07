@@ -113,11 +113,24 @@ impl Engine {
                 }
                 // 主切分没有产出整句时，补一条来自其他音节结构的精确整句读法。
                 // 不跨结构比较累计分数，也不让备选读法越过当前首选词。
+                // 主切分可以是一个完整音节（如 xian → xi'an）；但简拼/残缺音节不启用备用整句。
+                // 若词级候选已按主切分的完整读音覆盖整段输入，整句列表为空只是去重结果，
+                // 不能因此把另一种切分（如 kaifaxian → 开发西安）插进来。
+                let primary_reading_covered_by_word = best.syllables.len() >= 2
+                    && items.iter().any(|candidate| {
+                        candidate.kind == CandidateKind::Chinese
+                            && candidate.syllables.len() == best.syllables.len()
+                            && candidate
+                                .syllables
+                                .iter()
+                                .zip(&best.syllables)
+                                .all(|(reading, syllable)| reading == &syllable.text)
+                    });
                 if english_tail.is_none()
-                    && best.syllables.len() >= 2
                     && best.syllables.iter().all(|syllable| syllable.complete)
                     && !primary_has_sentence
                     && !generated_has_sentence
+                    && !primary_reading_covered_by_word
                     && let Some(alternate) =
                         self.alternate_sentence_candidate(segmentations, best)
                     && !items.iter().any(|item| item.text == alternate.text)
