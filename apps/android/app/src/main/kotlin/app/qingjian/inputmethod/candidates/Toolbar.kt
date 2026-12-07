@@ -669,7 +669,8 @@ class Toolbar(
                 val left = voiceCx + 20f * density
                 val right = left + width
                 if (width > 1f && x in left..right) return null
-                if (width > 1f && x > right) hitX -= width
+                if (width > 1f && x < voiceCx) hitX += width * 0.28f
+                else if (width > 1f && x > right) hitX -= width
             }
         }
         val position = floor((hitX - logoSlot + offset) / middleSlot(viewWidth)).toLong()
@@ -818,7 +819,11 @@ class Toolbar(
                 if (index == selectedIndex && relative == selectedRelative) continue
                 val tool = tools[index]
                 val baseCx = logoSlot + slot * (relative + 0.5f - fraction)
-                val cx = baseCx + if (relative > voiceRelative) voiceEffectWidth else 0f
+                val cx = when {
+                    relative < voiceRelative -> baseCx - voiceEffectWidth * 0.28f
+                    relative > voiceRelative -> baseCx + voiceEffectWidth
+                    else -> baseCx
+                }
                 val iconColor = iconColors.getOrElse(index) { adaptiveIconColor(palette.surface) }
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
