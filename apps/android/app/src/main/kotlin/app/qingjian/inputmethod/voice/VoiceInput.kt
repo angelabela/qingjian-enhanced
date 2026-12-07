@@ -21,6 +21,10 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
         fun openVoicePanel(actions: VoicePanel.Actions): VoicePanel?
 
         fun closeVoicePanel()
+        /** 候选栏模式下展开/更新/收起精简语音频谱。 */
+        fun showCompactVoiceEffect(): Boolean
+        fun updateCompactVoiceEffect(bands: FloatArray)
+        fun hideCompactVoiceEffect()
 
         /** 开始说话前：组句落下，识别出的字接在后面。 */
         fun prepareVoice()
@@ -59,6 +63,8 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
 
     private var recognizer: VoiceRecognizer? = null
     private var panel: VoicePanel? = null
+    private var compactMode = false
+    private var compactHolding = false
     private var after = After.NOTHING
     /** 使输入框切换/取消后的迟到 AI 回复失效。 */
     private var generation = 0L
@@ -108,16 +114,21 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
             return false
         }
         host.prepareVoice()
-        val panel = try {
+        val wantsCompact = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+            .getBoolean(VoicePanel.PREF_CANDIDATE_MODE, false)
+        val useCompact = if (wantsCompact) runCatching { host.showCompactVoiceEffect() }.getOrDefault(false) else false
+        val panel = if (useCompact) null else try {
             host.openVoicePanel(this)
         } catch (error: Throwable) {
             AppLog.error("Failed to create voice panel" + ": " + error.stackTraceToString())
             host.toast("语音界面启动失败，请稍后重试")
             return false
-        } ?: return false
-        panel.holding = holding
-        panel.listening = true
+        } ?: if (!useCompact) return false else null
+        panel?.holding = holding
+        panel?.listening = true
         this.panel = panel
+        compactMode = useCompact
+        compactHolding = useCompact && holding
         after = After.NOTHING
         recognizer = picked
         return try {
@@ -128,7 +139,9 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
             runCatching { picked.cancel() }
             recognizer = null
             this.panel = null
-            host.closeVoicePanel()
+            compactHolding = false
+            if (compactMode) host.hideCompactVoiceEffect() else host.closeVoicePanel()
+            compactMode = false
             host.toast("语音识别启动失败，请检查识别服务和麦克风权限")
             false
         }
@@ -141,6 +154,11 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
 
     /** 按着空格的手指抬起：松在「撤回输入」上撤回，松在右边那块上上屏并执行回车动作，别处只是说完。[cancel] 是手指被系统收走。 */
     fun release(cancel: Boolean) {
+        if (compactMode && compactHolding) {
+            compactHolding = false
+            if (cancel) onCancel() else onFinish(act = false, hide = false)
+            return
+        }
         val activePanel = panel?.takeIf { it.holding } ?: return
         val target = activePanel.target
         activePanel.holding = false
@@ -295,9 +313,14 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
         }.onFailure {
             AppLog.warn("Unable to start cloud voice correction; keeping ASR text" + ": " + it.stackTraceToString())
         }
-        // 识别结束后保留面板，让用户能立即撤销/重做刚提交的整段语音。
+        // 独立面板保留撤销/重做入口；候选栏精简动效在识别完成后自动收起。
         panel?.listening = false
         panel?.recognizing = false
+        if (compactMode) {
+            host.hideCompactVoiceEffect()
+            compactMode = false
+            compactHolding = false
+        }
     }
 
     override fun onError(message: String) {
@@ -308,15 +331,16 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
     }
 
     override fun onAudioFrame(frame: VoiceAudioFrame) {
-        panel?.addAudioFrame(frame)
+        if (compactMode) host.updateCompactVoiceEffect(frame.spectrum) else panel?.addAudioFrame(frame)
     }
 
     override fun onSpectrum(bands: FloatArray) {
-        panel?.addSpectrum(bands)
+        if (compactMode) host.updateCompactVoiceEffect(bands) else panel?.addSpectrum(bands)
     }
 
     override fun onLevel(level: Float) {
-        panel?.addSpectrum(FloatArray(48) { level.coerceIn(0f, 1f) })
+        val bands = FloatArray(48) { level.coerceIn(0f, 1f) }
+        if (compactMode) host.updateCompactVoiceEffect(bands) else panel?.addSpectrum(bands)
     }
 
     private companion object {
@@ -331,6 +355,8 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
         recognizer = null
         panel = null
         after = After.NOTHING
-        host.closeVoicePanel()
+        if (compactMode) host.hideCompactVoiceEffect() else host.closeVoicePanel()
+        compactMode = false
+        compactHolding = false
     }
 }
