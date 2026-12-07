@@ -108,6 +108,16 @@ impl Engine {
                 for (offset, candidate) in ordered.into_iter().enumerate() {
                     items.insert((position + offset).min(items.len()), candidate);
                 }
+                // 主切分没有产出整句时，补一条来自其他音节结构的精确整句读法。
+                // 不跨结构比较累计分数，也不让备选读法越过当前首选词。
+                if english_tail.is_none()
+                    && let Some(alternate) =
+                        self.alternate_sentence_candidate(segmentations, best)
+                    && !items.iter().any(|item| item.text == alternate.text)
+                {
+                    let after_leading = (leading_english(items) + 1).min(items.len());
+                    items.insert(after_leading, alternate);
+                }
             }
         }
     }
@@ -139,6 +149,62 @@ impl Engine {
             }
         }
         Some(best.1)
+    }
+
+    /// 只在主结构没有整句时，寻找其他结构的第一条可用精确整句。
+    /// 每个结构内部按词图分数选；结构之间不比较累计分数，避免不同长度路径的分数偏差。
+    /// 备选只使用原样音节（不走敲错边），并由调用方放在当前首选词之后。
+    fn alternate_sentence_candidate(
+        &self,
+        segmentations: &[Segmentation],
+        primary: &Segmentation,
+    ) -> Option<Candidate> {
+        let primary_len = primary.syllables.len();
+        let primary_incomplete = primary.incomplete_count();
+        let mut start = 0;
+        while start < segmentations.len() {
+            let first = &segmentations[start];
+            let mut end = start + 1;
+            while end < segmentations.len()
+                && segmentations[end].syllables.len() == first.syllables.len()
+                && segmentations[end].incomplete_count() == first.incomplete_count()
+            {
+                end += 1;
+            }
+            let is_primary = first.syllables.len() == primary_len
+                && first.incomplete_count() == primary_incomplete;
+            if !is_primary {
+                let mut best: Option<(f64, Candidate)> = None;
+                for segmentation in segmentations[start..end].iter().take(TIED_SEGMENTATIONS) {
+                    let Some(conversion) = self
+                        .sentence_paths(&segmentation.patterns(), false, false, 1)
+                        .into_iter()
+                        .next()
+                        .filter(|path| !path.has_placeholder() && path.word_count() >= 2)
+                    else {
+                        continue;
+                    };
+                    if best.as_ref().is_none_or(|(score, _)| conversion.score > *score) {
+                        best = Some((
+                            conversion.score,
+                            Candidate {
+                                text: conversion.text,
+                                kind: CandidateKind::Sentence,
+                                syllables: conversion.syllables,
+                                reading: None,
+                                translation: None,
+                                aux_code: None,
+                            },
+                        ));
+                    }
+                }
+                if let Some((_, candidate)) = best {
+                    return Some(candidate);
+                }
+            }
+            start = end;
+        }
+        None
     }
 
     /// 整段拼音的整句候选：最优切分至少两个音节、且最优路径不止一个词时才有（空格上屏的就是它）。
