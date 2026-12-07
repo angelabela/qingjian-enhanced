@@ -2613,7 +2613,7 @@ class QingjianInputMethodService :
     override fun phrasesChanged() = engine.reloadPhrases(ClipboardStore.userDir(this))
 
     override fun requestWifiPermission() {
-        startActivity(Intent(this, WifiPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(Intent(this, LocationPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     override fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

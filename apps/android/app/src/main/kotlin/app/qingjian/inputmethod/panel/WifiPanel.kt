@@ -136,7 +136,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
 
     /** Consume internal typing so password characters never reach the host app's InputConnection. */
     fun handleInternalKey(key: Key): Boolean {
-        if (!isFocused && !isFocusedInTouchMode) return false
+        if (!isFocused) return false
         when (key) {
             is Key.Letter -> append(if (shifted) key.char.uppercaseChar().toString() else key.char.toString())
             is Key.Digit -> append(key.digit.toString())
