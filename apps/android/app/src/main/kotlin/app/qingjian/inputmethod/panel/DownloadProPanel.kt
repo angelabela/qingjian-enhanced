@@ -696,7 +696,7 @@ class DownloadProPanel(
                         Uri.parse(previewUrl),
                         mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/"),
                     )
-                    searchButton.text = "下载"
+                    searchButton.text = "搜索"
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
                     progressBar.visibility = View.GONE
