@@ -1031,9 +1031,12 @@ class DownloadProPanel(
         if (json.optInt("code", 200) !in 200..299) error("API 返回代码 ${json.optInt("code")}")
         val status = json.optJSONObject("status") ?: error("推文内容不可用")
         val media = status.optJSONObject("media") ?: error("该推文没有媒体")
-        val videos = media.optJSONArray("videos") ?: media.optJSONArray("all") ?: error("该推文没有视频")
+        val videos = media.optJSONArray("videos")?.takeIf { it.length() > 0 }
+            ?: media.optJSONArray("all")?.takeIf { it.length() > 0 }
+            ?: error("该推文没有视频")
         val candidates = (0 until videos.length()).mapNotNull { index ->
             val item = videos.optJSONObject(index) ?: return@mapNotNull null
+            if (item.optString("type") !in setOf("video", "gif")) return@mapNotNull null
             val formats = item.optJSONArray("formats")
             val mp4 = if (formats != null) (0 until formats.length()).mapNotNull { fi ->
                 formats.optJSONObject(fi)?.takeIf { it.optString("container").equals("mp4", true) }
@@ -1053,7 +1056,11 @@ class DownloadProPanel(
     }
 
     private fun fetchVxTwitterVideo(id: String): XVideoInfo {
-        val json = fetchJson("https://api.vxtwitter.com/i/status/$id", "https://x.com/")
+        val json = runCatching {
+            fetchJson("https://api.vxtwitter.com/i/status/$id", "https://x.com/")
+        }.getOrElse {
+            fetchJson("https://api.vxtwitter.com/Twitter/status/$id", "https://x.com/")
+        }
         val extended = json.optJSONArray("media_extended")
         if (extended != null) for (index in 0 until extended.length()) {
             val item = extended.optJSONObject(index) ?: continue
@@ -1063,8 +1070,10 @@ class DownloadProPanel(
                 (direct.startsWith("https://") || direct.startsWith("http://")) &&
                 !direct.contains(".m3u8", true)
             ) {
+                val size = item.optJSONObject("size")
                 return XVideoInfo(direct, json.optString("text").take(64).ifBlank { "x_$id" },
-                    json.optString("user_name"), item.optInt("width"), item.optInt("height"),
+                    json.optString("user_name"), size?.optInt("width") ?: item.optInt("width"),
+                    size?.optInt("height") ?: item.optInt("height"),
                     item.optInt("duration_millis") / 1000, "VxTwitter 公开媒体接口")
             }
         }
