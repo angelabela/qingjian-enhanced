@@ -97,7 +97,7 @@ class WifiPanel(
             return
         }
         connectedSsid = readConnectedSsid()
-        readSystemSavedNetworks(manager)
+        readSavedSuggestions(manager)
         if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             status = "需要位置权限读取附近 Wi-Fi；点击右上角刷新并授权"
             invalidate()
@@ -127,7 +127,7 @@ class WifiPanel(
 
     /** Only app-owned suggestions are readable; Android hides the system's manually saved networks. */
     @Suppress("DEPRECATION", "MissingPermission")
-    private fun readSystemSavedNetworks(manager: WifiManager) {
+    private fun readSavedSuggestions(manager: WifiManager) {
         savedRows.clear()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val suggestions = runCatching { manager.networkSuggestions.orEmpty() }.getOrDefault(emptyList())
@@ -219,6 +219,14 @@ class WifiPanel(
                     12f, if (password.isBlank()) palette.gloss else palette.text,
                     row.passwordBounds.left + dp(10f), row.passwordBounds.centerY() + dp(4f),
                     row.passwordBounds.width() - actionWidth * 2 - dp(22f))
+                if (inputActive && editingPassword) {
+                    signalPaint.color = palette.brand
+                    signalPaint.strokeWidth = dp(1.5f)
+                    val cursorX = (row.passwordBounds.left + dp(10f) + password.length * dp(7f))
+                        .coerceAtMost(row.passwordBounds.right - actionWidth * 2 - dp(12f))
+                    canvas.drawLine(cursorX, row.passwordBounds.top + dp(10f), cursorX,
+                        row.passwordBounds.bottom - dp(10f), signalPaint)
+                }
                 drawSmallAction(canvas, row.pasteBounds, "粘贴")
                 drawSmallAction(canvas, row.copyBounds, "复制")
                 row.connectBounds.set(left + dp(4f), expansionTop + dp(46f), right - dp(4f), expansionTop + dp(82f))
@@ -272,6 +280,14 @@ class WifiPanel(
                     if (password.isBlank()) palette.gloss else palette.text,
                     left + dp(10f), manualPasswordBounds.centerY() + dp(4f),
                     manualPasswordBounds.width() - actionWidth * 2 - dp(22f))
+                if (inputActive && editingPassword) {
+                    signalPaint.color = palette.brand
+                    signalPaint.strokeWidth = dp(1.5f)
+                    val cursorX = (manualPasswordBounds.left + dp(10f) + password.length * dp(7f))
+                        .coerceAtMost(manualPasswordBounds.right - actionWidth * 2 - dp(12f))
+                    canvas.drawLine(cursorX, manualPasswordBounds.top + dp(10f), cursorX,
+                        manualPasswordBounds.bottom - dp(10f), signalPaint)
+                }
                 drawSmallAction(canvas, manualPasteBounds, "粘贴")
                 drawSmallAction(canvas, manualCopyBounds, "复制")
                 contentY += dp(46f)
@@ -510,7 +526,7 @@ class WifiPanel(
                 "「$ssid」已存在网络建议；当前连接状态以顶部标记为准"
             else -> "Android 未接受请求（$result）；请检查权限和系统策略"
         }
-        readSystemSavedNetworks(manager)
+        readSavedSuggestions(manager)
         invalidate()
         actions.toast(status)
     }
