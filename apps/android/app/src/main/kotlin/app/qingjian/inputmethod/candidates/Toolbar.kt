@@ -402,6 +402,7 @@ class Toolbar(
         PanelKind.PHRASES -> tool == ToolbarTool.PHRASES
         PanelKind.CONTEXT_TOOLS -> tool == ToolbarTool.TRANSLATE
         PanelKind.PIECES -> tool == ToolbarTool.CLIPBOARD
+        PanelKind.WIFI -> tool == ToolbarTool.WIFI
         PanelKind.DYNAMIC_BACKGROUND, PanelKind.KEY_EFFECTS, PanelKind.TOOLBAR, PanelKind.FUNCTIONS ->
             tool == ToolbarTool.SETTINGS
         else -> false

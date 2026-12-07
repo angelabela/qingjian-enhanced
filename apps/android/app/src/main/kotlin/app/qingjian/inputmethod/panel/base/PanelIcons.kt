@@ -7,7 +7,7 @@ import android.graphics.RectF
 
 /** 工具栏、面板与 App 页面的线条图标，画在 24×24 的格子里再按尺寸缩放；与 [app.qingjian.inputmethod.keyboard.paint.KeyIcons] 同一种画法。 */
 object PanelIcons {
-    enum class Icon { BACK, CHEVRON, EXPAND, COLLAPSE, HIDE, EMOJI, KEYBOARD, SYMBOLS, RESIZE, MIC, CLIPBOARD, TRANSLATE, CLEAR, PLUS, TRASH, PEN, TOP, SPLIT, COPY, SETTINGS, GLOBE, LOCK, UNLOCK, CHECK, INFO, HOME, BOOK, USER, CHART, CLOUD, PALETTE, PHRASES, TUNE, MINUS, TRADITIONAL, LEFT_HAND, GAMEPAD, CAMERA, OBJECTS, PHONE, AI_CHAT, QR_SCAN, SCAN_RECTANGLE, SCAN_WIDE, SCAN_SQUARE, FLASHLIGHT, FLASHLIGHT_ON, DRAG, WAVEFORM, CLOSE, BACKSPACE, ENTER, NEXT_CELL, SEARCH, DOWNLOAD }
+    enum class Icon { BACK, CHEVRON, EXPAND, COLLAPSE, HIDE, EMOJI, KEYBOARD, SYMBOLS, RESIZE, MIC, CLIPBOARD, TRANSLATE, CLEAR, PLUS, TRASH, PEN, TOP, SPLIT, COPY, SETTINGS, GLOBE, LOCK, UNLOCK, CHECK, INFO, HOME, BOOK, USER, CHART, CLOUD, PALETTE, PHRASES, TUNE, MINUS, TRADITIONAL, LEFT_HAND, GAMEPAD, WIFI, CAMERA, OBJECTS, PHONE, AI_CHAT, QR_SCAN, SCAN_RECTANGLE, SCAN_WIDE, SCAN_SQUARE, FLASHLIGHT, FLASHLIGHT_ON, DRAG, WAVEFORM, CLOSE, BACKSPACE, ENTER, NEXT_CELL, SEARCH, DOWNLOAD }
 
     private val path = Path()
     private val oval = RectF()
@@ -54,6 +54,7 @@ object PanelIcons {
             Icon.TRADITIONAL -> traditional()
             Icon.LEFT_HAND -> leftHand()
             Icon.GAMEPAD -> gamepad()
+            Icon.WIFI -> wifi()
             Icon.CAMERA -> camera()
             Icon.OBJECTS -> objects()
             Icon.PHONE -> phone()
@@ -431,6 +432,14 @@ object PanelIcons {
         path.addRoundRect(oval, 1.6f, 1.6f, Path.Direction.CW)
         oval.set(8f, 14f, 18f, 22f)
         path.addRoundRect(oval, 1.6f, 1.6f, Path.Direction.CW)
+    }
+
+    private fun wifi() {
+        oval.set(3.5f, 3.5f, 20.5f, 20.5f)
+        path.addArc(oval, 225f, 90f)
+        oval.set(7f, 7f, 17f, 17f)
+        path.addArc(oval, 225f, 90f)
+        circle(12f, 18.5f, 1.2f)
     }
 
     private fun camera() {

@@ -1419,6 +1419,7 @@ class QingjianInputMethodService :
 
     override fun onKey(key: Key) {
         KeySounds.play(this, key)
+        if (panel?.dispatchInternalKey(key) == true) return
         if (ClipboardPanel.handleSearchKey(key)) return
         // 输入标点时先提交候选栏当前高亮项，而不是固定提交首选；随后再由 Composer 上屏标点。
         val isPunctuation = key is Key.Text && key.text.isNotEmpty() &&
@@ -2129,6 +2130,7 @@ class QingjianInputMethodService :
         ToolbarTool.SWITCH_INPUT_METHOD -> switchInputMethod()
         ToolbarTool.SETTINGS -> openSettings()
         ToolbarTool.SCAN -> openBarcodeScanner()
+        ToolbarTool.WIFI -> openPanel(PanelKind.WIFI)
     }
 
     override fun onToolbarKeyboard() {

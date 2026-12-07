@@ -42,6 +42,7 @@ import app.qingjian.inputmethod.core.frame.Candidate
 import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.core.store.ClipboardStore
 import app.qingjian.inputmethod.keyboard.BottomActionsView
+import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.KeyboardView
 import app.qingjian.inputmethod.panel.AiChatPanel
 import app.qingjian.inputmethod.panel.AiExpressionPanel
@@ -58,6 +59,7 @@ import app.qingjian.inputmethod.panel.PanelActions
 import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.panel.ToolbarPanel
 import app.qingjian.inputmethod.panel.VoicePanel
+import app.qingjian.inputmethod.panel.WifiPanel
 import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
 import app.qingjian.inputmethod.panel.clipboard.PiecesPanel
 import app.qingjian.inputmethod.panel.editor.FloatingEditor
@@ -1123,6 +1125,8 @@ class InputPanel(
     }
 
     /** 打开 [kind]；拆词要带上那段文字 [text]。 */
+    fun dispatchInternalKey(key: Key): Boolean = (panelView as? WifiPanel)?.handleInternalKey(key) == true
+
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
         // Repeated taps on the already-open tool must not reconstruct its view or
         // reset its internal state. A different tool replaces the current one.
@@ -1159,6 +1163,7 @@ class InputPanel(
             PanelKind.KEY_EFFECTS -> KeyEffectsPanel(context, palette, actions, header)
             PanelKind.KEYBOARDS -> KeyboardPickerPanel(context, palette, actions, header, settings.layout)
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
+            PanelKind.WIFI -> WifiPanel(context, palette, actions, header)
             PanelKind.SYMBOLS, PanelKind.EMOJI -> CatalogPanel(
                 context, palette, actions, header, kind,
                 leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
