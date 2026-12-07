@@ -103,9 +103,6 @@ interface PanelActions {
     fun copyToClipboard(text: String)
 
 
-    /** 由独立 Activity 申请 Wi-Fi 扫描所需的运行时权限。 */
-    fun requestWifiPermission()
-
     fun toast(message: String)
 
     /** 剪贴板最多存多少条（设置里的）。 */

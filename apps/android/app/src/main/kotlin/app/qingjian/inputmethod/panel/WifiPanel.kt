@@ -86,7 +86,9 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
         var y = headerHeight + dp(8f)
         ink.textStart(canvas, "附近 Wi-Fi", 13f, palette.text, left, y + dp(7f), right - left)
         y += dp(22f)
-        rows.forEach { (result, rect) ->
+        val reservedHeight = if (passwordExpanded) 180f else 135f
+        val visibleRows = ((height - headerHeight - dp(reservedHeight)) / dp(32f)).toInt().coerceIn(0, 3)
+        rows.take(visibleRows).forEach { (result, rect) ->
             rect.set(left, y, right, y + dp(29f))
             ink.round(canvas, rect, 9f, if (ssid == result.SSID) palette.keyShadow else palette.surface)
             ink.icon(canvas, Icon.WIFI, left + dp(15f), rect.centerY(), 17f, palette.text)
@@ -130,6 +132,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
         rows.firstOrNull { it.second.contains(x, y) }?.let { (result, _) ->
             ssid = result.SSID
             security = when {
+                result.capabilities.contains("EAP") || result.capabilities.contains("IEEE8021X") -> "ENTERPRISE"
                 result.capabilities.contains("SAE") -> "WPA3"
                 result.capabilities.contains("OWE") -> "OWE"
                 result.capabilities.contains("WEP") -> "WEP"
@@ -209,7 +212,10 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
             val builder = WifiNetworkSuggestion.Builder().setSsid(ssid)
             when (security) {
                 "OPEN" -> Unit
-                "OWE" -> builder.setIsEnhancedOpen(true)
+                "OWE" -> {
+                    check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { "当前 Android 版本不支持增强开放网络" }
+                    builder.setIsEnhancedOpen(true)
+                }
                 "WPA3" -> builder.setWpa3Passphrase(password)
                 else -> builder.setWpa2Passphrase(password)
             }
