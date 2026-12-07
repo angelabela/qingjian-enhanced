@@ -127,8 +127,8 @@ jobs:
       - name: Resolve Rust workspace lockfile
         run: |
           cargo test -p qingjian-lm
-          cargo test -p qingjian-core parser::tests
-          cargo test -p qingjian-core engine::tests::follow_up
+          # 跑完整 Core 测试，覆盖拼音解析、词级查找与整句候选回归。
+          cargo test -p qingjian-core
           cargo test -p qingjian-android
 
       - name: Fetch product data
