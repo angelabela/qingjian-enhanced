@@ -64,6 +64,9 @@ class DownloadProPanel(
     private var busy = false
     private var douyinWebView: WebView? = null
     private var douyinPollStarted = false
+    private var xDownloadUrl: String? = null
+    private var xTitle: String? = null
+    private lateinit var previewContainer: FrameLayout
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
@@ -151,19 +154,19 @@ class DownloadProPanel(
             topMargin = dp(8)
         })
 
-        val preview = FrameLayout(context).apply {
+        previewContainer = FrameLayout(context).apply {
             setBackgroundColor(0xFF101010.toInt())
             visibility = View.GONE
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adjustVideoViewSize() }
         }
-        preview.addView(videoView, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-        ))
-        body.addView(preview, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(184)).apply {
+        previewContainer.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
+        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(184)).apply {
             topMargin = dp(10)
         })
         playButton.text = "播放"
         styleSecondary(playButton)
         playButton.isEnabled = false
+        playButton.visibility = View.GONE
         body.addView(playButton, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
             topMargin = dp(8)
         })
@@ -212,7 +215,10 @@ class DownloadProPanel(
         }
         videoView.setOnPreparedListener { player ->
             player.isLooping = true
+            adjustVideoViewSize()
+            playButton.text = "播放"
             playButton.isEnabled = true
+            playButton.visibility = View.VISIBLE
         }
         videoView.setOnCompletionListener {
             playButton.text = "播放"
@@ -220,8 +226,28 @@ class DownloadProPanel(
         videoView.setOnErrorListener { _, what, extra ->
             statusText.text = "在线预览暂不可用（$what/$extra），仍可尝试下载"
             playButton.isEnabled = false
+            playButton.visibility = View.GONE
             true
         }
+    }
+
+    /** 保持视频原始比例，在固定预览框内居中显示，不拉伸、不裁切。 */
+    private fun adjustVideoViewSize() {
+        if (!::previewContainer.isInitialized) return
+        val areaW = previewContainer.width - previewContainer.paddingLeft - previewContainer.paddingRight
+        val areaH = previewContainer.height - previewContainer.paddingTop - previewContainer.paddingBottom
+        val videoW = videoView.videoWidth
+        val videoH = videoView.videoHeight
+        if (areaW <= 0 || areaH <= 0 || videoW <= 0 || videoH <= 0) return
+        val scale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH)
+        val outW = (videoW * scale).toInt().coerceAtLeast(1)
+        val outH = (videoH * scale).toInt().coerceAtLeast(1)
+        val params = videoView.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(outW, outH, Gravity.CENTER)
+        params.width = outW
+        params.height = outH
+        params.gravity = Gravity.CENTER
+        videoView.layoutParams = params
     }
 
     private fun rounded(fill: Int, stroke: Int): GradientDrawable =
@@ -301,15 +327,18 @@ class DownloadProPanel(
         destroyDouyinWebView()
         parsedInfo = null
         parsedReady = false
+        xDownloadUrl = null
+        xTitle = null
         douyinDownloadUrl = null
         douyinPreviewUrl = null
         douyinTitle = null
         runCatching { videoView.stopPlayback() }
         playButton.isEnabled = false
+        playButton.visibility = View.GONE
         playButton.text = "播放"
         searchButton.text = "搜索"
         infoText.visibility = View.GONE
-        (videoView.parent as? View)?.visibility = View.GONE
+        previewContainer.visibility = View.GONE
         statusText.text = "网址已更改，点击搜索重新解析"
     }
 
@@ -343,72 +372,95 @@ class DownloadProPanel(
         statusText.text = "正在本机解析视频信息…"
         worker.execute {
             try {
-                ensureRuntime()
-                fun infoRequest() = YoutubeDLRequest(url).apply {
-                    addOption("--no-playlist")
-                    addOption("-f", "best[ext=mp4]/best")
-                    addOption("--extractor-retries", "3")
-                    if (xPlatform) {
-                        addOption("--add-headers", "Referer:https://x.com/")
-                        addOption("--add-headers", "User-Agent:" + DESKTOP_VIDEO_UA)
-                    }
-                }
-                val info = try {
-                    YoutubeDL.getInstance().getInfo(infoRequest())
-                } catch (firstError: Exception) {
-                    if (!xPlatform) throw firstError
-                    post { statusText.text = "X 视频解析器可能过旧，正在更新后重试…" }
-                    // X 的公开视频提取接口会变化；只在 X 首次解析失败时更新 yt-dlp Nightly，
-                    // 不影响其他平台的离线运行，也不在每次搜索时重复更新。
-                    // 更新仅作为增强步骤：网络、GitHub 或 CDN 不可用时，不应阻断当前版本解析。
-                    val updateResult = runCatching {
-                        YoutubeDL.getInstance().updateYoutubeDL(
-                            context.applicationContext,
-                            YoutubeDL.UpdateChannel.NIGHTLY,
-                        )
-                    }
-                    if (updateResult.isFailure) {
-                        post { statusText.text = "解析器更新暂不可用，正在用当前版本重试…" }
+                val xInfo = if (xPlatform) {
+                    post { statusText.text = "正在通过公开推文媒体接口解析 X 视频…" }
+                    runCatching { resolveXVideo(url) }.getOrNull()
+                } else null
+                val info = if (xInfo == null) {
+                    ensureRuntime()
+                    fun infoRequest() = YoutubeDLRequest(url).apply {
+                        addOption("--no-playlist")
+                        addOption("-f", "best[ext=mp4]/best")
+                        addOption("--extractor-retries", "3")
+                        if (xPlatform) {
+                            addOption("--add-headers", "Referer:https://x.com/")
+                            addOption("--add-headers", "User-Agent:" + DESKTOP_VIDEO_UA)
+                        }
                     }
                     try {
                         YoutubeDL.getInstance().getInfo(infoRequest())
-                    } catch (retryError: Exception) {
-                        val updateMessage = updateResult.exceptionOrNull()?.message
-                        if (!updateMessage.isNullOrBlank()) {
+                    } catch (firstError: Exception) {
+                        if (!xPlatform) throw firstError
+                        post { statusText.text = "公开媒体接口暂不可用，正在尝试更新 yt-dlp 后备解析器…" }
+                        val updateResult = runCatching {
+                            YoutubeDL.getInstance().updateYoutubeDL(context.applicationContext, YoutubeDL.UpdateChannel.NIGHTLY)
+                        }
+                        if (updateResult.isFailure) post { statusText.text = "解析器更新暂不可用，继续用当前版本重试…" }
+                        try {
+                            YoutubeDL.getInstance().getInfo(infoRequest())
+                        } catch (retryError: Exception) {
+                            val updateMessage = updateResult.exceptionOrNull()?.message
                             throw IllegalStateException(
-                                "X 视频解析失败；更新源暂不可用：$updateMessage；当前解析错误：${retryError.message ?: firstError.message}",
-                                retryError,
+                                buildString {
+                                    append("X 公开媒体接口与 yt-dlp 后备解析均失败")
+                                    if (!updateMessage.isNullOrBlank()) append("；更新源：").append(updateMessage)
+                                    append("；解析错误：").append(retryError.message ?: firstError.message)
+                                }, retryError,
                             )
                         }
-                        throw retryError
                     }
-                }
+                } else null
+
                 post {
-                    parsedInfo = info
                     parsedReady = true
-                    val title = info.title?.takeIf { it.isNotBlank() } ?: "未获取到标题"
-                    val duration = info.duration.coerceAtLeast(0)
-                    val durationText = "%02d:%02d".format(duration / 60, duration % 60)
-                    val resolution = if (info.width > 0 && info.height > 0) "${info.width}×${info.height}" else info.resolution ?: "未知"
-                    infoText.text = buildString {
-                        append(title)
-                        append("\n来源：").append(info.extractor ?: "未知")
-                        if (!info.uploader.isNullOrBlank()) append("\n作者：").append(info.uploader)
-                        append("\n时长：").append(durationText)
-                        append("    画质：").append(resolution)
-                        append("\n格式：").append(info.ext ?: info.format ?: "未知")
-                    }
-                    infoText.visibility = View.VISIBLE
-                    val preview = videoView.parent as? View
-                    if (!info.url.isNullOrBlank()) {
-                        preview?.visibility = View.VISIBLE
-                        videoView.setVideoURI(Uri.parse(info.url), info.httpHeaders ?: emptyMap())
-                        playButton.isEnabled = true
-                        statusText.text = "解析成功，已找到可用视频；点击下方播放预览或下载"
-                    } else {
-                        preview?.visibility = View.GONE
+                    if (xInfo != null) {
+                        parsedInfo = null
+                        xDownloadUrl = xInfo.url
+                        xTitle = xInfo.title
+                        infoText.text = buildString {
+                            append(xInfo.title)
+                            if (xInfo.author.isNotBlank()) append("\n作者：").append(xInfo.author)
+                            append("\n来源：").append(xInfo.source)
+                            append("\n时长：").append(if (xInfo.duration > 0) "%02d:%02d".format(xInfo.duration / 60, xInfo.duration % 60) else "未知")
+                            if (xInfo.width > 0 && xInfo.height > 0) append("    画质：").append(xInfo.width).append("×").append(xInfo.height)
+                            append("\n格式：MP4")
+                        }
+                        infoText.visibility = View.VISIBLE
+                        previewContainer.visibility = View.VISIBLE
+                        playButton.visibility = View.GONE
                         playButton.isEnabled = false
-                        statusText.text = "已解析到视频信息，但该格式没有可直接预览的单文件地址；仍可下载"
+                        videoView.setVideoURI(Uri.parse(xInfo.url), mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/"))
+                        adjustVideoViewSize()
+                        statusText.text = "X 视频解析成功；预览准备完成后显示播放按钮"
+                    } else {
+                        val parsed = info ?: error("没有取得可用视频信息")
+                        parsedInfo = parsed
+                        val title = parsed.title?.takeIf { it.isNotBlank() } ?: "未获取到标题"
+                        val duration = parsed.duration.coerceAtLeast(0)
+                        val durationText = "%02d:%02d".format(duration / 60, duration % 60)
+                        val resolution = if (parsed.width > 0 && parsed.height > 0) "${parsed.width}×${parsed.height}" else parsed.resolution ?: "未知"
+                        infoText.text = buildString {
+                            append(title)
+                            append("\n来源：").append(parsed.extractor ?: "未知")
+                            if (!parsed.uploader.isNullOrBlank()) append("\n作者：").append(parsed.uploader)
+                            append("\n时长：").append(durationText)
+                            append("    画质：").append(resolution)
+                            append("\n格式：").append(parsed.ext ?: parsed.format ?: "未知")
+                        }
+                        infoText.visibility = View.VISIBLE
+                        if (!parsed.url.isNullOrBlank()) {
+                            previewContainer.visibility = View.VISIBLE
+                            playButton.visibility = View.GONE
+                            playButton.isEnabled = false
+                            videoView.setVideoURI(Uri.parse(parsed.url), parsed.httpHeaders ?: emptyMap())
+                            adjustVideoViewSize()
+                            statusText.text = "解析成功；预览准备完成后显示播放按钮，可下载视频"
+                        } else {
+                            previewContainer.visibility = View.GONE
+                            playButton.visibility = View.GONE
+                            playButton.isEnabled = false
+                            statusText.text = "已解析到视频信息，但该格式没有可直接预览的单文件地址；仍可下载"
+                        }
                     }
                     searchButton.text = "下载"
                     searchButton.isEnabled = true
@@ -541,12 +593,13 @@ class DownloadProPanel(
                         append("\n画质：源站可用视频流")
                     }
                     infoText.visibility = View.VISIBLE
-                    (videoView.parent as? View)?.visibility = View.VISIBLE
+                    previewContainer.visibility = View.VISIBLE
+                    playButton.visibility = View.GONE
+                    playButton.isEnabled = false
                     videoView.setVideoURI(
                         Uri.parse(previewUrl),
                         mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/"),
                     )
-                    playButton.isEnabled = true
                     searchButton.text = "下载"
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
@@ -756,6 +809,11 @@ class DownloadProPanel(
     }
 
     private fun downloadVideo() {
+        val xUrl = xDownloadUrl
+        if (!xUrl.isNullOrBlank()) {
+            downloadXVideo(xUrl, xTitle ?: "x_video")
+            return
+        }
         val douyinUrl = douyinDownloadUrl
         if (douyinUrl != null) {
             downloadDouyin(douyinUrl, douyinTitle ?: "douyin")
@@ -887,6 +945,161 @@ class DownloadProPanel(
         }
     }
 
+    private fun downloadXVideo(url: String, title: String) {
+        if (busy) return
+        busy = true
+        searchButton.isEnabled = false
+        searchButton.text = "下载中…"
+        progressBar.isIndeterminate = false
+        progressBar.progress = 0
+        progressBar.visibility = View.VISIBLE
+        statusText.text = "正在下载 X 视频原始 MP4…"
+        worker.execute {
+            var connection: HttpURLConnection? = null
+            var file: File? = null
+            try {
+                val outputDir = File(context.cacheDir, "download-pro/${System.currentTimeMillis()}").apply { mkdirs() }
+                val safeTitle = title.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64).ifBlank { "x_video" }
+                file = File(outputDir, "${safeTitle}.mp4")
+                connection = URL(url).openConnection() as HttpURLConnection
+                connection.instanceFollowRedirects = true
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 30_000
+                connection.setRequestProperty("User-Agent", DESKTOP_VIDEO_UA)
+                connection.setRequestProperty("Referer", "https://x.com/")
+                val code = connection.responseCode
+                if (code !in 200..299) error("X 视频源返回 HTTP $code")
+                if (connection.contentType?.contains("text/html", true) == true) error("X 返回了网页而不是视频文件")
+                val total = connection.contentLengthLong
+                connection.inputStream.use { input ->
+                    file!!.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            copied += count
+                            if (total > 0L) post {
+                                progressBar.progress = (copied * 100L / total).toInt().coerceIn(0, 100)
+                                statusText.text = "正在下载 X 视频：${(copied * 100L / total).toInt().coerceIn(0, 100)}%"
+                            }
+                        }
+                    }
+                }
+                if (file!!.length() < 8_192L) error("X 视频源返回的数据不完整")
+                saveToAlbum(file!!)
+                val savedName = file!!.name
+                file!!.delete()
+                outputDir.delete()
+                post {
+                    progressBar.progress = 100
+                    statusText.text = "已保存到相册：$savedName"
+                    searchButton.text = "下载"
+                    searchButton.isEnabled = true
+                    busy = false
+                    Toast.makeText(context, "X 视频已保存到相册「青简下载」", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                file?.delete()
+                post {
+                    statusText.text = "X 视频下载失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "请稍后重试"}"
+                    searchButton.text = "下载"
+                    searchButton.isEnabled = true
+                    progressBar.visibility = View.GONE
+                    busy = false
+                }
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    private fun resolveXVideo(inputUrl: String): XVideoInfo {
+        val id = Regex("/status/(\\d+)", RegexOption.IGNORE_CASE).find(Uri.parse(inputUrl).path.orEmpty())
+            ?.groupValues?.get(1) ?: error("无法从 X 链接识别推文编号")
+        val failures = mutableListOf<String>()
+        runCatching { fetchFxTwitterVideo(id) }.onSuccess { return it }
+            .onFailure { failures += "FxTwitter：${it.message}" }
+        runCatching { fetchVxTwitterVideo(id) }.onSuccess { return it }
+            .onFailure { failures += "VxTwitter：${it.message}" }
+        error(failures.joinToString("；").ifBlank { "没有找到公开的 MP4 视频流" })
+    }
+
+    private fun fetchFxTwitterVideo(id: String): XVideoInfo {
+        val json = fetchJson("https://api.fxtwitter.com/2/status/$id", "https://x.com/")
+        if (json.optInt("code", 200) !in 200..299) error("API 返回代码 ${json.optInt("code")}")
+        val status = json.optJSONObject("status") ?: error("推文内容不可用")
+        val media = status.optJSONObject("media") ?: error("该推文没有媒体")
+        val videos = media.optJSONArray("videos") ?: media.optJSONArray("all") ?: error("该推文没有视频")
+        val candidates = (0 until videos.length()).mapNotNull { index ->
+            val item = videos.optJSONObject(index) ?: return@mapNotNull null
+            val formats = item.optJSONArray("formats")
+            val mp4 = if (formats != null) (0 until formats.length()).mapNotNull { fi ->
+                formats.optJSONObject(fi)?.takeIf { it.optString("container").equals("mp4", true) }
+                    ?.let { it.optString("url") to it.optInt("bitrate") }
+                    ?.takeIf { it.first.startsWith("https://") || it.first.startsWith("http://") }
+            }.maxByOrNull { it.second }?.first else null
+            val direct = mp4 ?: item.optString("url").takeIf {
+                (it.startsWith("https://") || it.startsWith("http://")) && !it.contains(".m3u8", true)
+            }
+            direct?.let {
+                XVideoInfo(it, status.optString("text").take(64).ifBlank { "x_$id" },
+                    status.optJSONObject("author")?.optString("name").orEmpty(), item.optInt("width"),
+                    item.optInt("height"), item.optInt("duration"), "FxTwitter 公开媒体接口")
+            }
+        }
+        return candidates.firstOrNull() ?: error("FxTwitter 未返回可直接播放的 MP4")
+    }
+
+    private fun fetchVxTwitterVideo(id: String): XVideoInfo {
+        val json = fetchJson("https://api.vxtwitter.com/i/status/$id", "https://x.com/")
+        val extended = json.optJSONArray("media_extended")
+        if (extended != null) for (index in 0 until extended.length()) {
+            val item = extended.optJSONObject(index) ?: continue
+            val type = item.optString("type")
+            val direct = item.optString("url")
+            if ((type == "video" || type == "gif") &&
+                (direct.startsWith("https://") || direct.startsWith("http://")) &&
+                !direct.contains(".m3u8", true)
+            ) {
+                return XVideoInfo(direct, json.optString("text").take(64).ifBlank { "x_$id" },
+                    json.optString("user_name"), item.optInt("width"), item.optInt("height"),
+                    item.optInt("duration_millis") / 1000, "VxTwitter 公开媒体接口")
+            }
+        }
+        val mediaUrls = json.optJSONArray("mediaURLs")
+        if (mediaUrls != null) {
+            val direct = (0 until mediaUrls.length()).map { mediaUrls.optString(it) }
+                .firstOrNull { it.contains("video.twimg.com", true) && it.contains(".mp4", true) }
+            if (!direct.isNullOrBlank()) return XVideoInfo(direct, json.optString("text").take(64).ifBlank { "x_$id" },
+                json.optString("user_name"), 0, 0, 0, "VxTwitter 公开媒体接口")
+        }
+        error("VxTwitter 未返回可直接播放的 MP4")
+    }
+
+    private fun fetchJson(url: String, referer: String): JSONObject {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = true
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 20_000
+        connection.setRequestProperty("User-Agent", "QingjianAndroid/1.0 (Android)")
+        connection.setRequestProperty("Referer", referer)
+        connection.setRequestProperty("Accept", "application/json")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) error("HTTP $code")
+            return JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private data class XVideoInfo(
+        val url: String, val title: String, val author: String,
+        val width: Int, val height: Int, val duration: Int, val source: String,
+    )
+
     private fun ensureRuntime() {
         DownloadProRuntime.ensureYoutubeDl(context.applicationContext)
     }
@@ -939,6 +1152,7 @@ class DownloadProPanel(
     override fun onDetachedFromWindow() {
         destroyDouyinWebView()
         runCatching { videoView.stopPlayback() }
+        worker.shutdownNow()
         super.onDetachedFromWindow()
     }
 
