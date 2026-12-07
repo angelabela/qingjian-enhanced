@@ -18,7 +18,13 @@ import app.qingjian.inputmethod.theme.Palette
 
 /** Wi-Fi utility below the shared IME toolbar. All text entry stays inside Qingjian. */
 @SuppressLint("ViewConstructor")
-class WifiPanel(context: Context, palette: Palette, actions: PanelActions, headerHeight: Float) :
+class WifiPanel(
+    context: Context,
+    palette: Palette,
+    actions: PanelActions,
+    headerHeight: Float,
+    private val onKeyboardRequested: () -> Unit = {},
+) :
     PanelView(context, palette, actions, headerHeight) {
 
     private data class NetworkRow(
@@ -255,6 +261,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
             selectedAll = false
             editingPassword = true
             requestFocus()
+            onKeyboardRequested()
             invalidate()
             return
         }
@@ -268,6 +275,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
                 else -> return
             }
             requestFocus()
+            onKeyboardRequested()
             invalidate()
             return
         }
@@ -280,6 +288,7 @@ class WifiPanel(context: Context, palette: Palette, actions: PanelActions, heade
             else -> return
         }
         requestFocus()
+        onKeyboardRequested()
         invalidate()
     }
 
