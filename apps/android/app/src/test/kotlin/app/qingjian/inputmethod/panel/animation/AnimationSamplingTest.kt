@@ -7,6 +7,11 @@ import org.junit.Test
 
 class AnimationSamplingTest {
     @Test
+    fun videoSamplingDefaultsToHighResolutionCanvas() {
+        assertEquals(720, VideoSamplingOptions().maxDimension)
+    }
+
+    @Test
     fun keepsEveryFrameWhenFrameCountIsWithinLimit() {
         assertEquals(listOf(0, 1, 2), sampledFrameIndices(frameCount = 3, maxFrameCount = 3))
     }

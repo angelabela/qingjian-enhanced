@@ -3,6 +3,7 @@ package app.qingjian.inputmethod.panel.animation
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import kotlin.math.ceil
@@ -42,7 +43,7 @@ data class VideoCropRegion(
 data class VideoSamplingOptions(
     val durationSeconds: Int = 3,
     val framesPerSecond: Int = 8,
-    val maxDimension: Int = 480,
+    val maxDimension: Int = 720,
     val maxFrameCount: Int = 600,
     val maxTotalFrameBytes: Long = 64L * 1024L * 1024L,
     val startTimeMs: Long = 0L,
@@ -138,6 +139,7 @@ object VideoFrameSampler {
                 }
                 onProgress(((index + 1) * 65 / frameCount).coerceIn(1, 65), "正在提取视频帧")
             }
+            Log.i("QJ_ANIMATION_SIZE", "video_canvas=${canvasWidth}x${canvasHeight} frames=$frameCount fps=${options.framesPerSecond} requested_max_dimension=${options.maxDimension} clip_ms=$clipDurationMs")
             return AnimationFrameSequence(canvasWidth, canvasHeight, frames, loopCount = 0)
         } catch (error: OutOfMemoryError) {
             frames.forEach { it.bitmap.takeIf { bitmap -> !bitmap.isRecycled }?.recycle() }

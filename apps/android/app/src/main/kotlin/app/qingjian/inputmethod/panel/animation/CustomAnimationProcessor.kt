@@ -4,6 +4,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import android.util.Log
 
 /** End-to-end conversion boundary. Source files are never modified; output is atomically finalized. */
 object CustomAnimationProcessor {
@@ -80,6 +81,7 @@ object CustomAnimationProcessor {
             if (!temporary.renameTo(destination)) {
                 throw IOException("Could not finalize converted animation")
             }
+            Log.i("QJ_ANIMATION_SIZE", "output=${sequence.width}x${sequence.height} frames=${sequence.frames.size} duration_ms=${sequence.totalDurationMs} bytes=${destination.length()} format=$formatId")
             return destination
         } catch (error: Throwable) {
             temporary.delete()
