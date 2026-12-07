@@ -388,6 +388,7 @@ class VoicePanel(
     companion object {
         const val SAMPLE_COUNT = 48
         const val PREF_STYLE = "voice_animation_style"
+        const val PREF_CANDIDATE_MODE = "voice_animation_candidate_mode"
         const val PREF_SPECTRUM_GRADIENT = "voice_spectrum_gradient"
         const val PREF_GLASS_STRENGTH = "voice_glass_strength"
         const val DEFAULT_GLASS_STRENGTH = 40
