@@ -841,8 +841,7 @@ class InputPanel(
         )
         cloudSuggestions.setAnchorView(this)
     }
-    // 键帽透明度只由用户设置控制；视频背景透明度单独作用于背景，不再额外压暗键帽。
-    // 视频背景模式下键帽必须保持不透明与原始饱和度；视频透明度只作用于背景层。
+    // 普通背景遵循键帽透明度设置；视频背景模式强制键帽不透明，避免视频透出导致颜色发灰。
     private val keyBackgroundAlpha = if (videoBackgroundUri != null) 1f
         else dynamicBackgroundPrefs.getInt("keyboard_key_alpha", 100).coerceIn(0, 100) / 100f
     private val keyBackgroundFrosted = videoBackgroundUri == null &&
