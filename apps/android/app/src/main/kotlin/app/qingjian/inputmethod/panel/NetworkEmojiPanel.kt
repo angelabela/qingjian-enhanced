@@ -29,6 +29,8 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
@@ -252,40 +254,117 @@ class NetworkEmojiPanel(
         }
     }
 
-    /** 兼容常见图片搜索页的 img/src、data-src、百度 data-objurl 与 Bing murl 字段。 */
+    /**
+     * Scrapling adaptive-parser concepts ported to Android:
+     * 1) remember a successful image element's structural signature per host;
+     * 2) try semantically stable image attributes first;
+     * 3) if the original shape changes, rank current DOM elements by tag/attribute/class/parent similarity;
+     * 4) keep generic OpenGraph, srcset and Bing/Baidu JSON fallbacks.
+     *
+     * Network fetching remains the existing bounded HTTPS request; no browser/stealth runtime is
+     * started on the input thread, and the learned signature is only a local extraction hint.
+     */
     private fun parseImageResults(document: String, pageUrl: String): List<ImageResult> {
+        val doc = Jsoup.parse(document, pageUrl)
+        val host = runCatching { URL(pageUrl).host.lowercase() }.getOrDefault("default")
+        val prefs = context.getSharedPreferences("network_emoji_adaptive", Context.MODE_PRIVATE)
+        val prefix = "image_signature:$host:"
+        val signature = mapOf(
+            "tag" to prefs.getString(prefix + "tag", "").orEmpty(),
+            "attrs" to prefs.getString(prefix + "attrs", "").orEmpty(),
+            "classes" to prefs.getString(prefix + "classes", "").orEmpty(),
+            "parentTag" to prefs.getString(prefix + "parentTag", "").orEmpty(),
+            "parentClasses" to prefs.getString(prefix + "parentClasses", "").orEmpty(),
+            "alt" to prefs.getString(prefix + "alt", "").orEmpty(),
+        )
+        val hasSignature = signature.values.any { it.isNotBlank() }
+        val elements = doc.select("img, source, meta[property=og:image], meta[name=twitter:image]")
+            .toMutableList()
+        if (hasSignature) elements.sortByDescending { adaptiveImageScore(it, signature) }
+
         val found = LinkedHashMap<String, ImageResult>()
-        IMAGE_TAG_REGEX.findAll(document).forEach { tagMatch ->
-            val attrs = ATTRIBUTE_REGEX.findAll(tagMatch.value).associate { match ->
-                val value = match.groups[2]?.value ?: match.groups[3]?.value ?: match.groups[4]?.value.orEmpty()
-                match.groups[1]!!.value.lowercase() to value
-            }
+        var learned: Element? = null
+        for (element in elements) {
             val candidates = buildList {
-                listOf("data-objurl", "data-original", "data-src", "data-lazy-src", "src", "data-thumburl")
-                    .forEach { key -> attrs[key]?.takeIf { it.isNotBlank() }?.let(::add) }
-                attrs["m"]?.let { metadata -> MURL_REGEX.find(metadata)?.groupValues?.getOrNull(1)?.let(::add) }
+                listOf("data-objurl", "data-original", "data-src", "data-lazy-src",
+                    "data-thumburl", "data-image", "src", "content").forEach { key ->
+                    element.attr(key).takeIf { it.isNotBlank() }?.let(::add)
+                }
+                element.attr("srcset").takeIf { it.isNotBlank() }?.let { srcset ->
+                    srcset.split(',').map { it.trim().substringBefore(' ') }
+                        .filter { it.isNotBlank() }.let(::addAll)
+                }
+                element.attr("data-srcset").takeIf { it.isNotBlank() }?.let { srcset ->
+                    srcset.split(',').map { it.trim().substringBefore(' ') }
+                        .filter { it.isNotBlank() }.let(::addAll)
+                }
             }
-            val title = attrs["alt"]?.takeIf { it.isNotBlank() } ?: "动态表情"
-            candidates.forEach candidateLoop@{ raw ->
-                val decoded = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().replace("\\/", "/").trim()
-                val imageUrl = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: return@candidateLoop
-                if (!imageUrl.startsWith("https://", ignoreCase = true)) return@candidateLoop
-                val extension = runCatching { URL(imageUrl).path.substringAfterLast('.', "").lowercase() }
+            val title = element.attr("alt").ifBlank { element.attr("title") }
+                .ifBlank { element.parent()?.text()?.take(80).orEmpty() }
+                .ifBlank { "动态表情" }
+            for (raw in candidates) {
+                val decoded = raw.replace("\\/", "/").replace("&amp;", "&").trim()
+                val resolved = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: continue
+                if (!resolved.startsWith("https://", ignoreCase = true)) continue
+                val extension = runCatching { URL(resolved).path.substringAfterLast('.', "").lowercase() }
                     .getOrDefault("").takeIf { it in SUPPORTED_TYPES } ?: "jpg"
-                val id = imageUrl.hashCode().toUInt().toString(16)
-                found.putIfAbsent(imageUrl, ImageResult(id, title, imageUrl, imageUrl, "网络表情", "自定义网址", pageUrl, extension, 0L))
+                val id = resolved.hashCode().toUInt().toString(16)
+                found.putIfAbsent(resolved, ImageResult(
+                    id, title, resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
+                ))
+                if (learned == null) learned = element
             }
         }
+
+        // JSON image-search APIs commonly embed the original URL as murl (Bing and several mirrors).
         MURL_REGEX.findAll(document).forEach { match ->
-            val decoded = match.groupValues.getOrNull(1).orEmpty().replace("\\/", "/").replace("&amp;", "&")
-            val imageUrl = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: return@forEach
-            if (!imageUrl.startsWith("https://", ignoreCase = true)) return@forEach
-            val extension = runCatching { URL(imageUrl).path.substringAfterLast('.', "").lowercase() }
+            val decoded = match.groupValues.getOrNull(1).orEmpty()
+                .replace("\\/", "/").replace("&amp;", "&")
+            val resolved = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: return@forEach
+            if (!resolved.startsWith("https://", ignoreCase = true)) return@forEach
+            val extension = runCatching { URL(resolved).path.substringAfterLast('.', "").lowercase() }
                 .getOrDefault("").takeIf { it in SUPPORTED_TYPES } ?: "jpg"
-            val id = imageUrl.hashCode().toUInt().toString(16)
-            found.putIfAbsent(imageUrl, ImageResult(id, "动态表情", imageUrl, imageUrl, "网络表情", "自定义网址", pageUrl, extension, 0L))
+            val id = resolved.hashCode().toUInt().toString(16)
+            found.putIfAbsent(resolved, ImageResult(
+                id, "动态表情", resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
+            ))
+        }
+
+        learned?.let { element ->
+            val parent = element.parent()
+            prefs.edit()
+                .putString(prefix + "tag", element.normalName())
+                .putString(prefix + "attrs", element.attributes().asList().map { it.key }.sorted().joinToString(","))
+                .putString(prefix + "classes", element.classNames().sorted().joinToString(","))
+                .putString(prefix + "parentTag", parent?.normalName().orEmpty())
+                .putString(prefix + "parentClasses", parent?.classNames()?.sorted()?.joinToString(",").orEmpty())
+                .putString(prefix + "alt", element.attr("alt").take(96))
+                .apply()
         }
         return found.values.take(MAX_RESULTS)
+    }
+
+    /** Scrapling-style fuzzy relocation score: tolerate class and wrapper changes instead of exact CSS paths. */
+    private fun adaptiveImageScore(element: Element, signature: Map<String, String>): Int {
+        var score = 0
+        if (signature["tag"].orEmpty() == element.normalName()) score += 5
+        val savedAttrs = signature["attrs"].orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+        val currentAttrs = element.attributes().asList().map { it.key }.toSet()
+        score += savedAttrs.intersect(currentAttrs).size * 2
+        val savedClasses = signature["classes"].orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+        score += savedClasses.intersect(element.classNames()).size * 3
+        val parent = element.parent()
+        if (signature["parentTag"].orEmpty().isNotBlank() &&
+            signature["parentTag"] == parent?.normalName()) score += 3
+        val savedParentClasses = signature["parentClasses"].orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+        score += savedParentClasses.intersect(parent?.classNames().orEmpty()).size * 2
+        val savedAlt = signature["alt"].orEmpty().trim().lowercase()
+        val currentAlt = element.attr("alt").trim().lowercase()
+        if (savedAlt.isNotEmpty() && currentAlt.isNotEmpty()) {
+            if (savedAlt == currentAlt) score += 6
+            else if (savedAlt.split(Regex("\\s+")).intersect(currentAlt.split(Regex("\\s+")).toSet()).isNotEmpty()) score += 2
+        }
+        return score
     }
 
     private fun loadPreview(item: ImageResult, sequence: Int) {
