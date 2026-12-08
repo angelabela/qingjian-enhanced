@@ -217,6 +217,8 @@ class Toolbar(
     private val edgeFadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val noticeText = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private var adaptiveTargetColors: IntArray? = null
+    private var adaptiveKeyTextColor: Int = palette.text
+    private var adaptiveBackgroundColors: IntArray? = null
     private var adaptiveStartColors: IntArray? = null
     private var adaptiveTransitionStartedAt = 0L
     private var lastAdaptiveDiagnostic: String? = null
@@ -556,7 +558,7 @@ class Toolbar(
         } else background
         val luminance = relativeLuminance(effectiveBackground)
         // 与键帽文字保持同一颜色；动态背景反差不足时才选黑/白中的高对比色。
-        val keyTextColor = palette.text
+        val keyTextColor = adaptiveKeyTextColor
         if (contrastRatio(luminance, relativeLuminance(keyTextColor)) >= 4.5f) return keyTextColor
         val blackContrast = contrastRatio(luminance, 0f)
         val whiteContrast = contrastRatio(luminance, 1f)
@@ -592,6 +594,8 @@ class Toolbar(
 
     /** 新采样色从当前显示色继续缓动，避免背景每次采样都重置动画造成跳色。 */
     fun setAdaptiveColors(backgroundColors: IntArray?) {
+        adaptiveBackgroundColors = backgroundColors?.copyOf()
+        adaptiveKeyTextColor = Settings.preferences(context).getInt(Settings.KEY_KEYBOARD_TEXT_COLOR, 0).takeIf { it != 0 } ?: palette.text
         val selectedIndex = tools.indexOfFirst(::isToolActive)
         val next = IntArray(tools.size + 1) { index ->
             val background = backgroundColors?.getOrElse(index) { palette.surface } ?: palette.surface
@@ -802,6 +806,8 @@ class Toolbar(
             pill.setTintColor(capsuleColor)
         }
         val cy = barHeight / 2
+        val configuredTextColor = Settings.preferences(context).getInt(Settings.KEY_KEYBOARD_TEXT_COLOR, 0).takeIf { it != 0 } ?: palette.text
+        if (configuredTextColor != adaptiveKeyTextColor) setAdaptiveColors(adaptiveBackgroundColors)
         val iconColors = animatedColors(SystemClock.uptimeMillis())
             ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
         // 左侧 APP 标识保留资源自身的原始颜色，不参与工具栏图标自适应染色。
