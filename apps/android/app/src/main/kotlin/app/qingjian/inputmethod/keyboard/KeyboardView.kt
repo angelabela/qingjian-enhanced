@@ -113,6 +113,8 @@ class KeyboardView(
     private val keyEffectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
     @Volatile private var keyImageLoadSequence = 0
     private var loadedKeyImage: Bitmap? = null
+    private var loadedCartoonTheme = -1
+    private var loadedCartoonBitmap: Bitmap? = null
     private val borderColors = intArrayOf(0, 0xFF5B8CFF.toInt(), 0xFF28D7C5.toInt(), 0xFFFFB45B.toInt(), 0xFFFF6B9A.toInt())
     private val backgroundColors = intArrayOf(0, 0x403B82F6, 0x4030CDB8, 0x40FFB45B, 0x40A78BFA)
     private val borderColor = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
@@ -710,7 +712,9 @@ class KeyboardView(
         activeKeyBackgroundColor = background
         painter.setCustomKeyColors(border, background)
         painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).coerceIn(0, 4))
-        painter.setCartoonTheme(keyEffectPrefs.getInt("keyboard_key_cartoon_theme", 0).coerceIn(0, 9))
+        val cartoonTheme = keyEffectPrefs.getInt("keyboard_key_cartoon_theme", 0).coerceIn(0, 9)
+        painter.setCartoonTheme(cartoonTheme)
+        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 1) loadCartoonKeyBitmap(cartoonTheme)
         painter.setKeyStyleEffects(
             edgeGlow = keyEffectPrefs.getBoolean("keyboard_key_edge_glow", false),
             threeDimensional = keyEffectPrefs.getBoolean("keyboard_key_3d", false),
@@ -718,6 +722,22 @@ class KeyboardView(
             keyHighlight = keyEffectPrefs.getBoolean("keyboard_key_highlight", false),
         )
         invalidate()
+    }
+
+    private fun loadCartoonKeyBitmap(theme: Int) {
+        if (loadedCartoonTheme == theme && loadedCartoonBitmap?.isRecycled == false) return
+        val names = arrayOf("cat", "dog", "bear", "panda", "penguin", "rabbit", "robot", "fox", "owl", "dragon")
+        val decoded = runCatching {
+            context.assets.open("key_cartoon/${names[theme.coerceIn(0, names.lastIndex)]}.png").use { input ->
+                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
+                    inSampleSize = 2
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                })
+            }
+        }.getOrNull()
+        loadedCartoonBitmap = decoded
+        loadedCartoonTheme = theme
+        painter.setCartoonBitmap(decoded)
     }
 
     private fun loadCustomKeyBackgroundImage() {
