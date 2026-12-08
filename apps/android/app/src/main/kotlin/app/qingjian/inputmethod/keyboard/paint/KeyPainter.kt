@@ -398,7 +398,7 @@ class KeyPainter(
         canvas.clipPath(path)
         drawKey(canvas, slot, down, pressGlowAlpha, pressGlowColor)
         canvas.restoreToCount(save)
-        drawKeyWave(canvas, path, slot.bounds, x, y, rippleElapsedMs)
+        drawKeyWave(canvas, path, slot.bounds, x, y, rippleElapsedMs, amplitudeFactor)
     }
 
     private fun buildKeyWavePath(bounds: RectF, x: Float, y: Float, phase: Float, amplitudeFactor: Float): Path {
@@ -437,6 +437,7 @@ class KeyPainter(
         x: Float,
         y: Float,
         elapsedMs: Long,
+        amplitudeFactor: Float,
     ) {
         val rippleProgress = (elapsedMs / 550f).coerceIn(0f, 1f)
         val clipSave = canvas.save()
@@ -460,9 +461,10 @@ class KeyPainter(
         waveEdgePaint.strokeCap = Paint.Cap.ROUND
         waveEdgePaint.strokeWidth = 1.8f * density
         val edgeColor = customBorderColor.takeIf { it != 0 } ?: palette.brand
-        waveEdgePaint.color = withAlpha(edgeColor, ((1f - progress) * 210f).toInt())
-        waveEdgePaint.setShadowLayer(3.5f * density * (1f - progress), 0f, 0f,
-            withAlpha(edgeColor, ((1f - progress) * 150f).toInt()))
+        val edgeStrength = amplitudeFactor.coerceIn(0f, 1f)
+        waveEdgePaint.color = withAlpha(edgeColor, (edgeStrength * 210f).toInt())
+        waveEdgePaint.setShadowLayer(3.5f * density * edgeStrength, 0f, 0f,
+            withAlpha(edgeColor, (edgeStrength * 150f).toInt()))
         canvas.drawPath(path, waveEdgePaint)
         waveEdgePaint.clearShadowLayer()
         waveEdgePaint.style = Paint.Style.FILL
