@@ -353,7 +353,7 @@ class KeyPainter(
         val left = bounds.centerX() - width * 0.5f
         val top = bounds.top + bounds.height() * 0.025f
         cartoonBitmapRect.set(left, top, left + width, top + height)
-        cartoonBitmapPaint.alpha = 242
+        cartoonBitmapPaint.alpha = (242f * keyBackgroundAlpha.coerceIn(0f, 1f)).toInt().coerceIn(0, 242)
         canvas.drawBitmap(bitmap, null, cartoonBitmapRect, cartoonBitmapPaint)
     }
 
