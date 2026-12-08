@@ -41,6 +41,7 @@ class KeyPainter(
     // Dedicated paints keep glow/character overlays from leaking alpha or shader state into key fills.
     private val edgeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cartoonBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val cartoonBitmapRect = RectF()
     private var cartoonBitmap: Bitmap? = null
     private var keyImageShader: BitmapShader? = null
     private val keyImageMatrix = Matrix()
@@ -351,8 +352,9 @@ class KeyPainter(
         val height = bitmap.height * scale
         val left = bounds.centerX() - width * 0.5f
         val top = bounds.top + bounds.height() * 0.025f
+        cartoonBitmapRect.set(left, top, left + width, top + height)
         cartoonBitmapPaint.alpha = 242
-        canvas.drawBitmap(bitmap, null, RectF(left, top, left + width, top + height), cartoonBitmapPaint)
+        canvas.drawBitmap(bitmap, null, cartoonBitmapRect, cartoonBitmapPaint)
     }
 
     /** A-Z 字母按顺序追逐发光，带渐隐光尾；功能键不参与。 */
@@ -673,15 +675,10 @@ class KeyPainter(
         val radius = metrics.radius
         when (keyVisualStyle) {
             1 -> {
-                // Character artwork is a bundled transparent PNG; keep the plate simple and inexpensive.
-                fill.shader = LinearGradient(
-                    bounds.left, bounds.top, bounds.left, bounds.bottom,
-                    scaleSurfaceAlpha(lighten(color, 1.18f), keyBackgroundAlpha),
-                    scaleSurfaceAlpha(darken(color, 0.88f), keyBackgroundAlpha),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRoundRect(bounds, radius, radius, fill)
+                // The bundled 3D artwork supplies the character; keep the key plate allocation-free.
                 fill.shader = null
+                fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
                 fill.style = Paint.Style.STROKE
                 fill.strokeWidth = 1.2f * density
                 fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha)
