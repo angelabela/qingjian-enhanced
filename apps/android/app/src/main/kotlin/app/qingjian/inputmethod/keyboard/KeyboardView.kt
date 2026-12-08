@@ -926,6 +926,7 @@ class KeyboardView(
     }
 
     override fun onDraw(canvas: Canvas) {
+        val drawStartedAtNs = android.os.SystemClock.elapsedRealtimeNanos()
         val glowEnabled = keyEffectPrefs.getBoolean("keyboard_key_press_glow", false)
         if (!glowEnabled) pressGlowStates.clear()
         val configuredGlow = keyEffectPrefs.getInt("keyboard_key_press_glow_color", 0)
@@ -984,6 +985,11 @@ class KeyboardView(
                     else -> settings.keyPopup
                 }
             }.forEach { painter.drawBubble(canvas, it, width) }
+        }
+        val drawElapsedMs = (android.os.SystemClock.elapsedRealtimeNanos() - drawStartedAtNs) / 1_000_000f
+        if (drawElapsedMs >= 12f) {
+            android.util.Log.w("QJ_INPUT_PERF", "keyboardDraw_ms=" +
+                String.format(java.util.Locale.US, "%.2f", drawElapsedMs))
         }
     }
 
