@@ -482,6 +482,41 @@ impl Engine {
                 .unwrap_or(&typed);
             edit_distance(&reading, typed) <= 1
         };
+        // 仅对候选排序回归样例输出诊断：用于区分精确全拼、模糊音、简拼、
+        // 前缀与个人学习/上下文的贡献；不改变候选生成或排序行为。
+        let diagnose_candidates = matches!(
+            scope,
+            "na" | "shui'ji" | "xian'shi" | "ha'ha" | "nihao"
+        );
+        let log_candidate_order = |phase: &'static str, candidates: &[Scored<'_>]| {
+            if !diagnose_candidates {
+                return;
+            }
+            for (index, item) in candidates.iter().take(30).enumerate() {
+                tracing::debug!(
+                    target: "qingjian_candidate_diagnostic",
+                    phase,
+                    input = scope,
+                    rank = index + 1,
+                    text = item.hit.text,
+                    pinyin = item.hit.pinyin,
+                    frequency = item.hit.frequency,
+                    exact = item.hit.exact,
+                    secondary = item.hit.secondary,
+                    coverage = item.coverage,
+                    abbreviated = item.abbreviated,
+                    full_last = item.full_last,
+                    split = item.split,
+                    weight = item.weight,
+                    choice = choice(item),
+                    penalty = item.penalty,
+                    altered = item.altered(),
+                    context_log_prob = self.word_log_prob(&item.hit, log_total),
+                    "candidate ranking diagnostic"
+                );
+            }
+        };
+        log_candidate_order("before_arrange", &scored);
         ranking::arrange(
             &mut scored,
             whole,
@@ -491,6 +526,7 @@ impl Engine {
             |item| choice(item) > 0,
             near_typed,
         );
+        log_candidate_order("after_arrange", &scored);
         // 辅码态：词库候选按码段**反向**过滤（逐个问「有没有以码段开头的码」），无码词直接隐藏；
         // 命中的按「完全匹配码 > 码长降序 > 原词频序」重排（stable sort 保住 rank 排好的原序）。
         // 码段为空（刚敲下触发键）时不过滤，候选与纯拼音态一模一样。
