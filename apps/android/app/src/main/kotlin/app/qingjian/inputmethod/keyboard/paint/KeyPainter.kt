@@ -57,6 +57,7 @@ class KeyPainter(
     private var threeDimensionalEnabled = false
     private var floatingKeysEnabled = false
     private var keyHighlightEnabled = false
+    private var keyVisualStyle = 0
     private val gestureHint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * density
@@ -81,6 +82,8 @@ class KeyPainter(
     }
 
     fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = enabled }
+
+    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 4) }
 
     fun setCustomKeyColors(borderColor: Int, backgroundColor: Int) {
         customBorderColor = borderColor
@@ -171,7 +174,7 @@ class KeyPainter(
         val baseFill = keyFillColor(key, down, brand)
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         if (threeDimensionalEnabled) drawKeyDepth(canvas, bounds)
-        drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill)
+        drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode())
         drawKeyBackgroundImage(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (pressGlowAlpha > 0) drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
@@ -564,7 +567,8 @@ class KeyPainter(
         if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
 
     /** 带底影与顶部柔和高光的圆角键帽；不改变原有按键形状。 */
-    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int) {
+    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int) {
+        if (keyVisualStyle != 0) { drawStyledPlate(canvas, bounds, color, styleSeed); return }
         // Paint.color 会覆盖 Paint.alpha；之前先设置 alpha、再设置 color，导致滑块值
         // 被颜色赋值重置为 255，按键透明度看起来完全没有变化。
         fill.shader = null
@@ -636,6 +640,77 @@ class KeyPainter(
         if (keyBackgroundFrosted) {
             fill.color = scaleAlpha(0x50FFFFFF, keyBackgroundAlpha)
             canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
+        }
+    }
+
+    private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int) {
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        val radius = metrics.radius
+        when (keyVisualStyle) {
+            1 -> {
+                fill.color = scaleAlpha(darken(color, 0.62f), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds.left, bounds.top + 2.5f * density, bounds.right, bounds.bottom + 2.5f * density, radius, radius, fill)
+                fill.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
+                    scaleSurfaceAlpha(lighten(color, 1.2f), keyBackgroundAlpha),
+                    scaleSurfaceAlpha(darken(color, 0.88f), keyBackgroundAlpha), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 2f * density
+                fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.style = Paint.Style.FILL
+            }
+            2 -> {
+                val hue = Math.floorMod(seed, 360).toFloat()
+                val top = Color.HSVToColor(floatArrayOf(hue, 0.72f, 1f))
+                val bottom = Color.HSVToColor(floatArrayOf((hue + 24f) % 360f, 0.88f, 0.78f))
+                fill.shader = LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom,
+                    scaleSurfaceAlpha(top, keyBackgroundAlpha), scaleSurfaceAlpha(bottom, keyBackgroundAlpha), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = density
+                fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.8f)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.style = Paint.Style.FILL
+            }
+            3 -> {
+                val r = (Color.red(color) * 0.82f + Color.red(palette.board) * 0.18f).toInt()
+                val g = (Color.green(color) * 0.82f + Color.green(palette.board) * 0.18f).toInt()
+                val b = (Color.blue(color) * 0.82f + Color.blue(palette.board) * 0.18f).toInt()
+                val base = Color.rgb(r, g, b)
+                fill.color = scaleAlpha(darken(base, 0.7f), keyBackgroundAlpha)
+                fill.setShadowLayer(4f * density, 2f * density, 2f * density, scaleAlpha(Color.BLACK, 0.3f))
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.clearShadowLayer()
+                fill.color = scaleSurfaceAlpha(base, keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = density * 0.8f
+                fill.color = scaleAlpha(Color.WHITE, 0.3f * keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.style = Paint.Style.FILL
+            }
+            4 -> {
+                fill.color = scaleAlpha(0xFF252D36.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius + density, radius + density, fill)
+                val inset = density * 1.6f
+                val face = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+                fill.shader = LinearGradient(face.left, face.top, face.left, face.bottom,
+                    scaleSurfaceAlpha(0xFFE7EDF2.toInt(), keyBackgroundAlpha),
+                    scaleSurfaceAlpha(0xFF667482.toInt(), keyBackgroundAlpha), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(face, radius - inset, radius - inset, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = density * 0.8f
+                fill.color = scaleAlpha(0xFF17212B.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(face, radius - inset, radius - inset, fill)
+                fill.style = Paint.Style.FILL
+                fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.55f)
+                canvas.drawLine(face.left + 3f * density, face.top + density, face.right - 3f * density, face.top + density, fill)
+            }
         }
     }
 
