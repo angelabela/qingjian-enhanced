@@ -746,7 +746,7 @@ class Toolbar(
                     else voiceIndex - baseIndex.toInt()
                 val voiceCx = logoSlot + slot * (relative + 0.5f - fraction)
                 val width = if (voiceCx in logoSlot..divider) {
-                    minOf(96f * density, (divider - voiceCx - 34f * density).coerceAtLeast(0f)) * compactVoiceProgress
+                    (divider - voiceCx - 34f * density).coerceAtLeast(0f) * compactVoiceProgress
                 } else 0f
                 val left = voiceCx + 20f * density
                 val right = left + width
@@ -834,7 +834,7 @@ class Toolbar(
             else logoSlot + slot * (voiceRelative + 0.5f - fraction)
         val voiceEffectWidth = if (voiceRelative != Int.MIN_VALUE &&
             voiceCenterX in logoSlot..divider && compactVoiceProgress > 0f && !compactVoiceStyle.isDisabled
-        ) minOf(96f * density, (divider - voiceCenterX - 34f * density).coerceAtLeast(0f)) * compactVoiceProgress else 0f
+        ) (divider - voiceCenterX - 34f * density).coerceAtLeast(0f) * compactVoiceProgress else 0f
         val selectedRelative = if (selectedIndex >= 0) {
             if (isLoopingScroll) centerSlot + nearestCycleDelta(selectedIndex, baseIndex + centerSlot)
             else selectedIndex - baseIndex.toInt()
