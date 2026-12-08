@@ -224,7 +224,12 @@ pub fn arrange(
     for item in items.drain(..) {
         // 前缀选择记录只在它覆盖完整输入时才可绕过分类；否则例如输入 `na` 时，
         // 曾在 `n` 下选过的「你」会被当作整段已选词，越过拆分读音候选的延后规则。
-        if chosen(&item) && !item.split && item.coverage >= whole {
+        if chosen(&item)
+            && !item.split
+            && !item.altered()
+            && !item.hit.secondary
+            && item.coverage >= whole
+        {
             words.push((item, true));
         } else if item.split && worded {
             split.push(item);
@@ -234,7 +239,9 @@ pub fn arrange(
             prefixes.push((item, false));
         } else if item.coverage < whole {
             words.push((item, false));
-        } else if clean && (!item.hit.exact || !item.full_last || item.altered()) {
+        } else if clean
+            && (!item.hit.exact || !item.full_last || (several && item.altered()))
+        {
             guesses.push((item, false));
         } else {
             words.push((item, false));

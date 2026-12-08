@@ -425,7 +425,12 @@ impl Engine {
         let rank_keeping_chosen = |items: &mut Vec<Scored<'_>>, limit: usize| {
             let (mut chosen, mut rest): (Vec<_>, Vec<_>) = std::mem::take(items)
                 .into_iter()
-                .partition(|item| choice(item) > 0);
+                .partition(|item| {
+                    choice(item) > 0
+                        // 频率为 0 的词、扩展词库单字不因学习记录被提升到首屏。
+                        && item.hit.frequency > 0
+                        && !(item.hit.secondary && item.hit.text.chars().count() == 1)
+                });
             for item in &mut chosen {
                 item.hit.secondary = false;
             }
