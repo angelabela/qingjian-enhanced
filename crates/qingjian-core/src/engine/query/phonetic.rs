@@ -381,10 +381,9 @@ impl Engine {
             .collect();
         // 真在这串键下的选择排在前面；全拼选过按简拼记的、当作选过的用户词排在没选过的词前面、真选过的后面
         let choice = |item: &Scored<'_>| {
-            // 只允许完整覆盖当前输入的候选继承选择记录；短前缀/拆分读法不能跨输入串提权。
-            if item.coverage < whole {
-                return 0;
-            }
+            // 按字母的选择记录只有完整覆盖当前输入、且不是拆分读法时才算用户明确选过这串输入。
+            // 前缀选择（如在 n 下选过「你」）不能在 na 下把「你」提到「哪/纳」之前。
+            let covers_all = !item.split && item.coverage >= whole;
             let covered = correction
                 .as_ref()
                 .map_or(item.coverage, |c| c.edit.to_original(item.coverage));
@@ -396,16 +395,22 @@ impl Engine {
             } else {
                 covered
             };
+            let by_letters = if covers_all {
+                letters
+                    .get(..covered)
+                    .map_or(0, |input| self.learner.choice_weight(input, item.hit.text))
+            } else {
+                0
+            };
+            // 全拼/简拼级偏好只作为同层内的次级加分，不触发 chosen 分类。
             let user_word =
                 item.hit.exact && !item.split && lifted.contains(&(item.hit.text, item.hit.pinyin));
-            let chosen = letters
-                .get(..covered)
-                .map_or(0, |input| self.learner.choice_weight(input, item.hit.text));
             let by_full_pinyin = abbreviation_keys
                 .get(covered)
                 .map_or(0, |key| self.learner.choice_weight(key, item.hit.text))
-                .max(u32::from(user_word));
-            chosen.saturating_mul(CHOICE_TIERS) + by_full_pinyin.min(CHOICE_TIERS - 1)
+                .max(u32::from(user_word))
+                .min(CHOICE_TIERS - 1);
+            by_letters.saturating_mul(CHOICE_TIERS) + by_full_pinyin
         };
         let first = segmentations
             .first()
@@ -426,7 +431,8 @@ impl Engine {
             let (mut chosen, mut rest): (Vec<_>, Vec<_>) = std::mem::take(items)
                 .into_iter()
                 .partition(|item| {
-                    choice(item) > 0
+                    choice(item) >= CHOICE_TIERS
+                        // 只有完整输入串下的按字母选择记录才算 chosen；全拼偏好只参与同层排序。
                         // 频率为 0 的词、扩展词库单字不因学习记录被提升到首屏。
                         && item.hit.frequency > 0
                         && !(item.hit.secondary && item.hit.text.chars().count() == 1)
@@ -519,7 +525,9 @@ impl Engine {
                     split = item.split,
                     weight = item.weight,
                     choice = choice(item),
-                    full_coverage = item.coverage >= whole,
+                    chosen = choice(item) >= CHOICE_TIERS,
+                    first_tier = item.hit.exact && !item.hit.secondary && !item.altered(),
+                    full_coverage = !item.split && item.coverage >= whole,
                     penalty = item.penalty,
                     altered = item.altered(),
                     context_log_prob = self.word_log_prob(&item.hit, log_total),
@@ -534,7 +542,7 @@ impl Engine {
             complete,
             first,
             clean,
-            |item| choice(item) > 0,
+            |item| choice(item) >= CHOICE_TIERS,
             near_typed,
         );
         log_candidate_order("after_arrange", &scored);
