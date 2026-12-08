@@ -714,9 +714,9 @@ class WifiPanel(
         }
         // 复用扫码流程中的系统“添加 Wi-Fi”确认 Activity：Android 11+ 通过
         // ACTION_WIFI_ADD_NETWORKS 让用户确认保存；不把“提交建议”误报为“已连接”。
-        status = "正在交由 Android 系统确认网络并尝试连接…"
+        status = "正在请求 Android 系统授权连接…"
         invalidate()
-        actions.toast(status)
+        actions.toast("请在 Android 系统弹窗中确认 Wi-Fi 连接")
         runCatching {
             context.startActivity(
                 Intent(context, WifiJoinActivity::class.java).apply {
