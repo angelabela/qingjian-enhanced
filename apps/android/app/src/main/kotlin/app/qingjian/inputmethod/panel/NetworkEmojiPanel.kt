@@ -463,6 +463,7 @@ class NetworkEmojiPanel(
             "happy cartoon reaction",
             "funny animal meme",
         )
+        private const val DEFAULT_QUERY = "emoji sticker"
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
         private const val MAX_RESULTS = 20
