@@ -794,6 +794,7 @@ class InputPanel(
     private val onCancelAiExpression: () -> Unit,
     /** 游戏键盘里浮着用（[GameFrame]）：不接底下的操作条，也不让导航栏。 */
     private val floating: Boolean = false,
+    private val onAnyPanelTouch: () -> Unit = {},
 ) {
     // 游戏键盘一律深色：浮在游戏画面上，浅色太扎眼
     private val palette = Palette.of(settings.theme, floating || settings.appearance.dark(context))
@@ -900,6 +901,7 @@ class InputPanel(
         videoBackgroundUri, videoBackgroundAlpha, videoBackgroundBrightness, videoBackgroundBlur,
         videoBottomExtension,
         palette.dark,
+        onAnyPanelTouch,
     ) { luminance -> bar.setVideoBackgroundLuminance(luminance) }.apply {
         setBackgroundColor(Color.TRANSPARENT)
         clipChildren = false
@@ -1844,8 +1846,15 @@ class InputPanel(
         videoBlur: Int,
         private val videoBottomExtension: Int,
         private val contrastTextIsLight: Boolean,
+        private val onAnyPanelTouch: () -> Unit,
         private val onVideoLuminance: (Float) -> Unit,
     ) : FrameLayout(context) {
+        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                runCatching { onAnyPanelTouch() }
+            }
+            return super.dispatchTouchEvent(event)
+        }
         private val contrastVeil = View(context).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
         private var effectBackgroundView: View? = initialEffectBackground?.let { makeEffectBackgroundView(context, it, videoBlur) }
         private var lastVideoMeasureSignature: String? = null
