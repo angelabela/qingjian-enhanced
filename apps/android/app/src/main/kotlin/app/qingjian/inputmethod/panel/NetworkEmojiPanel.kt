@@ -141,7 +141,7 @@ class NetworkEmojiPanel(
             if (queryText.isEmpty()) palette.gloss else palette.text,
             searchBounds.left + dp(10f),
             searchBounds.centerY() + dp(4f),
-            searchBounds.width() - dp(62f),
+            searchButtonBounds.left - dp(6f),
         )
         ink.round(canvas, searchButtonBounds, 9f, palette.keyShadow)
         val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -199,7 +199,7 @@ class NetworkEmojiPanel(
             sourceAttribution.isNotBlank() -> sourceAttribution
             else -> status
         }
-        ink.textStart(canvas, footer, 9f, palette.gloss, dp(12f), height - dp(6f), width - dp(24f))
+        ink.textStart(canvas, footer, 9f, palette.gloss, dp(12f), height - dp(6f), width - dp(12f))
     }
 
     private fun queryChanged() {
