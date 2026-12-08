@@ -218,12 +218,18 @@ class NetworkEmojiPanel(
         resultScroll.reset()
         invalidate()
         worker.execute {
-            val found = runCatching { fetchResults(term) }.getOrElse { emptyList() }
+            val initial = runCatching { fetchResults(term) }.getOrElse { emptyList() }
+            val usedFallback = initial.isEmpty() && term == DEFAULT_QUERY
+            val found = if (usedFallback) runCatching { fetchResults("emoji sticker") }.getOrElse { emptyList() } else initial
             mainHandler.post {
                 if (sequence != requestSequence.get() || detached) return@post
                 resultItems.clear()
                 resultItems.addAll(found)
-                status = if (found.isEmpty()) "没有找到结果，试试其他关键词" else "找到 ${found.size} 张开放授权图片"
+                status = when {
+                    found.isEmpty() -> "没有找到结果，试试其他关键词"
+                    usedFallback -> "中文关键词暂无结果，显示通用 Emoji 图片"
+                    else -> "找到 ${found.size} 张开放授权图片"
+                }
                 resultScroll.reset()
                 invalidate()
                 found.forEach { item -> loadPreview(item, sequence) }
@@ -233,7 +239,7 @@ class NetworkEmojiPanel(
 
     private fun fetchResults(term: String): List<ImageResult> {
         val encoded = URLEncoder.encode(term, Charsets.UTF_8.name())
-        val endpoint = "https://api.openverse.org/v1/images/?q=$encoded&page_size=24&mature=false&filter_dead=true"
+        val endpoint = "https://api.openverse.org/v1/images/?q=$encoded&page_size=20&mature=false&filter_dead=true"
         val json = JSONObject(String(readUrlBytes(endpoint, 2 * 1024 * 1024), Charsets.UTF_8))
         val array = json.optJSONArray("results") ?: return emptyList()
         return buildList {
@@ -437,7 +443,7 @@ class NetworkEmojiPanel(
         private const val DEFAULT_QUERY = "表情包"
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
-        private const val MAX_RESULTS = 24
+        private const val MAX_RESULTS = 20
         private const val MAX_PREVIEW_BYTES = 8 * 1024 * 1024
         private const val MAX_ORIGINAL_BYTES = 20 * 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 8_000
