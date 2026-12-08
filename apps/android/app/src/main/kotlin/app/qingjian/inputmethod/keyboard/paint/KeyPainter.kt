@@ -389,19 +389,20 @@ class KeyPainter(
         pressGlowColor: Int,
         x: Float,
         y: Float,
-        elapsedMs: Long,
+        phase: Float,
+        amplitudeFactor: Float,
+        rippleElapsedMs: Long,
     ) {
-        val path = buildKeyWavePath(slot.bounds, x, y, elapsedMs)
+        val path = buildKeyWavePath(slot.bounds, x, y, phase, amplitudeFactor)
         val save = canvas.save()
         canvas.clipPath(path)
         drawKey(canvas, slot, down, pressGlowAlpha, pressGlowColor)
         canvas.restoreToCount(save)
-        drawKeyWave(canvas, path, slot.bounds, x, y, elapsedMs)
+        drawKeyWave(canvas, path, slot.bounds, x, y, rippleElapsedMs)
     }
 
-    private fun buildKeyWavePath(bounds: RectF, x: Float, y: Float, elapsedMs: Long): Path {
-        val progress = (elapsedMs / 1000f).coerceIn(0f, 1f)
-        // 按键比独立按钮小，8dp 振幅按键帽尺寸自适应，避免波形侵入相邻按键。
+    private fun buildKeyWavePath(bounds: RectF, x: Float, y: Float, phase: Float, amplitudeFactor: Float): Path {
+        // 按键比独立按钮小，振幅按键帽尺寸自适应，避免波形侵入相邻按键。
         val maxAmp = minOf(8f * density, bounds.height() * 0.14f, bounds.width() * 0.10f)
         waveBasePath.reset()
         waveBasePath.addRoundRect(bounds, metrics.radius, metrics.radius, Path.Direction.CW)
@@ -410,14 +411,16 @@ class KeyPainter(
         waveEdgePath.reset()
         if (length <= 0f) return waveEdgePath
 
-        val amplitude = maxAmp * exp(-4f * progress)
+        val amplitude = maxAmp * amplitudeFactor.coerceIn(0f, 1f)
         var distanceAlong = 0f
         val step = 2f * density
         while (distanceAlong <= length) {
             wavePathMeasure.getPosTan(distanceAlong, wavePosition, waveTangent)
             val distanceFromTouch = hypot(wavePosition[0] - x, wavePosition[1] - y)
-            val offset = amplitude * sin(distanceFromTouch / (14f * density) -
-                progress * 2f * Math.PI.toFloat() * 3f)
+            // 波从触点向轮廓传播；指数包络限制影响范围，phase 连续循环不重置。
+            val envelope = exp(-distanceFromTouch / (200f * density))
+            val offset = amplitude * envelope *
+                sin(distanceFromTouch / (14f * density) - phase)
             val px = wavePosition[0] + waveTangent[1] * offset
             val py = wavePosition[1] - waveTangent[0] * offset
             if (distanceAlong == 0f) waveEdgePath.moveTo(px, py) else waveEdgePath.lineTo(px, py)
@@ -435,7 +438,6 @@ class KeyPainter(
         y: Float,
         elapsedMs: Long,
     ) {
-        val progress = (elapsedMs / 1000f).coerceIn(0f, 1f)
         val rippleProgress = (elapsedMs / 550f).coerceIn(0f, 1f)
         val clipSave = canvas.save()
         canvas.clipPath(path)
