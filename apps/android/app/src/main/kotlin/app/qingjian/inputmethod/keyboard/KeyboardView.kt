@@ -1,5 +1,8 @@
 package app.qingjian.inputmethod.keyboard
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -11,6 +14,8 @@ import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RadialGradient
@@ -29,6 +34,7 @@ import app.qingjian.inputmethod.keyboard.paint.KeyPainter
 import app.qingjian.inputmethod.popup.ChoicePopup
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.theme.Palette
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -151,6 +157,47 @@ class KeyboardView(
         var releasedAt: Long = 0L,
     )
     private var activeKeyWave: KeyWaveState? = null
+    private var wavePhase = 0f
+    private var waveAmplitude = 0f
+    private var wavePressed = false
+    private val phaseAnim = ValueAnimator.ofFloat(0f, 2f * PI.toFloat()).apply {
+        duration = 900L
+        repeatCount = ValueAnimator.INFINITE
+        interpolator = LinearInterpolator()
+        addUpdateListener {
+            wavePhase = it.animatedValue as Float
+            invalidate()
+        }
+    }
+    private val ampAnim = ValueAnimator().apply {
+        addUpdateListener {
+            waveAmplitude = (it.animatedValue as Float).coerceIn(0f, 1f)
+            invalidate()
+        }
+        addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                if (!wavePressed && waveAmplitude <= 0.01f) {
+                    phaseAnim.cancel()
+                    activeKeyWave = null
+                    invalidate()
+                }
+            }
+        })
+    }
+    private fun animateWaveAmplitude(to: Float, durationMs: Long) {
+        ampAnim.cancel()
+        ampAnim.setFloatValues(waveAmplitude, to)
+        ampAnim.duration = durationMs
+        ampAnim.interpolator = DecelerateInterpolator()
+        ampAnim.start()
+    }
+    private fun stopWaveAnimations() {
+        wavePressed = false
+        phaseAnim.cancel()
+        ampAnim.cancel()
+        waveAmplitude = 0f
+        activeKeyWave = null
+    }
     private val pressGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun releasePressed(pointer: Int): KeySlot? {
@@ -952,12 +999,11 @@ class KeyboardView(
         }
         val physicalPressEnabled = keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
         val clickWaveEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_wave", false)
-        if (!clickWaveEnabled) activeKeyWave = null
+        if (!clickWaveEnabled && (activeKeyWave != null || phaseAnim.isRunning || ampAnim.isRunning)) {
+            stopWaveAnimations()
+        }
         val wave = activeKeyWave
         val waveElapsed = wave?.let { (now - it.startedAt).coerceAtLeast(0L) }
-        if (wave != null && wave.releasedAt > 0L &&
-            now - wave.releasedAt >= 420L && (waveElapsed ?: 0L) >= 1000L
-        ) activeKeyWave = null
         for (slot in slots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
@@ -990,10 +1036,10 @@ class KeyboardView(
                 }
                 canvas.scale(scaleX, scaleY, slot.bounds.centerX(), slot.bounds.centerY())
             }
-            if (slotWave != null && (waveElapsed ?: 0L) < 1000L) {
+            if (slotWave != null && (wavePressed || waveAmplitude > 0.01f)) {
                 painter.drawKeyWithWave(
                     canvas, slot, down, slotGlowAlpha, glowColor,
-                    slotWave.x, slotWave.y, waveElapsed ?: 0L,
+                    slotWave.x, slotWave.y, wavePhase, waveAmplitude, waveElapsed ?: 0L,
                 )
             } else {
                 painter.drawKey(canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor)
@@ -1008,8 +1054,8 @@ class KeyboardView(
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateDelayed(32L)
-        val waveAnimating = wave != null &&
-            ((waveElapsed ?: 0L) < 1000L || (wave.releasedAt > 0L && now - wave.releasedAt < 420L))
+        val waveAnimating = wave != null && (wavePressed || waveAmplitude > 0.01f ||
+            (wave.releasedAt > 0L && now - wave.releasedAt < 420L))
         if (isShown && waveAnimating) postInvalidateDelayed(16L)
         val flicking = flickSlot?.takeIf { flickArmed }
         if (flicking == null) trail.draw(canvas)
@@ -1196,10 +1242,13 @@ class KeyboardView(
                 if (keyEffectPrefs.getBoolean("keyboard_key_click_wave", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
+                    wavePressed = true
                     activeKeyWave = KeyWaveState(
                         slot, pointer, event.getX(index), event.getY(index),
                         android.os.SystemClock.uptimeMillis(),
                     )
+                    if (!phaseAnim.isRunning) phaseAnim.start()
+                    animateWaveAmplitude(0.6f, 200L)
                 }
                 if (settings.keyboardCandidateSwipe && slot.key !is Key.Space &&
                     surfaceCandidatePointer < 0 && spacePointer < 0 && pressed.size == 1
@@ -1260,7 +1309,11 @@ class KeyboardView(
                             event.getX(wavePointerIndex) - waveState.x,
                             event.getY(wavePointerIndex) - waveState.y,
                         ) > android.view.ViewConfiguration.get(context).scaledTouchSlop
-                    ) activeKeyWave = null
+                    ) {
+                        activeKeyWave = null
+                        wavePressed = false
+                        animateWaveAmplitude(0f, 180L)
+                    }
                 }
                 if (trackKeyboardCandidateSwipe(event)) {
                     invalidate()
@@ -1371,8 +1424,12 @@ class KeyboardView(
                         !(slot.key == Key.Backspace && backspaceRepeatStarted)
                     ) {
                         waveState.releasedAt = android.os.SystemClock.uptimeMillis()
+                        wavePressed = false
+                        animateWaveAmplitude(0f, 900L)
                     } else {
                         activeKeyWave = null
+                        wavePressed = false
+                        animateWaveAmplitude(0f, 180L)
                     }
                 }
                 if (selectedBySwipe) listener.onCandidateSwipeEnd(commit = true)
@@ -1854,7 +1911,7 @@ class KeyboardView(
         clearSurfaceCandidateSwipe()
         pressed.clear()
         pressGlowStates.clear()
-        activeKeyWave = null
+        stopWaveAnimations()
         trail.clear()
         endFlick()
         endEditShortcut()
@@ -1902,6 +1959,9 @@ class KeyboardView(
             sendVirtualAccessibilityEvent(hovered, AccessibilityEvent.TYPE_VIEW_HOVER_EXIT)
         }
 
+        phaseAnim.cancel()
+        ampAnim.cancel()
+        stopWaveAnimations()
         super.onDetachedFromWindow()
         release()
     }
