@@ -78,6 +78,7 @@ class KeyPainter(
     private var threeDimensionalEnabled = false
     private var floatingKeysEnabled = false
     private var keyHighlightEnabled = false
+    private var borderlessKeys = false
     private var keyVisualStyle = 0
     private val gestureHint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -105,6 +106,7 @@ class KeyPainter(
     fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = enabled }
 
     fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 4) }
+    fun setBorderlessKeys(enabled: Boolean) { borderlessKeys = enabled }
     fun setCartoonBitmap(bitmap: Bitmap?) { cartoonBitmap = bitmap?.takeUnless { it.isRecycled } }
 
     fun setCustomKeyColors(borderColor: Int, backgroundColor: Int) {
@@ -212,7 +214,7 @@ class KeyPainter(
         if (keyVisualStyle == 1) drawCartoonArtwork(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (pressGlowAlpha > 0) drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
-        if (customBorderColor != 0) {
+        if (customBorderColor != 0 && !borderlessKeys) {
             fill.shader = null
             fill.style = Paint.Style.STROKE
             fill.strokeWidth = 1.25f * density
