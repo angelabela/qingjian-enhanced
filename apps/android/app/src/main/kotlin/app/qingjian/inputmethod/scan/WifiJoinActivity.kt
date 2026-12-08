@@ -1,20 +1,28 @@
 package app.qingjian.inputmethod.scan
 
+import android.Manifest
 import android.app.Activity
-import android.content.Intent
-import android.net.wifi.WifiManager
-import android.net.wifi.WifiNetworkSuggestion
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiNetworkSpecifier
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 
-/** 将扫码得到的网络交给 Android 系统保存并发起连接。 */
+/**
+ * Android 10+ 不允许普通应用静默切换 Wi-Fi。
+ * 使用 WifiNetworkSpecifier 发起系统确认式连接请求：用户在系统弹窗确认后，
+ * 系统负责连接；只有收到 onAvailable 才报告连接成功。
+ */
 class WifiJoinActivity : Activity() {
     private var ssid = ""
     private var password = ""
     private var security = "WPA"
     private var hidden = false
+    private var permissionRequestPending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,116 +35,141 @@ class WifiJoinActivity : Activity() {
             finish()
             return
         }
-        submitNetwork()
+        ensurePermissionThenConnect()
     }
 
-    private fun buildNetwork(): WifiNetworkSuggestion? {
+    private fun ensurePermissionThenConnect() {
+        val permission = if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.NEARBY_WIFI_DEVICES
+        } else {
+            Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            permissionRequestPending = true
+            requestPermissions(arrayOf(permission), REQUEST_WIFI_PERMISSION)
+            return
+        }
+        connectWithSystemConfirmation()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_WIFI_PERMISSION || !permissionRequestPending) return
+        permissionRequestPending = false
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            connectWithSystemConfirmation()
+        } else {
+            Toast.makeText(this, "需要附近 Wi-Fi 权限才能提交系统连接请求", Toast.LENGTH_LONG).show()
+            finish()
+        }
+    }
+
+    private fun connectWithSystemConfirmation() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            Toast.makeText(this, "当前 Android 版本不支持此连接方式，请在系统 Wi-Fi 页面手动连接", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         val type = security.trim().uppercase().replace(" ", "")
-        val openNetwork = type in setOf("NOPASS", "OPEN", "NONE")
         val supported = type in setOf(
             "NOPASS", "OPEN", "NONE", "OWE",
             "WPA", "WPA2", "WPA-PSK", "WPA2-PSK", "WPA/WPA2", "WPA2/WPA3",
             "WPA3", "SAE", "WPA3-SAE",
         )
-        if (!supported) {
-            Toast.makeText(this, "识别到的 Wi-Fi 是 $security 加密类型，当前无法自动配置，请在系统 Wi-Fi 页面手动连接", Toast.LENGTH_LONG).show()
-            return null
-        }
-        if (!openNetwork && type != "OWE" && password.isBlank()) {
-            Toast.makeText(this, "Wi-Fi 密码为空，无法连接", Toast.LENGTH_LONG).show()
-            return null
-        }
-
-        val builder = WifiNetworkSuggestion.Builder()
-            .setSsid(ssid)
-            .setIsHiddenSsid(hidden)
-        return runCatching {
-            when (type) {
-                "NOPASS", "OPEN", "NONE" -> Unit
-                "OWE" -> builder.setIsEnhancedOpen(true)
-                "WPA3", "SAE", "WPA3-SAE" -> builder.setWpa3Passphrase(password)
-                else -> builder.setWpa2Passphrase(password)
-            }
-            builder.build()
-        }.getOrElse {
-            Toast.makeText(this, "Wi-Fi 参数无效：${it.message ?: "请检查密码和加密类型"}", Toast.LENGTH_LONG).show()
-            null
-        }
-    }
-
-    private fun submitNetwork() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            Toast.makeText(this, "当前 Android 版本不支持应用自动添加 Wi-Fi，请在系统页面手动连接", Toast.LENGTH_LONG).show()
-            openWifiSettings()
-            return
-        }
-        val network = buildNetwork() ?: run {
-            openWifiSettings()
-            return
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Android 11+ 的添加网络 API 会显示系统确认界面；用户同意后保存网络并触发连接。
-            val request = Intent(Settings.ACTION_WIFI_ADD_NETWORKS).apply {
-                putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(network))
-            }
-            runCatching { startActivityForResult(request, REQUEST_ADD_WIFI) }
-                .onFailure {
-                    Toast.makeText(this, "无法打开系统 Wi-Fi 添加页面：${it.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
-                    openWifiSettings()
-                }
-            return
-        }
-
-        // Android 10 没有 ACTION_WIFI_ADD_NETWORKS，只能提交网络建议，由系统决定何时连接。
-        val wifi = getSystemService(WIFI_SERVICE) as? WifiManager
-        if (wifi == null) {
-            Toast.makeText(this, "无法访问系统 Wi-Fi 服务", Toast.LENGTH_LONG).show()
-            openWifiSettings()
-            return
-        }
-        val status = runCatching { wifi.addNetworkSuggestions(listOf(network)) }.getOrElse {
-            Toast.makeText(this, "提交 Wi-Fi 失败：${it.message ?: "系统拒绝"}", Toast.LENGTH_LONG).show()
-            openWifiSettings()
-            return
-        }
-        when (status) {
-            WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS ->
-                Toast.makeText(this, "已提交「$ssid」网络，系统正在评估连接", Toast.LENGTH_LONG).show()
-            WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE ->
-                Toast.makeText(this, "「$ssid」网络已提交过，请在系统 Wi-Fi 页面选择连接", Toast.LENGTH_LONG).show()
-            else ->
-                Toast.makeText(this, "系统未接受 Wi-Fi 请求（$status），请在设置中手动连接", Toast.LENGTH_LONG).show()
-        }
-        openWifiSettings()
-    }
-
-    @Deprecated("Uses the system Wi-Fi confirmation activity")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_ADD_WIFI) return
-        if (resultCode != RESULT_OK) {
-            Toast.makeText(this, "已取消添加 Wi-Fi「$ssid」", Toast.LENGTH_SHORT).show()
+        if (!supported || type == "WEP" || type == "EAP") {
+            Toast.makeText(this, "暂不支持 $security 网络，请在系统 Wi-Fi 页面手动连接", Toast.LENGTH_LONG).show()
             finish()
             return
         }
-        val result = data?.getIntegerArrayListExtra(Settings.EXTRA_WIFI_NETWORK_RESULT_LIST)?.firstOrNull()
-        when (result) {
-            Settings.ADD_WIFI_RESULT_SUCCESS ->
-                Toast.makeText(this, "Wi-Fi「$ssid」已保存，系统正在尝试连接", Toast.LENGTH_LONG).show()
-            Settings.ADD_WIFI_RESULT_ALREADY_EXISTS ->
-                Toast.makeText(this, "Wi-Fi「$ssid」已存在，系统将尝试连接", Toast.LENGTH_LONG).show()
-            Settings.ADD_WIFI_RESULT_ADD_OR_UPDATE_FAILED ->
-                Toast.makeText(this, "系统保存 Wi-Fi「$ssid」失败，请检查密码和加密方式", Toast.LENGTH_LONG).show()
-            else ->
-                Toast.makeText(this, "系统未返回有效的 Wi-Fi 保存结果，请检查系统 Wi-Fi 设置", Toast.LENGTH_LONG).show()
+        val openNetwork = type in setOf("NOPASS", "OPEN", "NONE")
+        if (!openNetwork && type != "OWE" && password.length !in 8..63) {
+            Toast.makeText(this, "WPA 密码需要 8–63 个字符", Toast.LENGTH_LONG).show()
+            finish()
+            return
         }
-        finish()
+
+        val specifier = runCatching {
+            WifiNetworkSpecifier.Builder()
+                .setSsid(ssid)
+                .setIsHiddenSsid(hidden)
+                .apply {
+                    when {
+                        openNetwork -> Unit
+                        type == "OWE" -> setIsEnhancedOpen(true)
+                        type in setOf("WPA3", "SAE", "WPA3-SAE") -> setWpa3Passphrase(password)
+                        else -> setWpa2Passphrase(password)
+                    }
+                }
+                .build()
+        }.getOrElse {
+            Toast.makeText(this, "Wi-Fi 参数无效：${it.message ?: "请检查密码"}", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setNetworkSpecifier(specifier)
+            .build()
+        val manager = getSystemService(ConnectivityManager::class.java)
+        if (manager == null) {
+            Toast.makeText(this, "无法访问系统网络服务", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+
+        runCatching {
+            releasePreviousRequest()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    runOnUiThread {
+                        Toast.makeText(this@WifiJoinActivity, "已连接到 Wi-Fi「$ssid」", Toast.LENGTH_LONG).show()
+                        finish()
+                    }
+                }
+
+                override fun onUnavailable() {
+                    runOnUiThread {
+                        Toast.makeText(this@WifiJoinActivity, "系统未能连接 Wi-Fi「$ssid」，请检查密码或距离", Toast.LENGTH_LONG).show()
+                        releasePreviousRequest()
+                        finish()
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    runOnUiThread {
+                        Toast.makeText(this@WifiJoinActivity, "Wi-Fi「$ssid」连接已断开", Toast.LENGTH_SHORT).show()
+                        releasePreviousRequest()
+                    }
+                }
+            }
+            activeManager = manager
+            activeCallback = callback
+            manager.requestNetwork(request, callback, REQUEST_TIMEOUT_MS)
+            Toast.makeText(this, "请在 Android 系统弹窗中确认连接「$ssid」", Toast.LENGTH_LONG).show()
+        }.onFailure {
+            releasePreviousRequest()
+            Toast.makeText(this, "无法提交系统 Wi-Fi 连接请求：${it.message ?: "系统限制"}", Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
 
-    private fun openWifiSettings() {
-        runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
-        finish()
+    private fun releasePreviousRequest() {
+        val callback = activeCallback
+        val manager = activeManager
+        if (callback != null && manager != null) runCatching { manager.unregisterNetworkCallback(callback) }
+        activeCallback = null
+        activeManager = null
+    }
+
+    override fun onDestroy() {
+        // 系统批准后的连接请求由进程级引用持有，Activity 关闭后继续维持请求。
+        super.onDestroy()
     }
 
     companion object {
@@ -144,6 +177,10 @@ class WifiJoinActivity : Activity() {
         const val EXTRA_PASSWORD = "wifi_password"
         const val EXTRA_SECURITY = "wifi_security"
         const val EXTRA_HIDDEN = "wifi_hidden"
-        private const val REQUEST_ADD_WIFI = 8042
+        private const val REQUEST_WIFI_PERMISSION = 8042
+        private const val REQUEST_TIMEOUT_MS = 60_000
+
+        @Volatile private var activeManager: ConnectivityManager? = null
+        @Volatile private var activeCallback: ConnectivityManager.NetworkCallback? = null
     }
 }
