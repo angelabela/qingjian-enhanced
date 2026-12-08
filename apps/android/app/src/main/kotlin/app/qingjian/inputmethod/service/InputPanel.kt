@@ -1126,20 +1126,29 @@ class InputPanel(
 
     /** 打开 [kind]；拆词要带上那段文字 [text]。 */
     fun dispatchInternalKey(key: Key): Boolean {
-        val wifi = panelView as? WifiPanel ?: return false
-        // Only text/edit keys owned by the Wi-Fi field are intercepted; layout, language,
-        // symbol-page and other keyboard controls must continue through the normal IME path.
-        return openPanel == PanelKind.WIFI && wifi.handleInternalKey(key)
+        if (openPanel == PanelKind.WIFI) {
+            return (panelView as? WifiPanel)?.handleInternalKey(key) == true
+        }
+        if (openPanel == PanelKind.NETWORK_EMOJI) {
+            return (panelView as? NetworkEmojiPanel)?.handleInternalKey(key) == true
+        }
+        return false
     }
 
     /** Route clipboard shortcuts to the Wi-Fi field instead of the host editor while its panel is active. */
     fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean {
-        val wifi = panelView as? WifiPanel ?: return false
-        return openPanel == PanelKind.WIFI && wifi.handleInternalEditShortcut(action)
+        if (openPanel == PanelKind.WIFI) {
+            return (panelView as? WifiPanel)?.handleInternalEditShortcut(action) == true
+        }
+        if (openPanel == PanelKind.NETWORK_EMOJI) {
+            return (panelView as? NetworkEmojiPanel)?.handleInternalEditShortcut(action) == true
+        }
+        return false
     }
 
     /** Wi-Fi floats above the normal toolbar/keyboard stack, matching TranslateBar's editor layer. */
     val wifiEditor: WifiPanel? get() = panelView as? WifiPanel
+    val networkEmojiEditor: NetworkEmojiPanel? get() = panelView as? NetworkEmojiPanel
 
     fun showWifiKeyboard() {
         val active = panelView as? WifiPanel ?: return
@@ -1193,6 +1202,7 @@ class InputPanel(
             PanelKind.KEYBOARDS -> KeyboardPickerPanel(context, palette, actions, header, settings.layout)
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
             PanelKind.WIFI -> WifiPanel(context, palette, actions, header) { showWifiKeyboard() }
+            PanelKind.NETWORK_EMOJI -> NetworkEmojiPanel(context, palette, actions, header)
             PanelKind.SYMBOLS, PanelKind.EMOJI -> CatalogPanel(
                 context, palette, actions, header, kind,
                 leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
@@ -1280,7 +1290,7 @@ class InputPanel(
         applyFontWeight(panel)
 
         // Wi-Fi 与翻译条一样作为 FloatingEditor 插入 main 顶部；不盖住键盘，也不占满 Stack。
-        if (kind == PanelKind.WIFI) {
+        if (kind == PanelKind.WIFI || kind == PanelKind.NETWORK_EMOJI) {
             panelView = panel
             openPanel = kind
             bar.setAiMode(false)
@@ -1692,8 +1702,8 @@ class InputPanel(
     fun close() {
         val density = context.resources.displayMetrics.density
         val exitDistance = 8f * density
-        val wifiPanelOpen = openPanel == PanelKind.WIFI
-        if (wifiPanelOpen) {
+        val floatingEditorOpen = openPanel == PanelKind.WIFI || openPanel == PanelKind.NETWORK_EMOJI
+        if (floatingEditorOpen) {
             main.visibility = View.VISIBLE
             keyboard.visibility = View.VISIBLE
             bottomActions?.visibility = View.VISIBLE
@@ -1722,7 +1732,7 @@ class InputPanel(
         keyboard.animate().cancel()
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
-        if (returningFromPanel && !wifiPanelOpen && keyboard.width > 0 && keyboard.height > 0) {
+        if (returningFromPanel && !floatingEditorOpen && keyboard.width > 0 && keyboard.height > 0) {
             val keyBitmap = runCatching {
                 Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
                     keyboard.draw(Canvas(bitmap))
