@@ -1,5 +1,6 @@
 package app.qingjian.inputmethod.panel
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -16,9 +17,13 @@ import android.graphics.RectF
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaExtractor
+import android.media.MediaScannerConnection
 import android.media.AudioAttributes
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import app.qingjian.inputmethod.panel.animation.AnimationEncodeOptions
 import app.qingjian.inputmethod.panel.animation.CustomAnimationProcessor
 import app.qingjian.inputmethod.panel.animation.VideoCropRegion
@@ -27,6 +32,7 @@ import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.ScrollState
 import app.qingjian.inputmethod.theme.Palette
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
@@ -1289,7 +1295,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     progressStage = stage
                     postInvalidate()
                 }
-                if (isVideo(source)) {
+                val fromVideo = isVideo(source)
+                val file = if (fromVideo) {
                     CustomAnimationProcessor.convertVideo(
                         source = source, outputDirectory = animationDirectory,
                         formatId = selectedFormat, samplingOptions = sampling, encodeOptions = encoding, onProgress = callback,
@@ -1300,14 +1307,32 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                         formatId = selectedFormat, onProgress = callback,
                     )
                 }
+                var galleryError: Throwable? = null
+                val gallerySaved = if (fromVideo) {
+                    runCatching { saveToSystemGallery(file) }
+                        .onFailure { galleryError = it }
+                        .getOrDefault(false)
+                } else false
+                Triple(file, fromVideo, gallerySaved to galleryError)
             }
             post {
                 isProcessing = false
-                result.onSuccess { file ->
+                result.onSuccess { (file, fromVideo, galleryResult) ->
+                    val (gallerySaved, galleryError) = galleryResult
                     progressPercent = 100
-                    conversionResultMessage = "转换成功 · 已添加到自定义表情"
+                    conversionResultMessage = when {
+                        !fromVideo -> "转换成功 · 已添加到自定义表情"
+                        gallerySaved -> "转换成功 · 自定义表情和相册均已保存"
+                        else -> "已添加自定义表情 · 相册保存失败"
+                    }
                     prefs.edit().putInt("$KEY_QUALITY_PREFIX${file.name}", selectedMaxDimension).apply()
-                    actions.toast("动画已添加到自定义表情：${file.name}")
+                    actions.toast(
+                        when {
+                            !fromVideo -> "动画已添加到自定义表情：${file.name}"
+                            gallerySaved -> "视频动画已添加到自定义表情，并保存到相册/Pictures/Qingjian"
+                            else -> "自定义表情已保存；相册保存失败：${galleryError?.message ?: "系统存储不可用"}"
+                        },
+                    )
                     invalidate()
                     notifyAccessibilityContentChanged()
                     removeCallbacks(resetConversionResult)
@@ -1323,6 +1348,56 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 }
             }
         }
+    }
+
+    /**
+     * 视频转出的动画保留在自定义表情库，同时发布一份到系统公共图片库。
+     * Android 10+ 使用 MediaStore pending transaction，避免相册读到半成品；
+     * 旧版系统使用公共 Pictures 目录并请求媒体扫描，权限不足时不影响自定义表情保存。
+     */
+    private fun saveToSystemGallery(file: File): Boolean {
+        val mimeType = when (file.extension.lowercase()) {
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "png" -> "image/png"
+            else -> throw IOException("不支持的动画格式：${file.extension}")
+        }
+        val resolver = context.contentResolver
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Qingjian")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("无法创建相册媒体项目")
+            try {
+                val output = resolver.openOutputStream(uri, "w")
+                    ?: throw IOException("无法打开相册文件")
+                file.inputStream().use { input -> output.use { input.copyTo(it) } }
+                val published = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                if (resolver.update(uri, published, null, null) <= 0) {
+                    throw IOException("相册文件发布失败")
+                }
+                return true
+            } catch (error: Throwable) {
+                resolver.delete(uri, null, null)
+                throw error
+            }
+        }
+
+        val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+        val directory = File(pictures, "Qingjian")
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            throw IOException("无法创建 Pictures/Qingjian 目录")
+        }
+        val destination = File(directory, file.name)
+        file.copyTo(destination, overwrite = true)
+        MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf(mimeType), null)
+        return true
     }
 
     private fun launchPicker(video: Boolean) {
