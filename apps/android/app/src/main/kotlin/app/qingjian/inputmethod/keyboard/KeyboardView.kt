@@ -948,7 +948,7 @@ class KeyboardView(
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
-        if (isShown && slots.any { it.key is Key.Space }) postInvalidateDelayed(32L)
+        if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateOnAnimation()
         val flicking = flickSlot?.takeIf { flickArmed }
         if (flicking == null) trail.draw(canvas)
         if (flicking != null) {
