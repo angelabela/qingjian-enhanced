@@ -461,8 +461,13 @@ impl Engine {
             ranking::rank(&mut chosen, limit, context);
             // 偏好组先完整排序再截断，不能让 rank() 的词频预选把低频但被选过的词砍掉。
             let preferred_limit = limit.saturating_sub(chosen.len()).min(ranking::USER_WORDS_BEFORE_SINGLES);
-            ranking::rank(&mut preferred, preferred.len(), context);
-            preferred.truncate(preferred_limit);
+            if preferred_limit > 0 {
+                let preferred_count = preferred.len();
+                ranking::rank(&mut preferred, preferred_count, context);
+                preferred.truncate(preferred_limit);
+            } else {
+                preferred.clear();
+            }
             let remaining = limit.saturating_sub(chosen.len() + preferred.len());
             if remaining > 0 {
                 ranking::rank(&mut rest, remaining, context);
