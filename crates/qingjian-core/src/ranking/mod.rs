@@ -23,7 +23,9 @@ mod single_chars;
 
 use std::collections::{HashMap, HashSet};
 
-pub use first_page::{FIRST_SINGLE_CHAR_BY, keep_single_char_on_first_page};
+pub use first_page::{
+    FIRST_SINGLE_CHAR_BY, keep_single_char_on_first_page, keep_single_char_on_first_page_avoiding_full,
+};
 pub use scored::{PreselectKey, Scored, SortKey};
 pub use single_chars::keep_only_single_chars;
 
