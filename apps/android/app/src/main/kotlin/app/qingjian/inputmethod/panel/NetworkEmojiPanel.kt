@@ -11,6 +11,8 @@ import android.graphics.RectF
 import android.text.Editable
 import android.text.Selection
 import android.text.SpannableStringBuilder
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputConnection
@@ -76,6 +78,8 @@ class NetworkEmojiPanel(
         }
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var detached = false
     private var status = "正在搜索网络表情…"
     private var sourceAttribution = ""
     private var queryFocused = true
@@ -216,7 +220,7 @@ class NetworkEmojiPanel(
         worker.execute {
             val found = runCatching { fetchResults(term) }.getOrElse { emptyList() }
             mainHandler.post {
-                if (sequence != requestSequence.get() || !isAttachedToWindow) return@post
+                if (sequence != requestSequence.get() || detached) return@post
                 resultItems.clear()
                 resultItems.addAll(found)
                 status = if (found.isEmpty()) "没有找到结果，试试其他关键词" else "找到 ${found.size} 张开放授权图片"
@@ -267,7 +271,7 @@ class NetworkEmojiPanel(
             val bitmap = bytes?.let(::decodePreview)
             if (bitmap == null) return@execute
             mainHandler.post {
-                if (sequence != requestSequence.get() || !isAttachedToWindow) {
+                if (sequence != requestSequence.get() || detached) {
                     bitmap.recycle()
                     return@post
                 }
@@ -422,6 +426,7 @@ class NetworkEmojiPanel(
     }
 
     override fun onDetachedFromWindow() {
+        detached = true
         requestSequence.incrementAndGet()
         worker.shutdownNow()
         bitmapCache.evictAll()
