@@ -941,7 +941,6 @@ class KeyboardView(
             }
             if (alpha <= 0 || !glowEnabled) iterator.remove()
         }
-        if (pressGlowStates.values.any { it.releasedAt != 0L } && glowEnabled) postInvalidateOnAnimation()
         val physicalPressEnabled = keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
         for (slot in slots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
@@ -969,7 +968,7 @@ class KeyboardView(
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
-        if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateOnAnimation()
+        if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateDelayed(32L)
         val flicking = flickSlot?.takeIf { flickArmed }
         if (flicking == null) trail.draw(canvas)
         if (flicking != null) {
