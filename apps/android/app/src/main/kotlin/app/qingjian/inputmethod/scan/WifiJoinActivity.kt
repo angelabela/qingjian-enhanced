@@ -86,6 +86,7 @@ class WifiJoinActivity : Activity() {
             val builder = WifiNetworkSuggestion.Builder()
                 .setSsid(ssid)
                 .setIsHiddenSsid(hidden)
+                .setPriority(100)
             when {
                 openNetwork -> Unit
                 type == "OWE" -> builder.setIsEnhancedOpen(true)
@@ -94,7 +95,7 @@ class WifiJoinActivity : Activity() {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 builder.setIsInitialAutojoinEnabled(true)
-                if (!openNetwork) builder.setCredentialSharedWithUser(true)
+                if (!openNetwork && type != "OWE") builder.setCredentialSharedWithUser(true)
             }
             builder.build()
         }.getOrElse {
