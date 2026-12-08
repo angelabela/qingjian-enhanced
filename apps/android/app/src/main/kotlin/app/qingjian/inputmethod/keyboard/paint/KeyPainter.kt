@@ -379,41 +379,66 @@ class KeyPainter(
     }
 
     /**
-     * 沿键帽轮廓法线传播的衰减正弦形变，并将扩散水波纹裁剪在实时轮廓内。
-     * elapsedMs 从 ACTION_DOWN 开始计时；路径采样只影响当前被触摸的键。
+     * 先按实时波形裁剪键帽，再绘制键面与裁剪后的水波纹，使波形成为真实轮廓而非额外装饰线。
      */
-    fun drawKeyWave(canvas: Canvas, bounds: RectF, x: Float, y: Float, elapsedMs: Long) {
-        val progress = (elapsedMs / 1000f).coerceIn(0f, 1f)
-        val maxAmp = minOf(8f * density, bounds.height() * 0.14f, bounds.width() * 0.10f)
-        val inset = (maxAmp + 0.8f * density).coerceAtMost(minOf(bounds.width(), bounds.height()) * 0.28f)
-        val rect = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
-        if (rect.width() <= 1f || rect.height() <= 1f) return
+    fun drawKeyWithWave(
+        canvas: Canvas,
+        slot: KeySlot,
+        down: Boolean,
+        pressGlowAlpha: Int,
+        pressGlowColor: Int,
+        x: Float,
+        y: Float,
+        elapsedMs: Long,
+    ) {
+        val path = buildKeyWavePath(slot.bounds, x, y, elapsedMs)
+        val save = canvas.save()
+        canvas.clipPath(path)
+        drawKey(canvas, slot, down, pressGlowAlpha, pressGlowColor)
+        canvas.restoreToCount(save)
+        drawKeyWave(canvas, path, slot.bounds, x, y, elapsedMs)
+    }
 
+    private fun buildKeyWavePath(bounds: RectF, x: Float, y: Float, elapsedMs: Long): Path {
+        val progress = (elapsedMs / 1000f).coerceIn(0f, 1f)
+        // 按键比独立按钮小，8dp 振幅按键帽尺寸自适应，避免波形侵入相邻按键。
+        val maxAmp = minOf(8f * density, bounds.height() * 0.14f, bounds.width() * 0.10f)
         waveBasePath.reset()
-        val radius = minOf(metrics.radius, rect.height() / 2f)
-        waveBasePath.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        waveBasePath.addRoundRect(bounds, metrics.radius, metrics.radius, Path.Direction.CW)
         wavePathMeasure.setPath(waveBasePath, true)
         val length = wavePathMeasure.length
-        if (length <= 0f) return
+        waveEdgePath.reset()
+        if (length <= 0f) return waveEdgePath
 
         val amplitude = maxAmp * exp(-4f * progress)
-        waveEdgePath.reset()
         var distanceAlong = 0f
         val step = 2f * density
         while (distanceAlong <= length) {
             wavePathMeasure.getPosTan(distanceAlong, wavePosition, waveTangent)
             val distanceFromTouch = hypot(wavePosition[0] - x, wavePosition[1] - y)
-            val offset = amplitude * sin(distanceFromTouch / (14f * density) - progress * 2f * Math.PI.toFloat() * 3f)
+            val offset = amplitude * sin(distanceFromTouch / (14f * density) -
+                progress * 2f * Math.PI.toFloat() * 3f)
             val px = wavePosition[0] + waveTangent[1] * offset
             val py = wavePosition[1] - waveTangent[0] * offset
             if (distanceAlong == 0f) waveEdgePath.moveTo(px, py) else waveEdgePath.lineTo(px, py)
             distanceAlong += step
         }
         waveEdgePath.close()
+        return waveEdgePath
+    }
 
+    private fun drawKeyWave(
+        canvas: Canvas,
+        path: Path,
+        bounds: RectF,
+        x: Float,
+        y: Float,
+        elapsedMs: Long,
+    ) {
+        val progress = (elapsedMs / 1000f).coerceIn(0f, 1f)
         val rippleProgress = (elapsedMs / 550f).coerceIn(0f, 1f)
         val clipSave = canvas.save()
-        canvas.clipPath(waveEdgePath)
+        canvas.clipPath(path)
         if (rippleProgress < 1f) {
             val radiusPx = maxOf(bounds.width(), bounds.height()) * rippleProgress
             ripplePaint.style = Paint.Style.FILL
@@ -436,11 +461,10 @@ class KeyPainter(
         waveEdgePaint.color = withAlpha(edgeColor, ((1f - progress) * 210f).toInt())
         waveEdgePaint.setShadowLayer(3.5f * density * (1f - progress), 0f, 0f,
             withAlpha(edgeColor, ((1f - progress) * 150f).toInt()))
-        canvas.drawPath(waveEdgePath, waveEdgePaint)
+        canvas.drawPath(path, waveEdgePaint)
         waveEdgePaint.clearShadowLayer()
         waveEdgePaint.style = Paint.Style.FILL
     }
-
     /** Draw the selected, downloaded Fluent 3D character art above the key legend. */
     private fun drawCartoonArtwork(canvas: Canvas, bounds: RectF) {
         val bitmap = cartoonBitmap?.takeUnless { it.isRecycled } ?: return
