@@ -1,6 +1,6 @@
-use std::collections::HashSet;
 //! 附加候选：日期时间等快捷项、中英混输的英文词与补全、emoji 与颜文字、符号。
 
+use std::collections::HashSet;
 use super::{
     EMOJI_PER_WORD, EMOJI_SCAN, ENGLISH_COMPLETIONS, Engine, KAOMOJI_PER_WORD, KEYWORD_SCAN,
     Learner, MIN_COMPLETION_LETTERS,

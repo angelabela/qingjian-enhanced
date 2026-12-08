@@ -165,12 +165,19 @@ fn defer_altered_chars(
             waiting_fuzzy.push(item);
             continue;
         }
-        if single && full && !kept && !item.altered() && typed_chars >= SINGLE_CHARS_BEFORE_FUZZY {
+        if single
+            && full
+            && !kept
+            && !item.altered()
+            && (item.hit.frequency == 0
+                || item.hit.secondary
+                || typed_chars >= SINGLE_CHARS_BEFORE_FUZZY)
+        {
             waiting_rare.push(item);
             continue;
         }
         items.push(item);
-        if single && full && !item.altered() {
+        if single && full && !item.altered() && item.hit.frequency > 0 && !item.hit.secondary {
             typed_chars += 1;
             if typed_chars == SINGLE_CHARS_BEFORE_FUZZY {
                 items.append(&mut waiting_fuzzy);
@@ -271,6 +278,10 @@ pub fn arrange(
     let (rest_whole, rest): (Vec<_>, Vec<_>) = rest
         .into_iter()
         .partition(|(item, _)| item.coverage >= complete);
+    // 频率为 0 或来自扩展词库的单字不进入首屏单字区，保留在候选尾部仍可继续翻找。
+    let (mut singles, unranked_singles): (Vec<_>, Vec<_>) = singles
+        .into_iter()
+        .partition(|item| item.hit.frequency > 0 && !item.hit.secondary);
     let more_singles = singles.split_off(singles.len().min(SINGLE_CHARS_BEFORE_SPLIT));
     let (mut split, far_split): (Vec<_>, Vec<_>) = split.into_iter().partition(&near_typed);
     let more_split = split.split_off(split.len().min(SPLIT_READINGS_BEFORE_SINGLES));
@@ -291,6 +302,7 @@ pub fn arrange(
     items.extend(secondary.into_iter().map(|(item, _)| item));
     items.extend(more_split);
     items.extend(far_split);
+    items.extend(unranked_singles);
 }
 
 #[cfg(test)]
