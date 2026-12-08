@@ -673,24 +673,20 @@ class KeyPainter(
         val radius = metrics.radius
         when (keyVisualStyle) {
             1 -> {
-                val shape = cartoonKeycapPath(bounds, cartoonTheme)
-                cartoonPaint.reset()
-                cartoonPaint.isAntiAlias = true
-                cartoonPaint.style = Paint.Style.FILL
-                cartoonPaint.color = scaleAlpha(darken(color, 0.62f), keyBackgroundAlpha)
-                cartoonPaint.setShadowLayer(2.4f*density,0f,2f*density,scaleAlpha(Color.BLACK,0.34f*keyBackgroundAlpha))
-                canvas.drawPath(shape,cartoonPaint)
-                cartoonPaint.clearShadowLayer()
-                cartoonPaint.shader = LinearGradient(bounds.left,bounds.top,bounds.left,bounds.bottom,
-                    scaleSurfaceAlpha(lighten(color,1.22f),keyBackgroundAlpha),
-                    scaleSurfaceAlpha(darken(color,0.88f),keyBackgroundAlpha),Shader.TileMode.CLAMP)
-                canvas.drawPath(shape,cartoonPaint)
-                cartoonPaint.shader = null
-                cartoonPaint.style = Paint.Style.STROKE
-                cartoonPaint.strokeWidth = 1.65f*density
-                cartoonPaint.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha)
-                canvas.drawPath(shape,cartoonPaint)
-                cartoonPaint.style = Paint.Style.FILL
+                // Character artwork is a bundled transparent PNG; keep the plate simple and inexpensive.
+                fill.shader = LinearGradient(
+                    bounds.left, bounds.top, bounds.left, bounds.bottom,
+                    scaleSurfaceAlpha(lighten(color, 1.18f), keyBackgroundAlpha),
+                    scaleSurfaceAlpha(darken(color, 0.88f), keyBackgroundAlpha),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 1.2f * density
+                fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.style = Paint.Style.FILL
             }
             2 -> {
                 val hue = Math.floorMod(seed, 360).toFloat()
