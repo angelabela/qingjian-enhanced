@@ -281,12 +281,16 @@ class Toolbar(
     private var lastDrawViewWidth = 0
     private var compactVoiceStyle = VoicePanelStyle.resolve(context)
     private val compactPhysicsView = PhysicsWaveView(context).apply {
+        background = null
+        setBackgroundColor(Color.TRANSPARENT)
         style = compactVoiceStyle.physicsStyle
         color = palette.brand
         spectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 5)
     }
     private val compactSpectrumView = SpectrumView(context).apply {
+        background = null
+        setBackgroundColor(Color.TRANSPARENT)
         lowColor = Color.rgb(235, 120, 40)
         highColor = Color.rgb(250, 175, 90)
         glowNearColor = Color.rgb(200, 212, 123)
