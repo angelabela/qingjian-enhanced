@@ -30,7 +30,7 @@ class KeyPainter(
     private val metrics: KeyboardMetrics,
     /** 键面字号档的倍数（键盘设置「键面字号」），键上的主字与气泡一起缩放。 */
     private var textScale: Float,
-    private val keySkin: Settings.KeySkin = Settings.KeySkin.ORIGINAL,
+    private var keySkin: Settings.KeySkin = Settings.KeySkin.ORIGINAL,
     private var fontWeight: Settings.FontWeight = Settings.FontWeight.NORMAL,
     private var keyBackgroundAlpha: Float = 1f,
     private var keyBackgroundFrosted: Boolean = false,
@@ -93,10 +93,15 @@ class KeyPainter(
         fontWeight = settings.keyboardFontWeight
         fontTypeface = fontWeight.typeface
         textEffectPreset = settings.keyboardTextPreset
+        keySkin = settings.keySkin
         customTextColor = settings.keyboardTextColor
         ink.typeface = fontTypeface
         ink.isFakeBoldText = fontWeight.weight >= 600
     }
+
+    /** 与键帽主文字完全相同的颜色解析规则，供工具栏图标直接复用。 */
+    fun toolbarTextColor(): Int = customTextColor.takeIf { it != 0 }
+        ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
 
     fun setKeySurface(alpha: Float, frosted: Boolean) {
         keyBackgroundAlpha = alpha.coerceIn(0f, 1f)
