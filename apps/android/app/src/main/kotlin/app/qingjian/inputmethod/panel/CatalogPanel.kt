@@ -293,12 +293,6 @@ class CatalogPanel(
                 "删除上一个字符", RectF(emojiDeleteKey), virtualId = 2003,
             )
         }
-        val networkCategory = emojiWorkspace && section?.name == NETWORK_EMOJI_CATEGORY
-        if (networkCategory) {
-            ink.text(canvas, "网络表情搜索页已收起，点击上方「网络表情」分类重新打开",
-                13f, palette.gloss, grid.centerX(), grid.centerY())
-            return
-        }
         val customAnimationCategory = emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY
         val items = section?.items.orEmpty()
         val customFiles = if (customAnimationCategory) customAnimationFiles() else emptyList()
@@ -399,6 +393,11 @@ class CatalogPanel(
     }
 
     private fun drawGrid(canvas: Canvas) {
+        if (emojiWorkspace && section?.name == NETWORK_EMOJI_CATEGORY) {
+            ink.text(canvas, "网络表情搜索页已收起，点击上方「网络表情」分类重新打开",
+                13f, palette.gloss, grid.centerX(), grid.centerY())
+            return
+        }
         val customAnimationCategory = emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY
         val items = section?.items.orEmpty()
         val customFiles = if (customAnimationCategory) customAnimationFiles() else emptyList()
