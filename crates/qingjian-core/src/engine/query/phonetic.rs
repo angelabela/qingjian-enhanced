@@ -428,36 +428,46 @@ impl Engine {
         // 这串键下选过的词不进预选，并按主词库的词排：预选只看结构与词频，排序先比是不是主词库，
         // `ss` 选过几次的 屎山（知意词表里的词，低主词库一档）会排在几千个主词库两字词后面被截掉，轮不到按选择次数排
         let rank_keeping_chosen = |items: &mut Vec<Scored<'_>>, limit: usize| {
-            let (mut chosen, mut rest): (Vec<_>, Vec<_>) = std::mem::take(items)
+            let (mut chosen, remaining): (Vec<_>, Vec<_>) = std::mem::take(items)
                 .into_iter()
                 .partition(|item| {
                     choice(item) >= CHOICE_TIERS
-                        // 只有完整输入串下的按字母选择记录才算 chosen；全拼偏好只参与同层排序。
-                        // 频率为 0 的词、扩展词库单字不因学习记录被提升到首屏。
+                        // 只有完整输入串下的按字母选择记录才算 chosen；全拼偏好不能冒充当前串的明确选择。
                         && item.hit.frequency > 0
                         && !(item.hit.secondary && item.hit.text.chars().count() == 1)
                 });
-            for item in &mut chosen {
+            // 同一个词可能从不同切分得到不同 coverage：先让明确选择的版本占位，避免重复。
+            let chosen_texts: HashSet<&str> = chosen.iter().map(|item| item.hit.text).collect();
+            let remaining: Vec<_> = remaining
+                .into_iter()
+                .filter(|item| !chosen_texts.contains(item.hit.text))
+                .collect();
+            // 全拼选择带来的简拼偏好是第二层：它必须能从大量普通候选的预选中幸存，
+            // 但不能算作「当前输入串下选过」，否则 na 会把 n 下的选择带进来绕过 arrange 分类。
+            let (mut preferred, mut rest): (Vec<_>, Vec<_>) = remaining
+                .into_iter()
+                .partition(|item| {
+                    choice(item) % CHOICE_TIERS > 0
+                        && item.hit.frequency > 0
+                        && !(item.hit.secondary && item.hit.text.chars().count() == 1)
+                });
+            let preferred_texts: HashSet<&str> =
+                preferred.iter().map(|item| item.hit.text).collect();
+            rest.retain(|item| !preferred_texts.contains(item.hit.text));
+            // 明确选择与全拼带来的简拼偏好都可保留低频词；扩展词库词只在有真实选择偏好时提升。
+            for item in chosen.iter_mut().chain(preferred.iter_mut()) {
                 item.hit.secondary = false;
             }
-            if chosen.is_empty() {
-                ranking::rank(&mut rest, limit, context);
-                *items = rest;
-                return;
-            }
-            // 同一个词可能从不同切分得到不同 coverage，导致同一文本一条进入 chosen、另一条进入 rest。
-            // rank() 只在各自分组内去重，因此合并前先让已选中的版本占位，避免同一候选重复出现。
-            let chosen_texts: HashSet<&str> = chosen.iter().map(|item| item.hit.text).collect();
-            rest.retain(|item| !chosen_texts.contains(item.hit.text));
-            // 先独立保留用户明确选过的词，再用剩余名额预选普通候选。
-            // 以前把两组重新合并后再 rank，预选阶段会按静态词频裁掉低频但用户反复选择的词。
             ranking::rank(&mut chosen, limit, context);
-            let remaining = limit.saturating_sub(chosen.len());
+            // 偏好组先完整排序再截断，不能让 rank() 的词频预选把低频但被选过的词砍掉。
+            let preferred_limit = limit.saturating_sub(chosen.len()).min(ranking::USER_WORDS_BEFORE_SINGLES);
+            ranking::rank(&mut preferred, preferred.len(), context);
+            preferred.truncate(preferred_limit);
+            let remaining = limit.saturating_sub(chosen.len() + preferred.len());
             if remaining > 0 {
                 ranking::rank(&mut rest, remaining, context);
-            } else {
-                rest.clear();
             }
+            chosen.extend(preferred);
             chosen.extend(rest);
             *items = chosen;
         };
