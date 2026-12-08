@@ -1777,7 +1777,10 @@ class KeyboardView(
             invalidate()
             return
         }
-        if (settings.spaceCursor) enterCursorMode()
+        if (settings.spaceCursor) {
+            activeKeyWave = null
+            enterCursorMode()
+        }
     }
 
     /** 按着空格说话：手指挪到哪儿交给语音面板（它盖在键盘上，按屏幕坐标对）。 */
