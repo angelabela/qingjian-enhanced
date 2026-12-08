@@ -43,6 +43,9 @@ class KeyPainter(
     private val floatingShadowBounds = RectF()
     // Dedicated paint keeps the halo independent from key fill alpha and shaders.
     private val edgeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val depthPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val depthHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clickWavePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cartoonBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val cartoonBitmapRect = RectF()
     private var cartoonBitmap: Bitmap? = null
@@ -212,7 +215,7 @@ class KeyPainter(
             fill.style = Paint.Style.FILL
         }
         if (threeDimensionalEnabled) drawKey3dHighlight(canvas, bounds)
-        if (edgeGlowEnabled) drawKeyEdgeGlow(canvas, bounds)
+        if (edgeGlowEnabled) drawKeyEdgeGlow(canvas, bounds, baseFill, key.hashCode())
         if (marqueeEnabled && key is Key.Letter) key.label.firstOrNull()?.let { drawLetterMarquee(canvas, bounds, it) }
         if (brand && down) {
             fill.color = PRESSED_BRAND_SHADE
@@ -294,49 +297,58 @@ class KeyPainter(
     /** 手势提示直接显示在键帽内：上滑靠上、下滑靠下；优先完整文字，确实放不下才换语义图标。 */
     /** 立体键帽底部加深阴影，模拟独立悬浮的键帽厚度。 */
     private fun drawKeyDepth(canvas: Canvas, bounds: RectF) {
-        fill.shader = null
-        fill.style = Paint.Style.FILL
+        // 立体厚度使用独立画笔，避免污染五彩键帽的渐变填充状态。
+        depthPaint.reset()
+        depthPaint.isAntiAlias = true
+        depthPaint.style = Paint.Style.FILL
         val offset = 2.8f * density
         val depth = RectF(bounds.left, bounds.top + offset, bounds.right, bounds.bottom + offset)
-        fill.color = Color.BLACK
-        fill.setShadowLayer(2.6f * density, 0f, 1.2f * density, withAlpha(Color.BLACK, 0x72))
-        canvas.drawRoundRect(depth, metrics.radius + 1.2f * density, metrics.radius + 1.2f * density, fill)
-        fill.clearShadowLayer()
-        fill.shader = LinearGradient(
+        depthPaint.color = Color.BLACK
+        depthPaint.setShadowLayer(2.6f * density, 0f, 1.2f * density, withAlpha(Color.BLACK, 0x72))
+        canvas.drawRoundRect(depth, metrics.radius + 1.2f * density, metrics.radius + 1.2f * density, depthPaint)
+        depthPaint.clearShadowLayer()
+        depthPaint.shader = LinearGradient(
             depth.left, depth.top, depth.left, depth.bottom,
             intArrayOf(0xFF626873.toInt(), 0xFF3A404A.toInt(), 0xFF20242B.toInt()),
             floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
         )
-        canvas.drawRoundRect(depth, metrics.radius + 1.2f * density, metrics.radius + 1.2f * density, fill)
-        fill.shader = null
-        fill.color = withAlpha(Color.BLACK, 0x68)
+        canvas.drawRoundRect(depth, metrics.radius + 1.2f * density, metrics.radius + 1.2f * density, depthPaint)
+        depthPaint.shader = null
+        depthPaint.color = withAlpha(Color.BLACK, 0x68)
         canvas.drawLine(depth.left + metrics.radius, depth.bottom - 0.8f * density,
-            depth.right - metrics.radius, depth.bottom - 0.8f * density, fill)
+            depth.right - metrics.radius, depth.bottom - 0.8f * density, depthPaint)
     }
 
     /** 更明显的顶面倒角：上沿亮边、侧边反光、下沿深色压边形成独立键帽的立体层次。 */
     private fun drawKey3dHighlight(canvas: Canvas, bounds: RectF) {
-        fill.shader = null
-        fill.style = Paint.Style.STROKE
+        // 五彩键帽本身已是高饱和渐变；立体层只强调轮廓，不再用大面积白边冲淡颜色。
+        val rainbow = keyVisualStyle == 2
+        depthHighlightPaint.reset()
+        depthHighlightPaint.isAntiAlias = true
+        depthHighlightPaint.style = Paint.Style.STROKE
         val inset = 1.15f * density
         val inner = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
-        fill.strokeWidth = 0.8f * density
-        fill.color = withAlpha(Color.WHITE, 0x88)
-        canvas.drawRoundRect(inner, (metrics.radius - inset).coerceAtLeast(1f), (metrics.radius - inset).coerceAtLeast(1f), fill)
-        fill.strokeWidth = 0.7f * density
-        fill.color = withAlpha(Color.WHITE, 0x48)
+        depthHighlightPaint.strokeWidth = 0.8f * density
+        depthHighlightPaint.color = withAlpha(Color.WHITE, if (rainbow) 0x38 else 0x68)
+        canvas.drawRoundRect(inner, (metrics.radius - inset).coerceAtLeast(1f), (metrics.radius - inset).coerceAtLeast(1f), depthHighlightPaint)
+        depthHighlightPaint.strokeWidth = 0.7f * density
+        depthHighlightPaint.color = withAlpha(Color.WHITE, if (rainbow) 0x18 else 0x38)
         canvas.drawLine(bounds.left + metrics.radius, bounds.top + 1.4f * density,
-            bounds.right - metrics.radius, bounds.top + 1.4f * density, fill)
-        fill.color = withAlpha(Color.BLACK, 0x68)
-        fill.strokeWidth = 0.9f * density
+            bounds.right - metrics.radius, bounds.top + 1.4f * density, depthHighlightPaint)
+        depthHighlightPaint.color = withAlpha(Color.BLACK, if (rainbow) 0x38 else 0x58)
+        depthHighlightPaint.strokeWidth = 0.9f * density
         canvas.drawLine(bounds.left + metrics.radius * 0.7f, bounds.bottom - 1.2f * density,
-            bounds.right - metrics.radius * 0.7f, bounds.bottom - 1.2f * density, fill)
-        fill.style = Paint.Style.FILL
+            bounds.right - metrics.radius * 0.7f, bounds.bottom - 1.2f * density, depthHighlightPaint)
     }
 
     /** Draw the halo with its own paint so it can never change the alpha/shader of rainbow keycaps. */
-    private fun drawKeyEdgeGlow(canvas: Canvas, bounds: RectF) {
-        val color = if (customBorderColor != 0) customBorderColor else palette.brand
+    private fun drawKeyEdgeGlow(canvas: Canvas, bounds: RectF, keyColor: Int, styleSeed: Int) {
+        // 光晕颜色与当前可见边框同步：自定义 RGB 边框优先；五彩风格按每个键的色相变化。
+        val color = when {
+            customBorderColor != 0 -> customBorderColor
+            keyVisualStyle == 2 -> Color.HSVToColor(floatArrayOf(Math.floorMod(styleSeed, 360).toFloat(), 0.72f, 1f))
+            else -> keyColor
+        }
         val inset = 0.9f * density
         val outline = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
         val radius = (metrics.radius - inset).coerceAtLeast(1f)
@@ -344,15 +356,31 @@ class KeyPainter(
         edgeGlowPaint.isAntiAlias = true
         edgeGlowPaint.style = Paint.Style.STROKE
         edgeGlowPaint.strokeJoin = Paint.Join.ROUND
-        edgeGlowPaint.strokeWidth = 1.35f * density
-        edgeGlowPaint.color = withAlpha(color, 0xD8)
-        // Deeper, wider outer halo plus a crisp rim; never paint over the key face.
-        edgeGlowPaint.setShadowLayer(6.2f * density, 0f, 0f, withAlpha(color, 0xC0))
+        edgeGlowPaint.strokeWidth = 1.15f * density
+        edgeGlowPaint.color = withAlpha(color, 0xD0)
+        // 三层同色柔光，边框颜色变化时光晕同步变化，不覆盖键帽填充。
+        edgeGlowPaint.setShadowLayer(8f * density, 0f, 0f, withAlpha(color, 0xA8))
         canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
         edgeGlowPaint.clearShadowLayer()
-        edgeGlowPaint.strokeWidth = 0.8f * density
-        edgeGlowPaint.color = withAlpha(Color.WHITE, 0x70)
+        edgeGlowPaint.strokeWidth = 0.7f * density
+        edgeGlowPaint.color = withAlpha(color, 0x88)
+        edgeGlowPaint.setShadowLayer(3.5f * density, 0f, 0f, withAlpha(color, 0x78))
         canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
+        edgeGlowPaint.clearShadowLayer()
+    }
+
+    /** 点击后键帽弹性回位时扩散的双层波纹。 */
+    fun drawClickWave(canvas: Canvas, bounds: RectF, x: Float, y: Float, progress: Float) {
+        val color = customBorderColor.takeIf { it != 0 } ?: palette.brand
+        for (layer in 0..1) {
+            val phase = (progress + layer * 0.22f).coerceAtMost(1f)
+            if (phase >= 1f) continue
+            clickWavePaint.style = Paint.Style.STROKE
+            clickWavePaint.strokeWidth = (2.1f - phase * 1.35f) * density
+            clickWavePaint.color = withAlpha(color, ((1f - phase) * 150f).toInt())
+            val radius = 3f * density + maxOf(bounds.width(), bounds.height()) * 0.68f * phase
+            canvas.drawCircle(x, y, radius, clickWavePaint)
+        }
     }
 
     /** Draw the selected, downloaded Fluent 3D character art above the key legend. */
