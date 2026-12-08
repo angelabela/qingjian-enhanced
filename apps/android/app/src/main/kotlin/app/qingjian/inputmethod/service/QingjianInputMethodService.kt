@@ -321,7 +321,22 @@ class QingjianInputMethodService :
             return
         }
         if (shownPreedit.isNotEmpty()) {
-            AppLog.debug("[CLIPBOARD_NOTICE] skip: preedit not empty length=${shownPreedit.length}")
+            // 输入法从后台重新显示时，旧 InputConnection 的 preedit 可能尚未清空。
+            // 此时不能丢掉后台接收器持久化的验证码，等本轮组句结束后再补显。
+            val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+            val storedCode = prefs.getString(SmsCodeReceiver.KEY_LATEST, null)
+                ?.takeIf { it.matches(Regex("\\d{4,6}")) }
+            val storedAt = prefs.getLong(SmsCodeReceiver.KEY_LATEST_AT, 0L)
+            val storedFresh = storedCode != null && storedAt > 0L &&
+                (System.currentTimeMillis() - storedAt) in 0L..(10L * 60L * 1000L)
+            val deferredCode = preferredCode ?: storedCode.takeIf { storedFresh }
+            if (deferredCode != null) {
+                pendingClipboardNoticeCode = deferredCode
+                clipboardNoticePending = true
+                AppLog.info("[SMS_CODE_DIAG] persisted code deferred until composition ends length=${deferredCode.length}")
+            } else {
+                AppLog.debug("[CLIPBOARD_NOTICE] skip: preedit not empty length=${shownPreedit.length}")
+            }
             return
         }
         // 某些输入框切换/面板初始化期间 CandidateBarView 已创建但还未挂载到可见窗口；
