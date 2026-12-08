@@ -969,12 +969,12 @@ class KeyboardView(
                 } ?: 0
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
-            if (physicalPressEnabled && down) {
+            val slotWave = wave?.takeIf { it.slot === slot }
+            if (physicalPressEnabled && down && slotWave == null) {
                 val depth = resources.displayMetrics.density * 2.2f
                 canvas.translate(0f, depth)
                 canvas.scale(0.965f, 0.965f, slot.bounds.centerX(), slot.bounds.centerY())
             }
-            val slotWave = wave?.takeIf { it.slot === slot && (waveElapsed ?: 0L) < 1000L }
             if (slotWave != null) {
                 val scaleX: Float
                 val scaleY: Float
@@ -992,7 +992,7 @@ class KeyboardView(
             }
             painter.drawKey(canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor)
             canvas.restoreToCount(keySave)
-            if (slotWave != null) {
+            if (slotWave != null && (waveElapsed ?: 0L) < 1000L) {
                 painter.drawKeyWave(canvas, slot.bounds, slotWave.x, slotWave.y, waveElapsed ?: 0L)
             }
             painter.drawGestureHints(
@@ -1004,7 +1004,9 @@ class KeyboardView(
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateDelayed(32L)
-        if (isShown && activeKeyWave != null) postInvalidateDelayed(16L)
+        val waveAnimating = wave != null &&
+            ((waveElapsed ?: 0L) < 1000L || (wave.releasedAt > 0L && now - wave.releasedAt < 420L))
+        if (isShown && waveAnimating) postInvalidateDelayed(16L)
         val flicking = flickSlot?.takeIf { flickArmed }
         if (flicking == null) trail.draw(canvas)
         if (flicking != null) {
