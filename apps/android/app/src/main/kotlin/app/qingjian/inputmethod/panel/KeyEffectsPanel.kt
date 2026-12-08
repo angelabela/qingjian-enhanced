@@ -436,7 +436,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private companion object {
         const val KEY_ALPHA = "keyboard_key_alpha"
         const val KEY_VISUAL_STYLE = "keyboard_key_visual_style"
-        val KEY_STYLE_LABELS = arrayOf("原始", "卡通", "五彩", "新拟态", "机械")
+        val KEY_STYLE_LABELS = arrayOf("原始", "卡通按键", "五彩按键", "新拟态按键", "机械按键")
         const val KEY_FROSTED = "keyboard_key_frosted"
         const val KEY_EDGE_GLOW = "keyboard_key_edge_glow"
         const val KEY_3D = "keyboard_key_3d"
