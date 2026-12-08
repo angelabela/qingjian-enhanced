@@ -208,7 +208,7 @@ class WifiPanel(
         connectedSsid = readConnectedSsid()
         readSavedSuggestions(manager)
         if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            status = "需要位置权限读取附近 Wi-Fi；点击右上角刷新并授权"
+            status = "需要位置权限读取附近 Wi-Fi；请下拉列表并按提示授权"
             invalidate()
             return
         }
