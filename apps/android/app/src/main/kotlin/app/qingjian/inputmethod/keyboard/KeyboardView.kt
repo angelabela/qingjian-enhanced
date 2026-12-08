@@ -713,7 +713,6 @@ class KeyboardView(
         painter.setCustomKeyColors(border, background)
         painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).coerceIn(0, 4))
         val cartoonTheme = keyEffectPrefs.getInt("keyboard_key_cartoon_theme", 0).coerceIn(0, 9)
-        painter.setCartoonTheme(cartoonTheme)
         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 1) loadCartoonKeyBitmap(cartoonTheme)
         painter.setKeyStyleEffects(
             edgeGlow = keyEffectPrefs.getBoolean("keyboard_key_edge_glow", false),
@@ -735,6 +734,7 @@ class KeyboardView(
                 })
             }
         }.getOrNull()
+        loadedCartoonBitmap?.takeUnless { it.isRecycled }?.recycle()
         loadedCartoonBitmap = decoded
         loadedCartoonTheme = theme
         painter.setCartoonBitmap(decoded)
