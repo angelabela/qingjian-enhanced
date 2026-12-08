@@ -254,6 +254,13 @@ class Toolbar(
         setAdaptiveColors(IntArray(tools.size + 1) { color })
     }
 
+    /** 直接同步键帽文字的实际颜色；背景采样只负责玻璃折射，不再改写图标色相。 */
+    fun setAdaptiveKeyTextColor(color: Int) {
+        if (adaptiveKeyTextColor == color) return
+        adaptiveKeyTextColor = color
+        setAdaptiveColors(adaptiveBackgroundColors)
+    }
+
     private fun iconMask(icon: Icon, renderSize: Int, iconSize: Float): Bitmap {
         val key = icon to renderSize
         return iconMaskCache.getOrPut(key) {
@@ -552,17 +559,8 @@ class Toolbar(
      * 选中项按玻璃胶囊合成后的近似底色计算，避免胶囊覆盖后对比度骤降。
      */
     private fun adaptiveIconColor(background: Int, selected: Boolean = false): Int {
-        val effectiveBackground = if (selected) {
-            val tinted = blendColor(background, palette.brand, 0.22f)
-            blendColor(tinted, Color.WHITE, 0.10f)
-        } else background
-        val luminance = relativeLuminance(effectiveBackground)
-        // 与键帽文字保持同一颜色；动态背景反差不足时才选黑/白中的高对比色。
-        val keyTextColor = adaptiveKeyTextColor
-        if (contrastRatio(luminance, relativeLuminance(keyTextColor)) >= 4.5f) return keyTextColor
-        val blackContrast = contrastRatio(luminance, 0f)
-        val whiteContrast = contrastRatio(luminance, 1f)
-        return if (whiteContrast >= blackContrast) Color.WHITE else Color.BLACK
+        // 图标色严格跟随键帽主文字；不因背景亮度、选中态或滚动采样擅自切换黑白。
+        return adaptiveKeyTextColor
     }
 
     private fun blendColor(background: Int, foreground: Int, amount: Float): Int {
@@ -595,7 +593,6 @@ class Toolbar(
     /** 新采样色从当前显示色继续缓动，避免背景每次采样都重置动画造成跳色。 */
     fun setAdaptiveColors(backgroundColors: IntArray?) {
         adaptiveBackgroundColors = backgroundColors?.copyOf()
-        adaptiveKeyTextColor = Settings.preferences(context).getInt(Settings.KEY_KEYBOARD_TEXT_COLOR, 0).takeIf { it != 0 } ?: palette.text
         val selectedIndex = tools.indexOfFirst(::isToolActive)
         val next = IntArray(tools.size + 1) { index ->
             val background = backgroundColors?.getOrElse(index) { palette.surface } ?: palette.surface
@@ -1030,7 +1027,7 @@ class Toolbar(
                 float sd = (0.5 - mask.a) / max(gradientLength, 0.0001);
                 // 胶囊玻璃内部使用以图标中心为焦点的 1.08x 背景采样，产生局部放大透镜感。\n                float2 lensCoord = halfSize + centeredCoord * 0.925;\n                half4 original = backdrop.eval(lensCoord);
                 if (-sd >= refractionHeight) {
-                    half3 baseColor = mix(original.rgb, tint.rgb, 0.16);
+                    half3 baseColor = mix(original.rgb, tint.rgb, 0.78);
                     return half4(baseColor * mask.a, mask.a);
                 }
                 sd = min(sd, 0.0);
@@ -1078,7 +1075,7 @@ class Toolbar(
                 float edge = clamp(gradientLength * 1.65, 0.0, 1.0);
                 float facing = max(dot(normal, normalize(float2(-0.72, -0.68))), 0.0);
                 float highlight = edge * (0.12 + facing * 0.36);
-                color.rgb = mix(color.rgb, tint.rgb, 0.16);
+                color.rgb = mix(color.rgb, tint.rgb, 0.78);
                 color.rgb += half3(highlight);
                 float alpha = mask.a * 0.94;
                 return half4(color.rgb * alpha, alpha);
