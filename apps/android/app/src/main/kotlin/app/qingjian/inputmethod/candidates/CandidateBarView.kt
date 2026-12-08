@@ -475,6 +475,12 @@ class CandidateBarView(
         invalidate()
     }
 
+    /** 工具栏图标主色与键盘 KeyPainter 当前实际文字色保持一致。 */
+    fun setAdaptiveToolbarKeyTextColor(color: Int) {
+        toolbar.setAdaptiveKeyTextColor(color)
+        invalidate()
+    }
+
     fun setAdaptiveToolbarKeyBackground(color: Int) {
         toolbar.setAdaptiveKeyBackground(color)
         invalidate()
