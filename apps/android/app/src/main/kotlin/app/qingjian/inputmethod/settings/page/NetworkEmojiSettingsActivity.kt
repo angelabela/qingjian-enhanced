@@ -15,14 +15,14 @@ class NetworkEmojiSettingsActivity : PageActivity() {
         return listOf(
             ui.group(
                 null,
-                ui.input(
+                listOf(ui.input(
                     R.string.network_emoji_url_title,
                     current.ifBlank { "未设置" },
                     current,
                     secret = false,
                 ) { value ->
                     prefs.edit().putString(NetworkEmojiPreferences.KEY_SEARCH_URL, value.trim()).apply()
-                },
+                }),
                 footer = "仅在点击候选栏表情图标或打开网络表情分类时请求。网址必须使用 HTTPS；网站需在返回页面中提供可识别的图片地址。网站登录、验证码、动态脚本加载或访问限制不会被绕过。",
             ),
         )
