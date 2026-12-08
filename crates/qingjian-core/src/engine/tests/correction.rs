@@ -113,6 +113,26 @@ fn fuzzy_hits_consume_the_typed_syllables() {
     assert_eq!(engine.learner().typo_count("zi", "zhi"), 0);
 }
 
+/// 截图回归：输入 xian'shi 时，即使「想死」词频很高，也不能靠 an-ang + s-sh 模糊音压过原样读音「现实」。
+#[test]
+fn exact_pinyin_beats_high_frequency_two_syllable_fuzzy_candidate() {
+    let dictionary = Dictionary::parse(
+        "想死\\txiang si\\t8000000\\n现实\\txian shi\\t120000\\n",
+    )
+    .unwrap();
+    let mut engine = Engine::new(dictionary);
+    engine.set_fuzzy(FuzzyRules {
+        an_ang: true,
+        s_sh: true,
+        ..FuzzyRules::default()
+    });
+    engine.set_input("xian'shi");
+    let query = engine.query().unwrap();
+    assert_eq!(query.candidates.items[0].text, "现实");
+    let fuzzy_index = query.candidates.items.iter().position(|c| c.text == "想死");
+    assert!(fuzzy_index.is_some_and(|index| index > 0));
+}
+
 /// 接受整段一处编辑的纠正也记个人敲错表：敲的那段字母对纠正后的音节。
 #[test]
 fn accepted_whole_string_correction_feeds_the_typo_table() {
