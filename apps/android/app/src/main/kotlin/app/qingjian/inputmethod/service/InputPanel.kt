@@ -1308,7 +1308,7 @@ class InputPanel(
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.DOWNLOAD_PRO
         // Wi-Fi shares the live IME toolbar instead of drawing a duplicate panel header.
-        val keepsToolbarVisible = isAiWorkspace || kind == PanelKind.WIFI
+        val keepsToolbarVisible = isAiWorkspace
         bar.setAiMode(isAiWorkspace)
         bar.setActivePanel(kind)
         val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
@@ -1324,35 +1324,6 @@ class InputPanel(
         panelView = panel
         openPanel = kind
 
-        // Keep Wi-Fi inside the same vertical content column as the toolbar and keyboard.
-        // A Stack overlay would be drawn above the keyboard and intercept all keyboard touches.
-        if (kind == PanelKind.WIFI) {
-            main.visibility = View.VISIBLE
-            keyboard.animate().cancel()
-            keyboard.visibility = View.GONE
-            bottomActions?.animate()?.cancel()
-            bottomActions?.visibility = View.GONE
-            main.addView(
-                panel,
-                1,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
-            )
-            previousPanel?.animate()?.cancel()
-            previousPanel?.animate()
-                ?.translationX(-flyDistance * 0.08f)
-                ?.alpha(0f)
-                ?.setDuration(180L)
-                ?.withEndAction {
-                    if (previousPanel.parent === stack) stack.removeView(previousPanel)
-                    else if (previousPanel.parent === main) main.removeView(previousPanel)
-                }
-                ?.start()
-            panel.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(240L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
-            overlay?.bringToFront()
-            return
-        }
-        // A previous Wi-Fi page may have hidden this row; restore it for every other panel.
         bottomActions?.visibility = View.VISIBLE
 
         if (previousPanel != null) {
