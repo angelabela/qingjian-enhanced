@@ -486,9 +486,9 @@ const SENTENCE_WORD_MAX_CHARS: usize = 6;
 /// 再长的多半是一大段话，下次一字不差再打一遍的机会很小。
 const BUFFER_PHRASE_MAX_CHARS: usize = 20;
 
-/// 用户自己点选的词，转移记几份；整句路径里顺带的记一份。
-/// 整句是模型自己算出来的，按空格接受它会把这条路径喂回模型，形成自我强化；用户明确改选的词要能压过这种回声。
-pub const EXPLICIT_TRANSITION_WEIGHT: u32 = 2;
+/// 用户自己点选的词，转移记三份；整句路径里顺带的记一份。
+/// 明确选词应明显强于模型自动生成的路径，尤其让用户自造词和常用搭配更快影响后续连续联想。
+pub const EXPLICIT_TRANSITION_WEIGHT: u32 = 3;
 
 /// 拼音短于这个字母数不联想：一两个字母的意图太模糊，白花一次请求。
 const MIN_PREDICTION_LETTERS: usize = 2;
