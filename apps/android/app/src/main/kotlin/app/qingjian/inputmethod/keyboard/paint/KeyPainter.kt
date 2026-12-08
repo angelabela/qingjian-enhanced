@@ -38,7 +38,10 @@ class KeyPainter(
 ) {
     private val density = metrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    // Dedicated paints keep glow/character overlays from leaking alpha or shader state into key fills.
+    // Floating shadows must never mutate the key fill paint: rainbow/image shaders are stateful.
+    private val floatingShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val floatingShadowBounds = RectF()
+    // Dedicated paint keeps the halo independent from key fill alpha and shaders.
     private val edgeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cartoonBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val cartoonBitmapRect = RectF()
@@ -164,13 +167,24 @@ class KeyPainter(
     }
 
     private fun drawFloatingKeyShadow(canvas: Canvas, bounds: RectF) {
-        fill.shader = null
-        fill.style = Paint.Style.FILL
-        fill.color = 0x66000000
-        fill.setShadowLayer(4.5f * density, 0f, 2.5f * density, 0x66000000)
-        canvas.drawRoundRect(RectF(bounds.left, bounds.top + 2.5f * density, bounds.right, bounds.bottom + 2.5f * density),
-            metrics.radius + density, metrics.radius + density, fill)
-        fill.clearShadowLayer()
+        floatingShadowPaint.reset()
+        floatingShadowPaint.isAntiAlias = true
+        floatingShadowPaint.style = Paint.Style.FILL
+        floatingShadowPaint.color = 0x66000000
+        floatingShadowPaint.setShadowLayer(4.5f * density, 0f, 2.5f * density, 0x66000000)
+        floatingShadowBounds.set(
+            bounds.left,
+            bounds.top + 2.5f * density,
+            bounds.right,
+            bounds.bottom + 2.5f * density,
+        )
+        canvas.drawRoundRect(
+            floatingShadowBounds,
+            metrics.radius + density,
+            metrics.radius + density,
+            floatingShadowPaint,
+        )
+        floatingShadowPaint.clearShadowLayer()
     }
 
     fun drawKey(canvas: Canvas, slot: KeySlot, down: Boolean, pressGlowAlpha: Int = 0, pressGlowColor: Int = palette.brand) {
@@ -330,14 +344,14 @@ class KeyPainter(
         edgeGlowPaint.isAntiAlias = true
         edgeGlowPaint.style = Paint.Style.STROKE
         edgeGlowPaint.strokeJoin = Paint.Join.ROUND
-        edgeGlowPaint.strokeWidth = 1.1f * density
-        edgeGlowPaint.color = withAlpha(color, 0xC0)
-        // Broad low-opacity blur outside the edge, followed by a crisp colored rim.
-        edgeGlowPaint.setShadowLayer(5.0f * density, 0f, 0f, withAlpha(color, 0xA0))
+        edgeGlowPaint.strokeWidth = 1.35f * density
+        edgeGlowPaint.color = withAlpha(color, 0xD8)
+        // Deeper, wider outer halo plus a crisp rim; never paint over the key face.
+        edgeGlowPaint.setShadowLayer(6.2f * density, 0f, 0f, withAlpha(color, 0xC0))
         canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
         edgeGlowPaint.clearShadowLayer()
-        edgeGlowPaint.strokeWidth = 0.7f * density
-        edgeGlowPaint.color = withAlpha(Color.WHITE, 0x55)
+        edgeGlowPaint.strokeWidth = 0.8f * density
+        edgeGlowPaint.color = withAlpha(Color.WHITE, 0x70)
         canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
     }
 
