@@ -990,11 +990,15 @@ class KeyboardView(
                 }
                 canvas.scale(scaleX, scaleY, slot.bounds.centerX(), slot.bounds.centerY())
             }
-            painter.drawKey(canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor)
-            canvas.restoreToCount(keySave)
             if (slotWave != null && (waveElapsed ?: 0L) < 1000L) {
-                painter.drawKeyWave(canvas, slot.bounds, slotWave.x, slotWave.y, waveElapsed ?: 0L)
+                painter.drawKeyWithWave(
+                    canvas, slot, down, slotGlowAlpha, glowColor,
+                    slotWave.x, slotWave.y, waveElapsed ?: 0L,
+                )
+            } else {
+                painter.drawKey(canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor)
             }
+            canvas.restoreToCount(keySave)
             painter.drawGestureHints(
                 canvas, slot,
                 gestureHintLabel(slot.key, upward = true),
