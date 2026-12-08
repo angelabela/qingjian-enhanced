@@ -93,6 +93,13 @@ class VoiceInput(private val context: Context, private val engine: Engine, priva
         else -> UnavailableRecognizer
     }
 
+    /** 候选栏紧凑语音模式下，面板任意位置的下一次触摸都结束当前采集。 */
+    fun finishFromPanelTap() {
+        if (!compactMode || recognizer == null) return
+        AppLog.info("compact voice finished by panel touch")
+        onFinish(act = false, hide = false)
+    }
+
     /** 工具栏话筒是切换键：录音中再次点击即结束本轮采集。 */
     fun toggle() {
         if (recognizer != null) onFinish(act = false, hide = false) else start(holding = false)
