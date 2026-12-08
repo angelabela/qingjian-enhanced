@@ -454,6 +454,10 @@ class WifiPanel(
                 selectedSsid = null
                 inputActive = false
                 selectedAll = false
+                ssid = ""
+                password = ""
+                editingPassword = false
+                syncEditable()
                 invalidate()
                 return
             }
