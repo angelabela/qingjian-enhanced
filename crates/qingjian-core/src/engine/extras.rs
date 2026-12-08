@@ -59,8 +59,19 @@ impl Engine {
     /// 时间变量（`{year}` 这类）在这里按当时的时间换掉，候选窗显示与上屏的是同一串。
     pub(super) fn insert_custom_phrases(&self, items: &mut Vec<Candidate>) {
         let now = jiff::Zoned::now();
-        let texts: Vec<String> = self
-            .scope_phrases()
+        let phrases = self.scope_phrases();
+        // Custom(n) 是用户配置的自定义短语，不是词库快捷候选；记录其码和权重，便于追溯固定置顶来源。
+        for (index, phrase) in phrases.iter().enumerate() {
+            tracing::debug!(
+                target: "qingjian::candidate_source",
+                index,
+                text = %phrase.text,
+                code = %phrase.code,
+                custom_weight = phrase.weight,
+                "自定义短语候选来源"
+            );
+        }
+        let texts: Vec<String> = phrases
             .into_iter()
             .map(|phrase| expand_variables(&phrase.text, &now).into_owned())
             .collect();

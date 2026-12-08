@@ -109,14 +109,14 @@ fn exact_typed_pinyin_beats_high_frequency_fuzzy_reading() {
     rank(&mut items, usize::MAX, |_| (0, 0.0));
     assert_eq!(items[0].hit.text, "现实");
 
-    // 用户明确选过的模糊音词仍保留学习优先级，不因这次精度调整被清空。
+    // 即使模糊音候选有历史学习权重，也不能冒充本次输入的原样读音。
     for item in &mut items {
         if item.hit.text == "想死" {
             item.weight = 3;
         }
     }
     rank(&mut items, usize::MAX, |_| (0, 0.0));
-    assert_eq!(items[0].hit.text, "想死");
+    assert_eq!(items[0].hit.text, "现实");
 }
 
 #[test]
@@ -382,6 +382,31 @@ fn a_single_syllable_puts_fuzzy_chars_after_the_first_typed_chars() {
     assert_eq!(texts, expected);
 }
 
+
+#[test]
+fn incomplete_single_chars_are_placed_after_all_full_coverage_words() {
+    let mut items = (0..7)
+        .map(|index| candidate(
+            match index {
+                0 => "完整词甲",
+                1 => "完整词乙",
+                2 => "完整词丙",
+                3 => "完整词丁",
+                4 => "完整词戊",
+                5 => "完整词己",
+                _ => "完整词庚",
+            },
+            5,
+            false,
+        ))
+        .collect::<Vec<_>>();
+    let mut partial = candidate("你", 2, false);
+    partial.coverage = 1;
+    items.push(partial);
+    arrange(&mut items, 5, 5, 1, true, |_| false, |_| false);
+    let partial_index = items.iter().position(|item| item.hit.text == "你").unwrap();
+    assert!(items[..partial_index].iter().all(|item| item.coverage >= 5));
+}
 
 #[test]
 fn a_prefix_choice_cannot_promote_a_split_reading_over_full_input_matches() {

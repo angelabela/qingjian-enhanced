@@ -56,10 +56,9 @@ pub type SortKey<'a> = (
 );
 
 impl<'a> Scored<'a> {
-    /// 排在第一档的原样读音命中：模糊音虽然命中了词库的完整音节，也不能冒充用户敲的原音；
-    /// 已经被用户选过的模糊音词保留学习优先级，避免修正精度时抹掉个人习惯。
+    /// 第一档只接受用户实际敲出的原样读音；模糊音不能因累计学习权重冒充精确命中。
     fn first_tier(&self) -> bool {
-        self.hit.exact && !self.hit.secondary && (!self.altered() || self.weight > 0)
+        self.hit.exact && !self.hit.secondary && !self.altered()
     }
 
     /// 命中不是敲的原样（模糊音或敲错变体）。
@@ -68,8 +67,10 @@ impl<'a> Scored<'a> {
     }
 
     pub(super) fn preselect_key(&self) -> PreselectKey {
+        // 模糊音/敲错候选的词频折扣加大，避免高频误读仅靠原始词频挤到精确候选前面。
+        // 系数 4 与上下文惩罚保持同一 penalty；常见 0.69 惩罚约折为原频率的 1/16。
         let frequency = if self.altered() {
-            (f64::from(self.hit.frequency) * (-self.penalty).exp()) as u32
+            (f64::from(self.hit.frequency) * (-self.penalty * 4.0).exp()) as u32
         } else {
             self.hit.frequency
         };
@@ -91,8 +92,10 @@ impl<'a> Scored<'a> {
     /// `choice` 是同输入串下的选择次数，`score` 是上下文得分（log 概率，已含用户加分与模糊音 / 敲错扣分）。
     pub(super) fn key(&self, choice: u32, score: f64) -> SortKey<'a> {
         // 预选与最终排序使用同一份模糊音折扣；不能先按原始词频把高频误读词顶到前面。
+        // 模糊音/敲错候选的词频折扣加大，避免高频误读仅靠原始词频挤到精确候选前面。
+        // 系数 4 与上下文惩罚保持同一 penalty；常见 0.69 惩罚约折为原频率的 1/16。
         let frequency = if self.altered() {
-            (f64::from(self.hit.frequency) * (-self.penalty).exp()) as u32
+            (f64::from(self.hit.frequency) * (-self.penalty * 4.0).exp()) as u32
         } else {
             self.hit.frequency
         };

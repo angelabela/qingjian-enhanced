@@ -361,6 +361,19 @@ impl Engine {
         } else {
             Vec::new()
         };
+        // 覆盖量的单位与 coverage 一致：混输按键算，非混输按字母算
+        // 覆盖量的单位与 coverage 一致：混输按键算，非混输按字母算
+        let whole = (0..segmentations.len())
+            .map(|index| {
+                span(
+                    &segmentations,
+                    &sources,
+                    index,
+                    segmentations[index].syllables.len(),
+                )
+            })
+            .max()
+            .unwrap_or(0);
         // 纠错生效时覆盖的是纠正后的字母，换算回原串再查「这个输入串下选过什么」
         // 全拼选过、按简拼另记的选择（`^ss`），按覆盖到的长度先拼好键：几万条命中逐条拼键太慢
         let abbreviation_keys: Vec<String> = (0..=letters.len())
@@ -368,6 +381,10 @@ impl Engine {
             .collect();
         // 真在这串键下的选择排在前面；全拼选过按简拼记的、当作选过的用户词排在没选过的词前面、真选过的后面
         let choice = |item: &Scored<'_>| {
+            // 只允许完整覆盖当前输入的候选继承选择记录；短前缀/拆分读法不能跨输入串提权。
+            if item.coverage < whole {
+                return 0;
+            }
             let covered = correction
                 .as_ref()
                 .map_or(item.coverage, |c| c.edit.to_original(item.coverage));
@@ -390,18 +407,6 @@ impl Engine {
                 .max(u32::from(user_word));
             chosen.saturating_mul(CHOICE_TIERS) + by_full_pinyin.min(CHOICE_TIERS - 1)
         };
-        // 覆盖量的单位与 coverage 一致：混输按键算，非混输按字母算
-        let whole = (0..segmentations.len())
-            .map(|index| {
-                span(
-                    &segmentations,
-                    &sources,
-                    index,
-                    segmentations[index].syllables.len(),
-                )
-            })
-            .max()
-            .unwrap_or(0);
         let first = segmentations
             .first()
             .map_or(0, |_| span(&segmentations, &sources, 0, 1));
@@ -509,6 +514,7 @@ impl Engine {
                     split = item.split,
                     weight = item.weight,
                     choice = choice(item),
+                    full_coverage = item.coverage >= whole,
                     penalty = item.penalty,
                     altered = item.altered(),
                     context_log_prob = self.word_log_prob(&item.hit, log_total),

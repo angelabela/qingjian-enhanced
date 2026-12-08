@@ -148,33 +148,43 @@ pub fn rank(
 }
 
 /// 模糊音命中的单字等原样读音的头 [`SINGLE_CHARS_BEFORE_FUZZY`] 个单字之后再出，其余顺序不变；选过的（`chosen`）不等。
-fn defer_altered_chars(items: &mut Vec<Scored<'_>>, chosen: impl Fn(&Scored<'_>) -> bool) {
+fn defer_altered_chars(
+    items: &mut Vec<Scored<'_>>,
+    whole: usize,
+    chosen: impl Fn(&Scored<'_>) -> bool,
+) {
     let mut typed_chars = 0;
     let mut waiting_fuzzy = Vec::new();
     let mut waiting_rare = Vec::new();
+    let mut waiting_incomplete = Vec::new();
     for item in std::mem::take(items) {
         let single = item.hit.text.chars().count() == 1;
-        let kept = chosen(&item);
+        let full = item.coverage >= whole;
+        let kept = full && chosen(&item);
+        // 残缺覆盖的单字不是本次输入的原样候选，不计入 typed_chars，也不能触发模糊音放行。
+        if single && !full {
+            waiting_incomplete.push(item);
+            continue;
+        }
         if single && !kept && item.altered() {
             waiting_fuzzy.push(item);
             continue;
         }
         if single && !kept && !item.altered() && typed_chars >= SINGLE_CHARS_BEFORE_FUZZY {
-            // 第 9 个原音单字之后的生僻原音单字不能挡在模糊音单字前面。
             waiting_rare.push(item);
             continue;
         }
         items.push(item);
-        if single && !item.altered() {
+        if single && full && !item.altered() {
             typed_chars += 1;
             if typed_chars == SINGLE_CHARS_BEFORE_FUZZY {
                 items.append(&mut waiting_fuzzy);
             }
         }
     }
-    // 不足 9 个原音单字时，模糊音仍先于剩余生僻原音单字。
     items.append(&mut waiting_fuzzy);
     items.append(&mut waiting_rare);
+    items.append(&mut waiting_incomplete);
 }
 
 /// 排好序之后按类别重排一次，各类内部保持 [`rank`] 的顺序。输入不止一个音节时：
@@ -207,7 +217,7 @@ pub fn arrange(
         .any(|item| !item.split && item.coverage >= whole);
     let several = whole > first;
     if !several {
-        defer_altered_chars(items, &chosen);
+        defer_altered_chars(items, whole, &chosen);
     }
     let single =
         |item: &Scored<'_>| several && item.coverage == first && item.hit.text.chars().count() == 1;
@@ -230,7 +240,7 @@ pub fn arrange(
             prefixes.push((item, false));
         } else if item.coverage < whole {
             words.push((item, false));
-        } else if clean && (!item.hit.exact || !item.full_last) {
+        } else if clean && (!item.hit.exact || !item.full_last || item.altered()) {
             guesses.push((item, false));
         } else {
             words.push((item, false));
@@ -272,8 +282,9 @@ pub fn arrange(
         .collect();
     let overflow = later.split_off(later.len().min(room));
     items.extend(front.into_iter().map(|(item, _)| item));
-    items.extend(singles);
     items.extend(later);
+    // 多音节输入中的首音节单字只覆盖输入的一部分，放在其他候选组之后。
+    items.extend(singles);
     items.extend(more_singles);
     items.extend(overflow);
     items.extend(late.into_iter().map(|(item, _)| item));
