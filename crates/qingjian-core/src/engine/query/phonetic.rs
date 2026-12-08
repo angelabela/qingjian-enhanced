@@ -403,13 +403,18 @@ impl Engine {
                 0
             };
             // 全拼/简拼级偏好只作为同层内的次级加分，不触发 chosen 分类。
-            let user_word =
-                item.hit.exact && !item.split && lifted.contains(&(item.hit.text, item.hit.pinyin));
-            let by_full_pinyin = abbreviation_keys
-                .get(covered)
-                .map_or(0, |key| self.learner.choice_weight(key, item.hit.text))
-                .max(u32::from(user_word))
-                .min(CHOICE_TIERS - 1);
+            let user_word = covers_all
+                && item.hit.exact
+                && lifted.contains(&(item.hit.text, item.hit.pinyin));
+            let by_full_pinyin = if covers_all {
+                abbreviation_keys
+                    .get(covered)
+                    .map_or(0, |key| self.learner.choice_weight(key, item.hit.text))
+                    .max(u32::from(user_word))
+                    .min(CHOICE_TIERS - 1)
+            } else {
+                0
+            };
             by_letters.saturating_mul(CHOICE_TIERS) + by_full_pinyin
         };
         let first = segmentations
