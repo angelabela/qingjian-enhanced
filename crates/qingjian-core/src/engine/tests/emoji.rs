@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn emoji_limit_preserves_words_and_can_be_disabled_and_restored() {
-    let table = EmojiTable::parse("开发\t👨‍💻 🛠️ 🧑‍💻\n开\t🔓\n").unwrap();
+    let table = EmojiTable::parse("开发者\t👨‍💻 🛠️\n开发\t🧑‍💻\n开\t🔓\n").unwrap();
     let mut engine = engine().with_emoji(table);
     engine.set_input("kaifazhe");
     let original = engine.query().unwrap().candidates.items;
@@ -21,7 +21,7 @@ fn emoji_limit_preserves_words_and_can_be_disabled_and_restored() {
                 .iter()
                 .filter(|c| c.kind == CandidateKind::Emoji)
                 .count(),
-            limit.min(3)
+            limit.min(2)
         );
         assert_eq!(
             items
@@ -84,28 +84,29 @@ fn english_words_bring_their_emoji_and_the_emoji_consumes_the_whole_input() {
 
 #[test]
 fn emoji_follow_their_word_and_consume_its_syllables() {
-    let table = EmojiTable::parse("开发\t👨‍💻 🛠️ 🧑‍💻\n开\t🔓\n").unwrap();
+    let table = EmojiTable::parse("开发者\t👨‍💻 🛠️\n开发\t🧑‍💻\n开\t🔓\n").unwrap();
     let mut engine = engine().with_emoji(table);
     engine.set_input("kaifazhe");
     let query = engine.query().unwrap();
     let items = &query.candidates.items;
-    let kaifa = items.iter().position(|c| c.text == "开发").unwrap();
-    assert_eq!(items[kaifa + 1].text, "👨‍💻");
-    assert_eq!(items[kaifa + 1].kind, CandidateKind::Emoji);
-    assert_eq!(items[kaifa + 1].reading.as_deref(), Some("开发"));
-    assert_eq!(items[kaifa + 2].text, "🛠️");
-    // 每个词最多两个，一次最多三个
+    let word = items.iter().position(|c| c.text == "开发者").unwrap();
+    assert_eq!(items[word + 1].text, "👨‍💻");
+    assert_eq!(items[word + 1].kind, CandidateKind::Emoji);
+    assert_eq!(items[word + 1].reading.as_deref(), Some("开发者"));
+    assert_eq!(items[word + 2].text, "🛠️");
+    // 只有完整覆盖输入的「开发者」配到 emoji；前缀「开发」和「开」不配。
     assert_eq!(
         items
             .iter()
             .filter(|c| c.kind == CandidateKind::Emoji)
             .count(),
-        3
+        2
     );
-    let emoji = items[kaifa + 1].clone();
+    assert!(items.iter().filter(|c| c.kind == CandidateKind::Emoji).all(|c| c.reading.as_deref() == Some("开发者")));
+    let emoji = items[word + 1].clone();
     assert_eq!(engine.commit(&emoji), "");
     assert_eq!(engine.held_text(), "👨‍💻");
-    assert_eq!(engine.composition().text(), "zhe");
+    assert!(engine.composition().is_empty());
 }
 
 #[test]

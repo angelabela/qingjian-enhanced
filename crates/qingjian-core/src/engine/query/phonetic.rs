@@ -543,7 +543,7 @@ impl Engine {
         // 码段为空（刚敲下触发键）时不过滤，候选与纯拼音态一模一样。
         let aux_code = self.aux_filter();
         // emoji 只允许挂在完整覆盖当前输入的词上，避免给「下」这类残缺单字配图。
-        let emoji_eligible: HashSet<String> = scored
+        let mut emoji_eligible: HashSet<String> = scored
             .iter()
             .filter(|item| item.coverage >= whole)
             .map(|item| item.hit.text.to_owned())
@@ -622,6 +622,17 @@ impl Engine {
             self.place_english(&mut items);
             // 快捷候选按敲的键认（`rq` 日期），双拼下也是
             self.insert_shortcuts(&mut items, keys);
+            // 完整匹配的英文词也可配 emoji；英文前缀补全（如 smiled）不算完整命中。
+            emoji_eligible.extend(
+                items
+                    .iter()
+                    .filter(|candidate| {
+                        candidate.kind == CandidateKind::English
+                            && (candidate.text.eq_ignore_ascii_case(scope)
+                                || candidate.text.eq_ignore_ascii_case(keys))
+                    })
+                    .map(|candidate| candidate.text.clone()),
+            );
             self.insert_emoji_for_full_candidates(&mut items, &emoji_eligible);
             self.insert_keyword_shortcuts(&mut items);
         }

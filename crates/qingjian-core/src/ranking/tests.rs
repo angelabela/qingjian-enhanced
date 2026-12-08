@@ -352,7 +352,8 @@ fn a_single_syllable_keeps_the_ranked_order() {
     ];
     arrange(&mut items, 2, 2, 2, true, |_| false, |_| false);
     let texts: Vec<&str> = items.iter().map(|s| s.hit.text).collect();
-    assert_eq!(texts, ["你", "尼", "妮"]);
+    // 扩展词库的单字不再抢在主词库候选之前。
+    assert_eq!(texts, ["你", "妮", "尼"]);
 }
 
 #[test]
