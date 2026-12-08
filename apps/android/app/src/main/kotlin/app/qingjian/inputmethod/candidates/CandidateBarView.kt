@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.graphics.Rect
@@ -82,10 +83,18 @@ class CandidateBarView(
 
         /** 点了候选右端的 ⌄：展开全部候选（[CandidateGrid]）。 */
         fun onExpand()
+
+        /** 候选中出现常见表情语义词时，点击候选栏的小表情入口联网搜索。 */
+        fun onNetworkEmojiSearch(query: String)
     }
 
     private val density = resources.displayMetrics.density
     private val fontScale = resources.displayMetrics.scaledDensity / density
+    private val networkEmojiBounds = RectF()
+    private val networkEmojiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
     private var candidateSelectionEffect = Settings.preferences(context)
         .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 4)
 
@@ -648,6 +657,39 @@ class CandidateBarView(
         notifyAccessibilityContentChanged()
     }
 
+    private fun networkEmojiTerm(): String? {
+        if (lastShownPreedit.isNullOrBlank() || strip.isEmpty) return null
+        val triggers = listOf(
+            "哈哈大笑", "哈哈", "微笑", "笑", "打你", "啊", "哭", "大哭",
+            "生气", "无语", "惊讶", "震惊", "开心", "高兴", "可爱",
+            "亲亲", "么么", "爱你", "再见", "谢谢", "晚安", "加油",
+        )
+        return strip.candidates.asSequence()
+            .map { it.text.trim() }
+            .firstOrNull { text -> text in triggers }
+    }
+
+    private fun drawNetworkEmojiAction(canvas: Canvas, alpha: Int) {
+        val query = networkEmojiTerm() ?: run {
+            networkEmojiBounds.setEmpty()
+            return
+        }
+        val size = 27f * density
+        networkEmojiBounds.set(width - size - 5f * density, 2f * density,
+            width - 5f * density, 2f * density + size)
+        val save = canvas.save()
+        networkEmojiPaint.alpha = alpha
+        networkEmojiPaint.color = palette.brand
+        networkEmojiPaint.textSize = 20f * density
+        canvas.drawRoundRect(networkEmojiBounds, 9f * density, 9f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.surface
+            this.alpha = (alpha * 0.92f).toInt().coerceIn(0, 255)
+        })
+        canvas.drawText("☺", networkEmojiBounds.centerX(), networkEmojiBounds.centerY() -
+            (networkEmojiPaint.ascent() + networkEmojiPaint.descent()) / 2f, networkEmojiPaint)
+        canvas.restoreToCount(save)
+    }
+
     /** 候选选中后直接提交，不再播放字符飞出动画。 */
     fun animateCandidateCommit(index: Int) {
         commitFlyText = null
@@ -908,6 +950,7 @@ class CandidateBarView(
                 logCandidateLayoutException("selection_draw", activeHighlightIndex, error)
             }
             canvas.restoreToCount(pulseLayer)
+            drawNetworkEmojiAction(canvas, idleAlpha)
             if (idleFadeStartedAt != 0L) {
                 if (idleElapsed >= idleFadeDurationMs) {
                     idleFadeStartedAt = 0L
@@ -1258,6 +1301,10 @@ class CandidateBarView(
     }
 
     private fun tap(x: Float, y: Float) {
+        networkEmojiTerm()?.takeIf { networkEmojiBounds.contains(x, y) }?.let { query ->
+            listener.onNetworkEmojiSearch(query)
+            return
+        }
         // 主动提示显示期间，点击候选栏任意区域都执行提示动作，而不是误选被临时覆盖的候选。
         if (notice != null && noticeOverridesCandidates) {
             val action = notice!!.second
