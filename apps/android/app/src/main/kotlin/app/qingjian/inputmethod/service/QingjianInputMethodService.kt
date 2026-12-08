@@ -828,6 +828,7 @@ class QingjianInputMethodService :
             aiChatGenerator = aiChat,
             onCancelAiExpression = aiExpression::cancelCurrentRequest,
             floating = target != null,
+            onAnyPanelTouch = voice::finishFromPanelTap,
         )
         this.panel = panel
         showKeyboard()
