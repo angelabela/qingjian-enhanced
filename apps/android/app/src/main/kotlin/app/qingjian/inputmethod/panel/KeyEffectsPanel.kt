@@ -20,6 +20,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) }
     private var activeSlider = -1
     private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
+    private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).coerceIn(0, 4)
     private val frosted get() = prefs.getBoolean(KEY_FROSTED, false)
     private val marquee get() = prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false)
     private val edgeGlow get() = prefs.getBoolean(KEY_EDGE_GLOW, false)
@@ -36,7 +37,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun top() = card.top + ink.dp(12f)
     private fun alphaTop() = top() + ink.dp(4f)
     private fun alphaTrackY() = alphaTop() + ink.dp(40f)
-    private fun frostedTop() = alphaTop() + ink.dp(60f)
+    private fun keyStyleTop() = alphaTop() + ink.dp(60f)
+    private fun frostedTop() = keyStyleTop() + ink.dp(76f)
     private fun marqueeTop() = frostedTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun edgeGlowTop() = marqueeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun threeDimensionalTop() = edgeGlowTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -78,6 +80,15 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 notifyChanged()
             },
         )
+        val styleStep = (card.width() - ink.dp(28f)) / KEY_STYLE_LABELS.size
+        KEY_STYLE_LABELS.forEachIndexed { index, label ->
+            val x = card.left + ink.dp(14f) + index * styleStep
+            elements += AccessibilityElement(
+                "按键风格 " + label + (if (index == keyVisualStyle) "，已选中" else ""),
+                RectF(x, keyStyleTop() - offset + ink.dp(25f), x + styleStep - ink.dp(3f), keyStyleTop() - offset + ink.dp(62f)),
+                selected = index == keyVisualStyle,
+            )
+        }
         listOf(
             Triple(frostedTop(), "按键磨砂效果", frosted),
             Triple(marqueeTop(), "字母按键跑马灯", marquee),
@@ -168,6 +179,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         val progressX = left + (right - left) * alpha / 100f
         canvas.drawLine(left, trackY, progressX, trackY, ink.fill)
         canvas.drawCircle(progressX, trackY, ink.dp(6f), ink.fill)
+        drawKeyStyleChoice(canvas, keyStyleTop())
         drawToggle(canvas, frostedTop(), "按键磨砂效果", frosted, "开启后键帽增加柔和玻璃雾面")
         drawToggle(canvas, marqueeTop(), "字母按键跑马灯", marquee, "A-Z 依次流动，带彩虹渐变光尾")
         drawToggle(canvas, edgeGlowTop(), "边缘发光效果", edgeGlow, "按键轮廓增加柔和外扩光晕")
@@ -237,6 +249,20 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
     }
 
+    private fun drawKeyStyleChoice(canvas: Canvas, rowTop: Float) {
+        ink.textStart(canvas, "按键风格", 12.5f, palette.text,
+            card.left + ink.dp(14f), rowTop + ink.dp(15f), card.right - ink.dp(12f))
+        val step = (card.width() - ink.dp(28f)) / KEY_STYLE_LABELS.size
+        KEY_STYLE_LABELS.forEachIndexed { index, label ->
+            val left = card.left + ink.dp(14f) + index * step
+            val bounds = RectF(left, rowTop + ink.dp(25f), left + step - ink.dp(3f), rowTop + ink.dp(62f))
+            val selected = index == keyVisualStyle
+            ink.round(canvas, bounds, 8f, if (selected) palette.brand else palette.functionalKey)
+            ink.text(canvas, label, 9.5f, if (selected) palette.onBrand else palette.text,
+                bounds.centerX(), bounds.centerY())
+        }
+    }
+
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
         val cy = rowTop + ink.dp(23f)
         ink.textStart(canvas, label, 13f, palette.text, card.left + ink.dp(14f), cy - ink.dp(5f), card.right - ink.dp(78f))
@@ -252,7 +278,13 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         if (isRightIcon(x, y)) { actions.openSettings(); return }
         if (!card.contains(x, y)) return
         val contentY = y + scroll.offset
-        if (contentY >= frostedTop() && contentY < marqueeTop()) {
+        if (contentY >= keyStyleTop() && contentY < frostedTop()) {
+            val step = (card.width() - ink.dp(28f)) / KEY_STYLE_LABELS.size
+            val index = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt()
+                .coerceIn(0, KEY_STYLE_LABELS.lastIndex)
+            prefs.edit().putInt(KEY_VISUAL_STYLE, index).apply()
+            notifyChanged()
+        } else if (contentY >= frostedTop() && contentY < marqueeTop()) {
             prefs.edit().putBoolean(KEY_FROSTED, !frosted).apply()
             notifyChanged()
         } else if (contentY >= marqueeTop() && contentY < edgeGlowTop()) {
@@ -403,6 +435,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     override fun onBack() = actions.openPanel(PanelKind.FUNCTIONS)
     private companion object {
         const val KEY_ALPHA = "keyboard_key_alpha"
+        const val KEY_VISUAL_STYLE = "keyboard_key_visual_style"
+        val KEY_STYLE_LABELS = arrayOf("原始", "卡通", "五彩", "新拟态", "机械")
         const val KEY_FROSTED = "keyboard_key_frosted"
         const val KEY_EDGE_GLOW = "keyboard_key_edge_glow"
         const val KEY_3D = "keyboard_key_3d"
