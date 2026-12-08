@@ -218,7 +218,9 @@ pub fn arrange(
     let mut singles = Vec::new();
     let mut split = Vec::new();
     for item in items.drain(..) {
-        if chosen(&item) {
+        // 前缀选择记录只在它覆盖完整输入时才可绕过分类；否则例如输入 `na` 时，
+        // 曾在 `n` 下选过的「你」会被当作整段已选词，越过拆分读音候选的延后规则。
+        if chosen(&item) && !item.split && item.coverage >= whole {
             words.push((item, true));
         } else if item.split && worded {
             split.push(item);
