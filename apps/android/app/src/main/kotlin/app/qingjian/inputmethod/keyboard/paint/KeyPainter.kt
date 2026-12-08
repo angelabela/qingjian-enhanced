@@ -317,18 +317,57 @@ class KeyPainter(
     /** 边缘发光使用柔和外扩描边；关闭开关时不会额外创建动画或改变键帽布局。 */
     private fun drawKeyEdgeGlow(canvas: Canvas, bounds: RectF) {
         val color = if (customBorderColor != 0) customBorderColor else palette.brand
-        val inset = 1.1f * density
+        val inset = 1.2f * density
         val outline = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+        val radius = (metrics.radius - inset).coerceAtLeast(1f)
         fill.shader = null
         fill.style = Paint.Style.STROKE
-        fill.strokeWidth = 1.4f * density
-        fill.color = withAlpha(color, 0xD8)
-        fill.setShadowLayer(5.5f * density, 0f, 0f, withAlpha(color, 0xA8))
-        canvas.drawRoundRect(outline, (metrics.radius - inset).coerceAtLeast(1f), (metrics.radius - inset).coerceAtLeast(1f), fill)
+        // Use a restrained, close-to-edge halo. A large high-alpha shadow creates a hard neon
+        // fringe that appears detached from the keycap and spills too aggressively onto the board.
+        fill.strokeWidth = 0.85f * density
+        fill.color = withAlpha(color, 0x62)
+        fill.setShadowLayer(2.2f * density, 0f, 0f, withAlpha(color, 0x42))
+        canvas.drawRoundRect(outline, radius, radius, fill)
         fill.clearShadowLayer()
-        fill.strokeWidth = 0.65f * density
-        fill.color = withAlpha(Color.WHITE, 0x58)
-        canvas.drawRoundRect(outline, (metrics.radius - inset).coerceAtLeast(1f), (metrics.radius - inset).coerceAtLeast(1f), fill)
+        fill.strokeWidth = 0.55f * density
+        fill.color = withAlpha(Color.WHITE, 0x32)
+        canvas.drawRoundRect(outline, radius, radius, fill)
+        fill.style = Paint.Style.FILL
+    }
+
+    /** Cartoon style: small cat-ear silhouette, bright cheeks and a tiny smile frame the key legend. */
+    private fun drawCartoonDetails(canvas: Canvas, bounds: RectF, seed: Int) {
+        val d = density
+        val w = bounds.width()
+        val h = bounds.height()
+        val accent = Color.HSVToColor(floatArrayOf(Math.floorMod(seed, 360).toFloat(), 0.48f, 1f))
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        // Softly tinted ear tips sit inside the keycap silhouette so adjacent keys never overlap.
+        val earY = bounds.top + 3.0f * d
+        val earR = (2.1f * d).coerceAtMost(w * 0.08f)
+        fill.color = scaleAlpha(accent, keyBackgroundAlpha * 0.92f)
+        canvas.drawCircle(bounds.left + w * 0.19f, earY, earR, fill)
+        canvas.drawCircle(bounds.right - w * 0.19f, earY, earR, fill)
+        // Tiny glossy eyes and blush marks are deliberately kept near the top/bottom edges,
+        // leaving the central character/letter legend clear and readable.
+        fill.color = scaleAlpha(0xFF263044.toInt(), keyBackgroundAlpha)
+        val eyeY = bounds.top + h * 0.22f
+        val eyeR = (0.9f * d).coerceAtMost(1.3f * d)
+        canvas.drawCircle(bounds.centerX() - w * 0.13f, eyeY, eyeR, fill)
+        canvas.drawCircle(bounds.centerX() + w * 0.13f, eyeY, eyeR, fill)
+        fill.color = scaleAlpha(0xFFFF8FA3.toInt(), keyBackgroundAlpha * 0.72f)
+        canvas.drawCircle(bounds.left + w * 0.16f, bounds.bottom - h * 0.19f, 1.35f * d, fill)
+        canvas.drawCircle(bounds.right - w * 0.16f, bounds.bottom - h * 0.19f, 1.35f * d, fill)
+        fill.color = scaleAlpha(0xFF754A52.toInt(), keyBackgroundAlpha)
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 0.75f * d
+        fill.strokeCap = Paint.Cap.ROUND
+        val smile = Path().apply {
+            moveTo(bounds.centerX() - 1.7f * d, bounds.bottom - h * 0.13f)
+            quadTo(bounds.centerX(), bounds.bottom - h * 0.075f, bounds.centerX() + 1.7f * d, bounds.bottom - h * 0.13f)
+        }
+        canvas.drawPath(smile, fill)
         fill.style = Paint.Style.FILL
     }
 
