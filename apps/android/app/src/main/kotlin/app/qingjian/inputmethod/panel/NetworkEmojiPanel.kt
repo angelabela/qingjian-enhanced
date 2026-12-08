@@ -25,6 +25,8 @@ import app.qingjian.inputmethod.panel.editor.FloatingEditor
 import app.qingjian.inputmethod.theme.Palette
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
