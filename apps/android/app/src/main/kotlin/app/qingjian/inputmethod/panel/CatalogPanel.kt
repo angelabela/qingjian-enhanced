@@ -97,6 +97,7 @@ class CatalogPanel(
     private var categoryBarTracking = false
     private var categoryBarMoved = false
     private var categoryBarLastX = 0f
+    private var networkCategoryPending = false
     private var categoryAnimator: ValueAnimator? = null
     private var categoryFadeAnimator: ValueAnimator? = null
     private var animatedContentCategory = -1
@@ -161,11 +162,15 @@ class CatalogPanel(
             .coerceIn(0, (labels.size - 1).coerceAtLeast(0))
     }
 
-    /** 自定义表情固定排在分类栏第二位；其他内置分类顺序保持不变。 */
+    /** 自定义表情固定排在第二位，网络表情紧随其后；其他内置分类顺序保持不变。 */
     private fun sections(): List<CatalogSection> {
         if (!emojiWorkspace) return all
         val custom = CatalogSection(Catalog.EMOJI, CUSTOM_EMOJI_CATEGORY, emptyList())
-        return all.toMutableList().apply { add(1.coerceAtMost(size), custom) }
+        val network = CatalogSection(Catalog.EMOJI, NETWORK_EMOJI_CATEGORY, emptyList())
+        return all.toMutableList().apply {
+            add(1.coerceAtMost(size), custom)
+            add(2.coerceAtMost(size), network)
+        }
     }
 
     private val section get() = sections().getOrNull(
@@ -287,6 +292,12 @@ class CatalogPanel(
             if (emojiWorkspace) elements += AccessibilityElement(
                 "删除上一个字符", RectF(emojiDeleteKey), virtualId = 2003,
             )
+        }
+        val networkCategory = emojiWorkspace && section?.name == NETWORK_EMOJI_CATEGORY
+        if (networkCategory) {
+            ink.text(canvas, "网络表情搜索页已收起，点击上方「网络表情」分类重新打开",
+                13f, palette.gloss, grid.centerX(), grid.centerY())
+            return
         }
         val customAnimationCategory = emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY
         val items = section?.items.orEmpty()
@@ -576,7 +587,19 @@ class CatalogPanel(
 
     /** 切换分类时同时缓动底部胶囊与分类条滚动位置，确保目标标签完整留在可视区。 */
     private fun selectEmojiCategory(index: Int) {
-        if (!emojiWorkspace || index !in categories.labels.indices || index == categories.selected) return
+        if (!emojiWorkspace || index !in categories.labels.indices) return
+        val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
+        if (index == networkIndex) {
+            categories.selected = index
+            emojiSection = index
+            emojiSectionName = NETWORK_EMOJI_CATEGORY
+            categoryAnimator?.cancel()
+            categoryFadeAnimator?.cancel()
+            actions.openPanel(PanelKind.NETWORK_EMOJI)
+            invalidate()
+            return
+        }
+        if (index == categories.selected) return
         val labels = categories.labels
         val textSize = 14f
         val padding = ink.dp(13f)
@@ -1202,6 +1225,7 @@ class CatalogPanel(
                     categoryAnimator = null
                     categoryBarTracking = true
                     categoryBarMoved = false
+                    networkCategoryPending = false
                     categoryBarLastX = event.x
                     downX = event.x
                     parent?.requestDisallowInterceptTouchEvent(true)
@@ -1224,7 +1248,11 @@ class CatalogPanel(
                             cursor += width
                             hit
                         }
-                        if (index in categories.labels.indices && index != categories.selected) {
+                        val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
+                        if (index == networkIndex) {
+                            networkCategoryPending = true
+                        } else if (index in categories.labels.indices && index != categories.selected) {
+                            networkCategoryPending = false
                             val currentContent = animatedContentCategory.takeIf { it >= 0 } ?: categories.selected
                             animateEmojiContent(index, currentContent)
                             categories.selected = index
@@ -1250,6 +1278,10 @@ class CatalogPanel(
                             hit
                         }
                         if (index in categories.labels.indices) selectEmojiCategory(index)
+                    } else if (networkCategoryPending) {
+                        val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
+                        networkCategoryPending = false
+                        if (networkIndex >= 0) selectEmojiCategory(networkIndex)
                     } else {
                         val widths = categories.labels.map {
                             ink.measure(it, 14f, bold = true) + ink.dp(26f)
@@ -1393,6 +1425,7 @@ class CatalogPanel(
     private companion object {
         val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
         const val CUSTOM_EMOJI_CATEGORY = "自定义表情"
+        const val NETWORK_EMOJI_CATEGORY = "网络表情"
         const val BOTTOM_DP = 52f
         const val EMOJI_BOTTOM_DP = 58f
         const val BOTTOM_KEY_DP = 60f
