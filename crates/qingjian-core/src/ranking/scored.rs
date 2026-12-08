@@ -56,10 +56,10 @@ pub type SortKey<'a> = (
 );
 
 impl<'a> Scored<'a> {
-    /// 排在第一档的精确命中：补充词库的精确命中不算，与主词库的敲错纠正、前缀词一起按打分比，
-    /// 否则一百多万条里总有个片段读音正好对上，`zanen` 的 咱们 就被 咋嫩 压在后面。
+    /// 排在第一档的原样读音命中：模糊音虽然命中了词库的完整音节，也不能冒充用户敲的原音；
+    /// 已经被用户选过的模糊音词保留学习优先级，避免修正精度时抹掉个人习惯。
     fn first_tier(&self) -> bool {
-        self.hit.exact && !self.hit.secondary
+        self.hit.exact && !self.hit.secondary && (!self.altered() || self.weight > 0)
     }
 
     /// 命中不是敲的原样（模糊音或敲错变体）。
@@ -90,6 +90,12 @@ impl<'a> Scored<'a> {
 
     /// `choice` 是同输入串下的选择次数，`score` 是上下文得分（log 概率，已含用户加分与模糊音 / 敲错扣分）。
     pub(super) fn key(&self, choice: u32, score: f64) -> SortKey<'a> {
+        // 预选与最终排序使用同一份模糊音折扣；不能先按原始词频把高频误读词顶到前面。
+        let frequency = if self.altered() {
+            (f64::from(self.hit.frequency) * (-self.penalty).exp()) as u32
+        } else {
+            self.hit.frequency
+        };
         (
             Reverse(self.first_tier()),
             Reverse(self.coverage),
@@ -97,7 +103,7 @@ impl<'a> Scored<'a> {
             Reverse(self.full_last),
             self.tone_cost,
             (
-                Reverse(self.hit.frequency),
+                Reverse(frequency),
                 Reverse(self.weight),
                 Reverse(choice),
                 Reverse((score * 1000.0).round() as i64),
