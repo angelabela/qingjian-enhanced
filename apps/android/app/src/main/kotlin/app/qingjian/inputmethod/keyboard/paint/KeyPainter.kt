@@ -712,6 +712,12 @@ class KeyPainter(
                 canvas.drawLine(face.left + 3f * density, face.top + density, face.right - 3f * density, face.top + density, fill)
             }
         }
+        if (keyBackgroundFrosted) {
+            fill.shader = null
+            fill.style = Paint.Style.FILL
+            fill.color = scaleAlpha(0x50FFFFFF, keyBackgroundAlpha)
+            canvas.drawRoundRect(bounds, radius, radius, fill)
+        }
     }
 
     /** 主键帽底色按滑块百分比设置最终不透明度；100% 始终是完全不透明。 */
