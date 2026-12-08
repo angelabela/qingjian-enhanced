@@ -486,6 +486,16 @@ class QingjianInputMethodService :
         }
     }
 
+    /** Voice animation preferences are a separate SharedPreferences file, so observe them directly. */
+    private val voiceAnimationSettingsListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == app.qingjian.inputmethod.panel.VoicePanel.PREF_STYLE ||
+                key == app.qingjian.inputmethod.panel.VoicePanel.PREF_SPECTRUM_GRADIENT
+            ) {
+                panel?.bar?.refreshVoiceEffects()
+            }
+        }
+
     /** 扫码 Activity 将识别结果发回当前输入法服务，由当前 InputConnection 直接上屏。 */
     /** Wi-Fi / 网址扫码结果复用验证码提示栏，持续显示直到用户点击或被新内容替换。 */
     private fun showScanActionNotice(value: String) {
@@ -709,6 +719,8 @@ class QingjianInputMethodService :
             )
         }
         Settings.preferences(this).registerOnSharedPreferenceChangeListener(settingsListener)
+        getSharedPreferences("voice", MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(voiceAnimationSettingsListener)
         val smsFilter = IntentFilter(SmsCodeReceiver.ACTION_CODE_READY)
         // 动态广播仅允许本应用接收方处理，兼容 Android 8+，避免旧系统默认导出带来的伪造广播风险。
         ContextCompat.registerReceiver(this, smsCodeListener, smsFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -740,6 +752,8 @@ class QingjianInputMethodService :
         contacts.stop()
         ClipboardSync.removeListener(syncListener)
         Settings.preferences(this).unregisterOnSharedPreferenceChangeListener(settingsListener)
+        getSharedPreferences("voice", MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(voiceAnimationSettingsListener)
         runCatching { unregisterReceiver(smsCodeListener) }
         runCatching { unregisterReceiver(smsStateListener) }
         runCatching { unregisterReceiver(scanResultListener) }
