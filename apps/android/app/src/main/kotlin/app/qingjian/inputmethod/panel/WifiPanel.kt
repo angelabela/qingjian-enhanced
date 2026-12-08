@@ -486,7 +486,11 @@ class WifiPanel(
             when {
                 // The action hit areas sit inside passwordBounds; test them first or the field swallows their taps.
                 selectedRow.pasteBounds.contains(x, y) -> { editingPassword = true; syncEditable(); pasteFromClipboard() }
-                selectedRow.copyBounds.contains(x, y) -> copyCurrent()
+                selectedRow.copyBounds.contains(x, y) -> {
+                    editingPassword = true
+                    syncEditable()
+                    copyCurrent()
+                }
                 selectedRow.passwordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false; syncEditable() }
                 selectedRow.connectBounds.contains(x, y) -> submitSuggestion()
                 else -> return
@@ -502,7 +506,11 @@ class WifiPanel(
             manualSsidBounds.contains(x, y) -> { editingPassword = false; selectedAll = false; syncEditable() }
             // The paste/copy buttons are children of the password field hit area.
             manualPasteBounds.contains(x, y) -> { editingPassword = true; syncEditable(); pasteFromClipboard() }
-            manualCopyBounds.contains(x, y) -> copyCurrent()
+            manualCopyBounds.contains(x, y) -> {
+                editingPassword = true
+                syncEditable()
+                copyCurrent()
+            }
             manualPasswordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false; syncEditable() }
             manualConnectBounds.contains(x, y) -> submitSuggestion()
             else -> return
@@ -527,6 +535,8 @@ class WifiPanel(
     override fun onHold(x: Float, y: Float, rawX: Float) {
         val row = networkRows.firstOrNull { it.result.SSID == selectedSsid }
         if (row?.passwordBounds?.contains(x, y) == true || manualPasswordBounds.contains(x, y)) {
+            editingPassword = true
+            syncEditable()
             selectedAll = true
             Selection.setSelection(fieldEditable, 0, fieldEditable.length)
             copyCurrent()
