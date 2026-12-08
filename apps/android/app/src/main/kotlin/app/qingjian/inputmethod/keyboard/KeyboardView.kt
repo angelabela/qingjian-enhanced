@@ -142,6 +142,8 @@ class KeyboardView(
     private val pressed = HashMap<Int, KeySlot>()
     private data class PressGlowState(val slot: KeySlot, var releasedAt: Long = 0L)
     private val pressGlowStates = HashMap<Int, PressGlowState>()
+    private data class KeyWaveState(val slot: KeySlot, val x: Float, val y: Float, val startedAt: Long)
+    private var activeKeyWave: KeyWaveState? = null
     private val pressGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun releasePressed(pointer: Int): KeySlot? {
@@ -942,6 +944,11 @@ class KeyboardView(
             if (alpha <= 0 || !glowEnabled) iterator.remove()
         }
         val physicalPressEnabled = keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
+        val clickWaveEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_wave", false)
+        if (!clickWaveEnabled) activeKeyWave = null
+        val wave = activeKeyWave
+        val waveProgress = wave?.let { ((now - it.startedAt).toFloat() / 420f).coerceIn(0f, 1f) }
+        if (waveProgress != null && waveProgress >= 1f) activeKeyWave = null
         for (slot in slots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
@@ -958,8 +965,16 @@ class KeyboardView(
                 canvas.translate(0f, depth)
                 canvas.scale(0.965f, 0.965f, slot.bounds.centerX(), slot.bounds.centerY())
             }
+            val slotWave = wave?.takeIf { it.slot === slot && waveProgress != null && waveProgress < 1f }
+            if (slotWave != null) {
+                val progress = waveProgress ?: 1f
+                val spring = 1f - 0.075f * kotlin.math.exp(-progress * 6f) *
+                    kotlin.math.cos(progress * (Math.PI * 2.7).toFloat())
+                canvas.scale(spring, spring, slot.bounds.centerX(), slot.bounds.centerY())
+            }
             painter.drawKey(canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor)
             canvas.restoreToCount(keySave)
+            if (slotWave != null) painter.drawClickWave(canvas, slot.bounds, slotWave.x, slotWave.y, waveProgress ?: 1f)
             painter.drawGestureHints(
                 canvas, slot,
                 gestureHintLabel(slot.key, upward = true),
@@ -969,6 +984,7 @@ class KeyboardView(
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateDelayed(32L)
+        if (isShown && activeKeyWave != null) postInvalidateDelayed(16L)
         val flicking = flickSlot?.takeIf { flickArmed }
         if (flicking == null) trail.draw(canvas)
         if (flicking != null) {
@@ -1305,6 +1321,12 @@ class KeyboardView(
                 val selectedBySwipe = pointer == spacePointer && candidateSwipeMode
                 val cancelledCandidateSwipe = pointer == spacePointer && candidateSwipeCancelled
                 val spaceTap = pointer == spacePointer && slot?.key is Key.Space && !cursorMode && !voiceMode && !clipboardMode && !candidateSwipeMode && !candidateSwipeCancelled
+                if (keyEffectPrefs.getBoolean("keyboard_key_click_wave", false) && slot != null && !choosing &&
+                    !movedCursor && !spoke && !openClipboard && !selectedBySwipe && !cancelledCandidateSwipe &&
+                    (pointer != spacePointer || spaceTap) && !(slot.key == Key.Backspace && backspaceRepeatStarted)
+                ) {
+                    activeKeyWave = KeyWaveState(slot, event.getX(index), event.getY(index), android.os.SystemClock.uptimeMillis())
+                }
                 if (selectedBySwipe) listener.onCandidateSwipeEnd(commit = true)
                 if (pointer == spacePointer) {
                     timer.removeCallbacks(spaceHold)
