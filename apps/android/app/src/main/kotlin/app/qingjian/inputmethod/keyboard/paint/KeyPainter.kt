@@ -234,7 +234,11 @@ class KeyPainter(
         if (threeDimensionalEnabled) drawKey3dHighlight(canvas, bounds)
         if (edgeGlowEnabled) drawKeyEdgeGlow(canvas, bounds, baseFill, key.hashCode())
         if (marqueeEnabled && key is Key.Letter) key.label.firstOrNull()?.let { drawLetterMarquee(canvas, bounds, it) }
-        if (brand && down) {
+        // 五彩键帽已经通过 HSV 渐变表达按压状态；再叠加黑色品牌按压遮罩会让回车键
+        // 单独变成深色。其他皮肤仍保留原有品牌键按压反馈。
+        if (brand && down && keyVisualStyle != 2) {
+            fill.shader = null
+            fill.style = Paint.Style.FILL
             fill.color = PRESSED_BRAND_SHADE
             canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
         }
