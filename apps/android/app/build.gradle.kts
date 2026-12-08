@@ -175,6 +175,8 @@ tasks.named("preBuild") {
 }
 
 dependencies {
+    // Lightweight HTML DOM parsing and adaptive image extraction for network emoji search.
+    implementation("org.jsoup:jsoup:1.18.3")
     // Download Pro: local yt-dlp runtime and FFmpeg muxing for supported public video URLs (GPL-3.0).
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
