@@ -215,7 +215,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, floatingKeysTop(), "所有按键浮动效果", floatingKeys, "所有键帽悬浮于面板上方，增加柔和投影")
         drawToggle(canvas, keyHighlightTop(), "添加按键高光", keyHighlight, "在键帽上沿增加柔和反光，不影响按压发光")
         drawToggle(canvas, physicalPressTop(), "真实按键按压", physicalPress, "按住时键帽下沉并轻微缩小，松手立即回弹")
-        drawToggle(canvas, clickWaveTop(), "点击形变回弹波浪", clickWave, "点击后键帽弹性回位，并向外扩散双层波纹")
+        drawToggle(canvas, clickWaveTop(), "点击形变回弹波浪", clickWave, "按压时边缘沿法线产生衰减波形，松开后弹簧回弹，水波纹裁剪在键帽内")
         drawToggle(canvas, pressGlowTop(), "按下发光效果", pressGlow, "按住按键发光，松手后渐淡；关闭不影响按键触摸")
         drawColorChoice(canvas, pressGlowColorTop(), "按下发光颜色", pressGlowColor, isBackground = false)
         val themeColorBounds = RectF(
