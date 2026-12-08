@@ -299,7 +299,9 @@ class NetworkEmojiPanel(
 
     private fun downloadOriginal(item: ImageResult) {
         val sequence = requestSequence.get()
-        sourceAttribution = "${item.creator.ifBlank { "Openverse" }} · ${item.license.uppercase()} · Openverse"
+        sourceAttribution = item.attribution.ifBlank {
+            "${item.title.ifBlank { "网络表情" }} · ${item.creator.ifBlank { "Openverse" }} · ${item.license.uppercase()}"
+        }
         status = "正在下载原图…"
         invalidate()
         worker.execute {
