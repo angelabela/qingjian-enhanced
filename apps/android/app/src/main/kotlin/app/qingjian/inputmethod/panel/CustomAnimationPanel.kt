@@ -317,11 +317,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private fun drawVideoInfo(canvas: Canvas, bounds: RectF, info: VideoInfo?) {
         if (info == null || bounds.isEmpty) return
         // 信息绘制在左侧独立栏位，不覆盖右侧视频画面。
-        val rows = listOf("文件大小" to info.size, "视频格式" to info.format, "视频编码" to info.codec,
+        val rows = listOf("视频格式" to info.format, "视频编码" to info.codec,
             "分辨率" to info.resolution, "视频时长" to info.duration, "视频码率" to info.bitrate,
             "音频编码" to info.audioCodec, "帧率" to info.frameRate)
         val left = bounds.left + ink.dp(4f)
-        // 按较宽的中文字宽度估算换行，确保文件名不被省略；不限制行数。
+        // 文件大小始终作为第一行显示，避免长文件名把它挤出固定信息栏。
         val infoFontSize = 12f
         val maxChars = ((bounds.width() - ink.dp(8f)) / ink.dp(infoFontSize)).toInt().coerceAtLeast(3)
         val prefix = "文件名："
@@ -339,6 +339,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val rowLineHeight = ink.dp(15f)
         canvas.save()
         canvas.clipRect(bounds)
+        ink.textStart(canvas, "文件大小：" + info.size, infoFontSize, palette.text,
+            left, baseline, bounds.width() - ink.dp(8f), bold = true)
+        baseline += rowLineHeight
         nameLines.forEach { line ->
             ink.textStart(canvas, line, infoFontSize, palette.text, left, baseline, bounds.width() - ink.dp(8f))
             baseline += nameLineHeight
