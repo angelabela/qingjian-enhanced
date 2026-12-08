@@ -1225,8 +1225,10 @@ class QingjianInputMethodService :
         }, 750L)
     }
 
-    // 编辑条开着时打的字进编辑条
-    override val connection: InputConnection? get() = editor?.connection ?: currentInputConnection
+    // 翻译条与 Wi-Fi 面板都通过 FloatingEditor/InputConnection 接收键盘输入。
+    override val connection: InputConnection?
+        get() = panel?.wifiEditor?.takeIf { panel?.openPanel == PanelKind.WIFI }?.connection
+            ?: editor?.connection ?: currentInputConnection
 
     override var shift: ShiftState
         get() = panel?.keyboard?.shift ?: ShiftState.OFF
@@ -1234,9 +1236,17 @@ class QingjianInputMethodService :
             panel?.keyboard?.shift = value
         }
 
-    override fun sendKey(keyCode: Int) = editor?.onKey(keyCode) ?: sendDownUpKeyEvents(keyCode)
+    override fun sendKey(keyCode: Int) {
+        val wifi = panel?.wifiEditor?.takeIf { panel?.openPanel == PanelKind.WIFI }
+        when {
+            wifi != null -> wifi.onKey(keyCode)
+            editor != null -> editor?.onKey(keyCode)
+            else -> sendDownUpKeyEvents(keyCode)
+        }
+    }
 
-    override fun performEditorAction(): Boolean = editor == null && sendDefaultEditorAction(true)
+    override fun performEditorAction(): Boolean =
+        editor == null && panel?.openPanel != PanelKind.WIFI && sendDefaultEditorAction(true)
 
     override fun performPreviousEditorAction(): Boolean {
         val target = connection ?: return false
@@ -2222,6 +2232,7 @@ class QingjianInputMethodService :
         clipboardPanelEditorPackage = null
         clipboardPanelOwnerFieldId = null
         panel?.close()
+        if (panel?.openPanel != PanelKind.WIFI) editor = null
         showKeyboard()
         // 单字是展开面板里的筛选：收起就回到全部候选
         if (candidates && composer.singleChars) composer.toggleSingleChars()
