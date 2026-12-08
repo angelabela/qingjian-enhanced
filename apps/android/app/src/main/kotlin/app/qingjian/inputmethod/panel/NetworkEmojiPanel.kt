@@ -23,22 +23,14 @@ import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.editor.FloatingEditor
 import app.qingjian.inputmethod.theme.Palette
-import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/**
- * 网络表情页：以 Openverse 的开放授权图片为来源。搜索页本身浮在键盘上方，
- * 输入仍走当前青简键盘；图片无卡片底色，点选时下载原始文件并交给既有图片发送链路。
- */
+/** 网络表情图片网格。图片来源由经过授权的提供方填充，不在面板内显示搜索页或状态提示。 */
 class NetworkEmojiPanel(
     context: Context,
     palette: Palette,
@@ -79,10 +71,8 @@ class NetworkEmojiPanel(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var detached = false
-    private var status = "正在搜索网络表情…"
-    private var sourceAttribution = ""
 
-    override val enterLabel: String get() = "搜索"
+    override val enterLabel: String get() = ""
 
     override val connection: InputConnection = object : BaseInputConnection(this, true) {
         override fun getEditable(): Editable = queryText
@@ -129,15 +119,13 @@ class NetworkEmojiPanel(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val margin = dp(12f)
-        // 网络表情分类不再显示搜索框，结果网格直接从面板标题下方开始。
-        resultsBounds.set(margin, headerHeight + dp(5f), w - margin, h - dp(22f))
+        resultsBounds.set(margin, headerHeight + dp(5f), w - margin, h - dp(6f))
         resultScroll.reset()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         drawHeader(canvas, null)
-        ink.text(canvas, "网络表情", 14f, palette.text, width / 2f, headerHeight * 0.62f, bold = true)
 
         canvas.save()
         canvas.clipRect(resultsBounds)
@@ -175,14 +163,9 @@ class NetworkEmojiPanel(
         }
         canvas.restore()
 
-        val footer = if (sourceAttribution.isNotBlank()) "$status · $sourceAttribution" else status
-        ink.textStart(canvas, footer, 9f, palette.gloss, dp(12f), height - dp(6f), width - dp(12f))
     }
 
-    private fun queryChanged() {
-        sourceAttribution = ""
-        invalidate()
-    }
+    private fun queryChanged() = invalidate()
 
     /** 根据候选词映射为可检索的表情语义；空查询时自动加载一组热门反应图。 */
     private fun resolveSearchTerm(): String {
@@ -203,146 +186,14 @@ class NetworkEmojiPanel(
         }
     }
 
-    /** 打开网络表情入口时自动检索；不再要求用户手动输入关键词。 */
+    /** 面板入口只负责刷新当前图片网格；未经授权的网页抓取不在这里执行。 */
     fun search() {
-        val term = resolveSearchTerm()
-        val sequence = requestSequence.incrementAndGet()
-        status = "正在搜索：$term"
-        sourceAttribution = ""
+        requestSequence.incrementAndGet()
         resultItems.clear()
         resultScroll.reset()
         invalidate()
-        worker.execute {
-            // 官方 API 并行检索；不抓取搜索引擎/图库网页，也不做后台预加载。
-            val openverse = runCatching { fetchResults(term) }.getOrElse { emptyList() }
-            val commons = runCatching { fetchWikimediaResults(term) }.getOrElse { emptyList() }
-            val merged = (openverse + commons)
-                .distinctBy { it.url.substringBefore('?').lowercase() }
-                .take(MAX_RESULTS)
-            val usedFallback = merged.isEmpty() && term == DEFAULT_QUERY
-            val found = if (usedFallback) {
-                val fallbackOpenverse = runCatching { fetchResults("emoji sticker") }.getOrElse { emptyList() }
-                val fallbackCommons = runCatching { fetchWikimediaResults("emoji sticker") }.getOrElse { emptyList() }
-                (fallbackOpenverse + fallbackCommons)
-                    .distinctBy { it.url.substringBefore('?').lowercase() }
-                    .take(MAX_RESULTS)
-            } else merged
-            mainHandler.post {
-                if (sequence != requestSequence.get() || detached) return@post
-                resultItems.clear()
-                resultItems.addAll(found)
-                status = when {
-                    found.isEmpty() -> "没有找到结果，试试其他关键词"
-                    usedFallback -> "中文关键词暂无结果，显示通用表情图片"
-                    else -> "找到 ${found.size} 张开放授权图片（Openverse / Commons）"
-                }
-                resultScroll.reset()
-                invalidate()
-                found.forEach { item -> loadPreview(item, sequence) }
-            }
-        }
     }
 
-    private fun fetchResults(term: String): List<ImageResult> {
-        val encoded = URLEncoder.encode(term, Charsets.UTF_8.name())
-        val endpoint = "https://api.openverse.org/v1/images/?q=$encoded&page_size=20&mature=false&filter_dead=true"
-        val json = JSONObject(String(readUrlBytes(endpoint, 2 * 1024 * 1024), Charsets.UTF_8))
-        val array = json.optJSONArray("results") ?: return emptyList()
-        return buildList {
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val url = item.optString("url")
-                val thumbnail = item.optString("thumbnail")
-                if (!url.startsWith("https://")) continue
-                val type = item.optString("filetype").lowercase()
-                if (type !in SUPPORTED_TYPES) continue
-                add(
-                    ImageResult(
-                        id = item.optString("id").ifBlank { url },
-                        title = item.optString("title"),
-                        url = url,
-                        thumbnail = thumbnail,
-                        creator = item.optString("creator"),
-                        license = item.optString("license"),
-                        attribution = item.optString("attribution"),
-                        filetype = type,
-                        filesize = item.optLong("filesize", -1L),
-                    ),
-                )
-                if (size >= MAX_RESULTS) break
-            }
-        }
-    }
-
-    /**
-     * Wikimedia Commons 官方 MediaWiki API 适配器。
-     * 只调用公开 API，不抓取网页；只接收可识别的 CC/公有领域许可结果。
-     */
-    private fun fetchWikimediaResults(term: String): List<ImageResult> {
-        val params = listOf(
-            "action=query",
-            "generator=search",
-            "gsrnamespace=6",
-            "gsrlimit=20",
-            "gsrsearch=" + URLEncoder.encode("filetype:bitmap $term", Charsets.UTF_8.name()),
-            "prop=imageinfo",
-            "iiprop=url|extmetadata",
-            "iiurlwidth=320",
-            "format=json",
-            "formatversion=2",
-        ).joinToString("&")
-        val endpoint = "https://commons.wikimedia.org/w/api.php?$params"
-        val json = JSONObject(String(readUrlBytes(endpoint, 2 * 1024 * 1024, isWikimediaApi = true), Charsets.UTF_8))
-        val pages = json.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
-        return buildList {
-            for (index in 0 until pages.length()) {
-                val page = pages.optJSONObject(index) ?: continue
-                val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
-                val metadata = info.optJSONObject("extmetadata") ?: JSONObject()
-                fun metadataValue(key: String): String =
-                    metadata.optJSONObject(key)?.optString("value").orEmpty()
-                        .replace(Regex("<[^>]*>"), " ")
-                        .replace("&amp;", "&")
-                        .replace("&quot;", "\"")
-                        .trim()
-                val license = metadataValue("LicenseShortName")
-                val licenseLower = license.lowercase()
-                val isReusable = licenseLower.contains("cc0") ||
-                    licenseLower.contains("public domain") ||
-                    licenseLower.contains("cc by") ||
-                    licenseLower.contains("cc-by")
-                if (!isReusable) continue
-                val url = info.optString("url")
-                val thumbnail = info.optString("thumburl").ifBlank { url }
-                if (!url.startsWith("https://") || !thumbnail.startsWith("https://")) continue
-                val mime = info.optString("mime").lowercase()
-                val type = when (mime) {
-                    "image/jpeg" -> "jpg"
-                    "image/png" -> "png"
-                    "image/gif" -> "gif"
-                    "image/webp" -> "webp"
-                    else -> continue
-                }
-                val title = page.optString("title").removePrefix("File:")
-                val creator = metadataValue("Artist").ifBlank { "Wikimedia Commons 作者" }
-                val attribution = "$title · $creator · $license"
-                add(
-                    ImageResult(
-                        id = "commons:${page.optLong("pageid")}",
-                        title = title,
-                        url = url,
-                        thumbnail = thumbnail,
-                        creator = creator,
-                        license = license,
-                        attribution = attribution,
-                        filetype = type,
-                        filesize = -1L,
-                    ),
-                )
-                if (size >= MAX_RESULTS) break
-            }
-        }
-    }
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
             // Prefer the original source image for the visible result; fall back to the provider thumbnail only when it is too large or unavailable.
@@ -378,11 +229,6 @@ class NetworkEmojiPanel(
 
     private fun downloadOriginal(item: ImageResult) {
         val sequence = requestSequence.get()
-        sourceAttribution = item.attribution.ifBlank {
-            "${item.title.ifBlank { "网络表情" }} · ${item.creator.ifBlank { "Openverse" }} · ${item.license.uppercase()}"
-        }
-        status = "正在下载原图…"
-        invalidate()
         worker.execute {
             val result = runCatching {
                 val bytes = readUrlBytes(item.url, MAX_ORIGINAL_BYTES)
@@ -406,34 +252,27 @@ class NetworkEmojiPanel(
                     return@post
                 }
                 result.onSuccess { file ->
-                    status = "原图已下载，正在发送"
-                    invalidate()
                     actions.commitImage(file.absolutePath)
                 }.onFailure { error ->
-                    status = "原图下载失败：${error.message ?: "网络错误"}"
-                    invalidate()
+                    actions.toast("网络表情下载失败：${error.message ?: "网络错误"}")
                 }
             }
         }
     }
 
-    private fun readUrlBytes(address: String, maxBytes: Int, isWikimediaApi: Boolean = false): ByteArray {
+    private fun readUrlBytes(address: String, maxBytes: Int): ByteArray {
         require(address.startsWith("https://")) { "只允许 HTTPS 图片地址" }
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty(
-            "User-Agent",
-            if (isWikimediaApi) "Qingjian-InputMethod/1.0 (https://github.com/angelabela/qingjian-enhanced)"
-            else "Qingjian-InputMethod/1.0",
-        )
-        connection.setRequestProperty("Accept", "image/*,application/json")
+        connection.setRequestProperty("User-Agent", "Qingjian-InputMethod/1.0")
+        connection.setRequestProperty("Accept", "image/*")
         try {
             val code = connection.responseCode
             if (code !in 200..299) error("HTTP $code")
             connection.inputStream.use { input ->
-                val output = ByteArrayOutputStream()
+                val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                 var total = 0
                 while (true) {
@@ -521,15 +360,6 @@ class NetworkEmojiPanel(
     }
 
     companion object {
-        private val RANDOM_QUERIES = listOf(
-            "funny reaction meme",
-            "laughing face sticker",
-            "cute smile emoji",
-            "surprised reaction sticker",
-            "happy cartoon reaction",
-            "funny animal meme",
-        )
-        private const val DEFAULT_QUERY = "emoji sticker"
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
         private const val MAX_RESULTS = 20
