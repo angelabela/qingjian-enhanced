@@ -842,8 +842,11 @@ class InputPanel(
         cloudSuggestions.setAnchorView(this)
     }
     // 键帽透明度只由用户设置控制；视频背景透明度单独作用于背景，不再额外压暗键帽。
-    private val keyBackgroundAlpha = dynamicBackgroundPrefs.getInt("keyboard_key_alpha", 100).coerceIn(0, 100) / 100f
-    private val keyBackgroundFrosted = dynamicBackgroundPrefs.getBoolean("keyboard_key_frosted", false)
+    // 视频背景模式下键帽必须保持不透明与原始饱和度；视频透明度只作用于背景层。
+    private val keyBackgroundAlpha = if (videoBackgroundUri != null) 1f
+        else dynamicBackgroundPrefs.getInt("keyboard_key_alpha", 100).coerceIn(0, 100) / 100f
+    private val keyBackgroundFrosted = videoBackgroundUri == null &&
+        dynamicBackgroundPrefs.getBoolean("keyboard_key_frosted", false)
     val keyboard = KeyboardView(context, palette, settings, keyboardListener, transparentBackground = transparentBackground,
         keyBackgroundAlpha = keyBackgroundAlpha, keyBackgroundFrosted = keyBackgroundFrosted,
         keyMarqueeEnabled = dynamicBackgroundPrefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false))
