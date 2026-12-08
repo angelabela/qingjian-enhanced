@@ -156,21 +156,16 @@ fn defer_altered_chars(
     let mut typed_chars = 0;
     let mut waiting_fuzzy = Vec::new();
     let mut waiting_rare = Vec::new();
-    let mut waiting_incomplete = Vec::new();
     for item in std::mem::take(items) {
         let single = item.hit.text.chars().count() == 1;
         let full = item.coverage >= whole;
         let kept = full && chosen(&item);
-        // 残缺覆盖的单字不是本次输入的原样候选，不计入 typed_chars，也不能触发模糊音放行。
-        if single && !full {
-            waiting_incomplete.push(item);
-            continue;
-        }
-        if single && !kept && item.altered() {
+        // 只有完整覆盖的单字才参与模糊音/生僻字分组；残缺单字保留原排序位置，不计入数量。
+        if single && full && !kept && item.altered() {
             waiting_fuzzy.push(item);
             continue;
         }
-        if single && !kept && !item.altered() && typed_chars >= SINGLE_CHARS_BEFORE_FUZZY {
+        if single && full && !kept && !item.altered() && typed_chars >= SINGLE_CHARS_BEFORE_FUZZY {
             waiting_rare.push(item);
             continue;
         }
@@ -184,7 +179,6 @@ fn defer_altered_chars(
     }
     items.append(&mut waiting_fuzzy);
     items.append(&mut waiting_rare);
-    items.append(&mut waiting_incomplete);
 }
 
 /// 排好序之后按类别重排一次，各类内部保持 [`rank`] 的顺序。输入不止一个音节时：
@@ -282,9 +276,8 @@ pub fn arrange(
         .collect();
     let overflow = later.split_off(later.len().min(room));
     items.extend(front.into_iter().map(|(item, _)| item));
-    items.extend(later);
-    // 多音节输入中的首音节单字只覆盖输入的一部分，放在其他候选组之后。
     items.extend(singles);
+    items.extend(later);
     items.extend(more_singles);
     items.extend(overflow);
     items.extend(late.into_iter().map(|(item, _)| item));
