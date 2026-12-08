@@ -531,8 +531,16 @@ class WifiPanel(
             is Key.Space -> append(" ")
             Key.Backspace -> deleteFieldText(1, 0)
             Key.Shift -> shifted = !shifted
-            is Key.Enter -> if (!editingPassword) editingPassword = true else submitSuggestion()
-            Key.Tab, Key.TabWide -> { editingPassword = !editingPassword; selectedAll = false }
+            is Key.Enter -> if (!editingPassword) {
+                editingPassword = true
+                selectedAll = false
+                syncEditable()
+            } else submitSuggestion()
+            Key.Tab, Key.TabWide -> {
+                editingPassword = !editingPassword
+                selectedAll = false
+                syncEditable()
+            }
             else -> return true
         }
         invalidate()
