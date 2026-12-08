@@ -109,6 +109,14 @@ class NetworkEmojiPanel(
         search()
     }
 
+    fun activateInput() {
+        isFocusable = true
+        isFocusableInTouchMode = true
+        requestFocus()
+        Selection.setSelection(queryText, queryText.length)
+        invalidate()
+    }
+
     private fun dp(value: Float) = value * density
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
