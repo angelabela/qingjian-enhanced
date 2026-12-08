@@ -1204,7 +1204,11 @@ class InputPanel(
         // reset its internal state. A different tool replaces the current one.
         if (openPanel == kind && panelView != null) {
             // 下载 Pro 不再显示独立标题/返回栏；再次点击已选中的工具图标即可收起面板。
-            if (kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.WIFI || kind == PanelKind.NETWORK_EMOJI) close()
+            if (kind == PanelKind.NETWORK_EMOJI) {
+                (panelView as? NetworkEmojiPanel)?.search()
+            } else if (kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.WIFI) {
+                close()
+            }
             return
         }
         // Rapid toolbar taps can start a second transition before the first outgoing
@@ -1239,7 +1243,6 @@ class InputPanel(
             PanelKind.NETWORK_EMOJI -> NetworkEmojiPanel(
                 context, palette, actions, header,
                 initialQuery = text.takeIf { it.isNotBlank() },
-                onKeyboardRequested = { showNetworkEmojiKeyboard() },
             )
             PanelKind.SYMBOLS, PanelKind.EMOJI -> CatalogPanel(
                 context, palette, actions, header, kind,
