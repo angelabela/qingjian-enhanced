@@ -40,8 +40,8 @@ class KeyPainter(
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     // Dedicated paints keep glow/character overlays from leaking alpha or shader state into key fills.
     private val edgeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cartoonPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cartoonPath = Path()
+    private val cartoonBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var cartoonBitmap: Bitmap? = null
     private var keyImageShader: BitmapShader? = null
     private val keyImageMatrix = Matrix()
     private var keyImageBitmap: Bitmap? = null
@@ -90,6 +90,7 @@ class KeyPainter(
 
     fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 4) }
     fun setCartoonTheme(theme: Int) { cartoonTheme = theme.coerceIn(0, 9) }
+    fun setCartoonBitmap(bitmap: Bitmap?) { cartoonBitmap = bitmap?.takeUnless { it.isRecycled } }
 
     fun setCustomKeyColors(borderColor: Int, backgroundColor: Int) {
         customBorderColor = borderColor
@@ -182,7 +183,7 @@ class KeyPainter(
         if (threeDimensionalEnabled) drawKeyDepth(canvas, bounds)
         drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode())
         drawKeyBackgroundImage(canvas, bounds)
-        if (keyVisualStyle == 1) drawCartoonDetails(canvas, bounds, key.hashCode(), down)
+        if (keyVisualStyle == 1) drawCartoonArtwork(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (pressGlowAlpha > 0) drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
         if (customBorderColor != 0) {
@@ -221,14 +222,14 @@ class KeyPainter(
         val label = label(key)
         when {
             key is Key.Space ->
-                KeyIcons.drawMicrophone(canvas, bounds.centerX(), bounds.centerY() - 1f * density, 20f * density, ink)
+                KeyIcons.drawMicrophone(canvas, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.80f else bounds.centerY() - 1f * density, 20f * density, ink)
             label.isEmpty() ->
-                KeyIcons.draw(canvas, key, bounds.centerX(), bounds.centerY(), 24 * density, ink, shift)
+                KeyIcons.draw(canvas, key, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.80f else bounds.centerY(), 24 * density, ink, shift)
             // 兼作大写的 `;`：上方小 Shift 图标（上滑出它），中间 `;`，下方韵母
             key is Key.Letter && key.flickShift -> {
                 ink.color = secondaryColor
                 KeyIcons.draw(canvas, Key.Shift, bounds.centerX(), bounds.top + bounds.height() * 0.22f, 13 * density, ink, shift)
-                text(canvas, label, 19f, labelColor, bounds.centerX(), bounds.top + bounds.height() * 0.5f)
+                text(canvas, label, 19f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.76f else bounds.top + bounds.height() * 0.5f)
                 fitted(canvas, key.finals, 9f, secondaryColor, bounds.centerX(), bounds.top + bounds.height() * 0.8f, bounds.width() * 0.92f)
             }
 
@@ -243,12 +244,12 @@ class KeyPainter(
 
             key is Key.Letter && key.hint.isNotEmpty() -> {
                 text(canvas, key.hint, 11f, secondaryColor, bounds.centerX(), bounds.top + bounds.height() * 0.24f)
-                text(canvas, label, 21f, labelColor, bounds.centerX(), bounds.top + bounds.height() * 0.54f)
+                text(canvas, label, 21f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.top + bounds.height() * 0.54f)
             }
 
             // 逗号键同时承载上滑句号：逗号与字母主字对齐，句号提示由 drawGestureHints 放在上方。
             key is Key.Text && key.choices.isNotEmpty() -> {
-                text(canvas, label, 21f, labelColor, bounds.centerX(), bounds.centerY())
+                text(canvas, label, 21f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.centerY())
             }
 
             // 中英键：角上写按一下会切到哪种语言，长按换
@@ -259,7 +260,7 @@ class KeyPainter(
 
             key is Key.Digit -> {
                 text(canvas, key.digit.toString(), 11f, secondaryColor, bounds.centerX(), bounds.top + bounds.height() * 0.24f)
-                text(canvas, label, 18f, labelColor, bounds.centerX(), bounds.top + bounds.height() * belowHint)
+                text(canvas, label, 18f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.top + bounds.height() * belowHint)
             }
 
             else -> {
@@ -270,7 +271,7 @@ class KeyPainter(
                     is Key.Space -> 13f
                     else -> 15f
                 }
-                text(canvas, label, size, if (key is Key.Space) secondaryColor else labelColor, bounds.centerX(), bounds.centerY() - if (key is Key.Space) 4f * density else 0f)
+                text(canvas, label, size, if (key is Key.Space) secondaryColor else labelColor, bounds.centerX(), (if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.centerY() - if (key is Key.Space) 4f * density else 0f))
             }
         }
 
@@ -334,8 +335,7 @@ class KeyPainter(
         edgeGlowPaint.color = withAlpha(color, 0xC0)
         // Broad low-opacity blur outside the edge, followed by a crisp colored rim.
         edgeGlowPaint.setShadowLayer(5.0f * density, 0f, 0f, withAlpha(color, 0xA0))
-        if (keyVisualStyle == 1) canvas.drawPath(cartoonKeycapPath(bounds, cartoonTheme), edgeGlowPaint)
-        else canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
+        canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
         edgeGlowPaint.clearShadowLayer()
         edgeGlowPaint.strokeWidth = 0.7f * density
         edgeGlowPaint.color = withAlpha(Color.WHITE, 0x55)
@@ -343,128 +343,19 @@ class KeyPainter(
         else canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
     }
 
-    /** Build a distinct, non-square character silhouette while keeping the legend area readable. */
-    private fun cartoonKeycapPath(bounds: RectF, theme: Int): Path {
-        val p = Path()
-        val w = bounds.width()
-        val h = bounds.height()
-        val d = density
-        val topBody = bounds.top + h * 0.12f
-        val body = RectF(bounds.left + w * 0.035f, topBody, bounds.right - w * 0.035f, bounds.bottom)
-        p.addRoundRect(body, w * 0.25f, w * 0.25f, Path.Direction.CW)
-        fun triangle(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
-            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.close()
-        }
-        when (theme) {
-            0, 1 -> { // cat / corgi ears
-                triangle(bounds.left+w*.10f, topBody+h*.13f, bounds.left+w*.17f, bounds.top, bounds.left+w*.39f, topBody+h*.12f)
-                triangle(bounds.right-w*.10f, topBody+h*.13f, bounds.right-w*.17f, bounds.top, bounds.right-w*.39f, topBody+h*.12f)
-            }
-            2, 5 -> { // panda / bear round ears
-                p.addCircle(bounds.left+w*.20f, topBody+h*.03f, w*.16f, Path.Direction.CW)
-                p.addCircle(bounds.right-w*.20f, topBody+h*.03f, w*.16f, Path.Direction.CW)
-            }
-            3 -> { // penguin: wider oval head cap
-                p.addOval(RectF(bounds.left+w*.17f, bounds.top, bounds.right-w*.17f, topBody+h*.32f), Path.Direction.CW)
-            }
-            4 -> { // rabbit long ears
-                p.addRoundRect(RectF(bounds.left+w*.17f,bounds.top,bounds.left+w*.34f,topBody+h*.22f),w*.09f,w*.09f,Path.Direction.CW)
-                p.addRoundRect(RectF(bounds.right-w*.34f,bounds.top,bounds.right-w*.17f,topBody+h*.22f),w*.09f,w*.09f,Path.Direction.CW)
-            }
-            6 -> { // astronaut helmet
-                p.addRoundRect(RectF(bounds.left+w*.12f,bounds.top+h*.015f,bounds.right-w*.12f,topBody+h*.24f),w*.24f,w*.24f,Path.Direction.CW)
-            }
-            7 -> { // wizard hat
-                triangle(bounds.left+w*.18f,topBody+h*.18f,bounds.centerX(),bounds.top-h*.015f,bounds.right-w*.18f,topBody+h*.18f)
-            }
-            8 -> { // dinosaur dorsal spikes
-                for (i in 0..3) {
-                    val x = bounds.left+w*(.25f+i*.16f)
-                    triangle(x-w*.07f,topBody+h*.13f,x+w*.01f,bounds.top+h*.015f,x+w*.09f,topBody+h*.13f)
-                }
-            }
-            9 -> { // robot antenna and side pods
-                p.addRoundRect(RectF(bounds.centerX()-d,bounds.top,bounds.centerX()+d,topBody+h*.1f),d,d,Path.Direction.CW)
-                p.addCircle(bounds.centerX(),bounds.top,d*1.6f,Path.Direction.CW)
-                p.addRoundRect(RectF(bounds.left,topBody+h*.24f,bounds.left+w*.12f,bounds.bottom-h*.18f),d,d,Path.Direction.CW)
-                p.addRoundRect(RectF(bounds.right-w*.12f,topBody+h*.24f,bounds.right,bounds.bottom-h*.18f),d,d,Path.Direction.CW)
-            }
-        }
-        return p
-    }
-
-    /** Character facial details sit in the upper third; the key legend remains unobstructed below. */
-    private fun drawCartoonDetails(canvas: Canvas, bounds: RectF, seed: Int, pressed: Boolean) {
-        val d = density
-        val w = bounds.width()
-        val h = bounds.height()
-        val theme = cartoonTheme
-        cartoonPaint.reset()
-        cartoonPaint.isAntiAlias = true
-        cartoonPaint.style = Paint.Style.FILL
-        val eyeY = bounds.top + h * 0.29f
-        val eyeR = (w * 0.035f).coerceIn(0.75f*d, 1.55f*d)
-        val eyeColor = 0xFF242A35.toInt()
-        cartoonPaint.color = eyeColor
-        if (pressed) {
-            cartoonPaint.style = Paint.Style.STROKE
-            cartoonPaint.strokeWidth = 1.0f*d
-            cartoonPaint.strokeCap = Paint.Cap.ROUND
-            canvas.drawLine(bounds.centerX()-w*.19f,eyeY,bounds.centerX()-w*.10f,eyeY-h*.015f,cartoonPaint)
-            canvas.drawLine(bounds.centerX()+w*.10f,eyeY-h*.015f,bounds.centerX()+w*.19f,eyeY,cartoonPaint)
-            cartoonPaint.style = Paint.Style.FILL
-        } else {
-            canvas.drawCircle(bounds.centerX()-w*.14f,eyeY,eyeR,cartoonPaint)
-            canvas.drawCircle(bounds.centerX()+w*.14f,eyeY,eyeR,cartoonPaint)
-            cartoonPaint.color = Color.WHITE
-            canvas.drawCircle(bounds.centerX()-w*.15f,eyeY-eyeR*.25f,eyeR*.32f,cartoonPaint)
-            canvas.drawCircle(bounds.centerX()+w*.13f,eyeY-eyeR*.25f,eyeR*.32f,cartoonPaint)
-        }
-        cartoonPaint.color = 0xFFFF91A8.toInt()
-        canvas.drawOval(RectF(bounds.centerX()-w*.29f,bounds.top+h*.37f,bounds.centerX()-w*.18f,bounds.top+h*.44f),cartoonPaint)
-        canvas.drawOval(RectF(bounds.centerX()+w*.18f,bounds.top+h*.37f,bounds.centerX()+w*.29f,bounds.top+h*.44f),cartoonPaint)
-        cartoonPaint.color = 0xFF754A52.toInt()
-        cartoonPaint.style = Paint.Style.STROKE
-        cartoonPaint.strokeWidth = 0.8f*d
-        cartoonPaint.strokeCap = Paint.Cap.ROUND
-        val mouth = Path().apply {
-            moveTo(bounds.centerX()-w*.055f,bounds.top+h*.39f)
-            quadTo(bounds.centerX(),bounds.top+h*(if (pressed) .45f else .43f),bounds.centerX()+w*.055f,bounds.top+h*.39f)
-        }
-        canvas.drawPath(mouth,cartoonPaint)
-        cartoonPaint.style = Paint.Style.FILL
-        // Theme-specific accents make the selected character recognizable at a glance.
-        cartoonPaint.color = when(theme) { 0 -> 0xFFFFC2D4.toInt(); 1 -> 0xFFB97845.toInt(); 2 -> 0xFF20242B.toInt(); 3 -> 0xFFFF9A32.toInt(); 4 -> 0xFFFFB7D5.toInt(); 5 -> 0xFF9B6544.toInt(); 6 -> 0xFF7DD8FF.toInt(); 7 -> 0xFFB98CFF.toInt(); 8 -> 0xFF70C77B.toInt(); else -> 0xFF58D6E8.toInt() }
-        when(theme) {
-            0,1,4,5 -> {
-                // Ear inserts / fur tufts
-                canvas.drawCircle(bounds.left+w*.20f,bounds.top+h*.12f,w*.045f,cartoonPaint)
-                canvas.drawCircle(bounds.right-w*.20f,bounds.top+h*.12f,w*.045f,cartoonPaint)
-            }
-            2 -> {
-                canvas.drawCircle(bounds.left+w*.20f,bounds.top+h*.12f,w*.07f,cartoonPaint)
-                canvas.drawCircle(bounds.right-w*.20f,bounds.top+h*.12f,w*.07f,cartoonPaint)
-            }
-            3 -> {
-                val beak=Path().apply { moveTo(bounds.centerX()-w*.045f,bounds.top+h*.34f); lineTo(bounds.centerX()+w*.045f,bounds.top+h*.34f); lineTo(bounds.centerX(),bounds.top+h*.40f); close() }
-                canvas.drawPath(beak,cartoonPaint)
-            }
-            6 -> {
-                cartoonPaint.style=Paint.Style.STROKE; cartoonPaint.strokeWidth=1.2f*d
-                canvas.drawArc(RectF(bounds.left+w*.12f,bounds.top+h*.05f,bounds.right-w*.12f,bounds.top+h*.55f),190f,160f,false,cartoonPaint)
-                cartoonPaint.style=Paint.Style.FILL
-            }
-            7 -> {
-                val star=Path().apply { moveTo(bounds.centerX(),bounds.top+h*.015f); lineTo(bounds.centerX()+w*.035f,bounds.top+h*.09f); lineTo(bounds.centerX()+w*.10f,bounds.top+h*.10f); lineTo(bounds.centerX()+w*.045f,bounds.top+h*.15f); lineTo(bounds.centerX()+w*.06f,bounds.top+h*.22f); lineTo(bounds.centerX(),bounds.top+h*.17f); lineTo(bounds.centerX()-w*.06f,bounds.top+h*.22f); lineTo(bounds.centerX()-w*.045f,bounds.top+h*.15f); lineTo(bounds.centerX()-w*.10f,bounds.top+h*.10f); lineTo(bounds.centerX()-w*.035f,bounds.top+h*.09f); close() }
-                canvas.drawPath(star,cartoonPaint)
-            }
-            8 -> for(i in 0..2) canvas.drawCircle(bounds.left+w*(.36f+i*.14f),bounds.top+h*.12f,w*.035f,cartoonPaint)
-            9 -> {
-                canvas.drawRoundRect(RectF(bounds.centerX()-w*.08f,bounds.top+h*.09f,bounds.centerX()+w*.08f,bounds.top+h*.17f),d,d,cartoonPaint)
-                cartoonPaint.color=0xFF72FFB1.toInt()
-                canvas.drawCircle(bounds.centerX(),bounds.top+h*.13f,w*.025f,cartoonPaint)
-            }
-        }
+    /** Draw the selected, downloaded Fluent 3D character art above the key legend. */
+    private fun drawCartoonArtwork(canvas: Canvas, bounds: RectF) {
+        val bitmap = cartoonBitmap?.takeUnless { it.isRecycled } ?: return
+        val maxWidth = bounds.width() * 0.88f
+        val maxHeight = bounds.height() * 0.58f
+        val scale = minOf(maxWidth / bitmap.width, maxHeight / bitmap.height)
+        if (!scale.isFinite() || scale <= 0f) return
+        val width = bitmap.width * scale
+        val height = bitmap.height * scale
+        val left = bounds.centerX() - width * 0.5f
+        val top = bounds.top + bounds.height() * 0.025f
+        cartoonBitmapPaint.alpha = 242
+        canvas.drawBitmap(bitmap, null, RectF(left, top, left + width, top + height), cartoonBitmapPaint)
     }
 
     /** A-Z 字母按顺序追逐发光，带渐隐光尾；功能键不参与。 */
