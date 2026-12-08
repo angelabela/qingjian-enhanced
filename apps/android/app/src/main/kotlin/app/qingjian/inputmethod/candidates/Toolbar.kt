@@ -381,11 +381,19 @@ class Toolbar(
     }
 
     fun setActivePanel(kind: PanelKind?) {
-        if (activePanel == kind) return
-        activePanel = kind
+        // 网络表情是临时结果层，不应把工具栏 Emoji 图标保持为选中状态。
+        val selectionPanel = kind?.takeUnless { it == PanelKind.NETWORK_EMOJI }
+        if (activePanel == selectionPanel) {
+            if (selectionPanel == null) {
+                lastPillIndex = -1
+                pill.hide()
+            }
+            return
+        }
+        activePanel = selectionPanel
         autoScrolledSelection = -1
         autoScroll.cancel()
-        if (kind == null) {
+        if (selectionPanel == null) {
             lastPillIndex = -1
             pill.hide()
         }
