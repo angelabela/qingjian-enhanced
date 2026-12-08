@@ -282,8 +282,8 @@ class WifiPanel(
             row.bounds.set(left, contentY, right, contentY + dp(54f))
             val selected = selectedSsid == row.result.SSID
             val connected = connectedSsid == row.result.SSID
-            ink.round(canvas, row.bounds, 12f,
-                if (selected) palette.keyShadow else palette.surface)
+            // Selecting a network expands only its password row; the panel/network surface keeps its color.
+            ink.round(canvas, row.bounds, 12f, palette.surface)
             val labelColor = if (connected) palette.brand else palette.text
             val band = when (row.result.frequency) {
                 in 2400..2500 -> "2.4 GHz"
@@ -449,6 +449,14 @@ class WifiPanel(
             return
         }
         networkRows.firstOrNull { viewport.contains(x, y) && it.bounds.contains(x, y) }?.let { row ->
+            if (selectedSsid == row.result.SSID) {
+                // Tap the expanded network again to collapse its password editor without closing Wi-Fi.
+                selectedSsid = null
+                inputActive = false
+                selectedAll = false
+                invalidate()
+                return
+            }
             selectedSsid = row.result.SSID
             ssid = row.result.SSID
             security = when {
@@ -461,7 +469,6 @@ class WifiPanel(
             password = ""
             selectedAll = false
             editingPassword = true
-            syncEditable()
             inputActive = true
             syncEditable()
             requestFocus()
@@ -543,7 +550,7 @@ class WifiPanel(
                 selectedAll = false
                 syncEditable()
             }
-            else -> return true
+            else -> return false
         }
         invalidate()
         return true
