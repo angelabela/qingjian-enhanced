@@ -116,12 +116,19 @@ private class FlowingKeyboardBackgroundDrawable(
     private var shaderHeight = 0
     var onFrame: (() -> Unit)? = null
     private var sampleBitmap: Bitmap? = null
+    private var lastFrameAtMs = 0L
     private val frame: Runnable = object : Runnable {
         override fun run() {
             if (!isVisible || bounds.isEmpty) return
+            val now = SystemClock.uptimeMillis()
+            if (lastFrameAtMs > 0L) {
+                val gapMs = now - lastFrameAtMs
+                if (gapMs >= 52L) android.util.Log.w("QJ_INPUT_PERF", "backgroundFrameGap_ms=" + gapMs + " style=" + style)
+            }
+            lastFrameAtMs = now
             invalidateSelf()
             onFrame?.invoke()
-            scheduleSelf(this, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
+            scheduleSelf(this, now + FRAME_DELAY_MS)
         }
     }
 
@@ -200,6 +207,7 @@ private class FlowingKeyboardBackgroundDrawable(
         if (visible) {
             if (!bounds.isEmpty) scheduleSelf(frame, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
         } else {
+            lastFrameAtMs = 0L
             sampleBitmap?.takeUnless { it.isRecycled }?.recycle()
             sampleBitmap = null
         }
@@ -238,9 +246,15 @@ private class FlowingKeyboardBackgroundDrawable(
     }
 
     override fun draw(canvas: Canvas) {
+        val startedAtNs = SystemClock.elapsedRealtimeNanos()
         val save = canvas.saveLayer(android.graphics.RectF(bounds), appearancePaint)
         drawBackgroundContent(canvas)
         canvas.restoreToCount(save)
+        val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startedAtNs) / 1_000_000f
+        if (elapsedMs >= 12f) {
+            android.util.Log.w("QJ_INPUT_PERF", "backgroundDraw_ms=" +
+                String.format(java.util.Locale.US, "%.2f", elapsedMs) + " style=" + style)
+        }
     }
 
     private fun drawBackgroundContent(canvas: Canvas) {
