@@ -158,6 +158,7 @@ class QingjianInputMethodService :
     private var shownPreedit = ""
     private var shownCandidates: List<Candidate> = emptyList()
     private var pendingCandidateCommitIndex = -1
+    private var pendingNetworkEmojiQuery: String? = null
 
     /** 拖动调高度开始时的百分比；拖动中不为 null。 */
     private var resizeFrom: Int? = null
@@ -1389,6 +1390,11 @@ class QingjianInputMethodService :
         panel?.showCandidates(shownPreedit, shownCandidates, composer.singleChars)
     }
 
+    override fun onNetworkEmojiSearch(query: String) {
+        pendingNetworkEmojiQuery = query
+        openPanel(PanelKind.NETWORK_EMOJI)
+    }
+
     override fun selectCandidate(index: Int) { cancelPendingCandidateRerank(); composer.select(originalCandidateIndex(index)) }
 
     override fun toggleSingleChars() = composer.toggleSingleChars()
@@ -2222,7 +2228,10 @@ class QingjianInputMethodService :
             }
         } else ""
         // 文字工具仅展示本地识别结果；只有用户点击具体 AI 操作时才会请求云端。
-        panel?.open(kind, source, selected.isNotBlank())
+        val panelText = if (kind == PanelKind.NETWORK_EMOJI) {
+            pendingNetworkEmojiQuery.orEmpty().also { pendingNetworkEmojiQuery = null }
+        } else source
+        panel?.open(kind, panelText, selected.isNotBlank())
         showKeyboard()
         if (kind == PanelKind.CLIPBOARD) {
             // 打开历史面板时只补录系统剪贴板，不重复弹出主面板的最新内容提示。
