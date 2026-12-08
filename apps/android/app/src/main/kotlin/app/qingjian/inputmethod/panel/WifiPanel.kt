@@ -18,6 +18,7 @@ import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
+import android.provider.Settings as AndroidSettings
 import app.qingjian.inputmethod.keyboard.KeyboardView
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.panel.base.PanelView
@@ -149,6 +150,10 @@ class WifiPanel(
     private val manualCopyBounds = RectF()
     private val manualConnectBounds = RectF()
     private val signalPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cursorMeasurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 12f * resources.displayMetrics.scaledDensity
+        typeface = android.graphics.Typeface.DEFAULT
+    }
     private val networkScroll = scrollable(horizontal = false, friction = 0.012f) { x, y ->
         viewport.contains(x, y)
     }
@@ -248,12 +253,15 @@ class WifiPanel(
         }.getOrDefault(-1)
         status = when (result) {
             WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS ->
-                "已重新提交「${row.ssid}」；Android 系统会评估并自动连接，不保证立即切换"
+                "已重新提交「${row.ssid}」；请在系统网络面板确认连接"
             WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE ->
-                "「${row.ssid}」已在 Android 网络建议中，系统会自行管理自动连接"
+                "「${row.ssid}」已提交过；请在系统网络面板选择该网络"
             else -> "Android 未接受「${row.ssid}」的连接请求（$result）"
         }
         invalidate()
+        if (result == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS ||
+            result == WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE
+        ) openSystemWifiPanel()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -325,7 +333,10 @@ class WifiPanel(
                 if (inputActive && editingPassword) {
                     signalPaint.color = palette.brand
                     signalPaint.strokeWidth = dp(1.5f)
-                    val cursorX = (row.passwordBounds.left + dp(10f) + password.length * dp(7f))
+                    val caret = Selection.getSelectionStart(fieldEditable).takeIf { it >= 0 }
+                        ?.coerceIn(0, password.length) ?: password.length
+                    val cursorX = (row.passwordBounds.left + dp(10f) +
+                        cursorMeasurePaint.measureText(password.substring(0, caret)))
                         .coerceAtMost(row.passwordBounds.right - actionWidth * 2 - dp(12f))
                     canvas.drawLine(cursorX, row.passwordBounds.top + dp(10f), cursorX,
                         row.passwordBounds.bottom - dp(10f), signalPaint)
@@ -393,7 +404,10 @@ class WifiPanel(
                 if (inputActive && editingPassword) {
                     signalPaint.color = palette.brand
                     signalPaint.strokeWidth = dp(1.5f)
-                    val cursorX = (manualPasswordBounds.left + dp(10f) + password.length * dp(7f))
+                    val caret = Selection.getSelectionStart(fieldEditable).takeIf { it >= 0 }
+                        ?.coerceIn(0, password.length) ?: password.length
+                    val cursorX = (manualPasswordBounds.left + dp(10f) +
+                        cursorMeasurePaint.measureText(password.substring(0, caret)))
                         .coerceAtMost(manualPasswordBounds.right - actionWidth * 2 - dp(12f))
                     canvas.drawLine(cursorX, manualPasswordBounds.top + dp(10f), cursorX,
                         manualPasswordBounds.bottom - dp(10f), signalPaint)
@@ -634,6 +648,21 @@ class WifiPanel(
         shifted = false
     }
 
+    private fun openSystemWifiPanel() {
+        val panelIntent = Intent(AndroidSettings.Panel.ACTION_INTERNET_CONNECTIVITY)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(panelIntent) }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(AndroidSettings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure { error ->
+                status = "连接请求已提交，但无法打开系统 Wi-Fi 面板：${error.message ?: "系统限制"}"
+                invalidate()
+            }
+        }
+    }
+
     private fun submitSuggestion() {
         val manager = wifi
         if (manager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -658,7 +687,9 @@ class WifiPanel(
             return
         }
         val suggestion = runCatching {
-            val builder = WifiNetworkSuggestion.Builder().setSsid(ssid)
+            val builder = WifiNetworkSuggestion.Builder()
+                .setSsid(ssid)
+                .setIsAppInteractionRequired(true)
             when (security) {
                 "OPEN" -> Unit
                 "WPA3" -> builder.setWpa3Passphrase(password)
@@ -675,15 +706,19 @@ class WifiPanel(
             invalidate()
             return
         }
+        val accepted = result == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS ||
+            result == WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE
         status = when (result) {
             WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS ->
-                "已提交「$ssid」；Android 会在后台评估连接，不代表已经连上"
+                "已提交「$ssid」；请在系统网络面板确认连接"
             WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE ->
-                "「$ssid」已存在网络建议；当前连接状态以顶部标记为准"
+                "「$ssid」已提交过；请在系统网络面板选择该网络"
             else -> "Android 未接受请求（$result）；请检查权限和系统策略"
         }
         readSavedSuggestions(manager)
         invalidate()
         actions.toast(status)
+        // Android 10+ 不允许输入法静默切换系统 Wi-Fi；打开系统面板完成用户确认。
+        if (accepted) openSystemWifiPanel()
     }
 }
