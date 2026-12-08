@@ -403,6 +403,7 @@ class Toolbar(
         PanelKind.CONTEXT_TOOLS -> tool == ToolbarTool.TRANSLATE
         PanelKind.PIECES -> tool == ToolbarTool.CLIPBOARD
         PanelKind.WIFI -> tool == ToolbarTool.WIFI
+        PanelKind.NETWORK_EMOJI -> tool == ToolbarTool.EMOJI
         PanelKind.DYNAMIC_BACKGROUND, PanelKind.KEY_EFFECTS, PanelKind.TOOLBAR, PanelKind.FUNCTIONS ->
             tool == ToolbarTool.SETTINGS
         else -> false
