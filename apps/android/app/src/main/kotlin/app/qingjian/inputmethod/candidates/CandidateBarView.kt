@@ -349,6 +349,12 @@ class CandidateBarView(
         toolbar.updateCompactVoiceFrame(frame)
         invalidate()
     }
+
+    /** Apply changed voice animation preferences to the already-visible compact effect. */
+    fun refreshVoiceEffects() {
+        toolbar.refreshCompactVoiceStyle()
+        invalidate()
+    }
     private val resizeHandle = ResizeHandle(
         palette, density, barHeight,
         onDrag = listener::onResizeDrag,
