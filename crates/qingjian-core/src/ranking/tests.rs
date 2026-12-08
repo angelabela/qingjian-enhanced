@@ -83,6 +83,43 @@ fn high_static_frequency_beats_personal_weight_within_same_reading_tier() {
 }
 
 #[test]
+fn exact_typed_pinyin_beats_high_frequency_fuzzy_reading() {
+    let mut items = vec![
+        Scored {
+            hit: hit("想死", "xiang si", 8_000_000, true),
+            full_last: true,
+            coverage: 7,
+            abbreviated: 0,
+            weight: 0,
+            penalty: FUZZY_PENALTY * 2.0,
+            tone_cost: 0,
+            split: false,
+        },
+        Scored {
+            hit: hit("现实", "xian shi", 120_000, true),
+            full_last: true,
+            coverage: 7,
+            abbreviated: 0,
+            weight: 0,
+            penalty: 0.0,
+            tone_cost: 0,
+            split: false,
+        },
+    ];
+    rank(&mut items, usize::MAX, |_| (0, 0.0));
+    assert_eq!(items[0].hit.text, "现实");
+
+    // 用户明确选过的模糊音词仍保留学习优先级，不因这次精度调整被清空。
+    for item in &mut items {
+        if item.hit.text == "想死" {
+            item.weight = 3;
+        }
+    }
+    rank(&mut items, usize::MAX, |_| (0, 0.0));
+    assert_eq!(items[0].hit.text, "想死");
+}
+
+#[test]
 fn context_score_orders_within_the_same_structure() {
     let mut items = vec![
         Scored {
