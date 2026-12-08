@@ -1468,7 +1468,7 @@ class QingjianInputMethodService :
             target?.beginBatchEdit()
             try {
                 composer.select(originalCandidateIndex(selectedIndex))
-                composer.onKey(key)
+                processComposerKey(key)
             } finally {
                 target?.endBatchEdit()
             }
@@ -1480,7 +1480,20 @@ class QingjianInputMethodService :
             pendingCandidateCommitIndex = structuredIndex.takeIf { it >= 0 } ?: 0
             panel?.bar?.animateCandidateCommit(pendingCandidateCommitIndex)
         }
-        composer.onKey(key)
+        processComposerKey(key)
+    }
+
+    private fun processComposerKey(key: Key) {
+        val startedAtNs = android.os.SystemClock.elapsedRealtimeNanos()
+        try {
+            composer.onKey(key)
+        } finally {
+            val elapsedMs = (android.os.SystemClock.elapsedRealtimeNanos() - startedAtNs) / 1_000_000f
+            if (elapsedMs >= 8f) {
+                android.util.Log.w("QJ_INPUT_PERF", "composerOnKey_ms=" +
+                    String.format(java.util.Locale.US, "%.2f", elapsedMs) + " key=" + key)
+            }
+        }
     }
 
     override fun onOpenClipboard() = clipboard()
