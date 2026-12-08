@@ -339,7 +339,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val rowLineHeight = ink.dp(15f)
         canvas.save()
         canvas.clipRect(bounds)
-        ink.textStart(canvas, "文件大小：" + info.size, infoFontSize, palette.text,
+        ink.textStart(canvas, "大小：" + info.size, 10.5f, palette.text,
             left, baseline, bounds.right - ink.dp(4f))
         baseline += rowLineHeight
         nameLines.forEach { line ->
