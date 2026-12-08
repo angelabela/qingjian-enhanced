@@ -334,11 +334,13 @@ class KeyPainter(
         edgeGlowPaint.color = withAlpha(color, 0xC0)
         // Broad low-opacity blur outside the edge, followed by a crisp colored rim.
         edgeGlowPaint.setShadowLayer(5.0f * density, 0f, 0f, withAlpha(color, 0xA0))
-        canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
+        if (keyVisualStyle == 1) canvas.drawPath(cartoonKeycapPath(bounds, cartoonTheme), edgeGlowPaint)
+        else canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
         edgeGlowPaint.clearShadowLayer()
         edgeGlowPaint.strokeWidth = 0.7f * density
         edgeGlowPaint.color = withAlpha(Color.WHITE, 0x55)
-        canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
+        if (keyVisualStyle == 1) canvas.drawPath(cartoonKeycapPath(bounds, cartoonTheme), edgeGlowPaint)
+        else canvas.drawRoundRect(outline, radius, radius, edgeGlowPaint)
     }
 
     /** Build a distinct, non-square character silhouette while keeping the legend area readable. */
