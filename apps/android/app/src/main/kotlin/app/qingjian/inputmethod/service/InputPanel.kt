@@ -53,6 +53,7 @@ import app.qingjian.inputmethod.panel.DownloadProPanel
 import app.qingjian.inputmethod.panel.FunctionPanel
 import app.qingjian.inputmethod.panel.DynamicBackgroundPanel
 import app.qingjian.inputmethod.panel.KeyEffectsPanel
+import app.qingjian.inputmethod.panel.NetworkEmojiPanel
 import app.qingjian.inputmethod.background.DynamicBackgroundActivity
 import app.qingjian.inputmethod.panel.KeyboardPickerPanel
 import app.qingjian.inputmethod.panel.PanelActions
