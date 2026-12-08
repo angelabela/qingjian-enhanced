@@ -21,6 +21,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private var activeSlider = -1
     private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
     private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).coerceIn(0, 4)
+    private val cartoonTheme get() = prefs.getInt(KEY_CARTOON_THEME, 0).coerceIn(0, 9)
     private val frosted get() = prefs.getBoolean(KEY_FROSTED, false)
     private val marquee get() = prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false)
     private val edgeGlow get() = prefs.getBoolean(KEY_EDGE_GLOW, false)
@@ -38,7 +39,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun alphaTop() = top() + ink.dp(4f)
     private fun alphaTrackY() = alphaTop() + ink.dp(40f)
     private fun keyStyleTop() = alphaTop() + ink.dp(60f)
-    private fun frostedTop() = keyStyleTop() + ink.dp(76f)
+    private fun cartoonThemeTop() = keyStyleTop() + ink.dp(76f)
+    private fun frostedTop() = cartoonThemeTop() + ink.dp(110f)
     private fun marqueeTop() = frostedTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun edgeGlowTop() = marqueeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun threeDimensionalTop() = edgeGlowTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -87,6 +89,18 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 "按键风格 " + label + (if (index == keyVisualStyle) "，已选中" else ""),
                 RectF(x, keyStyleTop() - offset + ink.dp(25f), x + styleStep - ink.dp(3f), keyStyleTop() - offset + ink.dp(62f)),
                 selected = index == keyVisualStyle,
+            )
+        }
+        val themeStep = (card.width() - ink.dp(28f)) / 5f
+        CARTOON_THEME_LABELS.forEachIndexed { index, label ->
+            val row = index / 5
+            val col = index % 5
+            val leftX = card.left + ink.dp(14f) + col * themeStep
+            val topY = cartoonThemeTop() - offset + ink.dp(25f + row * 34f)
+            elements += AccessibilityElement(
+                "卡通角色 " + label + if (index == cartoonTheme) "，已选中" else "",
+                RectF(leftX, topY, leftX + themeStep - ink.dp(3f), topY + ink.dp(30f)),
+                selected = index == cartoonTheme,
             )
         }
         listOf(
@@ -180,6 +194,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         canvas.drawLine(left, trackY, progressX, trackY, ink.fill)
         canvas.drawCircle(progressX, trackY, ink.dp(6f), ink.fill)
         drawKeyStyleChoice(canvas, keyStyleTop())
+        drawCartoonThemeChoice(canvas, cartoonThemeTop())
         drawToggle(canvas, frostedTop(), "按键磨砂效果", frosted, "开启后键帽增加柔和玻璃雾面")
         drawToggle(canvas, marqueeTop(), "字母按键跑马灯", marquee, "A-Z 依次流动，带彩虹渐变光尾")
         drawToggle(canvas, edgeGlowTop(), "边缘发光效果", edgeGlow, "按键轮廓增加柔和外扩光晕")
@@ -263,6 +278,23 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
     }
 
+    private fun drawCartoonThemeChoice(canvas: Canvas, rowTop: Float) {
+        ink.textStart(canvas, "卡通角色（10选1）", 12f, palette.text,
+            card.left + ink.dp(14f), rowTop + ink.dp(15f), card.right - ink.dp(12f))
+        val step = (card.width() - ink.dp(28f)) / 5f
+        CARTOON_THEME_LABELS.forEachIndexed { index, label ->
+            val row = index / 5
+            val col = index % 5
+            val left = card.left + ink.dp(14f) + col * step
+            val top = rowTop + ink.dp(25f + row * 34f)
+            val bounds = RectF(left, top, left + step - ink.dp(3f), top + ink.dp(30f))
+            val selected = index == cartoonTheme
+            ink.round(canvas, bounds, 7f, if (selected) palette.brand else palette.functionalKey)
+            ink.text(canvas, label, 9.5f, if (selected) palette.onBrand else palette.text,
+                bounds.centerX(), bounds.centerY())
+        }
+    }
+
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
         val cy = rowTop + ink.dp(23f)
         ink.textStart(canvas, label, 13f, palette.text, card.left + ink.dp(14f), cy - ink.dp(5f), card.right - ink.dp(78f))
@@ -278,11 +310,17 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         if (isRightIcon(x, y)) { actions.openSettings(); return }
         if (!card.contains(x, y)) return
         val contentY = y + scroll.offset
-        if (contentY >= keyStyleTop() && contentY < frostedTop()) {
+        if (contentY >= keyStyleTop() && contentY < cartoonThemeTop()) {
             val step = (card.width() - ink.dp(28f)) / KEY_STYLE_LABELS.size
             val index = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt()
                 .coerceIn(0, KEY_STYLE_LABELS.lastIndex)
             prefs.edit().putInt(KEY_VISUAL_STYLE, index).apply()
+            notifyChanged()
+        } else if (contentY >= cartoonThemeTop() && contentY < frostedTop()) {
+            val step = (card.width() - ink.dp(28f)) / 5f
+            val col = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 4)
+            val row = ((contentY - cartoonThemeTop() - ink.dp(25f)) / ink.dp(34f)).toInt().coerceIn(0, 1)
+            prefs.edit().putInt(KEY_CARTOON_THEME, row * 5 + col).apply()
             notifyChanged()
         } else if (contentY >= frostedTop() && contentY < marqueeTop()) {
             prefs.edit().putBoolean(KEY_FROSTED, !frosted).apply()
@@ -436,7 +474,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private companion object {
         const val KEY_ALPHA = "keyboard_key_alpha"
         const val KEY_VISUAL_STYLE = "keyboard_key_visual_style"
+        const val KEY_CARTOON_THEME = "keyboard_key_cartoon_theme"
         val KEY_STYLE_LABELS = arrayOf("原始", "卡通按键", "五彩按键", "新拟态按键", "机械按键")
+        val CARTOON_THEME_LABELS = arrayOf("萌猫", "柯基", "熊猫", "企鹅", "兔子", "小熊", "太空人", "魔法师", "恐龙", "机器人")
         const val KEY_FROSTED = "keyboard_key_frosted"
         const val KEY_EDGE_GLOW = "keyboard_key_edge_glow"
         const val KEY_3D = "keyboard_key_3d"
