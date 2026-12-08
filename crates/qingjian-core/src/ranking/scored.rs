@@ -40,8 +40,8 @@ pub struct Scored<'a> {
 /// 与 [`SortKey`] 的前几项同序，只是不拿文本做最后的平手项（预选边界上的平手谁留下无所谓）。
 pub type PreselectKey = u128;
 
-/// 排序键，越小越靠前。先比较读音结构与打折后的静态词频，再比较个人累计使用次数、当前输入串选择次数，
-/// 最后比较上下文分；模糊音频率已按惩罚放大折扣。
+/// 排序键，越小越靠前。先比较读音结构，再比较当前输入串选择偏好（明确选择或全拼带来的简拼偏好），
+/// 然后比较打折后的静态词频、个人累计使用次数与上下文分；模糊音频率已按惩罚放大折扣。
 pub type SortKey<'a> = (
     Reverse<bool>,
     Reverse<usize>,
@@ -104,9 +104,9 @@ impl<'a> Scored<'a> {
             Reverse(self.full_last),
             self.tone_cost,
             (
+                Reverse(choice),
                 Reverse(frequency),
                 Reverse(self.weight),
-                Reverse(choice),
                 Reverse((score * 1000.0).round() as i64),
             ),
             self.altered(),
