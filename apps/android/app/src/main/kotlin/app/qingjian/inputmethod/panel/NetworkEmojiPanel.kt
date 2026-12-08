@@ -101,7 +101,10 @@ class NetworkEmojiPanel(
     }
 
     init {
+        isFocusable = true
+        isFocusableInTouchMode = true
         Selection.setSelection(queryText, queryText.length)
+        requestFocus()
         search()
     }
 
@@ -309,6 +312,10 @@ class NetworkEmojiPanel(
                 val bytes = readUrlBytes(item.url, MAX_ORIGINAL_BYTES)
                 val directory = ClipboardImageProvider.imageDir(context)
                 if (!directory.isDirectory && !directory.mkdirs()) error("无法创建图片目录")
+                val cleanupBefore = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+                directory.listFiles()?.filter {
+                    it.name.startsWith("qj-network-") && it.lastModified() < cleanupBefore
+                }?.forEach { it.delete() }
                 val extension = item.filetype.takeIf { it in SUPPORTED_TYPES } ?: "jpg"
                 val file = File(directory, "qj-network-${System.currentTimeMillis()}.${extension}")
                 FileOutputStream(file).use { it.write(bytes) }
