@@ -1127,13 +1127,15 @@ class InputPanel(
     /** 打开 [kind]；拆词要带上那段文字 [text]。 */
     fun dispatchInternalKey(key: Key): Boolean {
         val wifi = panelView as? WifiPanel ?: return false
-        return wifi.handleInternalKey(key) || openPanel == PanelKind.WIFI
+        // Only text/edit keys owned by the Wi-Fi field are intercepted; layout, language,
+        // symbol-page and other keyboard controls must continue through the normal IME path.
+        return openPanel == PanelKind.WIFI && wifi.handleInternalKey(key)
     }
 
     /** Route clipboard shortcuts to the Wi-Fi field instead of the host editor while its panel is active. */
     fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean {
         val wifi = panelView as? WifiPanel ?: return false
-        return wifi.handleInternalEditShortcut(action) || openPanel == PanelKind.WIFI
+        return openPanel == PanelKind.WIFI && wifi.handleInternalEditShortcut(action)
     }
 
     /** Wi-Fi floats above the normal toolbar/keyboard stack, matching TranslateBar's editor layer. */
@@ -1286,6 +1288,8 @@ class InputPanel(
             main.visibility = View.VISIBLE
             keyboard.visibility = View.VISIBLE
             bottomActions?.visibility = View.VISIBLE
+            (panel as? app.qingjian.inputmethod.panel.base.PanelView)
+                ?.useAnimatedBackground(transparentBackground)
             showEditor(panel)
             panel.alpha = 0f
             panel.translationY = -12f * context.resources.displayMetrics.density
