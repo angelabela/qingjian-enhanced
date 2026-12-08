@@ -1,12 +1,19 @@
 package app.qingjian.inputmethod.panel
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.text.Editable
+import android.text.Selection
+import android.text.SpannableStringBuilder
+import android.view.KeyEvent
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.InputConnection
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
@@ -14,6 +21,7 @@ import android.os.Build
 import app.qingjian.inputmethod.keyboard.KeyboardView
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.panel.base.PanelView
+import app.qingjian.inputmethod.panel.editor.FloatingEditor
 import app.qingjian.inputmethod.theme.Palette
 
 /** Wi-Fi utility below the shared IME toolbar. All text entry stays inside Qingjian. */
@@ -25,7 +33,94 @@ class WifiPanel(
     headerHeight: Float,
     private val onKeyboardRequested: () -> Unit = {},
 ) :
-    PanelView(context, palette, actions, headerHeight) {
+    PanelView(context, palette, actions, headerHeight), FloatingEditor {
+
+    private val fieldEditable = SpannableStringBuilder()
+
+    override val connection: InputConnection = object : BaseInputConnection(this, true) {
+        override fun getEditable(): Editable = fieldEditable
+
+        override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+            replaceFieldText(text)
+            return true
+        }
+
+        override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+            replaceFieldText(text)
+            return true
+        }
+
+        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+            deleteFieldText(beforeLength, afterLength)
+            return true
+        }
+
+        override fun finishComposingText(): Boolean = true
+    }
+
+    override val enterLabel: String get() = "连接"
+
+    override fun onKey(keyCode: Int) {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DEL -> deleteFieldText(1, 0)
+            KeyEvent.KEYCODE_ENTER -> if (!editingPassword) {
+                editingPassword = true
+                syncEditable()
+            } else submitSuggestion()
+        }
+    }
+
+    private fun replaceFieldText(text: CharSequence) {
+        val start = Selection.getSelectionStart(fieldEditable).takeIf { it >= 0 } ?: fieldEditable.length
+        val end = Selection.getSelectionEnd(fieldEditable).takeIf { it >= 0 } ?: start
+        val from = minOf(start, end)
+        val to = maxOf(start, end)
+        fieldEditable.replace(from, to, text)
+        Selection.setSelection(fieldEditable, (from + text.length).coerceIn(0, fieldEditable.length))
+        saveEditable()
+        selectedAll = false
+        invalidate()
+    }
+
+    private fun deleteFieldText(before: Int, after: Int) {
+        val start = Selection.getSelectionStart(fieldEditable).takeIf { it >= 0 } ?: fieldEditable.length
+        val end = Selection.getSelectionEnd(fieldEditable).takeIf { it >= 0 } ?: start
+        val from = minOf(start, end)
+        val to = maxOf(start, end)
+        if (from != to) {
+            fieldEditable.delete(from, to)
+            Selection.setSelection(fieldEditable, from)
+        } else {
+            val deleteFrom = (start - before.coerceAtLeast(0)).coerceAtLeast(0)
+            val deleteTo = (start + after.coerceAtLeast(0)).coerceAtMost(fieldEditable.length)
+            if (deleteFrom < deleteTo) {
+                fieldEditable.delete(deleteFrom, deleteTo)
+                Selection.setSelection(fieldEditable, deleteFrom)
+            }
+        }
+        saveEditable()
+        selectedAll = false
+        invalidate()
+    }
+
+    private fun saveEditable() {
+        if (editingPassword) password = fieldEditable.toString() else ssid = fieldEditable.toString()
+    }
+
+    private fun syncEditable() {
+        val value = currentValue()
+        fieldEditable.replace(0, fieldEditable.length, value)
+        Selection.setSelection(fieldEditable, fieldEditable.length)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val desired = dp(248f).toInt()
+        val available = MeasureSpec.getSize(heightMeasureSpec)
+        val measuredHeight = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) {
+            minOf(desired, (resources.displayMetrics.heightPixels * 0.38f).toInt())
+        } else minOf(desired, available.coerceAtLeast(dp(150f).toInt()))
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), measuredHeight)
+    }
 
     private data class NetworkRow(
         val result: ScanResult,
@@ -209,7 +304,14 @@ class WifiPanel(
             if (selected) {
                 val expansionTop = contentY
                 row.passwordBounds.set(left + dp(4f), expansionTop, right - dp(4f), expansionTop + dp(40f))
-                ink.round(canvas, row.passwordBounds, 10f, if (inputActive && editingPassword) palette.keyShadow else palette.surface)
+                ink.round(canvas, row.passwordBounds, 10f, palette.surface)
+            if (inputActive && editingPassword) {
+                signalPaint.color = palette.brand
+                signalPaint.style = Paint.Style.STROKE
+                signalPaint.strokeWidth = dp(1f)
+                canvas.drawRoundRect(row.passwordBounds, dp(10f), dp(10f), signalPaint)
+                signalPaint.style = Paint.Style.FILL
+            }
                 val actionWidth = dp(48f)
                 row.pasteBounds.set(row.passwordBounds.right - actionWidth * 2 - dp(4f), expansionTop + dp(3f),
                     row.passwordBounds.right - actionWidth - dp(2f), expansionTop + dp(37f))
@@ -272,7 +374,14 @@ class WifiPanel(
             contentY += dp(46f)
             if (ssid.isNotBlank()) {
                 manualPasswordBounds.set(left, contentY, right, contentY + dp(40f))
-                ink.round(canvas, manualPasswordBounds, 10f, if (inputActive && editingPassword) palette.keyShadow else palette.surface)
+                ink.round(canvas, manualPasswordBounds, 10f, palette.surface)
+                if (inputActive && editingPassword) {
+                    signalPaint.color = palette.brand
+                    signalPaint.style = Paint.Style.STROKE
+                    signalPaint.strokeWidth = dp(1f)
+                    canvas.drawRoundRect(manualPasswordBounds, dp(10f), dp(10f), signalPaint)
+                    signalPaint.style = Paint.Style.FILL
+                }
                 val actionWidth = dp(48f)
                 manualPasteBounds.set(right - actionWidth * 2 - dp(4f), contentY + dp(3f), right - actionWidth - dp(2f), contentY + dp(37f))
                 manualCopyBounds.set(right - actionWidth, contentY + dp(3f), right - dp(2f), contentY + dp(37f))
@@ -352,7 +461,9 @@ class WifiPanel(
             password = ""
             selectedAll = false
             editingPassword = true
+            syncEditable()
             inputActive = true
+            syncEditable()
             requestFocus()
             onKeyboardRequested()
             invalidate()
@@ -361,27 +472,29 @@ class WifiPanel(
         val selectedRow = networkRows.firstOrNull { it.result.SSID == selectedSsid }
         if (selectedRow != null) {
             when {
-                selectedRow.passwordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false }
-                selectedRow.pasteBounds.contains(x, y) -> { editingPassword = true; pasteFromClipboard() }
+                selectedRow.passwordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false; syncEditable() }
+                selectedRow.pasteBounds.contains(x, y) -> { editingPassword = true; syncEditable(); pasteFromClipboard() }
                 selectedRow.copyBounds.contains(x, y) -> copyCurrent()
                 selectedRow.connectBounds.contains(x, y) -> submitSuggestion()
                 else -> return
             }
             inputActive = true
+            syncEditable()
             requestFocus()
             onKeyboardRequested()
             invalidate()
             return
         }
         when {
-            manualSsidBounds.contains(x, y) -> { editingPassword = false; selectedAll = false }
-            manualPasswordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false }
-            manualPasteBounds.contains(x, y) -> { editingPassword = true; pasteFromClipboard() }
+            manualSsidBounds.contains(x, y) -> { editingPassword = false; selectedAll = false; syncEditable() }
+            manualPasswordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false; syncEditable() }
+            manualPasteBounds.contains(x, y) -> { editingPassword = true; syncEditable(); pasteFromClipboard() }
             manualCopyBounds.contains(x, y) -> copyCurrent()
             manualConnectBounds.contains(x, y) -> submitSuggestion()
             else -> return
         }
         inputActive = true
+        syncEditable()
         requestFocus()
         onKeyboardRequested()
         invalidate()
@@ -393,6 +506,7 @@ class WifiPanel(
         isFocusable = true
         isFocusableInTouchMode = true
         requestFocus()
+        syncEditable()
         invalidate()
     }
 
@@ -400,6 +514,7 @@ class WifiPanel(
         val row = networkRows.firstOrNull { it.result.SSID == selectedSsid }
         if (row?.passwordBounds?.contains(x, y) == true || manualPasswordBounds.contains(x, y)) {
             selectedAll = true
+            Selection.setSelection(fieldEditable, 0, fieldEditable.length)
             copyCurrent()
             status = "密码已复制到系统剪贴板"
             invalidate()
@@ -414,11 +529,7 @@ class WifiPanel(
             is Key.Digit -> append(key.digit.toString())
             is Key.Text -> if (key.text.isNotEmpty()) append(key.text)
             is Key.Space -> append(" ")
-            Key.Backspace -> {
-                if (editingPassword) password = if (selectedAll) "" else password.dropLast(1)
-                else ssid = if (selectedAll) "" else ssid.dropLast(1)
-                selectedAll = false
-            }
+            Key.Backspace -> deleteFieldText(1, 0)
             Key.Shift -> shifted = !shifted
             is Key.Enter -> if (!editingPassword) editingPassword = true else submitSuggestion()
             Key.Tab, Key.TabWide -> { editingPassword = !editingPassword; selectedAll = false }
@@ -431,11 +542,16 @@ class WifiPanel(
     fun handleInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean {
         if (!inputActive) return false
         when (action) {
-            KeyboardView.EditShortcut.SELECT_ALL -> selectedAll = true
+            KeyboardView.EditShortcut.SELECT_ALL -> {
+                selectedAll = true
+                Selection.setSelection(fieldEditable, 0, fieldEditable.length)
+            }
             KeyboardView.EditShortcut.COPY -> copyCurrent()
             KeyboardView.EditShortcut.CUT -> {
                 copyCurrent()
-                if (editingPassword) password = "" else ssid = ""
+                fieldEditable.clear()
+                Selection.setSelection(fieldEditable, 0)
+                saveEditable()
                 selectedAll = false
             }
             KeyboardView.EditShortcut.PASTE -> pasteFromClipboard()
@@ -448,33 +564,41 @@ class WifiPanel(
 
     private fun copyCurrent() {
         val value = currentValue()
-        if (value.isNotEmpty()) {
-            actions.copyToClipboard(value)
-            status = if (editingPassword) "密码已复制" else "SSID 已复制"
-        } else status = "当前输入框没有可复制的内容"
+        if (value.isEmpty()) {
+            status = "当前输入框没有可复制的内容"
+            invalidate()
+            return
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val copied = runCatching {
+            clipboard?.setPrimaryClip(ClipData.newPlainText("青简 Wi-Fi", value))
+            clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                ?.coerceToText(context)?.toString() == value
+        }.getOrDefault(false)
+        status = if (copied) {
+            if (editingPassword) "密码已复制到系统剪贴板" else "SSID 已复制到系统剪贴板"
+        } else "复制失败：无法写入系统剪贴板"
+        invalidate()
     }
 
     private fun pasteFromClipboard() {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val value = runCatching {
-            clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+            val item = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+            item?.text?.toString() ?: item?.coerceToText(context)?.toString()
         }.getOrNull().orEmpty()
         if (value.isEmpty()) {
             status = "剪贴板没有可粘贴的文本"
+            invalidate()
             return
         }
-        if (editingPassword) password = if (selectedAll) value else password + value
-        else ssid = if (selectedAll) value else ssid + value
-        selectedAll = false
-        status = "已从剪贴板粘贴"
+        replaceFieldText(value)
+        status = "已从系统剪贴板粘贴"
+        invalidate()
     }
 
     private fun append(value: String) {
-        if (selectedAll) {
-            if (editingPassword) password = "" else ssid = ""
-            selectedAll = false
-        }
-        if (editingPassword) password += value else ssid += value
+        replaceFieldText(value)
         shifted = false
     }
 
