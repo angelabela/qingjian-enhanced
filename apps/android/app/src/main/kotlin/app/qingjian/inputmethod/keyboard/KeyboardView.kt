@@ -709,6 +709,7 @@ class KeyboardView(
             ?: backgroundColors[keyEffectPrefs.getInt("keyboard_key_background_index", 0).coerceIn(0, backgroundColors.lastIndex)]
         activeKeyBackgroundColor = background
         painter.setCustomKeyColors(border, background)
+        painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).coerceIn(0, 4))
         painter.setKeyStyleEffects(
             edgeGlow = keyEffectPrefs.getBoolean("keyboard_key_edge_glow", false),
             threeDimensional = keyEffectPrefs.getBoolean("keyboard_key_3d", false),
