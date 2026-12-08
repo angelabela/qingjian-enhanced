@@ -117,7 +117,7 @@ fn fuzzy_hits_consume_the_typed_syllables() {
 #[test]
 fn exact_pinyin_beats_high_frequency_two_syllable_fuzzy_candidate() {
     let dictionary = Dictionary::parse(
-        "想死\\txiang si\\t8000000\\n现实\\txian shi\\t120000\\n",
+        "想死\txiang si\t8000000\n现实\txian shi\t120000\n",
     )
     .unwrap();
     let mut engine = Engine::new(dictionary);
