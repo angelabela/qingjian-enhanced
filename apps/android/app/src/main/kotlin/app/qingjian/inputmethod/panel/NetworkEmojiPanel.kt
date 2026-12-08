@@ -291,12 +291,12 @@ class NetworkEmojiPanel(
                     element.attr(key).takeIf { it.isNotBlank() }?.let(::add)
                 }
                 element.attr("srcset").takeIf { it.isNotBlank() }?.let { srcset ->
-                    srcset.split(',').map { it.trim().substringBefore(' ') }
-                        .filter { it.isNotBlank() }.let(::addAll)
+                    addAll(srcset.split(',').map { it.trim().substringBefore(' ') }
+                        .filter { it.isNotBlank() })
                 }
                 element.attr("data-srcset").takeIf { it.isNotBlank() }?.let { srcset ->
-                    srcset.split(',').map { it.trim().substringBefore(' ') }
-                        .filter { it.isNotBlank() }.let(::addAll)
+                    addAll(srcset.split(',').map { it.trim().substringBefore(' ') }
+                        .filter { it.isNotBlank() })
                 }
             }
             val title = element.attr("alt").ifBlank { element.attr("title") }
