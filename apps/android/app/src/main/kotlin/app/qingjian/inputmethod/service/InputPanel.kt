@@ -920,6 +920,7 @@ class InputPanel(
         bar.setAdaptiveToolbarBackgroundSampler {
             keyboard.toolbarIconBackgroundColors(bar.adaptiveToolbarSampleXs(), bar.width)
         }
+        bar.setAdaptiveToolbarKeyTextColor(keyboard.toolbarKeyTextColor())
         bar.setAdaptiveToolbarColors(keyboard.toolbarIconBackgroundColors(bar.adaptiveToolbarSampleXs(), bar.width))
         if (backgroundEffectActive) {
             stack.updateBackgroundContrast(backgroundEffectLuminance(settings.keyboardBackgroundStyle))
@@ -1673,6 +1674,7 @@ class InputPanel(
     fun refreshTextEffects(next: Settings) {
         settings = next
         keyboard.refreshTextEffects(next)
+        bar.setAdaptiveToolbarKeyTextColor(keyboard.toolbarKeyTextColor())
         bar.refreshTextEffects(next)
         // 文字效果页由触发控件自行更新选中态；这里仅更新键盘与候选栏绘制器，
         // 不再回调整个设置面板的 refreshState，避免滑块/选项点击时重置焦点与滚动状态。
@@ -1681,6 +1683,7 @@ class InputPanel(
     /** 设置面板修改按键颜色后，立即刷新当前 KeyboardView 的 Painter。 */
     fun refreshKeyEffects() {
         keyboard.refreshKeyEffects()
+        bar.setAdaptiveToolbarKeyTextColor(keyboard.toolbarKeyTextColor())
         // 颜色设置变更后立即按每个图标所在键帽重新采样，避免旧的整排统一色覆盖采样结果。
         bar.setAdaptiveToolbarColors(keyboard.toolbarIconBackgroundColors(bar.adaptiveToolbarSampleXs(), bar.width))
     }
