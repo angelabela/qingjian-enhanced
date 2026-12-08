@@ -1217,7 +1217,11 @@ class InputPanel(
             PanelKind.KEYBOARDS -> KeyboardPickerPanel(context, palette, actions, header, settings.layout)
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
             PanelKind.WIFI -> WifiPanel(context, palette, actions, header) { showWifiKeyboard() }
-            PanelKind.NETWORK_EMOJI -> NetworkEmojiPanel(context, palette, actions, header) { showNetworkEmojiKeyboard() }
+            PanelKind.NETWORK_EMOJI -> NetworkEmojiPanel(
+                context, palette, actions, header,
+                initialQuery = text.takeIf { it.isNotBlank() },
+                onKeyboardRequested = { showNetworkEmojiKeyboard() },
+            )
             PanelKind.SYMBOLS, PanelKind.EMOJI -> CatalogPanel(
                 context, palette, actions, header, kind,
                 leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
