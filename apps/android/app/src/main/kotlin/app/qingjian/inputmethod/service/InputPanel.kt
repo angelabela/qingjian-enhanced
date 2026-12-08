@@ -1166,12 +1166,26 @@ class InputPanel(
         active.invalidate()
     }
 
+    fun showNetworkEmojiKeyboard() {
+        val active = panelView as? NetworkEmojiPanel ?: return
+        keyboard.animate().cancel()
+        keyboard.translationX = 0f
+        keyboard.translationY = 0f
+        keyboard.alpha = 1f
+        keyboard.visibility = View.VISIBLE
+        bottomActions?.visibility = View.VISIBLE
+        active.activateInput()
+        main.requestLayout()
+        active.requestLayout()
+        active.invalidate()
+    }
+
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
         // Repeated taps on the already-open tool must not reconstruct its view or
         // reset its internal state. A different tool replaces the current one.
         if (openPanel == kind && panelView != null) {
             // 下载 Pro 不再显示独立标题/返回栏；再次点击已选中的工具图标即可收起面板。
-            if (kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.WIFI) close()
+            if (kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.WIFI || kind == PanelKind.NETWORK_EMOJI) close()
             return
         }
         // Rapid toolbar taps can start a second transition before the first outgoing
@@ -1203,7 +1217,7 @@ class InputPanel(
             PanelKind.KEYBOARDS -> KeyboardPickerPanel(context, palette, actions, header, settings.layout)
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
             PanelKind.WIFI -> WifiPanel(context, palette, actions, header) { showWifiKeyboard() }
-            PanelKind.NETWORK_EMOJI -> NetworkEmojiPanel(context, palette, actions, header)
+            PanelKind.NETWORK_EMOJI -> NetworkEmojiPanel(context, palette, actions, header) { showNetworkEmojiKeyboard() }
             PanelKind.SYMBOLS, PanelKind.EMOJI -> CatalogPanel(
                 context, palette, actions, header, kind,
                 leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
@@ -1290,8 +1304,8 @@ class InputPanel(
     private fun cover(kind: PanelKind, panel: View, previousPanel: View? = null) {
         applyFontWeight(panel)
 
-        // Wi-Fi 与翻译条一样作为 FloatingEditor 插入 main 顶部；不盖住键盘，也不占满 Stack。
-        if (kind == PanelKind.WIFI || kind == PanelKind.NETWORK_EMOJI) {
+        // Wi-Fi 作为 FloatingEditor 插入 main 顶部；网络表情使用下方完整内容区，不再扩展浮层。
+        if (kind == PanelKind.WIFI) {
             panelView = panel
             openPanel = kind
             bar.setAiMode(false)
@@ -1321,7 +1335,7 @@ class InputPanel(
             ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
-        val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.DOWNLOAD_PRO
+        val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.NETWORK_EMOJI || kind == PanelKind.DOWNLOAD_PRO
         // Wi-Fi shares the live IME toolbar instead of drawing a duplicate panel header.
         val keepsToolbarVisible = isAiWorkspace
         bar.setAiMode(isAiWorkspace)
@@ -1703,7 +1717,7 @@ class InputPanel(
     fun close() {
         val density = context.resources.displayMetrics.density
         val exitDistance = 8f * density
-        val floatingEditorOpen = openPanel == PanelKind.WIFI || openPanel == PanelKind.NETWORK_EMOJI
+        val floatingEditorOpen = openPanel == PanelKind.WIFI
         if (floatingEditorOpen) {
             main.visibility = View.VISIBLE
             keyboard.visibility = View.VISIBLE
