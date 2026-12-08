@@ -44,6 +44,7 @@ class NetworkEmojiPanel(
     palette: Palette,
     actions: PanelActions,
     headerHeight: Float,
+    initialQuery: String? = null,
     private val onKeyboardRequested: () -> Unit = {},
 ) : PanelView(context, palette, actions, headerHeight), FloatingEditor {
 
@@ -60,7 +61,7 @@ class NetworkEmojiPanel(
     )
 
     private val density = resources.displayMetrics.density
-    private val queryText = SpannableStringBuilder(RANDOM_QUERIES.random())
+    private val queryText = SpannableStringBuilder(initialQuery?.trim()?.takeIf { it.isNotEmpty() } ?: RANDOM_QUERIES.random())
     private val searchBounds = RectF()
     private val searchButtonBounds = RectF()
     private val resultsBounds = RectF()
