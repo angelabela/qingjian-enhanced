@@ -340,7 +340,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         canvas.save()
         canvas.clipRect(bounds)
         ink.textStart(canvas, "文件大小：" + info.size, infoFontSize, palette.text,
-            left, baseline, bounds.width() - ink.dp(8f), bold = true)
+            left, baseline, bounds.right - ink.dp(4f))
         baseline += rowLineHeight
         nameLines.forEach { line ->
             ink.textStart(canvas, line, infoFontSize, palette.text, left, baseline, bounds.width() - ink.dp(8f))
