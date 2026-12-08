@@ -2220,8 +2220,11 @@ class QingjianInputMethodService :
         } else ""
         // 文字工具仅展示本地识别结果；只有用户点击具体 AI 操作时才会请求云端。
         val panelText = if (kind == PanelKind.NETWORK_EMOJI) {
-            pendingNetworkEmojiQuery.orEmpty().also { pendingNetworkEmojiQuery = null }
+            // 候选栏入口传入明确命中的表情词；从 Emoji 分类进入时，回退当前首个候选词。
+            pendingNetworkEmojiQuery?.takeIf { it.isNotBlank() }
+                ?: shownCandidates.firstOrNull()?.text.orEmpty()
         } else source
+        if (kind == PanelKind.NETWORK_EMOJI) pendingNetworkEmojiQuery = null
         panel?.open(kind, panelText, selected.isNotBlank())
         showKeyboard()
         if (kind == PanelKind.CLIPBOARD) {
