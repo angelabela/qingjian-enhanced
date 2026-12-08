@@ -1125,11 +1125,16 @@ class InputPanel(
     }
 
     /** 打开 [kind]；拆词要带上那段文字 [text]。 */
-    fun dispatchInternalKey(key: Key): Boolean = (panelView as? WifiPanel)?.handleInternalKey(key) == true
+    fun dispatchInternalKey(key: Key): Boolean {
+        val wifi = panelView as? WifiPanel ?: return false
+        return wifi.handleInternalKey(key) || openPanel == PanelKind.WIFI
+    }
 
     /** Route clipboard shortcuts to the Wi-Fi field instead of the host editor while its panel is active. */
-    fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean =
-        (panelView as? WifiPanel)?.handleInternalEditShortcut(action) == true
+    fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean {
+        val wifi = panelView as? WifiPanel ?: return false
+        return wifi.handleInternalEditShortcut(action) || openPanel == PanelKind.WIFI
+    }
 
     /** Wi-Fi floats above the normal toolbar/keyboard stack, matching TranslateBar's editor layer. */
     val wifiEditor: WifiPanel? get() = panelView as? WifiPanel
