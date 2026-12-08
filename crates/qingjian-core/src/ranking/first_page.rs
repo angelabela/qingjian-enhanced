@@ -14,6 +14,16 @@ pub fn keep_single_char_on_first_page(
     several: bool,
     kept: impl Fn(&Candidate) -> bool,
 ) {
+    keep_single_char_on_first_page_avoiding_full(items, several, kept, |_| false);
+}
+
+/// 与 keep_single_char_on_first_page 相同，但完整匹配当前输入的候选不会被挪到残缺单字之后。
+pub fn keep_single_char_on_first_page_avoiding_full(
+    items: &mut Vec<Candidate>,
+    several: bool,
+    kept: impl Fn(&Candidate) -> bool,
+    full: impl Fn(&Candidate) -> bool,
+) {
     if !several {
         return;
     }
@@ -25,7 +35,7 @@ pub fn keep_single_char_on_first_page(
     while first >= FIRST_SINGLE_CHAR_BY {
         let Some(word) = items[..first]
             .iter()
-            .rposition(|c| c.kind == CandidateKind::Chinese && !kept(c))
+            .rposition(|c| c.kind == CandidateKind::Chinese && !kept(c) && !full(c))
         else {
             break;
         };
@@ -163,6 +173,34 @@ mod tests {
         .collect();
         keep_single_char_on_first_page(&mut items, true, |c| c.text == "选过");
         assert_eq!(texts(&items)[7..], ["选过", "是", "八八"]);
+    }
+
+    #[test]
+    fn full_coverage_words_are_never_moved_behind_partial_single_chars() {
+        use CandidateKind::Chinese;
+        let mut items = list(&[
+            ("完整甲", Chinese),
+            ("完整乙", Chinese),
+            ("完整丙", Chinese),
+            ("完整丁", Chinese),
+            ("完整戊", Chinese),
+            ("完整己", Chinese),
+            ("完整庚", Chinese),
+            ("完整辛", Chinese),
+            ("完整壬", Chinese),
+            ("你", Chinese),
+        ]);
+        keep_single_char_on_first_page_avoiding_full(
+            &mut items,
+            true,
+            |_| false,
+            |candidate| candidate.text.starts_with("完整"),
+        );
+        assert_eq!(
+            &texts(&items)[..9],
+            ["完整甲", "完整乙", "完整丙", "完整丁", "完整戊", "完整己", "完整庚", "完整辛", "完整壬"]
+        );
+        assert_eq!(texts(&items)[9], "你");
     }
 
     #[test]

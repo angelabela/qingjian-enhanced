@@ -108,12 +108,30 @@ impl Engine {
             .chars()
             .filter(|&c| c != '\'')
             .collect();
-        ranking::keep_single_char_on_first_page(&mut query.candidates.items, several, |c| {
-            letters
-                .char_indices()
-                .map(|(at, ch)| at + ch.len_utf8())
-                .any(|end| self.learner.choice_weight(&letters[..end], &c.text) > 0)
-        });
+        let segmentations = &query.segmentations;
+        ranking::keep_single_char_on_first_page_avoiding_full(
+            &mut query.candidates.items,
+            several,
+            |c| {
+                letters
+                    .char_indices()
+                    .map(|(at, ch)| at + ch.len_utf8())
+                    .any(|end| self.learner.choice_weight(&letters[..end], &c.text) > 0)
+            },
+            |candidate| {
+                candidate.kind == CandidateKind::Chinese
+                    && segmentations.iter().any(|segmentation| {
+                        segmentation.syllables.len() == candidate.syllables.len()
+                            && segmentation
+                                .syllables
+                                .iter()
+                                .zip(&candidate.syllables)
+                                .all(|(typed, reading)| {
+                                    typed.complete && typed.text.as_str() == reading.as_str()
+                                })
+                    })
+            },
+        );
         query.spelled = result::spelling_for(&query.segmentations, query.candidates.items.first());
 
         // 候选来源诊断只覆盖候选栏可见的前 60 项；完整词图可能有数百项，

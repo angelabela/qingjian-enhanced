@@ -104,8 +104,9 @@ fn emoji_follow_their_word_and_consume_its_syllables() {
     );
     assert!(items.iter().filter(|c| c.kind == CandidateKind::Emoji).all(|c| c.reading.as_deref() == Some("开发者")));
     let emoji = items[word + 1].clone();
-    assert_eq!(engine.commit(&emoji), "");
-    assert_eq!(engine.held_text(), "👨‍💻");
+    // 完整输入的 emoji 直接作为上屏内容；不再留残余拼音或 held 文本。
+    assert_eq!(engine.commit(&emoji), "👨‍💻");
+    assert!(engine.held_text().is_empty());
     assert!(engine.composition().is_empty());
 }
 
