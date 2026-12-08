@@ -44,6 +44,7 @@ class NetworkEmojiPanel(
     palette: Palette,
     actions: PanelActions,
     headerHeight: Float,
+    private val onKeyboardRequested: () -> Unit = {},
 ) : PanelView(context, palette, actions, headerHeight), FloatingEditor {
 
     private data class ImageResult(
@@ -59,7 +60,7 @@ class NetworkEmojiPanel(
     )
 
     private val density = resources.displayMetrics.density
-    private val queryText = SpannableStringBuilder(DEFAULT_QUERY)
+    private val queryText = SpannableStringBuilder(RANDOM_QUERIES.random())
     private val searchBounds = RectF()
     private val searchButtonBounds = RectF()
     private val resultsBounds = RectF()
@@ -115,7 +116,7 @@ class NetworkEmojiPanel(
         val available = MeasureSpec.getSize(heightMeasureSpec)
         val desired = dp(PANEL_HEIGHT_DP).roundToInt()
         val height = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) desired
-            else min(desired, available.coerceAtLeast(dp(150f).roundToInt()))
+            else available.coerceAtLeast(dp(150f).roundToInt())
         setMeasuredDimension(width, height)
     }
 
@@ -420,6 +421,7 @@ class NetworkEmojiPanel(
             searchBounds.contains(x, y) -> {
                 Selection.setSelection(queryText, queryText.length)
                 requestFocus()
+                onKeyboardRequested()
                 invalidate()
             }
             resultsBounds.contains(x, y) -> {
@@ -444,7 +446,14 @@ class NetworkEmojiPanel(
     }
 
     companion object {
-        private const val DEFAULT_QUERY = "表情包"
+        private val RANDOM_QUERIES = listOf(
+            "funny reaction meme",
+            "laughing face sticker",
+            "cute smile emoji",
+            "surprised reaction sticker",
+            "happy cartoon reaction",
+            "funny animal meme",
+        )
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
         private const val MAX_RESULTS = 20
