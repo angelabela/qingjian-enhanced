@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -19,6 +20,9 @@ import app.qingjian.inputmethod.keyboard.layout.KeySlot
 import app.qingjian.inputmethod.keyboard.layout.KeyboardMetrics
 import app.qingjian.inputmethod.theme.Palette
 import app.qingjian.inputmethod.settings.Settings
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /** 画键与按键气泡。 */
 class KeyPainter(
@@ -45,7 +49,13 @@ class KeyPainter(
     private val edgeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val depthPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val depthHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val clickWavePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val waveEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val waveBasePath = Path()
+    private val waveEdgePath = Path()
+    private val wavePathMeasure = PathMeasure()
+    private val wavePosition = FloatArray(2)
+    private val waveTangent = FloatArray(2)
     private val cartoonBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val cartoonBitmapRect = RectF()
     private var cartoonBitmap: Bitmap? = null
@@ -369,18 +379,67 @@ class KeyPainter(
         edgeGlowPaint.clearShadowLayer()
     }
 
-    /** 点击后键帽弹性回位时扩散的双层波纹。 */
-    fun drawClickWave(canvas: Canvas, bounds: RectF, x: Float, y: Float, progress: Float) {
-        val color = customBorderColor.takeIf { it != 0 } ?: palette.brand
-        for (layer in 0..1) {
-            val phase = (progress + layer * 0.22f).coerceAtMost(1f)
-            if (phase >= 1f) continue
-            clickWavePaint.style = Paint.Style.STROKE
-            clickWavePaint.strokeWidth = (2.1f - phase * 1.35f) * density
-            clickWavePaint.color = withAlpha(color, ((1f - phase) * 150f).toInt())
-            val radius = 3f * density + maxOf(bounds.width(), bounds.height()) * 0.68f * phase
-            canvas.drawCircle(x, y, radius, clickWavePaint)
+    /**
+     * 沿键帽轮廓法线传播的衰减正弦形变，并将扩散水波纹裁剪在实时轮廓内。
+     * elapsedMs 从 ACTION_DOWN 开始计时；路径采样只影响当前被触摸的键。
+     */
+    fun drawKeyWave(canvas: Canvas, bounds: RectF, x: Float, y: Float, elapsedMs: Long) {
+        val progress = (elapsedMs / 1000f).coerceIn(0f, 1f)
+        val maxAmp = minOf(8f * density, bounds.height() * 0.14f, bounds.width() * 0.10f)
+        val inset = (maxAmp + 0.8f * density).coerceAtMost(minOf(bounds.width(), bounds.height()) * 0.28f)
+        val rect = RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+        if (rect.width() <= 1f || rect.height() <= 1f) return
+
+        waveBasePath.reset()
+        val radius = minOf(metrics.radius, rect.height() / 2f)
+        waveBasePath.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        wavePathMeasure.setPath(waveBasePath, true)
+        val length = wavePathMeasure.length
+        if (length <= 0f) return
+
+        val amplitude = maxAmp * exp(-4f * progress)
+        waveEdgePath.reset()
+        var distanceAlong = 0f
+        val step = 2f * density
+        while (distanceAlong <= length) {
+            wavePathMeasure.getPosTan(distanceAlong, wavePosition, waveTangent)
+            val distanceFromTouch = hypot(wavePosition[0] - x, wavePosition[1] - y)
+            val offset = amplitude * sin(distanceFromTouch / (14f * density) - progress * 2f * Math.PI.toFloat() * 3f)
+            val px = wavePosition[0] + waveTangent[1] * offset
+            val py = wavePosition[1] - waveTangent[0] * offset
+            if (distanceAlong == 0f) waveEdgePath.moveTo(px, py) else waveEdgePath.lineTo(px, py)
+            distanceAlong += step
         }
+        waveEdgePath.close()
+
+        val rippleProgress = (elapsedMs / 550f).coerceIn(0f, 1f)
+        val clipSave = canvas.save()
+        canvas.clipPath(waveEdgePath)
+        if (rippleProgress < 1f) {
+            val radiusPx = maxOf(bounds.width(), bounds.height()) * rippleProgress
+            ripplePaint.style = Paint.Style.FILL
+            ripplePaint.shader = null
+            ripplePaint.color = withAlpha(Color.WHITE, ((1f - rippleProgress) * 58f).toInt())
+            canvas.drawCircle(x, y, radiusPx, ripplePaint)
+            ripplePaint.style = Paint.Style.STROKE
+            ripplePaint.strokeWidth = 1.6f * density
+            ripplePaint.color = withAlpha(customBorderColor.takeIf { it != 0 } ?: palette.brand,
+                ((1f - rippleProgress) * 165f).toInt())
+            canvas.drawCircle(x, y, radiusPx, ripplePaint)
+        }
+        canvas.restoreToCount(clipSave)
+
+        waveEdgePaint.style = Paint.Style.STROKE
+        waveEdgePaint.strokeJoin = Paint.Join.ROUND
+        waveEdgePaint.strokeCap = Paint.Cap.ROUND
+        waveEdgePaint.strokeWidth = 1.8f * density
+        val edgeColor = customBorderColor.takeIf { it != 0 } ?: palette.brand
+        waveEdgePaint.color = withAlpha(edgeColor, ((1f - progress) * 210f).toInt())
+        waveEdgePaint.setShadowLayer(3.5f * density * (1f - progress), 0f, 0f,
+            withAlpha(edgeColor, ((1f - progress) * 150f).toInt()))
+        canvas.drawPath(waveEdgePath, waveEdgePaint)
+        waveEdgePaint.clearShadowLayer()
+        waveEdgePaint.style = Paint.Style.FILL
     }
 
     /** Draw the selected, downloaded Fluent 3D character art above the key legend. */
