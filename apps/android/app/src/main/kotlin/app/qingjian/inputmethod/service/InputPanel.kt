@@ -1131,18 +1131,19 @@ class InputPanel(
     fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean =
         (panelView as? WifiPanel)?.handleInternalEditShortcut(action) == true
 
-    /** Wi-Fi is a real row in main's vertical layout: the keyboard is below it, never behind it. */
+    /** Wi-Fi floats above the normal toolbar/keyboard stack, matching TranslateBar's editor layer. */
+    val wifiEditor: WifiPanel? get() = panelView as? WifiPanel
+
     fun showWifiKeyboard() {
         val active = panelView as? WifiPanel ?: return
         main.visibility = View.VISIBLE
-        bottomActions?.visibility = View.GONE
         keyboard.animate().cancel()
         keyboard.translationX = 0f
         keyboard.translationY = 0f
         keyboard.alpha = 1f
         keyboard.visibility = View.VISIBLE
+        bottomActions?.visibility = View.VISIBLE
         active.activateInput()
-        active.requestFocus()
         main.requestLayout()
         active.requestLayout()
         active.invalidate()
@@ -1270,9 +1271,34 @@ class InputPanel(
 
     private fun cover(kind: PanelKind, panel: View, previousPanel: View? = null) {
         applyFontWeight(panel)
-        // 键盘选择页始终采用 AI 工作区的透明画布；不依赖用户是否开启动态背景。
+
+        // Wi-Fi 与翻译条一样作为 FloatingEditor 插入 main 顶部；不盖住键盘，也不占满 Stack。
+        if (kind == PanelKind.WIFI) {
+            panelView = panel
+            openPanel = kind
+            bar.setAiMode(false)
+            bar.setActivePanel(kind)
+            main.visibility = View.VISIBLE
+            keyboard.visibility = View.VISIBLE
+            bottomActions?.visibility = View.VISIBLE
+            showEditor(panel)
+            panel.alpha = 0f
+            panel.translationY = -12f * context.resources.displayMetrics.density
+            panel.animate().alpha(1f).translationY(0f).setDuration(210L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+            previousPanel?.animate()?.cancel()
+            previousPanel?.animate()?.alpha(0f)?.translationX(-context.resources.displayMetrics.widthPixels * 0.08f)
+                ?.setDuration(180L)?.withEndAction {
+                    if (previousPanel.parent === stack) stack.removeView(previousPanel)
+                    else if (previousPanel.parent === main) main.removeView(previousPanel)
+                }?.start()
+            overlay?.bringToFront()
+            return
+        }
+
+        // 键盘选择页始终采用 AI 工作区的透明画布；Wi-Fi 自身保持不透明主题底色。
         (panel as? app.qingjian.inputmethod.panel.base.PanelView)
-            ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS || kind == PanelKind.WIFI)
+            ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.DOWNLOAD_PRO
@@ -1569,7 +1595,7 @@ class InputPanel(
 
     val view: View get() = root
 
-    /** 编辑条（常用语编辑框、快捷翻译）摆在最上面（键盘照常可打）；[editor] 为 null 收起。 */
+    /** 编辑条（常用语编辑框、快捷翻译、Wi-Fi）摆在最上面（键盘照常可打）；[editor] 为 null 收起。 */
     fun showEditor(editor: View?) {
         // 编辑条必须放在 Stack 的 main 内容层中：视频背景先绘制，编辑条再叠在其上；
         // 之前放到 root 外层会让编辑条与视频背景脱离，始终露出默认纯色底。
