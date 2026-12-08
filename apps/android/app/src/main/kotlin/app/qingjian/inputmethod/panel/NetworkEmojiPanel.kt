@@ -367,7 +367,7 @@ class NetworkEmojiPanel(
         }
     }
 
-    override fun handleInternalKey(key: Key): Boolean {
+    fun handleInternalKey(key: Key): Boolean {
         if (key is Key.Enter) {
             search()
             return true
