@@ -381,3 +381,24 @@ fn a_single_syllable_puts_fuzzy_chars_after_the_first_typed_chars() {
     expected.extend(["只", "之", "孖"]);
     assert_eq!(texts, expected);
 }
+
+
+#[test]
+fn a_prefix_choice_cannot_promote_a_split_reading_over_full_input_matches() {
+    let mut split_prefix = candidate("你", 1, false);
+    split_prefix.split = true;
+    split_prefix.weight = 28;
+    let mut items = vec![split_prefix, candidate("那", 2, false)];
+    // 「你」曾在前缀 n 下被选过；它不能因此绕过 na 的整段匹配分类。
+    arrange(
+        &mut items,
+        2,
+        2,
+        1,
+        true,
+        |item| item.hit.text == "你",
+        |_| false,
+    );
+    let texts: Vec<&str> = items.iter().map(|item| item.hit.text).collect();
+    assert_eq!(texts, ["那", "你"]);
+}
