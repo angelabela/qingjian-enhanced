@@ -1136,7 +1136,7 @@ class InputPanel(
         return false
     }
 
-    /** Route clipboard shortcuts to the Wi-Fi field instead of the host editor while its panel is active. */
+    /** Route clipboard shortcuts to the active Wi-Fi/network search editor instead of the host editor. */
     fun dispatchInternalEditShortcut(action: KeyboardView.EditShortcut): Boolean {
         if (openPanel == PanelKind.WIFI) {
             return (panelView as? WifiPanel)?.handleInternalEditShortcut(action) == true
@@ -1586,7 +1586,7 @@ class InputPanel(
 
     val view: View get() = root
 
-    /** 编辑条（常用语编辑框、快捷翻译、Wi-Fi）摆在最上面（键盘照常可打）；[editor] 为 null 收起。 */
+    /** 编辑条（常用语编辑框、快捷翻译、Wi-Fi、网络表情搜索）摆在键盘上方；[editor] 为 null 收起。 */
     fun showEditor(editor: View?) {
         // 编辑条必须放在 Stack 的 main 内容层中：视频背景先绘制，编辑条再叠在其上；
         // 之前放到 root 外层会让编辑条与视频背景脱离，始终露出默认纯色底。
