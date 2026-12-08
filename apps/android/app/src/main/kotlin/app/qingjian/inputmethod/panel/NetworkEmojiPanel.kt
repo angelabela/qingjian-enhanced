@@ -188,7 +188,7 @@ class NetworkEmojiPanel(
             }
             val creator = item.creator.ifBlank { item.license.uppercase() }
             ink.text(canvas, creator, 9f, palette.gloss,
-                cellLeft + cellWidth / 2f, cellTop + dp(80f), cellWidth - dp(6f))
+                cellLeft + cellWidth / 2f, cellTop + dp(80f), maxWidth = cellWidth - dp(6f))
         }
         canvas.restore()
 
