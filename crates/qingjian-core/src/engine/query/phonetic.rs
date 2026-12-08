@@ -542,6 +542,12 @@ impl Engine {
         // 命中的按「完全匹配码 > 码长降序 > 原词频序」重排（stable sort 保住 rank 排好的原序）。
         // 码段为空（刚敲下触发键）时不过滤，候选与纯拼音态一模一样。
         let aux_code = self.aux_filter();
+        // emoji 只允许挂在完整覆盖当前输入的词上，避免给「下」这类残缺单字配图。
+        let emoji_eligible: HashSet<String> = scored
+            .iter()
+            .filter(|item| item.coverage >= whole)
+            .map(|item| item.hit.text.to_owned())
+            .collect();
         let mut items: Vec<Candidate> = Vec::with_capacity(scored.len());
         match aux_code {
             // 没在筛码：首条码只在显示开关开着或已在辅码态时挂，否则不逐候选查码
@@ -616,7 +622,7 @@ impl Engine {
             self.place_english(&mut items);
             // 快捷候选按敲的键认（`rq` 日期），双拼下也是
             self.insert_shortcuts(&mut items, keys);
-            self.insert_emoji(&mut items);
+            self.insert_emoji_for_full_candidates(&mut items, &emoji_eligible);
             self.insert_keyword_shortcuts(&mut items);
         }
         let rank = start.elapsed();

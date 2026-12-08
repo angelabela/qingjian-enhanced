@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 //! 附加候选：日期时间等快捷项、中英混输的英文词与补全、emoji 与颜文字、符号。
 
 use super::{
@@ -271,35 +272,33 @@ impl Engine {
             .collect()
     }
 
-    /// emoji、颜文字、符号候选：前几个中文候选里有配的，紧跟在那个词后面，右侧标注它对应的词。
-    /// 同一个词后面按 emoji、颜文字、符号的顺序排，三样各有各的名额；前面已经有的（CLDR 也配了的符号）不重复出。
+    /// emoji、颜文字、符号候选：前几个中文候选里有配的，紧跟在那个词后面。
     pub(super) fn insert_emoji(&self, items: &mut Vec<Candidate>) {
+        self.insert_emoji_filtered(items, None);
+    }
+
+    /// 拼音输入专用：只给完整覆盖当前输入的候选配 emoji。
+    pub(super) fn insert_emoji_for_full_candidates(
+        &self,
+        items: &mut Vec<Candidate>,
+        eligible: &HashSet<String>,
+    ) {
+        self.insert_emoji_filtered(items, Some(eligible));
+    }
+
+    fn insert_emoji_filtered(
+        &self,
+        items: &mut Vec<Candidate>,
+        eligible: Option<&HashSet<String>>,
+    ) {
         if let Some(table) = self.emoji.as_ref() {
-            insert_following(
-                items,
-                table,
-                CandidateKind::Emoji,
-                EMOJI_PER_WORD,
-                self.emoji_limit,
-            );
+            insert_following(items, table, CandidateKind::Emoji, EMOJI_PER_WORD, self.emoji_limit, eligible);
         }
         if let Some(table) = self.kaomoji {
-            insert_following(
-                items,
-                table,
-                CandidateKind::Kaomoji,
-                KAOMOJI_PER_WORD,
-                self.kaomoji_limit,
-            );
+            insert_following(items, table, CandidateKind::Kaomoji, KAOMOJI_PER_WORD, self.kaomoji_limit, eligible);
         }
         if let Some(table) = self.symbols {
-            insert_following(
-                items,
-                table,
-                CandidateKind::Symbol,
-                EMOJI_PER_WORD,
-                self.symbol_limit,
-            );
+            insert_following(items, table, CandidateKind::Symbol, EMOJI_PER_WORD, self.symbol_limit, eligible);
         }
     }
 }
@@ -312,6 +311,7 @@ fn insert_following(
     kind: CandidateKind,
     per_word: usize,
     limit: usize,
+    eligible: Option<&HashSet<String>>,
 ) {
     let mut inserted = 0;
     let mut index = 0;
@@ -326,6 +326,9 @@ fn insert_following(
                 | CandidateKind::Sentence
                 | CandidateKind::English
         ) {
+            continue;
+        }
+        if eligible.is_some_and(|allowed| !allowed.contains(&item.text)) {
             continue;
         }
         scanned += 1;
