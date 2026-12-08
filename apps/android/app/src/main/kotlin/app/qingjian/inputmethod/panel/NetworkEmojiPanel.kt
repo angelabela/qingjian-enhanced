@@ -199,7 +199,7 @@ class NetworkEmojiPanel(
                     invalidate()
                     if (items.isEmpty()) actions.toast("没有识别到图片，请检查网址模板或网站是否允许访问")
                 }.onFailure { error ->
-                    actions.toast("网络表情获取失败：\${error.message ?: "网络错误"}")
+                    actions.toast("网络表情获取失败：" + (error.message ?: "网络错误"))
                 }
             }
         }
