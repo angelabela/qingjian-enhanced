@@ -7,24 +7,29 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.text.Editable
 import android.text.Selection
 import android.text.SpannableStringBuilder
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputConnection
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
 import app.qingjian.inputmethod.keyboard.KeyboardView
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.editor.FloatingEditor
+import app.qingjian.inputmethod.scan.WifiJoinActivity
 import app.qingjian.inputmethod.theme.Palette
+import kotlin.math.sin
 
 /** Wi-Fi utility below the shared IME toolbar. All text entry stays inside Qingjian. */
 @SuppressLint("ViewConstructor")
@@ -144,7 +149,6 @@ class WifiPanel(
     private val savedRows = mutableListOf<SavedNetworkRow>()
     private val savedEmptyBounds = RectF()
     private val viewport = RectF()
-    private val refreshBounds = RectF()
     private val manualSsidBounds = RectF()
     private val manualPasswordBounds = RectF()
     private val manualPasteBounds = RectF()
@@ -171,6 +175,9 @@ class WifiPanel(
     private var connectedSsid: String? = null
     private var status = "正在读取附近 Wi-Fi…"
     private var contentHeight = 0f
+    private var refreshGestureStartY = 0f
+    private var refreshGestureEligible = false
+    private var refreshGestureTriggered = false
 
     override val hasHeader: Boolean = false
 
@@ -269,17 +276,8 @@ class WifiPanel(
         super.onDraw(canvas)
         val left = dp(14f)
         val right = width - dp(14f)
-        val top = dp(8f)
-
-        // The real IME toolbar remains visible above this panel; no duplicate Wi-Fi title/header.
-        val connectedText = connectedSsid?.let { "已连接：$it" } ?: "当前未连接 Wi-Fi"
-        ink.textStart(canvas, connectedText, 12f, if (connectedSsid != null) palette.brand else palette.gloss,
-            left, top + dp(17f), right - left - dp(64f))
-        refreshBounds.set(right - dp(44f), top, right, top + dp(34f))
-        ink.round(canvas, refreshBounds, 12f, palette.surface)
-        ink.text(canvas, "刷新", 11f, palette.text, refreshBounds.centerX(), refreshBounds.centerY() + dp(4f))
-
-        val viewportTop = dp(44f)
+        // 顶部不再重复显示已连接状态或刷新按钮，列表内容直接上移。
+        val viewportTop = dp(8f)
         val viewportBottom = (height - dp(28f)).coerceAtLeast(viewportTop + dp(48f))
         viewport.set(0f, viewportTop, width.toFloat(), viewportBottom)
         canvas.save()
@@ -427,7 +425,13 @@ class WifiPanel(
 
         contentHeight = contentY - viewportTop + networkScroll.offset
         networkScroll.max = (contentHeight - viewport.height()).coerceAtLeast(0f)
-        ink.textStart(canvas, status, 10f, palette.gloss, left, height - dp(8f), right - left)
+        if (status.isNotBlank()) {
+            val pulse = ((sin(SystemClock.uptimeMillis() / 320.0) + 1.0) * 0.5).toFloat()
+            val alpha = (105 + pulse * 150).toInt().coerceIn(0, 255)
+            val color = Color.argb(alpha, Color.red(palette.brand), Color.green(palette.brand), Color.blue(palette.brand))
+            ink.textStart(canvas, status, 10f, color, left, height - dp(8f), right - left)
+            postInvalidateDelayed(60L)
+        }
     }
 
     private fun drawSmallAction(canvas: Canvas, bounds: RectF, label: String) {
@@ -453,13 +457,35 @@ class WifiPanel(
         }
     }
 
-    override fun onTap(x: Float, y: Float) {
-        if (refreshBounds.contains(x, y)) {
-            if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                actions.requestWifiPermission()
-            } else refreshNetworks()
-            return
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                refreshGestureStartY = event.y
+                refreshGestureEligible = viewport.contains(event.x, event.y) && networkScroll.offset <= dp(1f)
+                refreshGestureTriggered = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (refreshGestureEligible && !refreshGestureTriggered &&
+                    event.y - refreshGestureStartY >= dp(68f) && networkScroll.offset <= dp(1f)
+                ) {
+                    refreshGestureTriggered = true
+                    if (context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                        actions.requestWifiPermission()
+                    } else {
+                        status = "正在刷新附近 Wi-Fi…"
+                        refreshNetworks()
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                refreshGestureEligible = false
+                refreshGestureTriggered = false
+            }
         }
+        return super.onTouchEvent(event)
+    }
+
+    override fun onTap(x: Float, y: Float) {
         savedRows.firstOrNull { viewport.contains(x, y) && it.bounds.contains(x, y) }?.let { saved ->
             connectSaved(saved)
             return
@@ -665,8 +691,7 @@ class WifiPanel(
     }
 
     private fun submitSuggestion() {
-        val manager = wifi
-        if (manager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        if (wifi == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             status = "此 Android 版本无法通过应用提交 Wi-Fi 自动连接请求"
             invalidate()
             return
@@ -687,39 +712,24 @@ class WifiPanel(
             invalidate()
             return
         }
-        val suggestion = runCatching {
-            val builder = WifiNetworkSuggestion.Builder()
-                .setSsid(ssid)
-                .setIsAppInteractionRequired(true)
-            when (security) {
-                "OPEN" -> Unit
-                "WPA3" -> builder.setWpa3Passphrase(password)
-                else -> builder.setWpa2Passphrase(password)
-            }
-            builder.build()
-        }.getOrElse {
-            status = "网络参数无效，请检查密码和加密类型"
-            invalidate()
-            return
-        }
-        val result = runCatching { manager.addNetworkSuggestions(listOf(suggestion)) }.getOrElse {
-            status = "提交失败：${it.message ?: "系统拒绝"}"
-            invalidate()
-            return
-        }
-        val accepted = result == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS ||
-            result == WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE
-        status = when (result) {
-            WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS ->
-                "已提交「$ssid」；请在系统网络面板确认连接"
-            WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_ADD_DUPLICATE ->
-                "「$ssid」已提交过；请在系统网络面板选择该网络"
-            else -> "Android 未接受请求（$result）；请检查权限和系统策略"
-        }
-        readSavedSuggestions(manager)
+        // 复用扫码流程中的系统“添加 Wi-Fi”确认 Activity：Android 11+ 通过
+        // ACTION_WIFI_ADD_NETWORKS 让用户确认保存；不把“提交建议”误报为“已连接”。
+        status = "正在交由 Android 系统确认网络并尝试连接…"
         invalidate()
         actions.toast(status)
-        // Android 10+ 不允许输入法静默切换系统 Wi-Fi；打开系统面板完成用户确认。
-        if (accepted) openSystemWifiPanel()
+        runCatching {
+            context.startActivity(
+                Intent(context, WifiJoinActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(WifiJoinActivity.EXTRA_SSID, ssid)
+                    putExtra(WifiJoinActivity.EXTRA_PASSWORD, password)
+                    putExtra(WifiJoinActivity.EXTRA_SECURITY, security)
+                    putExtra(WifiJoinActivity.EXTRA_HIDDEN, false)
+                },
+            )
+        }.onFailure {
+            status = "无法启动系统 Wi-Fi 确认流程"
+            invalidate()
+        }
     }
 }
