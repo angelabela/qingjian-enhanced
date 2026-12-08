@@ -1227,7 +1227,8 @@ class QingjianInputMethodService :
 
     // 翻译条与 Wi-Fi 面板都通过 FloatingEditor/InputConnection 接收键盘输入。
     override val connection: InputConnection?
-        get() = panel?.wifiEditor?.takeIf { panel?.openPanel == PanelKind.WIFI }?.connection
+        get() = panel?.networkEmojiEditor?.takeIf { panel?.openPanel == PanelKind.NETWORK_EMOJI }?.connection
+            ?: panel?.wifiEditor?.takeIf { panel?.openPanel == PanelKind.WIFI }?.connection
             ?: editor?.connection ?: currentInputConnection
 
     override var shift: ShiftState
@@ -1237,16 +1238,25 @@ class QingjianInputMethodService :
         }
 
     override fun sendKey(keyCode: Int) {
+        val networkEmoji = panel?.networkEmojiEditor?.takeIf { panel?.openPanel == PanelKind.NETWORK_EMOJI }
         val wifi = panel?.wifiEditor?.takeIf { panel?.openPanel == PanelKind.WIFI }
         when {
+            networkEmoji != null -> networkEmoji.onKey(keyCode)
             wifi != null -> wifi.onKey(keyCode)
             editor != null -> editor?.onKey(keyCode)
             else -> sendDownUpKeyEvents(keyCode)
         }
     }
 
-    override fun performEditorAction(): Boolean =
-        editor == null && panel?.openPanel != PanelKind.WIFI && sendDefaultEditorAction(true)
+    override fun performEditorAction(): Boolean {
+        val networkEmoji = panel?.networkEmojiEditor?.takeIf { panel?.openPanel == PanelKind.NETWORK_EMOJI }
+        if (networkEmoji != null) {
+            networkEmoji.search()
+            return true
+        }
+        return editor == null && panel?.openPanel != PanelKind.WIFI &&
+            panel?.openPanel != PanelKind.NETWORK_EMOJI && sendDefaultEditorAction(true)
+    }
 
     override fun performPreviousEditorAction(): Boolean {
         val target = connection ?: return false
