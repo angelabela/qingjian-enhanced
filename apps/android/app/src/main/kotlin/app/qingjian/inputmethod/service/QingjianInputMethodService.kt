@@ -481,6 +481,7 @@ class QingjianInputMethodService :
         override fun onReceive(context: android.content.Context, intent: Intent) {
             panel?.refreshDynamicBackground()
             panel?.refreshKeyEffects()
+            panel?.bar?.refreshVoiceEffects()
             panel?.refreshFunctions()
         }
     }
