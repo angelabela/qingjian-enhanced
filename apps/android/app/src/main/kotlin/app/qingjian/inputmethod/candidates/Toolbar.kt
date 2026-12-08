@@ -279,7 +279,7 @@ class Toolbar(
     private var compactVoiceRestoreOffset: Float? = null
     private var compactVoicePinRequested = false
     private var lastDrawViewWidth = 0
-    private val compactVoiceStyle = VoicePanelStyle.resolve(context)
+    private var compactVoiceStyle = VoicePanelStyle.resolve(context)
     private val compactPhysicsView = PhysicsWaveView(context).apply {
         style = compactVoiceStyle.physicsStyle
         color = palette.brand
