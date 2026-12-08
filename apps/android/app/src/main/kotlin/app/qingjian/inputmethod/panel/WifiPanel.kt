@@ -159,6 +159,7 @@ class WifiPanel(
     private var shifted = false
     private var selectedAll = false
     private var inputActive = false
+    val isInputActive: Boolean get() = inputActive
     private var security = "WPA2"
     private var selectedSsid: String? = null
     private var connectedSsid: String? = null
