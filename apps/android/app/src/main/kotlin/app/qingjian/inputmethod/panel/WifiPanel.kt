@@ -472,9 +472,10 @@ class WifiPanel(
         val selectedRow = networkRows.firstOrNull { it.result.SSID == selectedSsid }
         if (selectedRow != null) {
             when {
-                selectedRow.passwordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false; syncEditable() }
+                // The action hit areas sit inside passwordBounds; test them first or the field swallows their taps.
                 selectedRow.pasteBounds.contains(x, y) -> { editingPassword = true; syncEditable(); pasteFromClipboard() }
                 selectedRow.copyBounds.contains(x, y) -> copyCurrent()
+                selectedRow.passwordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false; syncEditable() }
                 selectedRow.connectBounds.contains(x, y) -> submitSuggestion()
                 else -> return
             }
@@ -487,9 +488,10 @@ class WifiPanel(
         }
         when {
             manualSsidBounds.contains(x, y) -> { editingPassword = false; selectedAll = false; syncEditable() }
-            manualPasswordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false; syncEditable() }
+            // The paste/copy buttons are children of the password field hit area.
             manualPasteBounds.contains(x, y) -> { editingPassword = true; syncEditable(); pasteFromClipboard() }
             manualCopyBounds.contains(x, y) -> copyCurrent()
+            manualPasswordBounds.contains(x, y) -> { editingPassword = true; selectedAll = false; syncEditable() }
             manualConnectBounds.contains(x, y) -> submitSuggestion()
             else -> return
         }
