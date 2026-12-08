@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.MotionEvent
@@ -17,6 +19,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     : PanelView(context, palette, actions, headerHeight) {
     private val prefs = context.getSharedPreferences(DynamicBackgroundActivity.PREFS, Context.MODE_PRIVATE)
     private val card = RectF()
+    private val cartoonPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val cartoonThemeBitmaps: List<Bitmap?> by lazy {
+        CARTOON_THEME_FILES.map { file -> runCatching {
+            context.assets.open("key_cartoon/$file.png").use { input ->
+                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = 4 })
+            }
+        }.getOrNull() }
+    }
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) }
     private var activeSlider = -1
     private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
@@ -290,8 +300,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             val bounds = RectF(left, top, left + step - ink.dp(3f), top + ink.dp(30f))
             val selected = index == cartoonTheme
             ink.round(canvas, bounds, 7f, if (selected) palette.brand else palette.functionalKey)
-            ink.text(canvas, label, 9.5f, if (selected) palette.onBrand else palette.text,
-                bounds.centerX(), bounds.centerY())
+            cartoonThemeBitmaps.getOrNull(index)?.let { bitmap ->
+                val iconSize = ink.dp(18f)
+                val iconBounds = RectF(bounds.centerX() - iconSize * 0.5f, bounds.top + ink.dp(1f),
+                    bounds.centerX() + iconSize * 0.5f, bounds.top + ink.dp(19f))
+                canvas.drawBitmap(bitmap, null, iconBounds, cartoonPreviewPaint)
+            }
+            ink.text(canvas, label, 8.5f, if (selected) palette.onBrand else palette.text,
+                bounds.centerX(), bounds.bottom - ink.dp(4f))
         }
     }
 
@@ -476,7 +492,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_VISUAL_STYLE = "keyboard_key_visual_style"
         const val KEY_CARTOON_THEME = "keyboard_key_cartoon_theme"
         val KEY_STYLE_LABELS = arrayOf("原始", "卡通按键", "五彩按键", "新拟态按键", "机械按键")
-        val CARTOON_THEME_LABELS = arrayOf("萌猫", "柯基", "熊猫", "企鹅", "兔子", "小熊", "太空人", "魔法师", "恐龙", "机器人")
+        val CARTOON_THEME_LABELS = arrayOf("猫咪", "小狗", "小熊", "熊猫", "企鹅", "兔子", "机器人", "狐狸", "猫头鹰", "小龙")
+        val CARTOON_THEME_FILES = arrayOf("cat", "dog", "bear", "panda", "penguin", "rabbit", "robot", "fox", "owl", "dragon")
         const val KEY_FROSTED = "keyboard_key_frosted"
         const val KEY_EDGE_GLOW = "keyboard_key_edge_glow"
         const val KEY_3D = "keyboard_key_3d"
