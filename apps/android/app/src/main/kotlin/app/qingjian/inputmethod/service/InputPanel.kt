@@ -750,7 +750,7 @@ private class FlowingKeyboardBackgroundDrawable(
     override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 
     private companion object {
-        const val FRAME_DELAY_MS = 24L
+        const val FRAME_DELAY_MS = 32L
         const val BACKGROUND_CYCLE_MS = 75_000L
 
         private fun colorsForStyle(style: Int): IntArray {
