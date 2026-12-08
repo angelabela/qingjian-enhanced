@@ -61,9 +61,7 @@ class NetworkEmojiPanel(
     )
 
     private val density = resources.displayMetrics.density
-    private val queryText = SpannableStringBuilder(initialQuery?.trim()?.takeIf { it.isNotEmpty() } ?: RANDOM_QUERIES.random())
-    private val searchBounds = RectF()
-    private val searchButtonBounds = RectF()
+    private val queryText = SpannableStringBuilder(initialQuery?.trim()?.takeIf { it.isNotEmpty() }.orEmpty())
     private val resultsBounds = RectF()
     private val resultItems = mutableListOf<ImageResult>()
     private val resultScroll = scrollable(horizontal = false, friction = 0.012f) { x, y ->
@@ -131,10 +129,8 @@ class NetworkEmojiPanel(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val margin = dp(12f)
-        val searchTop = headerHeight + dp(5f)
-        searchBounds.set(margin, searchTop, w - margin, searchTop + dp(38f))
-        searchButtonBounds.set(searchBounds.right - dp(48f), searchBounds.top, searchBounds.right, searchBounds.bottom)
-        resultsBounds.set(margin, searchBounds.bottom + dp(5f), w - margin, h - dp(22f))
+        // 网络表情分类不再显示搜索框，结果网格直接从面板标题下方开始。
+        resultsBounds.set(margin, headerHeight + dp(5f), w - margin, h - dp(22f))
         resultScroll.reset()
     }
 
@@ -142,32 +138,6 @@ class NetworkEmojiPanel(
         super.onDraw(canvas)
         drawHeader(canvas, null)
         ink.text(canvas, "网络表情", 14f, palette.text, width / 2f, headerHeight * 0.62f, bold = true)
-
-        ink.round(canvas, searchBounds, 10f, palette.surface)
-        ink.textStart(
-            canvas,
-            queryText.toString().ifBlank { "输入关键词搜索网络表情" },
-            12f,
-            if (queryText.isEmpty()) palette.gloss else palette.text,
-            searchBounds.left + dp(10f),
-            searchBounds.centerY() + dp(4f),
-            searchButtonBounds.left - dp(6f),
-        )
-        ink.round(canvas, searchButtonBounds, 9f, palette.keyShadow)
-        val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.text
-            style = Paint.Style.STROKE
-            strokeWidth = dp(1.6f)
-            strokeCap = Paint.Cap.ROUND
-        }
-        app.qingjian.inputmethod.panel.base.PanelIcons.draw(
-            canvas,
-            app.qingjian.inputmethod.panel.base.PanelIcons.Icon.SEARCH,
-            searchButtonBounds.centerX(),
-            searchButtonBounds.centerY(),
-            dp(20f),
-            iconPaint,
-        )
 
         canvas.save()
         canvas.clipRect(resultsBounds)
@@ -214,9 +184,28 @@ class NetworkEmojiPanel(
         invalidate()
     }
 
-    /** Enter 或搜索按钮执行网络请求；打开分类时 init 已自动加载一组结果。 */
+    /** 根据候选词映射为可检索的表情语义；空查询时自动加载一组热门反应图。 */
+    private fun resolveSearchTerm(): String {
+        val raw = queryText.toString().trim().take(120)
+        if (raw.isBlank()) return RANDOM_QUERIES.random()
+        val lower = raw.lowercase()
+        val hasChinese = raw.any { it.code in 0x3400..0x9FFF }
+        if (!hasChinese) return raw
+        return when {
+            listOf("哈哈", "笑", "微笑", "笑死", "开心", "好笑").any(lower::contains) -> "laughing funny reaction meme"
+            listOf("打你", "生气", "愤怒", "气死", "讨厌").any(lower::contains) -> "angry funny reaction meme"
+            listOf("无语", "尴尬", "服了", "沉默").any(lower::contains) -> "speechless awkward reaction meme"
+            listOf("啊", "震惊", "惊讶", "不会吧").any(lower::contains) -> "surprised shocked reaction meme"
+            listOf("想你", "爱你", "喜欢", "抱抱").any(lower::contains) -> "cute love hug reaction sticker"
+            listOf("哭", "难过", "伤心", "委屈").any(lower::contains) -> "crying sad reaction meme"
+            listOf("谢谢", "感谢").any(lower::contains) -> "thank you cute reaction sticker"
+            else -> "funny reaction meme"
+        }
+    }
+
+    /** 打开网络表情入口时自动检索；不再要求用户手动输入关键词。 */
     fun search() {
-        val term = queryText.toString().trim().take(120).ifBlank { "emoji sticker" }
+        val term = resolveSearchTerm()
         val sequence = requestSequence.incrementAndGet()
         status = "正在搜索：$term"
         sourceAttribution = ""
@@ -426,13 +415,6 @@ class NetworkEmojiPanel(
 
     override fun onTap(x: Float, y: Float) {
         when {
-            searchButtonBounds.contains(x, y) -> search()
-            searchBounds.contains(x, y) -> {
-                Selection.setSelection(queryText, queryText.length)
-                requestFocus()
-                onKeyboardRequested()
-                invalidate()
-            }
             resultsBounds.contains(x, y) -> {
                 val columns = 4
                 val cellWidth = resultsBounds.width() / columns
