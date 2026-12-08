@@ -297,6 +297,17 @@ class Toolbar(
     /** 候选栏复用语音面板的原始频谱 View 与样式配置，不另画一套简化柱形。 */
     val isCompactVoiceActive: Boolean get() = compactVoiceExpanded || compactVoiceProgress > 0.001f
 
+    /** Re-read voice animation preferences without rebuilding the candidate bar or losing its animation state. */
+    fun refreshCompactVoiceStyle() {
+        compactVoiceStyle = VoicePanelStyle.resolve(context)
+        compactPhysicsView.style = compactVoiceStyle.physicsStyle
+        compactPhysicsView.spectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+            .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 5)
+        compactPhysicsView.listening = compactVoiceExpanded && !compactVoiceStyle.isDisabled && !compactVoiceStyle.isSpectrumGlow
+        if (compactVoiceExpanded && compactVoiceStyle.isSpectrumGlow) compactSpectrumView.resetCollapse()
+        requestInvalidate()
+    }
+
     fun setCompactVoiceEffect(expanded: Boolean, bands: FloatArray? = null) {
         if (bands != null) {
             if (!compactVoiceStyle.isDisabled) {
