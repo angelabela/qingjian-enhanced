@@ -68,7 +68,6 @@ class NetworkEmojiPanel(
         resultsBounds.contains(x, y)
     }
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val worker = Executors.newFixedThreadPool(4)
     private val requestSequence = AtomicInteger()
     private val bitmapCache = object : LruCache<String, Bitmap>(12 * 1024) {
@@ -82,8 +81,6 @@ class NetworkEmojiPanel(
     @Volatile private var detached = false
     private var status = "正在搜索网络表情…"
     private var sourceAttribution = ""
-    private var queryFocused = true
-    private var selectedResultId: String? = null
 
     override val enterLabel: String get() = "搜索"
 
@@ -203,7 +200,6 @@ class NetworkEmojiPanel(
     }
 
     private fun queryChanged() {
-        queryFocused = true
         sourceAttribution = ""
         invalidate()
     }
@@ -303,8 +299,7 @@ class NetworkEmojiPanel(
 
     private fun downloadOriginal(item: ImageResult) {
         val sequence = requestSequence.get()
-        selectedResultId = item.id
-        sourceAttribution = item.attribution.ifBlank { "${item.creator} · ${item.license.uppercase()}" }
+        sourceAttribution = "${item.creator.ifBlank { "Openverse" }} · ${item.license.uppercase()} · Openverse"
         status = "正在下载原图…"
         invalidate()
         worker.execute {
@@ -414,7 +409,6 @@ class NetworkEmojiPanel(
         when {
             searchButtonBounds.contains(x, y) -> search()
             searchBounds.contains(x, y) -> {
-                queryFocused = true
                 Selection.setSelection(queryText, queryText.length)
                 requestFocus()
                 invalidate()
