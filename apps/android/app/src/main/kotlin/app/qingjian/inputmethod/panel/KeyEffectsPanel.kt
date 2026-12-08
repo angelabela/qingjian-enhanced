@@ -39,6 +39,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val floatingKeys get() = prefs.getBoolean(KEY_FLOATING_KEYS, false)
     private val keyHighlight get() = prefs.getBoolean(KEY_KEY_HIGHLIGHT, false)
     private val physicalPress get() = prefs.getBoolean(KEY_PHYSICAL_PRESS, false)
+    private val clickWave get() = prefs.getBoolean(KEY_CLICK_WAVE, false)
     private val pressGlow get() = prefs.getBoolean(KEY_PRESS_GLOW, false)
     private val pressGlowColor get() = prefs.getInt(KEY_PRESS_GLOW_COLOR, 0).takeIf { it != 0 } ?: palette.brand
     private val borderColor get() = prefs.getInt(KEY_BORDER_COLOR, 0).takeIf { it != 0 }
@@ -57,7 +58,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun floatingKeysTop() = threeDimensionalTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun keyHighlightTop() = floatingKeysTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun physicalPressTop() = keyHighlightTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun pressGlowTop() = physicalPressTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun clickWaveTop() = physicalPressTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun pressGlowTop() = clickWaveTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun pressGlowColorTop() = pressGlowTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderTop() = pressGlowColorTop() + ink.dp(82f)
     private fun borderTrackY() = borderTop() + ink.dp(36f)
@@ -121,6 +123,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(floatingKeysTop(), "所有按键浮动效果", floatingKeys),
             Triple(keyHighlightTop(), "添加按键高光", keyHighlight),
             Triple(physicalPressTop(), "真实按键按压", physicalPress),
+            Triple(clickWaveTop(), "点击形变回弹波浪", clickWave),
             Triple(pressGlowTop(), "按下发光效果", pressGlow),
         ).forEach { (rowTop, label, enabled) ->
             elements += AccessibilityElement(
@@ -212,6 +215,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, floatingKeysTop(), "所有按键浮动效果", floatingKeys, "所有键帽悬浮于面板上方，增加柔和投影")
         drawToggle(canvas, keyHighlightTop(), "添加按键高光", keyHighlight, "在键帽上沿增加柔和反光，不影响按压发光")
         drawToggle(canvas, physicalPressTop(), "真实按键按压", physicalPress, "按住时键帽下沉并轻微缩小，松手立即回弹")
+        drawToggle(canvas, clickWaveTop(), "点击形变回弹波浪", clickWave, "点击后键帽弹性回位，并向外扩散双层波纹")
         drawToggle(canvas, pressGlowTop(), "按下发光效果", pressGlow, "按住按键发光，松手后渐淡；关闭不影响按键触摸")
         drawColorChoice(canvas, pressGlowColorTop(), "按下发光颜色", pressGlowColor, isBackground = false)
         val themeColorBounds = RectF(
@@ -356,8 +360,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= keyHighlightTop() && contentY < physicalPressTop()) {
             prefs.edit().putBoolean(KEY_KEY_HIGHLIGHT, !keyHighlight).apply()
             notifyChanged()
-        } else if (contentY >= physicalPressTop() && contentY < pressGlowTop()) {
+        } else if (contentY >= physicalPressTop() && contentY < clickWaveTop()) {
             prefs.edit().putBoolean(KEY_PHYSICAL_PRESS, !physicalPress).apply()
+            notifyChanged()
+        } else if (contentY >= clickWaveTop() && contentY < pressGlowTop()) {
+            prefs.edit().putBoolean(KEY_CLICK_WAVE, !clickWave).apply()
             notifyChanged()
         } else if (contentY >= pressGlowTop() && contentY < pressGlowColorTop()) {
             prefs.edit().putBoolean(KEY_PRESS_GLOW, !pressGlow).apply()
@@ -500,6 +507,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_FLOATING_KEYS = "keyboard_key_floating"
         const val KEY_KEY_HIGHLIGHT = "keyboard_key_highlight"
         const val KEY_PHYSICAL_PRESS = "keyboard_key_physical_press"
+        const val KEY_CLICK_WAVE = "keyboard_key_click_wave"
         const val KEY_PRESS_GLOW = "keyboard_key_press_glow"
         const val KEY_PRESS_GLOW_COLOR = "keyboard_key_press_glow_color"
         const val KEY_BORDER_INDEX = "keyboard_key_border_index"
