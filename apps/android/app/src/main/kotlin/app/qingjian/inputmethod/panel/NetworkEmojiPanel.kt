@@ -310,6 +310,9 @@ class NetworkEmojiPanel(
         worker.execute {
             val result = runCatching {
                 val bytes = readUrlBytes(item.url, MAX_ORIGINAL_BYTES)
+                val imageBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, imageBounds)
+                if (imageBounds.outWidth <= 0 || imageBounds.outHeight <= 0) error("下载内容不是有效图片")
                 val directory = ClipboardImageProvider.imageDir(context)
                 if (!directory.isDirectory && !directory.mkdirs()) error("无法创建图片目录")
                 val cleanupBefore = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
