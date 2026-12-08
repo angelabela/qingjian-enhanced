@@ -716,7 +716,10 @@ class KeyboardView(
         invalidate()
     }
 
-    /** 返回键帽实际底色（半透明自定义色与主题键面合成后），供顶部图标做对比度自适应。 */
+    /** 工具栏图标使用 KeyPainter 当前实际绘制的按键主文字颜色。 */
+    fun toolbarKeyTextColor(): Int = painter.toolbarTextColor()
+
+    /** 返回键帽实际底色（半透明自定义色与主题键面合成后），供顶部图标背景采样。 */
     fun toolbarIconBackgroundColor(): Int {
         // KeyPainter 在无自定义底色时使用当前键帽皮肤的 base；
         // 自定义色覆盖 base，并按键面透明度与键盘底板混合。
