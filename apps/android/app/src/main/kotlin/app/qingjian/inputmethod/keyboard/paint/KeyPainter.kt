@@ -175,6 +175,7 @@ class KeyPainter(
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         if (threeDimensionalEnabled) drawKeyDepth(canvas, bounds)
         drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode())
+        if (keyVisualStyle == 1) drawCartoonDetails(canvas, bounds, key.hashCode())
         drawKeyBackgroundImage(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (pressGlowAlpha > 0) drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
