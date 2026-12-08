@@ -21,7 +21,6 @@ import android.util.LruCache
 import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import app.qingjian.inputmethod.keyboard.KeyboardView
 import app.qingjian.inputmethod.keyboard.layout.Key
-import app.qingjian.inputmethod.panel.base.PanelIcons
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.editor.FloatingEditor
 import app.qingjian.inputmethod.theme.Palette
@@ -44,7 +43,6 @@ class NetworkEmojiPanel(
     actions: PanelActions,
     headerHeight: Float,
     initialQuery: String? = null,
-    private val onKeyboardRequested: () -> Unit = {},
 ) : PanelView(context, palette, actions, headerHeight), FloatingEditor {
 
     private data class ImageResult(
@@ -61,7 +59,6 @@ class NetworkEmojiPanel(
 
     private val density = resources.displayMetrics.density
     private val queryText = SpannableStringBuilder(initialQuery?.trim()?.takeIf { it.isNotEmpty() }.orEmpty())
-    private val queryBounds = RectF()
     private val resultsBounds = RectF()
     private val resultItems = mutableListOf<ImageResult>()
     private val resultScroll = scrollable(horizontal = false, friction = 0.012f) { x, y ->
@@ -78,7 +75,6 @@ class NetworkEmojiPanel(
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val searchDebounce = Runnable { if (!detached) search() }
     @Volatile private var detached = false
 
     override val enterLabel: String get() = ""
@@ -107,14 +103,6 @@ class NetworkEmojiPanel(
         search()
     }
 
-    fun activateInput() {
-        isFocusable = true
-        isFocusableInTouchMode = true
-        requestFocus()
-        Selection.setSelection(queryText, queryText.length)
-        invalidate()
-    }
-
     private fun dp(value: Float) = value * density
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -128,21 +116,14 @@ class NetworkEmojiPanel(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val margin = dp(12f)
-        queryBounds.set(margin, headerHeight + dp(4f), w - margin, headerHeight + dp(38f))
-        resultsBounds.set(margin, headerHeight + dp(44f), w - margin, h - dp(6f))
+        // 搜索结果直接铺在原网络表情面板中，不额外占用搜索框区域。
+        resultsBounds.set(margin, headerHeight + dp(5f), w - margin, h - dp(6f))
         resultScroll.reset()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         drawHeader(canvas, null)
-        // 搜索输入框与结果网格共处一个面板；输入、搜索和结果展示不再跳转独立结果页。
-        ink.round(canvas, queryBounds, 11f, palette.surface)
-        ink.icon(canvas, PanelIcons.Icon.SEARCH, queryBounds.left + dp(18f), queryBounds.centerY(), 17f, palette.gloss)
-        val query = queryText.toString().ifBlank { "搜索网络表情…" }
-        ink.textStart(canvas, query, 12f, if (queryText.isEmpty()) palette.gloss else palette.text,
-            queryBounds.left + dp(34f), queryBounds.centerY() + dp(4f), queryBounds.width() - dp(44f))
-
         canvas.save()
         canvas.clipRect(resultsBounds)
         val columns = 4
@@ -182,15 +163,12 @@ class NetworkEmojiPanel(
     }
 
     private fun queryChanged() {
+        // 查询词由候选栏网络表情入口传入；面板内不再提供额外搜索输入框。
         invalidate()
-        mainHandler.removeCallbacks(searchDebounce)
-        // 输入时在当前面板内自动刷新；回车仍可立即搜索。
-        mainHandler.postDelayed(searchDebounce, SEARCH_DEBOUNCE_MS)
     }
 
     /** 按用户配置的网址模板搜索；只在用户打开网络表情面板时请求。 */
     fun search() {
-        mainHandler.removeCallbacks(searchDebounce)
         val sequence = requestSequence.incrementAndGet()
         resultItems.clear()
         resultScroll.reset()
@@ -527,10 +505,6 @@ class NetworkEmojiPanel(
 
     override fun onTap(x: Float, y: Float) {
         when {
-            queryBounds.contains(x, y) -> {
-                activateInput()
-                onKeyboardRequested()
-            }
             resultsBounds.contains(x, y) -> {
                 val columns = 4
                 val cellWidth = resultsBounds.width() / columns
@@ -546,7 +520,6 @@ class NetworkEmojiPanel(
 
     override fun onDetachedFromWindow() {
         detached = true
-        mainHandler.removeCallbacks(searchDebounce)
         requestSequence.incrementAndGet()
         worker.shutdownNow()
         bitmapCache.evictAll()
@@ -556,7 +529,6 @@ class NetworkEmojiPanel(
     companion object {
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
-        private const val SEARCH_DEBOUNCE_MS = 450L
         private const val MAX_RESULTS = 20
         private const val MAX_PREVIEW_BYTES = 8 * 1024 * 1024
         private const val MAX_SEARCH_PAGE_BYTES = 3 * 1024 * 1024
