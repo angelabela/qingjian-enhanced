@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.text.Editable
+import android.text.Html
 import android.text.Selection
 import android.text.SpannableStringBuilder
 import android.os.Handler
@@ -27,6 +28,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
@@ -169,31 +171,121 @@ class NetworkEmojiPanel(
 
     private fun queryChanged() = invalidate()
 
-    /** 根据候选词映射为可检索的表情语义；空查询时自动加载一组热门反应图。 */
-    private fun resolveSearchTerm(): String {
-        val raw = queryText.toString().trim().take(120)
-        if (raw.isBlank()) return RANDOM_QUERIES.random()
-        val lower = raw.lowercase()
-        val hasChinese = raw.any { it.code in 0x3400..0x9FFF }
-        if (!hasChinese) return raw
-        return when {
-            listOf("哈哈", "笑", "微笑", "笑死", "开心", "好笑").any(lower::contains) -> "laughing funny reaction meme"
-            listOf("打你", "生气", "愤怒", "气死", "讨厌").any(lower::contains) -> "angry funny reaction meme"
-            listOf("无语", "尴尬", "服了", "沉默").any(lower::contains) -> "speechless awkward reaction meme"
-            listOf("啊", "震惊", "惊讶", "不会吧").any(lower::contains) -> "surprised shocked reaction meme"
-            listOf("想你", "爱你", "喜欢", "抱抱").any(lower::contains) -> "cute love hug reaction sticker"
-            listOf("哭", "难过", "伤心", "委屈").any(lower::contains) -> "crying sad reaction meme"
-            listOf("谢谢", "感谢").any(lower::contains) -> "thank you cute reaction sticker"
-            else -> "funny reaction meme"
+    /** 按用户配置的网址模板搜索；只在用户打开网络表情面板时请求。 */
+    fun search() {
+        val sequence = requestSequence.incrementAndGet()
+        resultItems.clear()
+        resultScroll.reset()
+        bitmapCache.evictAll()
+        invalidate()
+        val template = app.qingjian.inputmethod.settings.NetworkEmojiPreferences.searchUrl(context).trim()
+        if (template.isBlank()) {
+            actions.toast("请先在设置中填写网络表情搜索网址")
+            return
+        }
+        val keyword = queryText.toString().trim().take(120)
+        val searchTerm = if (keyword.isBlank()) "动态表情" else "动态表情 $keyword"
+        worker.execute {
+            val loaded = runCatching {
+                val searchUrl = buildSearchUrl(template, searchTerm)
+                parseImageResults(readSearchPage(searchUrl), searchUrl)
+            }
+            mainHandler.post {
+                if (sequence != requestSequence.get() || detached) return@post
+                loaded.onSuccess { items ->
+                    resultItems.clear()
+                    resultItems.addAll(items.take(MAX_RESULTS))
+                    resultItems.forEach { loadPreview(it, sequence) }
+                    invalidate()
+                    if (items.isEmpty()) actions.toast("没有识别到图片，请检查网址模板或网站是否允许访问")
+                }.onFailure { error ->
+                    actions.toast("网络表情获取失败：\${error.message ?: "网络错误"}")
+                }
+            }
         }
     }
 
-    /** 面板入口只负责刷新当前图片网格；未经授权的网页抓取不在这里执行。 */
-    fun search() {
-        requestSequence.incrementAndGet()
-        resultItems.clear()
-        resultScroll.reset()
-        invalidate()
+    /** 模板可用 {query} 或 {keyword}；不带占位符时自动追加 q= 参数。 */
+    private fun buildSearchUrl(template: String, term: String): String {
+        val encoded = URLEncoder.encode(term, "UTF-8")
+        val expanded = when {
+            template.contains("{query}") -> template.replace("{query}", encoded)
+            template.contains("{keyword}") -> template.replace("{keyword}", encoded)
+            template.endsWith("?") || template.endsWith("&") -> template + "q=" + encoded
+            template.contains("?") -> template + "&q=" + encoded
+            else -> template + "?q=" + encoded
+        }
+        val parsed = URL(expanded)
+        require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank()) {
+            "搜索网址必须是有效的 HTTPS 地址"
+        }
+        return parsed.toString()
+    }
+
+    private fun readSearchPage(address: String): String {
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.connectTimeout = CONNECT_TIMEOUT_MS
+        connection.readTimeout = READ_TIMEOUT_MS
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "Qingjian-InputMethod/1.0")
+        connection.setRequestProperty("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) error("HTTP $code")
+            require(connection.url.protocol.equals("https", ignoreCase = true)) { "网站跳转到了非 HTTPS 地址" }
+            val bytes = connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_SEARCH_PAGE_BYTES) error("搜索页面超过大小限制")
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return String(bytes, Charsets.UTF_8)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** 兼容常见图片搜索页的 img/src、data-src、百度 data-objurl 与 Bing murl 字段。 */
+    private fun parseImageResults(document: String, pageUrl: String): List<ImageResult> {
+        val found = LinkedHashMap<String, ImageResult>()
+        IMAGE_TAG_REGEX.findAll(document).forEach { tagMatch ->
+            val attrs = ATTRIBUTE_REGEX.findAll(tagMatch.value).associate { match ->
+                val value = match.groups[2]?.value ?: match.groups[3]?.value ?: match.groups[4]?.value.orEmpty()
+                match.groups[1]!!.value.lowercase() to value
+            }
+            val candidates = buildList {
+                listOf("data-objurl", "data-original", "data-src", "data-lazy-src", "src", "data-thumburl")
+                    .forEach { key -> attrs[key]?.takeIf { it.isNotBlank() }?.let(::add) }
+                attrs["m"]?.let { metadata -> MURL_REGEX.find(metadata)?.groupValues?.getOrNull(1)?.let(::add) }
+            }
+            val title = attrs["alt"]?.takeIf { it.isNotBlank() } ?: "动态表情"
+            candidates.forEach candidateLoop@{ raw ->
+                val decoded = Html.fromHtml(raw, Html.FROM_HTML_MODE_LEGACY).toString().replace("\\/", "/").trim()
+                val imageUrl = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: return@candidateLoop
+                if (!imageUrl.startsWith("https://", ignoreCase = true)) return@candidateLoop
+                val extension = runCatching { URL(imageUrl).path.substringAfterLast('.', "").lowercase() }
+                    .getOrDefault("").takeIf { it in SUPPORTED_TYPES } ?: "jpg"
+                val id = imageUrl.hashCode().toUInt().toString(16)
+                found.putIfAbsent(imageUrl, ImageResult(id, title, imageUrl, imageUrl, "网络表情", "自定义网址", pageUrl, extension, 0L))
+            }
+        }
+        MURL_REGEX.findAll(document).forEach { match ->
+            val decoded = match.groupValues.getOrNull(1).orEmpty().replace("\\/", "/").replace("&amp;", "&")
+            val imageUrl = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: return@forEach
+            if (!imageUrl.startsWith("https://", ignoreCase = true)) return@forEach
+            val extension = runCatching { URL(imageUrl).path.substringAfterLast('.', "").lowercase() }
+                .getOrDefault("").takeIf { it in SUPPORTED_TYPES } ?: "jpg"
+            val id = imageUrl.hashCode().toUInt().toString(16)
+            found.putIfAbsent(imageUrl, ImageResult(id, "动态表情", imageUrl, imageUrl, "网络表情", "自定义网址", pageUrl, extension, 0L))
+        }
+        return found.values.take(MAX_RESULTS)
     }
 
     private fun loadPreview(item: ImageResult, sequence: Int) {
@@ -366,9 +458,13 @@ class NetworkEmojiPanel(
         private const val CELL_HEIGHT_DP = 88f
         private const val MAX_RESULTS = 20
         private const val MAX_PREVIEW_BYTES = 8 * 1024 * 1024
+        private const val MAX_SEARCH_PAGE_BYTES = 3 * 1024 * 1024
         private const val MAX_ORIGINAL_BYTES = 20 * 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val READ_TIMEOUT_MS = 15_000
         private val SUPPORTED_TYPES = setOf("jpg", "jpeg", "png", "gif", "webp")
+        private val IMAGE_TAG_REGEX = Regex("""<img\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        private val ATTRIBUTE_REGEX = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
+        private val MURL_REGEX = Regex("""["']murl["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     }
 }

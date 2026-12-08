@@ -29,6 +29,8 @@ import app.qingjian.inputmethod.settings.page.ZhiyiModelActivity
 import app.qingjian.inputmethod.localai.LocalAiModelManager
 import app.qingjian.inputmethod.settings.page.VoiceSettingsActivity
 import app.qingjian.inputmethod.settings.page.ScanSettingsActivity
+import app.qingjian.inputmethod.settings.page.NetworkEmojiSettingsActivity
+import app.qingjian.inputmethod.settings.NetworkEmojiPreferences
 import app.qingjian.inputmethod.settings.page.PermissionSettingsActivity
 import app.qingjian.inputmethod.mascot.MascotAssistActivity
 import app.qingjian.inputmethod.mascot.MascotTextAccessibilityService
@@ -52,6 +54,7 @@ class SettingsPage(private val activity: Activity, private val ui: SettingsWidge
         CloudConfig.load(activity).ready, VoiceConfig.load(activity).provider,
         LocalAiModelManager.isInstalled(activity),
         ScanPreferences.isFloating(activity),
+        NetworkEmojiPreferences.searchUrl(activity),
         activity.getSharedPreferences(ScanPreferences.PREFS, Activity.MODE_PRIVATE).getBoolean(ScanPreferences.KEY_AUTO_ENTER, false),
         activity.getSharedPreferences(ScanPreferences.PREFS, Activity.MODE_PRIVATE).getBoolean(ScanPreferences.KEY_VIBRATE, true),
     )
@@ -121,6 +124,9 @@ class SettingsPage(private val activity: Activity, private val ui: SettingsWidge
             ))
             addView(ui.group(
                 R.string.section_online,
+                ui.entry(Icon.GLOBE, "网络表情网址", if (NetworkEmojiPreferences.searchUrl(activity).isBlank()) "未设置；点击配置搜索网址" else "已设置；打开网络表情时自动搜索") {
+                    open(NetworkEmojiSettingsActivity::class.java)
+                },
                 ui.entry(Icon.CLOUD, R.string.section_cloud, activity.getString(if (CloudConfig.load(activity).ready) R.string.value_set else R.string.value_unset)) {
                     open(CloudSettingsActivity::class.java)
                 },
