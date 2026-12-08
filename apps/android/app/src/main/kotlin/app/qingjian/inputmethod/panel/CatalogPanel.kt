@@ -1250,13 +1250,15 @@ class CatalogPanel(
                         val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
                         if (index == networkIndex) {
                             networkCategoryPending = true
-                        } else if (index in categories.labels.indices && index != categories.selected) {
+                        } else {
                             networkCategoryPending = false
-                            val currentContent = animatedContentCategory.takeIf { it >= 0 } ?: categories.selected
-                            animateEmojiContent(index, currentContent)
-                            categories.selected = index
-                            emojiSection = index
-                            emojiSectionName = categories.labels.getOrNull(index)
+                            if (index in categories.labels.indices && index != categories.selected) {
+                                val currentContent = animatedContentCategory.takeIf { it >= 0 } ?: categories.selected
+                                animateEmojiContent(index, currentContent)
+                                categories.selected = index
+                                emojiSection = index
+                                emojiSectionName = categories.labels.getOrNull(index)
+                            }
                         }
                         val selectedLeft = ink.dp(10f) + widths.take(categories.selected).sum()
                         categoryIndicatorX = emojiFloatingTabs.left + selectedLeft - emojiCategoryScroll.offset
