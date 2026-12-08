@@ -809,11 +809,13 @@ class KeyPainter(
                 fill.shader = null
                 fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
                 canvas.drawRoundRect(bounds, radius, radius, fill)
-                fill.style = Paint.Style.STROKE
-                fill.strokeWidth = 1.2f * density
-                fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha)
-                canvas.drawRoundRect(bounds, radius, radius, fill)
-                fill.style = Paint.Style.FILL
+                if (!borderlessKeys) {
+                    fill.style = Paint.Style.STROKE
+                    fill.strokeWidth = 1.2f * density
+                    fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha)
+                    canvas.drawRoundRect(bounds, radius, radius, fill)
+                    fill.style = Paint.Style.FILL
+                }
             }
             2 -> {
                 val hue = Math.floorMod(seed, 360).toFloat()
@@ -823,11 +825,13 @@ class KeyPainter(
                     scaleSurfaceAlpha(top, keyBackgroundAlpha), scaleSurfaceAlpha(bottom, keyBackgroundAlpha), Shader.TileMode.CLAMP)
                 canvas.drawRoundRect(bounds, radius, radius, fill)
                 fill.shader = null
-                fill.style = Paint.Style.STROKE
-                fill.strokeWidth = density
-                fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.8f)
-                canvas.drawRoundRect(bounds, radius, radius, fill)
-                fill.style = Paint.Style.FILL
+                if (!borderlessKeys) {
+                    fill.style = Paint.Style.STROKE
+                    fill.strokeWidth = density
+                    fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.8f)
+                    canvas.drawRoundRect(bounds, radius, radius, fill)
+                    fill.style = Paint.Style.FILL
+                }
             }
             3 -> {
                 val r = (Color.red(color) * 0.82f + Color.red(palette.board) * 0.18f).toInt()
@@ -840,11 +844,13 @@ class KeyPainter(
                 fill.clearShadowLayer()
                 fill.color = scaleSurfaceAlpha(base, keyBackgroundAlpha)
                 canvas.drawRoundRect(bounds, radius, radius, fill)
-                fill.style = Paint.Style.STROKE
-                fill.strokeWidth = density * 0.8f
-                fill.color = scaleAlpha(Color.WHITE, 0.3f * keyBackgroundAlpha)
-                canvas.drawRoundRect(bounds, radius, radius, fill)
-                fill.style = Paint.Style.FILL
+                if (!borderlessKeys) {
+                    fill.style = Paint.Style.STROKE
+                    fill.strokeWidth = density * 0.8f
+                    fill.color = scaleAlpha(Color.WHITE, 0.3f * keyBackgroundAlpha)
+                    canvas.drawRoundRect(bounds, radius, radius, fill)
+                    fill.style = Paint.Style.FILL
+                }
             }
             4 -> {
                 fill.color = scaleAlpha(0xFF252D36.toInt(), keyBackgroundAlpha)
@@ -856,11 +862,13 @@ class KeyPainter(
                     scaleSurfaceAlpha(0xFF667482.toInt(), keyBackgroundAlpha), Shader.TileMode.CLAMP)
                 canvas.drawRoundRect(face, radius - inset, radius - inset, fill)
                 fill.shader = null
-                fill.style = Paint.Style.STROKE
-                fill.strokeWidth = density * 0.8f
-                fill.color = scaleAlpha(0xFF17212B.toInt(), keyBackgroundAlpha)
-                canvas.drawRoundRect(face, radius - inset, radius - inset, fill)
-                fill.style = Paint.Style.FILL
+                if (!borderlessKeys) {
+                    fill.style = Paint.Style.STROKE
+                    fill.strokeWidth = density * 0.8f
+                    fill.color = scaleAlpha(0xFF17212B.toInt(), keyBackgroundAlpha)
+                    canvas.drawRoundRect(face, radius - inset, radius - inset, fill)
+                    fill.style = Paint.Style.FILL
+                }
                 fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.55f)
                 canvas.drawLine(face.left + 3f * density, face.top + density, face.right - 3f * density, face.top + density, fill)
             }
