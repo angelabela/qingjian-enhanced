@@ -270,10 +270,11 @@ class NetworkEmojiPanel(
 
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
-            val preferredUrl = if (item.filesize in 1..MAX_PREVIEW_BYTES.toLong()) item.url else item.thumbnail.ifBlank { item.url }
-            val bytes = runCatching { readUrlBytes(preferredUrl, MAX_PREVIEW_BYTES) }.getOrNull()
-                ?: if (preferredUrl != item.url) runCatching { readUrlBytes(item.url, MAX_PREVIEW_BYTES) }.getOrNull()
-                else null
+            // Prefer the original source image for the visible result; fall back to the provider thumbnail only when it is too large or unavailable.
+            val bytes = runCatching { readUrlBytes(item.url, MAX_PREVIEW_BYTES) }.getOrNull()
+                ?: item.thumbnail.takeIf { it.startsWith("https://") }?.let { thumbnail ->
+                    runCatching { readUrlBytes(thumbnail, MAX_PREVIEW_BYTES) }.getOrNull()
+                }
             val bitmap = bytes?.let(::decodePreview)
             if (bitmap == null) return@execute
             mainHandler.post {
