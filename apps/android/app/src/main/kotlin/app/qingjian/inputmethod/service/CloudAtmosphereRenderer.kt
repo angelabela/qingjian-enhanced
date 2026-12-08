@@ -209,6 +209,8 @@ internal class CloudAtmosphereRenderer(
         bakeThread?.interrupt()
         val version = ++bakeVersion
         val worker = Thread({
+            // Texture baking is CPU-heavy but non-interactive; keep it below input/UI thread priority.
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
             var nearBitmap: Bitmap? = null
             var farBitmap: Bitmap? = null
             var cirrusBitmap: Bitmap? = null
