@@ -16,9 +16,9 @@ class NetworkEmojiSettingsActivity : PageActivity() {
             ui.group(
                 null,
                 ui.input(
-                    "搜索网址模板",
+                    R.string.network_emoji_url_title,
+                    current.ifBlank { "未设置" },
                     current,
-                    "填写你有权访问的图片搜索网址；在需要插入关键词的位置写 {query}。程序会自动把“动态表情”和当前候选词合并后编码填入。若不写占位符，则自动追加 q= 参数。",
                     secret = false,
                 ) { value ->
                     prefs.edit().putString(NetworkEmojiPreferences.KEY_SEARCH_URL, value.trim()).apply()
