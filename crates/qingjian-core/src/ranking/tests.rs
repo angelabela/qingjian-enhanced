@@ -385,6 +385,17 @@ fn a_single_syllable_puts_fuzzy_chars_after_the_first_typed_chars() {
 
 
 #[test]
+fn zero_frequency_and_secondary_single_chars_are_delayed() {
+    let mut zero = candidate("㕯", 2, false);
+    zero.hit.frequency = 0;
+    let mut secondary = candidate("䇱", 2, true);
+    let mut items = vec![zero, secondary, candidate("你", 2, false)];
+    arrange(&mut items, 2, 2, 2, true, |_| false, |_| false);
+    let texts: Vec<&str> = items.iter().map(|item| item.hit.text).collect();
+    assert_eq!(texts, ["你", "㕯", "䇱"]);
+}
+
+#[test]
 fn a_prefix_choice_cannot_promote_a_split_reading_over_full_input_matches() {
     let mut split_prefix = candidate("你", 1, false);
     split_prefix.split = true;

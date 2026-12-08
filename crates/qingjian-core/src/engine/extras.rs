@@ -101,7 +101,13 @@ impl Engine {
                     && (!self.english_mode || !p.text.chars().any(crate::sentence::is_han))
             })
             .collect();
-        phrases.sort_by_key(|p| std::cmp::Reverse(p.weight));
+        // 自定义短语没有统一词库词频；先尊重当前输入码下的实际选择记录，再以用户配置权重稳定排序。
+        phrases.sort_by_key(|p| {
+            (
+                std::cmp::Reverse(self.learner.choice_weight(self.composition.scope(), &p.text)),
+                std::cmp::Reverse(p.weight),
+            )
+        });
         phrases
     }
 
