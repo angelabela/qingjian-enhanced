@@ -160,7 +160,7 @@ fn defer_altered_chars(
     let mut waiting_rare = Vec::new();
     for item in std::mem::take(items) {
         let single = item.hit.text.chars().count() == 1;
-        let full = item.coverage >= whole;
+        let full = !item.split && item.coverage >= whole;
         let kept = full && chosen(&item);
         // 只有完整覆盖的单字才参与模糊音/生僻字分组；残缺单字保留原排序位置，不计入数量。
         if single && full && !kept && item.altered() {
@@ -179,7 +179,7 @@ fn defer_altered_chars(
             continue;
         }
         items.push(item);
-        if single && full && !item.altered() && item.hit.frequency > 0 && !item.hit.secondary {
+        if single && full && !item.split && !item.altered() && item.hit.frequency > 0 && !item.hit.secondary {
             typed_chars += 1;
             if typed_chars == SINGLE_CHARS_BEFORE_FUZZY {
                 items.append(&mut waiting_fuzzy);
