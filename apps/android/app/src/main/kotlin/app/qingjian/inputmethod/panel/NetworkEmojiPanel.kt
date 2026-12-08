@@ -213,17 +213,28 @@ class NetworkEmojiPanel(
         resultScroll.reset()
         invalidate()
         worker.execute {
-            val initial = runCatching { fetchResults(term) }.getOrElse { emptyList() }
-            val usedFallback = initial.isEmpty() && term == DEFAULT_QUERY
-            val found = if (usedFallback) runCatching { fetchResults("emoji sticker") }.getOrElse { emptyList() } else initial
+            // 官方 API 并行检索；不抓取搜索引擎/图库网页，也不做后台预加载。
+            val openverse = runCatching { fetchResults(term) }.getOrElse { emptyList() }
+            val commons = runCatching { fetchWikimediaResults(term) }.getOrElse { emptyList() }
+            val merged = (openverse + commons)
+                .distinctBy { it.url.substringBefore('?').lowercase() }
+                .take(MAX_RESULTS)
+            val usedFallback = merged.isEmpty() && term == DEFAULT_QUERY
+            val found = if (usedFallback) {
+                val fallbackOpenverse = runCatching { fetchResults("emoji sticker") }.getOrElse { emptyList() }
+                val fallbackCommons = runCatching { fetchWikimediaResults("emoji sticker") }.getOrElse { emptyList() }
+                (fallbackOpenverse + fallbackCommons)
+                    .distinctBy { it.url.substringBefore('?').lowercase() }
+                    .take(MAX_RESULTS)
+            } else merged
             mainHandler.post {
                 if (sequence != requestSequence.get() || detached) return@post
                 resultItems.clear()
                 resultItems.addAll(found)
                 status = when {
                     found.isEmpty() -> "没有找到结果，试试其他关键词"
-                    usedFallback -> "中文关键词暂无结果，显示通用 Emoji 图片"
-                    else -> "找到 ${found.size} 张开放授权图片"
+                    usedFallback -> "中文关键词暂无结果，显示通用表情图片"
+                    else -> "找到 ${found.size} 张开放授权图片（Openverse / Commons）"
                 }
                 resultScroll.reset()
                 invalidate()
@@ -263,6 +274,75 @@ class NetworkEmojiPanel(
         }
     }
 
+    /**
+     * Wikimedia Commons 官方 MediaWiki API 适配器。
+     * 只调用公开 API，不抓取网页；只接收可识别的 CC/公有领域许可结果。
+     */
+    private fun fetchWikimediaResults(term: String): List<ImageResult> {
+        val params = listOf(
+            "action=query",
+            "generator=search",
+            "gsrnamespace=6",
+            "gsrlimit=20",
+            "gsrsearch=" + URLEncoder.encode("filetype:bitmap $term", Charsets.UTF_8.name()),
+            "prop=imageinfo",
+            "iiprop=url|extmetadata",
+            "iiurlwidth=320",
+            "format=json",
+            "formatversion=2",
+        ).joinToString("&")
+        val endpoint = "https://commons.wikimedia.org/w/api.php?$params"
+        val json = JSONObject(String(readUrlBytes(endpoint, 2 * 1024 * 1024, isWikimediaApi = true), Charsets.UTF_8))
+        val pages = json.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
+        return buildList {
+            for (index in 0 until pages.length()) {
+                val page = pages.optJSONObject(index) ?: continue
+                val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                val metadata = info.optJSONObject("extmetadata") ?: JSONObject()
+                fun metadataValue(key: String): String =
+                    metadata.optJSONObject(key)?.optString("value").orEmpty()
+                        .replace(Regex("<[^>]*>"), " ")
+                        .replace("&amp;", "&")
+                        .replace("&quot;", "\"")
+                        .trim()
+                val license = metadataValue("LicenseShortName")
+                val licenseLower = license.lowercase()
+                val isReusable = licenseLower.contains("cc0") ||
+                    licenseLower.contains("public domain") ||
+                    licenseLower.contains("cc by") ||
+                    licenseLower.contains("cc-by")
+                if (!isReusable) continue
+                val url = info.optString("url")
+                val thumbnail = info.optString("thumburl").ifBlank { url }
+                if (!url.startsWith("https://") || !thumbnail.startsWith("https://")) continue
+                val mime = info.optString("mime").lowercase()
+                val type = when (mime) {
+                    "image/jpeg" -> "jpg"
+                    "image/png" -> "png"
+                    "image/gif" -> "gif"
+                    "image/webp" -> "webp"
+                    else -> continue
+                }
+                val title = page.optString("title").removePrefix("File:")
+                val creator = metadataValue("Artist").ifBlank { "Wikimedia Commons 作者" }
+                val attribution = "$title · $creator · $license"
+                add(
+                    ImageResult(
+                        id = "commons:${page.optLong("pageid")}",
+                        title = title,
+                        url = url,
+                        thumbnail = thumbnail,
+                        creator = creator,
+                        license = license,
+                        attribution = attribution,
+                        filetype = type,
+                        filesize = -1L,
+                    ),
+                )
+                if (size >= MAX_RESULTS) break
+            }
+        }
+    }
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
             // Prefer the original source image for the visible result; fall back to the provider thumbnail only when it is too large or unavailable.
@@ -337,13 +417,17 @@ class NetworkEmojiPanel(
         }
     }
 
-    private fun readUrlBytes(address: String, maxBytes: Int): ByteArray {
+    private fun readUrlBytes(address: String, maxBytes: Int, isWikimediaApi: Boolean = false): ByteArray {
         require(address.startsWith("https://")) { "只允许 HTTPS 图片地址" }
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "Qingjian-InputMethod/1.0")
+        connection.setRequestProperty(
+            "User-Agent",
+            if (isWikimediaApi) "Qingjian-InputMethod/1.0 (https://github.com/angelabela/qingjian-enhanced)"
+            else "Qingjian-InputMethod/1.0",
+        )
         connection.setRequestProperty("Accept", "image/*,application/json")
         try {
             val code = connection.responseCode
