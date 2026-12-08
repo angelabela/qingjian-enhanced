@@ -901,9 +901,7 @@ class Toolbar(
             if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, selectedCx, selectedCy, 27 * density, backdrop, viewWidth, iconColor)
             } else {
-                selectedIconPaint.color = withAlpha(iconColor, 248)
-                selectedIconPaint.strokeWidth = 1.9f * density
-                PanelIcons.draw(canvas, tool.icon, selectedCx, selectedCy, 27 * density, selectedIconPaint)
+                ToolbarColorIcons.draw(canvas, tool.icon, selectedCx, selectedCy, 27 * density)
             }
             canvas.restore()
             pill.drawOptics(canvas, selectedCy)
@@ -932,9 +930,7 @@ class Toolbar(
                 if (liquidGlassEnabled) {
                     drawLiquidGlassIcon(canvas, tool.icon, cx, iconCy, 26 * density, backdrop, viewWidth, iconColor)
                 } else {
-                    stroke.shader = null
-                    stroke.color = iconColor
-                    PanelIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density, stroke)
+                    ToolbarColorIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density)
                 }
                 canvas.restoreToCount(save)
             }
@@ -980,9 +976,7 @@ class Toolbar(
         val hideColor = iconColors.getOrElse(tools.size) { adaptiveIconColor(palette.surface) }
         if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, backdrop, viewWidth, hideColor)
         else {
-            stroke.shader = null
-            stroke.color = hideColor
-            PanelIcons.draw(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, stroke)
+            ToolbarColorIcons.draw(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density)
         }
     }
 
