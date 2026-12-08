@@ -195,10 +195,7 @@ class NetworkEmojiPanel(
         }
         canvas.restore()
 
-        val footer = when {
-            sourceAttribution.isNotBlank() -> sourceAttribution
-            else -> status
-        }
+        val footer = if (sourceAttribution.isNotBlank()) "$status · $sourceAttribution" else status
         ink.textStart(canvas, footer, 9f, palette.gloss, dp(12f), height - dp(6f), width - dp(12f))
     }
 
