@@ -876,9 +876,9 @@ class ClipboardPanel(
         ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
 
-        // 顶部 DST_IN 遮罩从列表最上沿开始绘制；渐变起点以上 alpha=0，
-        // 过渡结束后 alpha=255。卡片静止时由 topInset() 放在完全不透明区。
-        val topFadeEnd = headerHeight + ink.dp(CARD_GAP_DP) + topFadeHeight
+        // 顶部 DST_IN 遮罩从本 View 顶部开始；不再把宿主图标栏高度重复计入局部坐标。
+        // 过渡结束后 alpha=255，第一张卡片从 26dp 处开始绘制。
+        val topFadeEnd = topFadeHeight
         topFadeOutPaint.shader = topFadeShader
         canvas.drawRect(
             fadeBounds.left, list.top,
@@ -1087,9 +1087,8 @@ class ClipboardPanel(
         invalidate()
     }
 
-    /** 第一张卡片紧跟图标栏下缘，仅留短渐隐过渡；避免顶部出现大段空白。 */
-    private fun topInset(): Float =
-        headerHeight + ink.dp(CARD_GAP_DP) + ink.dp(24f) + ink.dp(2f)
+    /** 面板 View 已位于宿主图标栏下方，不能再次叠加 headerHeight；只保留 2dp 间距和渐隐高度。 */
+    private fun topInset(): Float = ink.dp(26f)
 
     private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
         if (cachedFadeWidth == width && cachedFadeHeight == height &&
@@ -1097,7 +1096,8 @@ class ClipboardPanel(
         ) return
         cachedFadeWidth = width
         cachedFadeHeight = height
-        val barBottom = headerHeight + ink.dp(CARD_GAP_DP)
+        // 面板局部坐标从图标栏下方开始，渐隐也从本 View 顶部计算。
+        val barBottom = 0f
         topFadeShader = LinearGradient(
             0f,
             barBottom - topHeight * 0.3f,
