@@ -1219,7 +1219,7 @@ class InputPanel(
         // Repeated taps on the already-open tool must not reconstruct its view or
         // reset its internal state. A different tool replaces the current one.
         if (openPanel == kind && panelView != null) {
-            // 下载 Pro 不再显示独立标题/返回栏；再次点击已选中的工具图标即可收起面板。
+            // 共用输入法图标栏的面板再次点击当前图标即可收起；网络表情入口则刷新当前分类。
             if (kind == PanelKind.NETWORK_EMOJI) {
                 (panelView as? NetworkEmojiPanel)?.search()
             } else if (kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.WIFI ||
