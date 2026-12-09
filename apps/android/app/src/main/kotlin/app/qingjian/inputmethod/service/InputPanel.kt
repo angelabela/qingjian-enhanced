@@ -1381,8 +1381,10 @@ class InputPanel(
             ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
-        val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION || kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.NETWORK_EMOJI || kind == PanelKind.DOWNLOAD_PRO
-        // Wi-Fi shares the live IME toolbar instead of drawing a duplicate panel header.
+        val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION ||
+            kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.NETWORK_EMOJI ||
+            kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES
+        // Emoji、剪贴板、常用语和 Wi-Fi 共用输入法实时图标栏，不再绘制重复的面板标题栏。
         val keepsToolbarVisible = isAiWorkspace
         bar.setAiMode(isAiWorkspace)
         bar.setActivePanel(kind)
