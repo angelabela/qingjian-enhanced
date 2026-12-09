@@ -54,6 +54,8 @@ class CatalogPanel(
     headerHeight: Float,
     kind: PanelKind,
     leftThumb: Boolean,
+    private val initialNetworkQuery: String? = null,
+    private val initialNetworkTab: Boolean = false,
 ) : PanelView(context, palette, actions, headerHeight) {
     private val symbols = kind == PanelKind.SYMBOLS
 
@@ -72,6 +74,8 @@ class CatalogPanel(
     }
 
     private val grid = RectF()
+    /** 网络搜索结果直接嵌入当前 Emoji 网格，不再切换到独立结果页。 */
+    private var networkResultsPanel: NetworkEmojiPanel? = null
     private val bottom = RectF()
     /** Emoji 分类悬浮条独立于底部操作键区，避开宿主面板的底边裁剪。 */
     private val emojiFloatingTabs = RectF()
@@ -160,6 +164,48 @@ class CatalogPanel(
         val savedEmojiIndex = emojiSectionName?.let { name -> sections().indexOfFirst { it.name == name } } ?: -1
         selected = (if (symbols) symbolSection else savedEmojiIndex.takeIf { it >= 0 } ?: emojiSection)
             .coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+        if (emojiWorkspace && initialNetworkTab) {
+            selected = labels.indexOf(NETWORK_EMOJI_CATEGORY).takeIf { it >= 0 } ?: selected
+        }
+    }
+
+    init {
+        if (emojiWorkspace && initialNetworkTab) {
+            emojiSection = categories.selected
+            emojiSectionName = NETWORK_EMOJI_CATEGORY
+            ensureNetworkResultsPanel(initialNetworkQuery)
+        }
+    }
+
+    private fun ensureNetworkResultsPanel(query: String? = null): NetworkEmojiPanel {
+        val current = networkResultsPanel
+        if (current != null) {
+            if (query != null) current.setSearchQuery(query)
+            return current
+        }
+        return NetworkEmojiPanel(
+            context, palette, actions, 0f,
+            initialQuery = query,
+            embedded = true,
+        ).also { networkResultsPanel = it }
+    }
+
+    /** 候选栏网络表情入口也复用当前 Emoji 面板，只切到网络分类并刷新结果。 */
+    fun openNetworkEmoji(query: String? = null) {
+        if (!emojiWorkspace) return
+        val index = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
+        if (index < 0) return
+        categories.selected = index
+        emojiSection = index
+        emojiSectionName = NETWORK_EMOJI_CATEGORY
+        animatedContentCategory = -1
+        categoryContentAlpha = 1f
+        categoryAnimator?.cancel()
+        categoryFadeAnimator?.cancel()
+        val current = networkResultsPanel
+        if (current == null) ensureNetworkResultsPanel(query)
+        else if (query != null) current.setSearchQuery(query) else current.search()
+        invalidate()
     }
 
     /** 自定义表情固定排在第二位，网络表情紧随其后；其他内置分类顺序保持不变。 */
@@ -394,8 +440,20 @@ class CatalogPanel(
 
     private fun drawGrid(canvas: Canvas) {
         if (emojiWorkspace && section?.name == NETWORK_EMOJI_CATEGORY) {
-            ink.text(canvas, "网络表情搜索页已收起，点击上方「网络表情」分类重新打开",
-                13f, palette.gloss, grid.centerX(), grid.centerY())
+            if (grid.isEmpty) return
+            val network = ensureNetworkResultsPanel()
+            val childWidth = grid.width().toInt().coerceAtLeast(1)
+            val childHeight = grid.height().toInt().coerceAtLeast(1)
+            network.measure(
+                MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(childHeight, MeasureSpec.EXACTLY),
+            )
+            network.layout(0, 0, childWidth, childHeight)
+            canvas.save()
+            canvas.clipRect(grid)
+            canvas.translate(grid.left, grid.top)
+            network.draw(canvas)
+            canvas.restore()
             return
         }
         val customAnimationCategory = emojiWorkspace && section?.name == CUSTOM_EMOJI_CATEGORY
@@ -589,12 +647,17 @@ class CatalogPanel(
         if (!emojiWorkspace || index !in categories.labels.indices) return
         val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
         if (index == networkIndex) {
+            val alreadySelected = categories.selected == index
             categories.selected = index
             emojiSection = index
             emojiSectionName = NETWORK_EMOJI_CATEGORY
+            animatedContentCategory = -1
+            categoryContentAlpha = 1f
             categoryAnimator?.cancel()
             categoryFadeAnimator?.cancel()
-            actions.openPanel(PanelKind.NETWORK_EMOJI)
+            val current = networkResultsPanel
+            if (current == null) ensureNetworkResultsPanel()
+            else if (alreadySelected) current.search() else current.search()
             invalidate()
             return
         }
@@ -1207,6 +1270,14 @@ class CatalogPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (emojiWorkspace && section?.name == NETWORK_EMOJI_CATEGORY && grid.contains(event.x, event.y)) {
+            val network = ensureNetworkResultsPanel()
+            val forwarded = MotionEvent.obtain(event)
+            forwarded.offsetLocation(-grid.left, -grid.top)
+            network.dispatchTouchEvent(forwarded)
+            forwarded.recycle()
+            return true
+        }
         if (customAnimationInfoText != null) {
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                 customAnimationInfoText = null
@@ -1402,6 +1473,8 @@ class CatalogPanel(
         if (emojiAnimationsDelegate.isInitialized()) emojiAnimations.pauseAll()
         animatedHoldItem = null
         if (popup.showing) popup.finish()
+        networkResultsPanel?.dispose()
+        networkResultsPanel = null
         customAnimationSequenceCache.evictAll()
         customAnimationThumbCache.evictAll()
         customAnimationStartTimes.clear()
