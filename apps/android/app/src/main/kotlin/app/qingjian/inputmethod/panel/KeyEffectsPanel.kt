@@ -256,7 +256,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.round(canvas, bounds, 5f, color)
         ink.fill.style = Paint.Style.STROKE
         ink.fill.strokeWidth = ink.dp(0.8f)
-        ink.fill.color = palette.text
+        ink.fill.color = palette.faint
         canvas.drawRoundRect(bounds, ink.dp(5f), ink.dp(5f), ink.fill)
         ink.fill.style = Paint.Style.FILL
         ink.text(canvas, "默认", 8.5f,
