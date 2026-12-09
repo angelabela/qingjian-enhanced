@@ -69,44 +69,6 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * 只对列表内容做真正的透明渐隐。背景必须先在此图层外绘制，
- * DST_OUT 擦除后才能透出输入法窗口下方的彩色/动态背景。
- */
-private class FadeTopHelper(private val density: Float) {
-    var fadeH: Float = 56f * density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
-    }
-    private var shader: LinearGradient? = null
-    private var lastH = -1f
-
-    private fun ensureShader() {
-        if (shader != null && lastH == fadeH) return
-        lastH = fadeH
-        shader = LinearGradient(
-            0f, 0f, 0f, fadeH,
-            intArrayOf(0xFF000000.toInt(), 0xB3000000.toInt(), 0x33000000, 0x00000000),
-            floatArrayOf(0f, 0.35f, 0.75f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        paint.shader = shader
-    }
-
-    fun draw(canvas: Canvas, left: Float, listTop: Float, right: Float, bottom: Float, drawList: (Canvas) -> Unit) {
-        if (right <= left || bottom <= listTop) return
-        fadeH = fadeH.coerceAtMost(bottom - listTop).coerceAtLeast(1f)
-        ensureShader()
-        val layer = canvas.saveLayer(left, listTop, right, bottom, null)
-        drawList(canvas)
-        val save = canvas.save()
-        canvas.translate(0f, listTop)
-        canvas.drawRect(left, 0f, right, fadeH, paint)
-        canvas.restoreToCount(save)
-        canvas.restoreToCount(layer)
-    }
-}
-
-/**
  * 剪贴板与常用语：表头三个页签，下面一张张圆角卡片，点卡片上屏，点右边 ⌄ 展开。
  * - 剪贴板：展开后 + 常用语 / 拆词 / 删除；右上角清空（点两次）。文字原样显示，像代码的用等宽字体、不重排；图片显示缩略图，长按看大图。
  * - 常用语：底下一排分组，展开后 编辑 / 移至首位 / 删除；右上角 + 新加一条。
@@ -317,6 +279,10 @@ class ClipboardPanel(
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
         maskFilter = BlurMaskFilter(ink.dp(4f), BlurMaskFilter.Blur.NORMAL)
     }
+    /** 顶部用 DST_OUT 从离屏列表层擦除，透明处直接露出面板真实背景。 */
+    private val topFadeOutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+    }
     /** 长按打开的大图（图片完整路径），null 是没开。 */
     private var preview: String? = null
     private var previewDecoded: Pair<String, Bitmap?>? = null
@@ -474,24 +440,385 @@ class ClipboardPanel(
                     }
                 }
             }
-            private val topFade = FadeTopHelper(resources.displayMetrics.density)
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                paint.style = Paint.Style.FILL
+                paint.color = if (headerPressed) palette.brand else palette.surface
+                canvas.drawRoundRect(RectF(ink.dp(7f).toFloat(), ink.dp(5f).toFloat(), (width - ink.dp(7f)).toFloat(), (headerHeight - ink.dp(5f)).toFloat()), ink.dp(9f).toFloat(), ink.dp(9f).toFloat(), paint)
+                paint.color = if (headerPressed) palette.onBrand else palette.gloss
+                paint.textSize = ink.sp(12f)
+                paint.textAlign = Paint.Align.CENTER
+                canvas.drawText("移动键盘：按住任意位置拖动 · 长按数字/符号输入", (width - ink.dp(82f)) / 2f, headerHeight / 2f - (paint.ascent() + paint.descent()) / 2f, paint)
+                paint.color = if (downClose) palette.brand else palette.surface
+                canvas.drawRoundRect(closeRect, ink.dp(8f), ink.dp(8f), paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = ink.dp(1f)
+                paint.color = if (downClose) palette.onBrand else palette.brand
+                canvas.drawRoundRect(closeRect, ink.dp(8f), ink.dp(8f), paint)
+                paint.style = Paint.Style.FILL
+                paint.textAlign = Paint.Align.CENTER
+                paint.textSize = ink.sp(18f)
+                canvas.drawText("×", closeRect.centerX(), closeRect.centerY() - (paint.ascent() + paint.descent()) / 2f, paint)
+                paint.color = if (downDelete) palette.gloss else palette.brand
+                canvas.drawRoundRect(deleteRect, ink.dp(8f), ink.dp(8f), paint)
+                paint.color = palette.onBrand
+                paint.textSize = ink.sp(21f)
+                canvas.drawText("⌫", deleteRect.centerX(), deleteRect.centerY() - (paint.ascent() + paint.descent()) / 2f, paint)
+                keys.forEach { (ch, r) ->
+                    val pressed = ch == pressedKey
+                    val keyBounds = RectF(r).apply { if (pressed) offset(0f, ink.dp(1.2f).toFloat()) }
+                    paint.style = Paint.Style.FILL
+                    paint.color = if (pressed) palette.brand else palette.surface
+                    canvas.drawRoundRect(keyBounds, ink.dp(8f), ink.dp(8f), paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = if (pressed) ink.dp(1.5f) else ink.dp(1f)
+                    paint.color = if (pressed) palette.onBrand else palette.brand
+                    canvas.drawRoundRect(keyBounds, ink.dp(8f), ink.dp(8f), paint)
+                    paint.style = Paint.Style.FILL
+                    val rowIndex = rows.indexOfFirst { it.contains(ch) }
+                    val alternate = when (rowIndex) {
+                        0 -> topRowDigits.getOrNull(rows[0].indexOf(ch))
+                        1 -> secondRowSymbols.getOrNull(rows[1].indexOf(ch))
+                        2 -> thirdRowSymbols.getOrNull(rows[2].indexOf(ch))
+                        else -> null
+                    }
+                    if (alternate != null) {
+                        paint.color = if (pressed) palette.onBrand else palette.gloss
+                        paint.textAlign = Paint.Align.CENTER
+                        paint.textSize = ink.sp(if (rowIndex == 0) 9f else 10f)
+                        // 数字和符号都在键帽上方横向居中，字母留在下方。
+                        canvas.drawText(alternate.toString(), r.centerX(),
+                            r.top + ink.dp(11f) - (paint.ascent() + paint.descent()) / 2f, paint)
+                    }
+                    paint.color = if (pressed) palette.onBrand else palette.text
+                    paint.textAlign = Paint.Align.CENTER
+                    paint.textSize = ink.sp(18f)
+                    val letterCenterY = r.centerY() + if (alternate != null) ink.dp(4f) else 0f
+                    canvas.drawText(ch.toString(), r.centerX(), letterCenterY - (paint.ascent() + paint.descent()) / 2f, paint)
+                }
+            }
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        dragging = false
+                        longPressTriggered = false
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        downKeyForLongPress = null
+                        longPressDigitValue = null
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        downDelete = deleteRect.contains(event.x, event.y)
+                        downClose = closeRect.contains(event.x, event.y)
+                        downDeleteControl = downDelete
+                        downCloseControl = downClose
+                        headerPressed = event.y < headerHeight && !downDelete && !downClose
+                        downKey = if (downDelete || downClose || headerPressed) null else keys.firstOrNull { it.second.contains(event.x, event.y) }?.first
+                        downKeyForLongPress = downKey
+                        pressedKey = downKey
+                        invalidate()
+                        popupStartX = popupCurrentX
+                        popupStartY = popupCurrentY
+                        postDelayed(beginDrag, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - downRawX
+                        val dy = event.rawY - downRawY
+                        val moved = kotlin.math.hypot(dx.toDouble(), dy.toDouble())
+                        // 从键盘任意位置起步都能拖动；长按顶排按键则保留为数字输入。
+                        if (!dragging && !longPressTriggered && moved > ink.dp(7f)) {
+                            removeCallbacks(beginDrag)
+                            dragging = true
+                            longPressTriggered = true
+                            longPressDigitValue = null
+                            clearPressedKey?.invoke()
+                        }
+                        if (dragging) {
+                            val screen = resources.displayMetrics
+                            val maxX = (screen.widthPixels - popupWidth).coerceAtLeast(0)
+                            val maxY = (screen.heightPixels - popupHeight).coerceAtLeast(0)
+                            val nextX = (popupStartX + dx).toInt().coerceIn(0, maxX)
+                            val nextY = (popupStartY + dy).toInt().coerceIn(0, maxY)
+                            popupCurrentX = nextX
+                            popupCurrentY = nextY
+                            popupWindow?.update(nextX, nextY, -1, -1)
+                        } else if (moved > ink.dp(8f)) {
+                            pressedKey = null
+                            invalidate()
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        removeCallbacks(beginDrag)
+                        if (!dragging) {
+                            when {
+                                longPressDigitValue != null -> {
+                                    updateSearchQuery(searchQuery + longPressDigitValue)
+                                    Haptics.tap(context)
+                                }
+                                !longPressTriggered && downClose && closeRect.contains(event.x, event.y) -> {
+                                    Haptics.tap(context)
+                                    popupWindow?.dismiss()
+                                }
+                                !longPressTriggered && downDelete && deleteRect.contains(event.x, event.y) -> {
+                                    if (searchQuery.isNotEmpty()) updateSearchQuery(searchQuery.dropLast(1))
+                                    Haptics.tap(context)
+                                }
+                                !longPressTriggered -> {
+                                    val releasedKey = keys.firstOrNull { it.second.contains(event.x, event.y) }?.first
+                                    if (downKey != null && releasedKey == downKey) {
+                                        updateSearchQuery(searchQuery + downKey)
+                                        Haptics.tap(context)
+                                    }
+                                }
+                            }
+                        }
+                        pressedKey = null
+                        downKey = null
+                        downDelete = false
+                        downClose = false
+                        downDeleteControl = false
+                        downCloseControl = false
+                        headerPressed = false
+                        downKeyForLongPress = null
+                        longPressDigitValue = null
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        invalidate()
+                        dragging = false
+                        longPressTriggered = false
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        removeCallbacks(beginDrag)
+                        pressedKey = null
+                        downKey = null
+                        downDelete = false
+                        downClose = false
+                        downDeleteControl = false
+                        downCloseControl = false
+                        headerPressed = false
+                        downKeyForLongPress = null
+                        longPressDigitValue = null
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        invalidate()
+                        dragging = false
+                        longPressTriggered = false
+                        return true
+                    }
+                }
+                return true
+            }
+        }
+        val popup = PopupWindow(keyboard, popupWidth, popupHeight, false).apply {
+            isFocusable = false
+            isTouchable = true
+            isOutsideTouchable = false
+            if (android.os.Build.VERSION.SDK_INT >= 29) setTouchModal(false)
+            // 键盘窗口脱离输入法面板边界；已授权悬浮窗权限时使用全局 overlay 类型。
+            if (android.os.Build.VERSION.SDK_INT >= 26 && android.provider.Settings.canDrawOverlays(context)) {
+                setWindowLayoutType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            }
+            setBackgroundDrawable(ColorDrawable(palette.board))
+            elevation = ink.dp(12f)
+            setClippingEnabled(false)
+            setOnDismissListener {
+                if (searchPopup === this) searchPopup = null
+                searchEditing = false
+                removeCallbacks(searchCursorBlink)
+                searchCursorVisible = false
+                context.getSharedPreferences(SEARCH_STATE_PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(SEARCH_EDITOR_ACTIVE, false).apply()
+            }
+        }
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        val screen = resources.displayMetrics
+        val initialX = ((screen.widthPixels - popupWidth) / 2).coerceIn(0, (screen.widthPixels - popupWidth).coerceAtLeast(0))
+        // 搜索键盘浮窗从底部搜索胶囊上方向上展开，避免超出输入法面板与屏幕边界。
+        val initialY = (location[1] + searchRect.top - popupHeight - ink.dp(6f)).toInt()
+            .coerceIn(0, (screen.heightPixels - popupHeight).coerceAtLeast(0))
+        popupCurrentX = initialX
+        popupCurrentY = initialY
+        popup.showAtLocation(this, Gravity.TOP or Gravity.START, initialX, initialY)
+        popupWindow = popup
+        searchPopup = popup
+        Haptics.tap(context)
+    }
+
+    private fun updateSearchQuery(value: String) {
+        searchQuery = value
+        expanded = -1
+        listScroll.reset()
+        searchCursorVisible = true
+        removeCallbacks(searchCursorBlink)
+        if (searchEditing) postDelayed(searchCursorBlink, 520L)
+        scheduleClipSearch(value)
+        invalidate()
+    }
+
+    private fun applySearchKey(key: Key): Boolean {
+        if (!searchEditing) return false
+        val next = when (key) {
+            Key.Backspace -> {
+                if (searchQuery.isEmpty()) {
+                    searchEditing = false
+                    removeCallbacks(searchCursorBlink)
+                    searchPopup?.dismiss()
+                    searchPopup = null
+                    context.getSharedPreferences(SEARCH_STATE_PREFS, Context.MODE_PRIVATE)
+                        .edit().putBoolean(SEARCH_EDITOR_ACTIVE, false).apply()
+                    invalidate()
+                    return true
+                }
+                searchQuery.dropLast(1)
+            }
+            is Key.Letter -> searchQuery + key.char
+            is Key.Digit -> searchQuery + key.digit
+            is Key.Text -> searchQuery + key.text
+            is Key.Space -> searchQuery + " "
+            is Key.Enter -> {
+                searchEditing = false
+                removeCallbacks(searchCursorBlink)
+                searchPopup?.dismiss()
+                searchPopup = null
+                context.getSharedPreferences(SEARCH_STATE_PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(SEARCH_EDITOR_ACTIVE, false).apply()
+                invalidate()
+                return true
+            }
+            else -> return false
+        }
+        updateSearchQuery(next)
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        phoneActionPopup?.dismiss()
+        phoneActionPopup = null
+        searchPopup?.dismiss()
+        searchPopup = null
+        searchEditing = false
+        removeCallbacks(searchCursorBlink)
+        searchCursorVisible = false
+        context.getSharedPreferences(SEARCH_STATE_PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(SEARCH_EDITOR_ACTIVE, false).apply()
+        if (activeInstance?.get() === this) activeInstance = null
+        super.onDetachedFromWindow()
+    }
+
+    override fun accessibilityElements(): List<AccessibilityElement> {
+        if (list.isEmpty) return emptyList()
+        val elements = mutableListOf<AccessibilityElement>()
+        if (!showingPhrases) {
+    if (!searchRect.isEmpty) {
+        elements += AccessibilityElement(
+            if (searchQuery.isBlank()) "搜索剪贴板" else "搜索剪贴板，当前关键词$searchQuery",
+            RectF(searchRect),
+            virtualId = 1001,
+        )
+        elements += AccessibilityElement("删除一个字符", RectF(deleteBackwardRect), virtualId = 1002)
+        elements += AccessibilityElement(
+            "粘贴后${if (pasteEnter) "回车换行" else "不自动回车"}，点击切换",
+            RectF(pasteToggleRect),
+            selected = pasteEnter,
+            checked = pasteEnter,
+            virtualId = 1003,
+        )
+        elements += AccessibilityElement(
+            "粘贴后${if (pasteNextCell) "跳到下格" else "不跳到下格"}，点击切换",
+            RectF(pasteNextCellRect),
+            selected = pasteNextCell,
+            checked = pasteNextCell,
+            virtualId = 1004,
+        )
+    }
+        } else {
+    groups.labels.indices.forEach { index ->
+        groups.accessibilityBounds(index)?.let { bounds ->
+            elements += AccessibilityElement(
+                "常用语分组，${groups.labels[index]}" + if (index == groups.selected) "，已选中" else "",
+                bounds,
+                selected = index == groups.selected,
+                virtualId = 2000 + index,
+            )
+        }
+    }
+            if (!pageAddHit.isEmpty) {
+                elements += AccessibilityElement("新增常用语", RectF(pageAddHit), virtualId = 2005)
+            }
+        }
+        for (i in 0 until count) {
+    if (i !in tops.indices || i !in bottoms.indices) continue
+    val top = list.top + tops[i] - listScroll.offset
+    val bottom = list.top + bottoms[i] - listScroll.offset
+    if (bottom <= list.top || top >= list.bottom) continue
+    val summary = textOf(i).replace('\n', ' ').take(48).ifBlank { "图片或空白剪贴板内容" }
+    val timeLabel = timestampOf(i)?.let { "，复制时间：$it" }.orEmpty()
+    val label = if (showingPhrases) "常用语：$summary" else "剪贴板：$summary$timeLabel"
+    elements += AccessibilityElement(
+        label + if (expanded == i) "，已展开" else "，点击上屏，右侧可展开操作",
+        RectF(list.left + ink.dp(CARD_MARGIN_DP), top, list.right - ink.dp(CARD_MARGIN_DP), bottom),
+        selected = expanded == i,
+        virtualId = 10000 + i,
+    )
+    val chevronLeft = width - ink.dp(CARD_MARGIN_DP + CHEVRON_DP + 8f)
+    elements += AccessibilityElement(
+        if (expanded == i) "收起这条记录的操作" else "展开这条记录的操作",
+        RectF(chevronLeft, top, list.right, minOf(bottom, top + ink.dp(CARD_PADDING_DP + 30f))),
+        selected = expanded == i,
+        virtualId = 20000 + i,
+    )
+    if (expanded == i && actionLabels().isNotEmpty() && expansionProgress > 0f) {
+        val labels = actionLabels()
+        val actionTop = bottom - ink.dp(ACTIONS_DP)
+        val each = actionWidth()
+        labels.forEachIndexed { actionIndex, action ->
+            val left = ink.dp(CARD_MARGIN_DP + CARD_PADDING_DP) + each * actionIndex
+            elements += AccessibilityElement(
+                action.second,
+                RectF(left, actionTop, left + each, bottom),
+                virtualId = 30000 + i * 10 + actionIndex,
+            )
+        }
+    }
+        }
+        accessibilityScrollElement("剪贴板和常用语列表，可滚动", RectF(list), listScroll)?.let(elements::add)
+        if (showingPhrases && groups.accessibilityScrollable) {
+            elements += AccessibilityElement(
+                groups.accessibilityScrollLabel,
+                RectF(groups.bounds),
+                virtualId = 1000001,
+                onScroll = groups::accessibilityScroll,
+            )
+        }
+        return elements.mapNotNull { element ->
+            if ((element.virtualId ?: -1) >= 10000 && element.virtualId != 1000001) {
+                val visible = RectF(element.bounds)
+                if (!visible.intersect(list)) null else element.copy(bounds = visible)
+            } else element
+        }
+    }
 
     override fun onDraw(canvas: Canvas) {
+        // 面板顶部由宿主显示输入法通用图标栏；本页不再绘制独立标题栏。
         val searchTop = actionRowTop()
         if (!showingPhrases) {
-            searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + width * 0.27f, searchTop + ink.dp(34f))
+            // 控件悬浮在列表上方，不再为搜索栏预留独立行高。
+            searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + width * 0.27f,
+                searchTop + ink.dp(34f))
             deleteBackwardRect.set(deleteBackwardBounds())
             pasteToggleRect.set(pasteToggleBounds())
             pasteNextCellRect.set(pasteNextCellBounds())
+            // 控件矩形先计算；绘制延后到列表之后，确保浮层始终位于卡片上方。
         } else {
             searchRect.setEmpty()
             deleteBackwardRect.setEmpty()
             pasteToggleRect.setEmpty()
             pasteNextCellRect.setEmpty()
         }
-
-        // 宿主标题栏/背景在此 View 下方；列表从面板顶部开始渐隐融入背景。
+        // 列表从通用图标栏下方开始；底部搜索与操作控件悬浮覆盖在卡片上方。
         val listTop = 0f
+        // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
         val listBottom = height - ink.dp(4f)
         list.set(0f, listTop, width.toFloat(), listBottom)
         arrange()
@@ -504,55 +831,81 @@ class ClipboardPanel(
         } else {
             restoreClipScrollPending = false
         }
-
-        topFade.draw(canvas, list.left, list.top, list.right, list.bottom) { layerCanvas ->
-            val clipSave = layerCanvas.save()
-            layerCanvas.clipRect(list)
-            if (count == 0) {
-                ink.text(
-                    layerCanvas,
-                    if (showingPhrases) "这组还没有常用语，点右下角 + 加一条" else "复制的文字和图片会出现在这里",
-                    14f, palette.gloss, width / 2f, list.top + ink.dp(60f),
-                )
-            }
-            for (i in 0 until count) {
-                val top = list.top + tops[i] - listScroll.offset
-                val bottom = list.top + bottoms[i] - listScroll.offset
-                if (bottom < list.top || top > list.bottom) continue
-                val save = layerCanvas.save()
-                if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) {
-                    layerCanvas.translate(swipeOffsetX, 0f)
-                }
-                drawCard(layerCanvas, i, top, bottom)
-                layerCanvas.restoreToCount(save)
-            }
-
-            // 保留列表底部淡出；它只作用于列表离屏图层。
-            val bottomFadeHeight = if (showingPhrases) {
-                minOf(ink.dp(104f), list.height() * 0.39f).coerceAtLeast(1f)
-            } else {
-                minOf(ink.dp(82f), list.height() * 0.31f).coerceAtLeast(1f)
-            }
-            itemFadeMaskPaint.maskFilter = null
-            itemFadeMaskPaint.shader = LinearGradient(
-                0f, list.bottom - bottomFadeHeight, 0f, list.bottom,
-                intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
-                floatArrayOf(0f, 0.65f, 1f),
-                Shader.TileMode.CLAMP,
+        // 顶部裁切从列表真实起点开始：不能把透明遮罩区域扩展到通用图标栏，
+        // 否则面板顶部与第一张卡片之间会露出一条透明带。底部仍延伸 8dp。
+        val listClipBounds = RectF(
+            list.left, list.top, list.right, list.bottom + ink.dp(8f),
+        )
+        canvas.save()
+        canvas.clipRect(listClipBounds)
+        // 列表底层保持面板底色，与剪贴板页一致；每张 surface 卡片因此能清楚分离。
+        // 不要在常用语列表整块铺 surface，否则卡片和底板同色，会视觉上融合成一整片。
+        if (count == 0) {
+            ink.text(
+                canvas, if (showingPhrases) "这组还没有常用语，点右下角 + 加一条" else "复制的文字和图片会出现在这里",
+                14f, palette.gloss, width / 2f, list.top + ink.dp(60f),
             )
-            layerCanvas.drawRect(list.left, list.bottom - bottomFadeHeight, list.right, list.bottom, itemFadeMaskPaint)
-            itemFadeMaskPaint.shader = null
-            layerCanvas.restoreToCount(clipSave)
         }
-
-        // 控件始终在列表图层外，渐隐不会擦除按钮、搜索框或分组标签。
-        if (!showingPhrases) {
-            drawClipboardSearchControls(canvas)
-        } else {
-            groups.setBounds(
-                ink.dp(6f), groupTop(), width - ink.dp(54f),
-                height.toFloat() - ink.dp(FLOATING_BOTTOM_SAFE_DP),
+        // 所有卡片先绘制到同一图层，再统一施加列表顶部渐隐遮罩。
+        // 这样相邻卡片、卡片间距和文字共用同一条连续 alpha 曲线，不会逐项出现遮罩接缝。
+        val listLayer = canvas.saveLayer(listClipBounds, null)
+        for (i in 0 until count) {
+            val top = list.top + tops[i] - listScroll.offset
+            val bottom = list.top + bottoms[i] - listScroll.offset
+            if (bottom < list.top || top > list.bottom) continue
+            val cardBounds = RectF(
+                list.left + ink.dp(CARD_MARGIN_DP), top,
+                list.right - ink.dp(CARD_MARGIN_DP), bottom,
             )
+            val save = canvas.save()
+            if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) {
+                canvas.translate(swipeOffsetX, 0f)
+            }
+            drawCard(canvas, i, top, bottom)
+            canvas.restoreToCount(save)
+        }
+        val fadeBounds = listClipBounds
+        val topFadeHeight = if (showingPhrases) {
+            minOf(ink.dp(88f), fadeBounds.height() * 0.34f).coerceAtLeast(1f)
+        } else {
+            minOf(ink.dp(82f), fadeBounds.height() * 0.32f).coerceAtLeast(1f)
+        }
+        val bottomFadeHeight = if (showingPhrases) {
+            minOf(ink.dp(104f), fadeBounds.height() * 0.39f).coerceAtLeast(1f)
+        } else {
+            minOf(ink.dp(82f), fadeBounds.height() * 0.31f).coerceAtLeast(1f)
+        }
+        itemFadeMaskPaint.maskFilter = null
+        // 两个面板共用连续 DST_IN 遮罩。底部渐隐延伸到列表外 8dp，
+        // 使卡片、阴影和文字一起淡出，而不是在渐隐层上沿留下透明缝。
+        val topFadeStart = list.top
+        val topFadeEnd = list.top + topFadeHeight
+        // DST_OUT 直接从离屏列表层扣除 alpha：上沿完全透明，向下平滑恢复卡片，
+        // 不绘制任何仿背景色，因此露出的是面板实际的动态/视频背景。
+        topFadeOutPaint.shader = LinearGradient(
+            0f, topFadeStart, 0f, topFadeEnd,
+            intArrayOf(Color.TRANSPARENT, Color.BLACK),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, topFadeOutPaint)
+        topFadeOutPaint.shader = null
+        itemFadeMaskPaint.shader = LinearGradient(
+            0f, fadeBounds.bottom - bottomFadeHeight, 0f, fadeBounds.bottom,
+            intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.65f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(fadeBounds.left, fadeBounds.bottom - bottomFadeHeight, fadeBounds.right, fadeBounds.bottom, itemFadeMaskPaint)
+        itemFadeMaskPaint.shader = null
+        canvas.restoreToCount(listLayer)
+        canvas.restore()
+        if (!showingPhrases) drawClipboardSearchControls(canvas)
+        if (showingPhrases) {
+            // 分组栏浮动在列表内容上层；列表可延伸到面板底部，分组按钮不再占一整行。
+            val groupLeft = ink.dp(6f)
+            val groupRight = width - ink.dp(54f)
+            groups.setBounds(groupLeft, groupTop(), groupRight, height.toFloat() - ink.dp(FLOATING_BOTTOM_SAFE_DP))
             groups.draw(canvas)
             drawPhraseAddButton(canvas)
         }
