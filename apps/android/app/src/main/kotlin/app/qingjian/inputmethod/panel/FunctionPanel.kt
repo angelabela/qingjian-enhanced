@@ -385,7 +385,7 @@ class FunctionPanel(
             val left = card.left + ink.dp(14f)
             val right = card.right - ink.dp(14f)
             result += AccessibilityElement("字体颜色默认主题色",
-                RectF(textColorDefaultBounds(controlsTop)).apply { inset(-ink.dp(2f), -ink.dp(2f)) }, virtualId = 50010)
+                RectF(textColorDefaultBounds(controlsTop)), virtualId = 50010)
             val colorY = controlsTop + ink.dp(49f)
             val hsv = FloatArray(3)
             android.graphics.Color.colorToHSV(currentTextColor(), hsv)
@@ -482,7 +482,7 @@ class FunctionPanel(
                 onSetProgress = { value -> updateTextSlider(selectionColorLeft +
                     (selectionColorRight - selectionColorLeft) * (value / 360f), 3) }, virtualId = 52010)
             result += AccessibilityElement("候选栏选中框默认主题色",
-                RectF(selectionColorDefaultBounds(selectionTop)).apply { inset(-ink.dp(2f), -ink.dp(2f)) },
+                RectF(selectionColorDefaultBounds(selectionTop)),
                 virtualId = 52011)
             val viewport = RectF(card.left, card.top + ink.dp(6f), card.right, card.bottom - ink.dp(6f))
             accessibilityScrollElement("文字效果设置列表，可滚动", viewport, effectScroll, virtualId = 1000003)?.let(result::add)
@@ -840,11 +840,11 @@ class FunctionPanel(
         ink.round(canvas, bounds, 5f, color)
         ink.fill.style = android.graphics.Paint.Style.STROKE
         ink.fill.strokeWidth = ink.dp(0.8f)
-        ink.fill.color = palette.text
+        ink.fill.color = palette.faint
         canvas.drawRoundRect(bounds, ink.dp(5f), ink.dp(5f), ink.fill)
         ink.fill.style = android.graphics.Paint.Style.FILL
         ink.text(canvas, "默认", 8f,
-            if (palette.dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK,
+            if (textLuminance(color) > 0.55f) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
             bounds.centerX(), bounds.centerY())
     }
     private fun currentTextSize(): Int = Settings.preferences(context).getInt(textSizeKey(),
@@ -1199,7 +1199,7 @@ class FunctionPanel(
         canvas.drawRoundRect(restore, ink.dp(8f), ink.dp(8f), ink.fill)
         ink.fill.style = android.graphics.Paint.Style.FILL
         ink.text(canvas, "默认", 10.5f,
-            if (palette.dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK,
+            if (textLuminance(palette.brand) > 0.55f) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
             restore.centerX(), restore.centerY())
     }
 
