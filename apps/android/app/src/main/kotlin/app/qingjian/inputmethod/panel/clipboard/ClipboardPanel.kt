@@ -872,7 +872,7 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val topFadeHeight = ink.dp(36f)
+        val topFadeHeight = ink.dp(64f)
         val bottomFadeHeight = if (showingPhrases) ink.dp(104f) else ink.dp(64f)
         ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
@@ -1106,11 +1106,12 @@ class ClipboardPanel(
             topHeight,
             intArrayOf(
                 0x00000000,
-                0x08000000,
-                0x2E000000,
+                0x10000000,
+                0x38000000,
+                0xA8000000.toInt(),
                 0xFF000000.toInt(),
             ),
-            floatArrayOf(0f, 0.42f, 0.78f, 1f),
+            floatArrayOf(0f, 0.18f, 0.43f, 0.78f, 1f),
             Shader.TileMode.CLAMP,
         )
         bottomFadeShader = LinearGradient(
@@ -1357,12 +1358,13 @@ class ClipboardPanel(
     // 搜索框、计数和三个操作按钮作为整组浮层上移，避免被面板底部裁切。
     private fun actionRowTop() = height - ink.dp(132f)
     private fun actionButtonBounds(index: Int): RectF {
-        // 三个圆角悬浮操作按钮与搜索框同高，保持独立触摸热区。
-        val buttonWidth = ink.dp(32f)
-        val gap = ink.dp(5f)
+        // 三个独立圆形按钮：触摸区域与实际圆形底板一致，避免横向椭圆。
+        val buttonSize = ink.dp(36f)
+        val gap = ink.dp(6f)
         val right = width - ink.dp(8f)
-        val buttonLeft = right - (3 - index) * (buttonWidth + gap) + gap
-        return RectF(buttonLeft, actionRowTop(), buttonLeft + buttonWidth, actionRowTop() + ink.dp(40f))
+        val buttonLeft = right - (3 - index) * (buttonSize + gap) + gap
+        val top = actionRowTop() + (ink.dp(40f) - buttonSize) / 2f
+        return RectF(buttonLeft, top, buttonLeft + buttonSize, top + buttonSize)
     }
     private fun deleteBackwardBounds(): RectF = actionButtonBounds(0)
     private fun pasteToggleBounds(): RectF = actionButtonBounds(1)
