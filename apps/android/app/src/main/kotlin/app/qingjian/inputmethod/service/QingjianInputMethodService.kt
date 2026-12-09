@@ -179,6 +179,9 @@ class QingjianInputMethodService :
     private var numberPageOwnerPackage: String? = null
     /** 同一宿主的数字输入框切换会触发 IME 窗口短暂隐藏/重显；下一次重显跳过整面板入场动画。 */
     private var skipNextNumericWindowShowAnimation = false
+    /** 同一宿主按回车提交后短暂结束并重显 IME 时，不重新播放整套键盘入场动画。 */
+    private var sameEditorFinishPackage: String? = null
+    private var sameEditorFinishAtMs = 0L
     /** 显式设置/配置变更允许重建；系统因同页字段切换再次请求 View 时复用现有数字键盘。 */
     private var forceInputViewRebuild = false
 
@@ -902,6 +905,10 @@ class QingjianInputMethodService :
         if (nextEditorPackage != numberPageOwnerPackage) {
             skipNextNumericWindowShowAnimation = false
         }
+        if (nextEditorPackage != sameEditorFinishPackage) {
+            sameEditorFinishPackage = null
+            sameEditorFinishAtMs = 0L
+        }
         val previousEditorPackage = lastInputEditorPackage
         val previousFieldId = lastInputEditorFieldId
         AppLog.info(
@@ -1074,11 +1081,22 @@ class QingjianInputMethodService :
             composer.page == Composer.Page.NUMBERS &&
             numberPageOwnerPackage != null &&
             numberPageOwnerPackage == currentInputEditorInfo?.packageName
+        val now = android.os.SystemClock.uptimeMillis()
+        val skipSameEditorShowAnimation = sameEditorFinishAtMs > 0L &&
+            now - sameEditorFinishAtMs in 0L..900L &&
+            sameEditorFinishPackage != null &&
+            sameEditorFinishPackage == currentInputEditorInfo?.packageName
         skipNextNumericWindowShowAnimation = false
-        if (skipNumericShowAnimation) {
-            // 数字输入框交接时系统会短暂隐藏并重显 IME；保留现有根视图原位显示，避免整套键盘淡入/上浮造成闪现。
+        sameEditorFinishPackage = null
+        sameEditorFinishAtMs = 0L
+        if (skipNumericShowAnimation || skipSameEditorShowAnimation) {
+            // 同一应用的回车提交/字段交接会短暂隐藏并重显 IME；复用根视图原位显示，避免整套键盘闪现。
             panel?.cancelVisibilityAnimation()
-            AppLog.info("[NUMERIC_LIFECYCLE] skipped numeric window show animation editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId}")
+            if (skipNumericShowAnimation) {
+                AppLog.info("[NUMERIC_LIFECYCLE] skipped numeric window show animation editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId}")
+            } else {
+                AppLog.info("[IME_LIFECYCLE] skipped same-editor window show animation editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId}")
+            }
         } else {
             panel?.animateIn()
         }
@@ -1123,6 +1141,10 @@ class QingjianInputMethodService :
             numberPageOwnerPackage != null &&
             numberPageOwnerPackage == currentInputEditorInfo?.packageName
         skipNextNumericWindowShowAnimation = keepNumericPage
+        sameEditorFinishPackage = currentInputEditorInfo?.packageName.takeIf { finishingInput }
+        sameEditorFinishAtMs = if (finishingInput && sameEditorFinishPackage != null) {
+            android.os.SystemClock.uptimeMillis()
+        } else 0L
         val keepActivePanel = (activePanelState != null && activePanelState != PanelKind.VOICE) || keepNumericPage
         if (finishingInput && !keepActivePanel) {
             activePanelState = null
