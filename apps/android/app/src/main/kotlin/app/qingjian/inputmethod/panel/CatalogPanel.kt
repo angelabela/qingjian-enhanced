@@ -444,11 +444,13 @@ class CatalogPanel(
             val network = ensureNetworkResultsPanel()
             val childWidth = grid.width().toInt().coerceAtLeast(1)
             val childHeight = grid.height().toInt().coerceAtLeast(1)
-            network.measure(
-                MeasureSpec.makeMeasureSpec(childWidth, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(childHeight, MeasureSpec.EXACTLY),
-            )
-            network.layout(0, 0, childWidth, childHeight)
+            if (network.width != childWidth || network.height != childHeight) {
+                network.measure(
+                    android.view.View.MeasureSpec.makeMeasureSpec(childWidth, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(childHeight, android.view.View.MeasureSpec.EXACTLY),
+                )
+                network.layout(0, 0, childWidth, childHeight)
+            }
             canvas.save()
             canvas.clipRect(grid)
             canvas.translate(grid.left, grid.top)
