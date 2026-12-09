@@ -164,12 +164,19 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         )
         addColors(pressGlowColorTop(), "按键按下发光颜色", PRESET_COLORS, PRESET_COLORS.indexOf(pressGlowColor))
         elements += AccessibilityElement(
-            "按键按下发光颜色跟随主题",
-            RectF(card.right - ink.dp(76f), pressGlowColorTop() - offset + ink.dp(3f),
-                card.right - ink.dp(10f), pressGlowColorTop() - offset + ink.dp(29f)),
+            "按键按下发光颜色默认主题色",
+            RectF(defaultColorBounds(pressGlowColorTop())).apply { offset(0f, -offset) },
         )
         addColors(borderTop(), "按键边框效果", PRESET_COLORS, PRESET_COLORS.indexOf(borderColor))
+        elements += AccessibilityElement(
+            "按键边框效果默认颜色",
+            RectF(defaultColorBounds(borderTop())).apply { offset(0f, -offset) },
+        )
         addColors(backgroundTop(), "按键背景效果", PRESET_COLORS, PRESET_COLORS.indexOf(backgroundColor and 0x00FFFFFF or 0xFF000000.toInt()))
+        elements += AccessibilityElement(
+            "按键背景效果默认颜色",
+            RectF(defaultColorBounds(backgroundTop())).apply { offset(0f, -offset) },
+        )
         elements += AccessibilityElement(
             "恢复按键边框和背景默认主题色",
             RectF(card.left + ink.dp(14f), restoreTop() - offset + ink.dp(4f), card.right - ink.dp(14f), restoreTop() - offset + ink.dp(40f)),
@@ -222,14 +229,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, borderlessTop(), "去掉按键边框", borderless, "隐藏键帽描边，保留背景、发光、按压和形变效果")
         drawToggle(canvas, pressGlowTop(), "按下发光效果", pressGlow, "按住按键发光，松手后渐淡；关闭不影响按键触摸")
         drawColorChoice(canvas, pressGlowColorTop(), "按下发光颜色", pressGlowColor, isBackground = false)
-        val themeColorBounds = RectF(
-            card.right - ink.dp(76f), pressGlowColorTop() + ink.dp(3f),
-            card.right - ink.dp(10f), pressGlowColorTop() + ink.dp(29f),
-        )
-        ink.round(canvas, themeColorBounds, 7f, palette.functionalKey)
-        ink.text(canvas, "跟随主题", 9.5f, palette.text, themeColorBounds.centerX(), themeColorBounds.centerY())
+        drawDefaultColorBox(canvas, pressGlowColorTop(), palette.brand)
         drawColorChoice(canvas, borderTop(), "按键边框效果 RGB", borderColor, isBackground = false)
+        drawDefaultColorBox(canvas, borderTop(), palette.surface)
         drawColorChoice(canvas, backgroundTop(), "按键背景效果 RGB", backgroundColor, isBackground = true)
+        drawDefaultColorBox(canvas, backgroundTop(), palette.surface)
         val restoreBounds = RectF(card.left + ink.dp(14f), restoreTop() + ink.dp(4f), card.right - ink.dp(14f), restoreTop() + ink.dp(40f))
         ink.round(canvas, restoreBounds, 10f, palette.functionalKey)
         ink.text(canvas, "恢复默认主题色", 12f, palette.text, restoreBounds.centerX(), restoreBounds.centerY())
@@ -240,6 +244,24 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             10.5f, palette.text, imageBounds.centerX(), imageBounds.centerY())
         canvas.restore()
         if (marquee && isShown) postInvalidateDelayed(32L)
+    }
+
+    private fun defaultColorBounds(rowTop: Float) = RectF(
+        card.right - ink.dp(62f), rowTop + ink.dp(66f),
+        card.right - ink.dp(14f), rowTop + ink.dp(80f),
+    )
+
+    private fun drawDefaultColorBox(canvas: Canvas, rowTop: Float, color: Int) {
+        val bounds = defaultColorBounds(rowTop)
+        ink.round(canvas, bounds, 5f, color)
+        ink.fill.style = Paint.Style.STROKE
+        ink.fill.strokeWidth = ink.dp(0.8f)
+        ink.fill.color = palette.text
+        canvas.drawRoundRect(bounds, ink.dp(5f), ink.dp(5f), ink.fill)
+        ink.fill.style = Paint.Style.FILL
+        ink.text(canvas, "默认", 8.5f,
+            if (palette.dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK,
+            bounds.centerX(), bounds.centerY())
     }
 
     private fun drawColorChoice(canvas: Canvas, rowTop: Float, label: String, selectedColor: Int, isBackground: Boolean) {
@@ -377,16 +399,26 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             prefs.edit().putBoolean(KEY_PRESS_GLOW, !pressGlow).apply()
             notifyChanged()
         } else if (contentY >= pressGlowColorTop() && contentY < borderTop()) {
-            if (x >= card.right - ink.dp(80f) && contentY <= pressGlowColorTop() + ink.dp(32f)) {
+            if (defaultColorBounds(pressGlowColorTop()).contains(x, contentY)) {
                 prefs.edit().remove(KEY_PRESS_GLOW_COLOR).apply()
                 notifyChanged()
             } else {
                 selectColorAt(x, contentY, pressGlowColorTop(), KEY_PRESS_GLOW_COLOR, isBackground = false)
             }
         } else if (contentY >= borderTop() && contentY < backgroundTop()) {
-            selectColorAt(x, contentY, borderTop(), KEY_BORDER_COLOR, isBackground = false)
+            if (defaultColorBounds(borderTop()).contains(x, contentY)) {
+                prefs.edit().remove(KEY_BORDER_COLOR).putInt(KEY_BORDER_INDEX, 0).apply()
+                notifyChanged()
+            } else {
+                selectColorAt(x, contentY, borderTop(), KEY_BORDER_COLOR, isBackground = false)
+            }
         } else if (contentY >= backgroundTop() && contentY < restoreTop()) {
-            selectColorAt(x, contentY, backgroundTop(), KEY_BACKGROUND_COLOR, isBackground = true)
+            if (defaultColorBounds(backgroundTop()).contains(x, contentY)) {
+                prefs.edit().remove(KEY_BACKGROUND_COLOR).putInt(KEY_BACKGROUND_INDEX, 0).apply()
+                notifyChanged()
+            } else {
+                selectColorAt(x, contentY, backgroundTop(), KEY_BACKGROUND_COLOR, isBackground = true)
+            }
         } else if (contentY >= restoreTop() && contentY < imageTop()) {
             restoreThemeColors()
         } else if (contentY >= imageTop() && contentY < contentBottom()) {
