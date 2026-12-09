@@ -1195,7 +1195,7 @@ class InputPanel(
         keyboard.alpha = 1f
         keyboard.visibility = View.VISIBLE
         bottomActions?.visibility = View.VISIBLE
-        active.activateInput()
+        active.search()
         main.requestLayout()
         active.requestLayout()
         active.invalidate()
