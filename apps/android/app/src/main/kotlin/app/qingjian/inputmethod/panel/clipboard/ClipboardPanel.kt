@@ -351,6 +351,7 @@ class ClipboardPanel(
 
     private val count get() = if (showingPhrases) shownPhrases().size else visibleClipIndices.size
 
+    // 分类栏整体上移，留出足够的完整显示空间，不贴着面板底边。
     private fun groupTop() = height - ink.dp(GROUP_BAR_DP + FLOATING_BOTTOM_SAFE_DP)
 
     /** 点击搜索框后弹出独立的 26 键 QWERTY 小键盘，不依赖系统输入法或输入连接。 */
@@ -871,7 +872,7 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val topFadeHeight = ink.dp(88f)
+        val topFadeHeight = ink.dp(36f)
         val bottomFadeHeight = if (showingPhrases) ink.dp(104f) else ink.dp(64f)
         ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
@@ -1105,11 +1106,11 @@ class ClipboardPanel(
             topHeight,
             intArrayOf(
                 0x00000000,
-                0x12000000,
-                0x55000000,
+                0x08000000,
+                0x2E000000,
                 0xFF000000.toInt(),
             ),
-            floatArrayOf(0f, 0.25f, 0.62f, 1f),
+            floatArrayOf(0f, 0.42f, 0.78f, 1f),
             Shader.TileMode.CLAMP,
         )
         bottomFadeShader = LinearGradient(
@@ -1353,7 +1354,8 @@ class ClipboardPanel(
     }
 
     /** 搜索与剪贴板操作图标行悬浮覆盖列表下部，不贴列表底边，留出可见的呼吸空间。 */
-    private fun actionRowTop() = height - ink.dp(76f)
+    // 搜索框、计数和三个操作按钮作为整组浮层上移，避免被面板底部裁切。
+    private fun actionRowTop() = height - ink.dp(132f)
     private fun actionButtonBounds(index: Int): RectF {
         // 三个圆角悬浮操作按钮与搜索框同高，保持独立触摸热区。
         val buttonWidth = ink.dp(32f)
@@ -1920,7 +1922,7 @@ class ClipboardPanel(
         private const val SEARCH_EDITOR_ACTIVE = "search_editor_active"
         private const val SEARCH_BAR_DP = 42f
         private const val GROUP_BAR_DP = 48f
-        private const val FLOATING_BOTTOM_SAFE_DP = 36f
+        private const val FLOATING_BOTTOM_SAFE_DP = 82f
         private const val CARD_MARGIN_DP = 10f
         private const val CARD_PADDING_DP = 10f
         private const val CARD_GAP_DP = 8f
