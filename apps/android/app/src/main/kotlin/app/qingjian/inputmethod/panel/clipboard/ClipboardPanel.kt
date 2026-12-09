@@ -760,6 +760,9 @@ class ClipboardPanel(
             )
         }
     }
+            if (!pageAddHit.isEmpty) {
+                elements += AccessibilityElement("新增常用语", RectF(pageAddHit), virtualId = 2005)
+            }
         }
         for (i in 0 until count) {
     if (i !in tops.indices || i !in bottoms.indices) continue
