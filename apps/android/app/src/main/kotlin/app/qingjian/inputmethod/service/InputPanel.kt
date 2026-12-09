@@ -1222,7 +1222,8 @@ class InputPanel(
             // 下载 Pro 不再显示独立标题/返回栏；再次点击已选中的工具图标即可收起面板。
             if (kind == PanelKind.NETWORK_EMOJI) {
                 (panelView as? NetworkEmojiPanel)?.search()
-            } else if (kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.WIFI) {
+            } else if (kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.WIFI ||
+                kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) {
                 close()
             }
             return
