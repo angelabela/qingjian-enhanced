@@ -87,6 +87,26 @@ class ClipboardPanel(
         selected = if (phrasesFirst) PHRASES else CLIPS
     }
     private val showingPhrases get() = tabs.selected == PHRASES
+    private val pageAddButton = RectF()
+    private val pageAddHit = RectF()
+    private var pageTransitionProgress = 1f
+    private var pageTransitionOffset = 0f
+    private var pageTransitionAnimator: ValueAnimator? = null
+    private fun animatePageTransition(direction: Float) {
+        pageTransitionAnimator?.cancel()
+        pageTransitionProgress = 0f
+        pageTransitionOffset = direction * ink.dp(22f)
+        pageTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 230L
+            interpolator = android.view.animation.DecelerateInterpolator(1.5f)
+            addUpdateListener {
+                pageTransitionProgress = it.animatedValue as Float
+                pageTransitionOffset = direction * ink.dp(22f) * (1f - pageTransitionProgress)
+                invalidate()
+            }
+            start()
+        }
+    }
 
     private var clips: List<ClipItem> = ClipboardStore.list(context, actions.clipboardLimit)
     private var searchQuery = ""
@@ -794,8 +814,8 @@ class ClipboardPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
-        // 顶部仅保留与 Emoji 分类一致的胶囊页签；剪贴板页不再显示清空图标。
-        drawHeader(canvas, tabs, if (showingPhrases) Icon.PLUS else null, immersive = true)
+        // 顶部统一为 Emoji / 键盘切换栏的图标胶囊，不显示标题、返回键或删除键。
+        drawClipboardModeBar(canvas)
         val searchTop = headerHeight + ink.dp(SUMMARY_DP)
         if (!showingPhrases) {
             // 搜索框固定占面板宽度 30%，三个功能按钮均分剩余空间。
@@ -873,7 +893,9 @@ class ClipboardPanel(
         }
         // 所有卡片先绘制到同一图层，再统一施加列表顶部渐隐遮罩。
         // 这样相邻卡片、卡片间距和文字共用同一条连续 alpha 曲线，不会逐项出现遮罩接缝。
-        val listLayer = canvas.saveLayer(listClipBounds, null)
+        val transitionAlpha = (pageTransitionProgress * 255f).toInt().coerceIn(0, 255)
+        val listLayer = canvas.saveLayerAlpha(listClipBounds, transitionAlpha)
+        canvas.translate(pageTransitionOffset, 0f)
         for (i in 0 until count) {
             val top = list.top + tops[i] - listScroll.offset
             val bottom = list.top + bottoms[i] - listScroll.offset
@@ -928,8 +950,11 @@ class ClipboardPanel(
         canvas.restore()
         if (showingPhrases) {
             // 分组栏浮动在列表内容上层；列表可延伸到面板底部，分组按钮不再占一整行。
-            groups.setBounds(ink.dp(6f), groupTop(), width - ink.dp(6f), height.toFloat() - ink.dp(4f))
+            val groupLeft = ink.dp(6f)
+            val groupRight = width - ink.dp(54f)
+            groups.setBounds(groupLeft, groupTop(), groupRight, height.toFloat() - ink.dp(4f))
             groups.draw(canvas)
+            drawPhraseAddButton(canvas)
         }
         preview?.let { drawPreview(canvas, it) }
         qrPreview?.let { drawQrPreview(canvas, it) }
@@ -1336,7 +1361,8 @@ class ClipboardPanel(
                         kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f) {
                         panelSwipeConsumed = true
                         parent?.requestDisallowInterceptTouchEvent(true)
-                        switchTab(if (dx < 0f) PHRASES else CLIPS)
+                        val target = if (dx < 0f) PHRASES else CLIPS
+                        switchTab(target, animate = true, direction = if (dx < 0f) 1f else -1f)
                         Haptics.tap(context)
                         return true
                     }
@@ -1552,8 +1578,14 @@ class ClipboardPanel(
                     .apply()
                 invalidate()
             }
-            y < headerHeight && isRightIcon(x, y) -> onRightIcon()
-            y < headerHeight -> tabs.indexAt(x)?.let(::switchTab)
+            y < headerHeight -> {
+                val target = if (x < width / 2f) CLIPS else PHRASES
+                switchTab(target, animate = true, direction = if (target == PHRASES) 1f else -1f)
+            }
+            showingPhrases && pageAddHit.contains(x, y) -> {
+                Haptics.tap(context)
+                actions.editPhrase(null, visiblePhraseGroups.getOrNull(groups.selected) ?: PhraseRules.defaultGroup)
+            }
             showingPhrases && y > groupTop() -> groups.indexAt(x)?.let { index ->
                 groups.selected = index
                 lastGroup = visiblePhraseGroups[index]
@@ -1568,10 +1600,45 @@ class ClipboardPanel(
         if (!(y < headerHeight && isRightIcon(x, y))) clearArmed = false
     }
 
-    private fun switchTab(index: Int) {
+    private fun switchTab(index: Int, animate: Boolean = false, direction: Float = 0f) {
         if (index == tabs.selected) return
         tabs.selected = index
+        if (animate) animatePageTransition(direction)
         collapse()
+    }
+
+    /** 顶部图标切换栏：胶囊底板与选中胶囊共用 Emoji/键盘切换的轻量视觉。 */
+    private fun drawClipboardModeBar(canvas: Canvas) {
+        val cy = headerHeight / 2f
+        val barWidth = ink.dp(104f)
+        val barHeight = ink.dp(38f)
+        val left = (width - barWidth) / 2f
+        val outer = RectF(left, cy - barHeight / 2f, left + barWidth, cy + barHeight / 2f)
+        ink.round(canvas, outer, 19f, palette.surface)
+        val itemWidth = barWidth / 2f
+        val selected = RectF(
+            left + itemWidth * tabs.selected + ink.dp(3f), outer.top + ink.dp(3f),
+            left + itemWidth * (tabs.selected + 1) - ink.dp(3f), outer.bottom - ink.dp(3f),
+        )
+        ink.round(canvas, selected, 16f, palette.accent)
+        ink.icon(canvas, Icon.CLIPBOARD, left + itemWidth / 2f, cy, 21f,
+            if (!showingPhrases) palette.onBrand else palette.gloss)
+        ink.icon(canvas, Icon.PHRASES, left + itemWidth * 1.5f, cy, 21f,
+            if (showingPhrases) palette.onBrand else palette.gloss)
+    }
+
+    /** 常用语新增入口悬浮在底部分组胶囊旁，样式与 Emoji 的浮动分类栏一致。 */
+    private fun drawPhraseAddButton(canvas: Canvas) {
+        val size = ink.dp(40f)
+        val right = width - ink.dp(7f)
+        val bottom = height - ink.dp(8f)
+        pageAddButton.set(right - size, bottom - size, right, bottom)
+        pageAddHit.set(pageAddButton)
+        ink.fill.color = palette.surface
+        ink.fill.setShadowLayer(ink.dp(7f), 0f, ink.dp(2f), 0x55000000)
+        canvas.drawRoundRect(pageAddButton, size / 2f, size / 2f, ink.fill)
+        ink.fill.clearShadowLayer()
+        ink.icon(canvas, Icon.PLUS, pageAddButton.centerX(), pageAddButton.centerY(), 21f, palette.brand)
     }
 
     private fun collapse(resetScroll: Boolean = true) {
