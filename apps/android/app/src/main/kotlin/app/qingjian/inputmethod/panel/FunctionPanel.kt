@@ -1104,8 +1104,6 @@ class FunctionPanel(
                 maxWidth = selectionWidth - ink.dp(3f))
         }
         val selectionColor = currentCandidateSelectionColor()
-        val selectionRestoreRect = RectF(card.right - ink.dp(98f), selectionTop + ink.dp(68f),
-            card.right - ink.dp(10f), selectionTop + ink.dp(94f))
         ink.text(canvas, "选中框颜色 RGB", 11f, palette.text,
             card.left + ink.dp(14f) + ink.dp(43f), selectionTop + ink.dp(81f))
         drawDefaultColorBox(canvas, selectionColorDefaultBounds(selectionTop), palette.brand)
@@ -1194,8 +1192,15 @@ class FunctionPanel(
             ink.text(canvas, channels[index].toString(), 9f, palette.gloss, card.right - ink.dp(20f), y + ink.dp(4f))
         }
         val restore = RectF(card.left + ink.dp(14f), top + ink.dp(174f), card.right - ink.dp(14f), top + ink.dp(204f))
-        ink.round(canvas, restore, 8f, palette.functionalKey)
-        ink.text(canvas, "恢复主题默认颜色", 10.5f, palette.text, restore.centerX(), restore.centerY())
+        ink.round(canvas, restore, 8f, palette.brand)
+        ink.fill.style = android.graphics.Paint.Style.STROKE
+        ink.fill.strokeWidth = ink.dp(0.8f)
+        ink.fill.color = palette.text
+        canvas.drawRoundRect(restore, ink.dp(8f), ink.dp(8f), ink.fill)
+        ink.fill.style = android.graphics.Paint.Style.FILL
+        ink.text(canvas, "默认", 10.5f,
+            if (palette.dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK,
+            restore.centerX(), restore.centerY())
     }
 
     private fun setToolbarCapsuleChannel(channel: Int, x: Float) {
