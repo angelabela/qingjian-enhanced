@@ -726,6 +726,21 @@ class ClipboardPanel(
     override fun accessibilityElements(): List<AccessibilityElement> {
         if (list.isEmpty) return emptyList()
         val elements = mutableListOf<AccessibilityElement>()
+        val modeWidth = ink.dp(104f)
+        val modeLeft = (width - modeWidth) / 2f
+        val modeTop = (headerHeight - ink.dp(38f)) / 2f
+        elements += AccessibilityElement(
+            "剪贴板页面" + if (!showingPhrases) "，当前页面" else "",
+            RectF(modeLeft, modeTop, modeLeft + modeWidth / 2f, modeTop + ink.dp(38f)),
+            selected = !showingPhrases,
+            virtualId = 3001,
+        )
+        elements += AccessibilityElement(
+            "常用语页面" + if (showingPhrases) "，当前页面" else "",
+            RectF(modeLeft + modeWidth / 2f, modeTop, modeLeft + modeWidth, modeTop + ink.dp(38f)),
+            selected = showingPhrases,
+            virtualId = 3002,
+        )
         if (!showingPhrases) {
     if (!searchRect.isEmpty) {
         elements += AccessibilityElement(
