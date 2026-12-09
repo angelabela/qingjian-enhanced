@@ -901,7 +901,9 @@ class Toolbar(
             val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
             canvas.save()
             canvas.scale(1.035f, 1.035f, selectedCx, selectedCy)
-            if (liquidGlassEnabled) {
+            if (ToolbarColorIcons.supports(tool.icon)) {
+                ToolbarColorIcons.draw(canvas, tool.icon, selectedCx, selectedCy, 27 * density)
+            } else if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, selectedCx, selectedCy, 27 * density, backdrop, viewWidth, iconColor)
             } else {
                 selectedIconPaint.color = withAlpha(iconColor, 248)
@@ -932,7 +934,9 @@ class Toolbar(
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
-                if (liquidGlassEnabled) {
+                if (ToolbarColorIcons.supports(tool.icon)) {
+                    ToolbarColorIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density)
+                } else if (liquidGlassEnabled) {
                     drawLiquidGlassIcon(canvas, tool.icon, cx, iconCy, 26 * density, backdrop, viewWidth, iconColor)
                 } else {
                     stroke.shader = null
