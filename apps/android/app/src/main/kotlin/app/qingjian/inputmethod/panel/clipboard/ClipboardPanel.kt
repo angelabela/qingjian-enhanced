@@ -823,10 +823,9 @@ class ClipboardPanel(
             pasteToggleRect.setEmpty()
             pasteNextCellRect.setEmpty()
         }
-        // 搜索/操作图标行固定在面板底部；剪贴板列表在其上方结束，不再被图标遮挡。
+        // 两个面板都让列表铺到面板底部；底部工具条/分类栏作为浮层绘制在列表上方。
         val listTop = 0f
-        val listBottom = if (showingPhrases) height - ink.dp(4f)
-            else actionRowTop() - ink.dp(CARD_GAP_DP)
+        val listBottom = height - ink.dp(4f)
         list.set(0f, listTop, width.toFloat(), listBottom)
         arrange()
         if (!showingPhrases) {
@@ -872,7 +871,7 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val topFadeHeight = ink.dp(40f)
+        val topFadeHeight = ink.dp(24f)
         val bottomFadeHeight = if (showingPhrases) ink.dp(104f) else ink.dp(64f)
         ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
@@ -902,7 +901,7 @@ class ClipboardPanel(
         canvas.restore()
         if (!showingPhrases) drawClipboardSearchControls(canvas)
         if (showingPhrases) {
-            // 分组栏浮动在列表内容上层；列表可延伸到面板底部，分组按钮不再占一整行。
+            // 分组标签与新增按钮和剪贴板操作栏采用相同的底部安全边距，浮动覆盖列表。
             val groupLeft = ink.dp(6f)
             val groupRight = width - ink.dp(54f)
             groups.setBounds(groupLeft, groupTop(), groupRight, height.toFloat() - ink.dp(FLOATING_BOTTOM_SAFE_DP))
@@ -1088,9 +1087,9 @@ class ClipboardPanel(
         invalidate()
     }
 
-    /** 第一张卡片从顶栏渐隐结束位置之后开始，静止时保持完全不透明。 */
+    /** 第一张卡片紧跟图标栏下缘，仅留短渐隐过渡；避免顶部出现大段空白。 */
     private fun topInset(): Float =
-        headerHeight + ink.dp(CARD_GAP_DP) + ink.dp(40f) + ink.dp(2f)
+        headerHeight + ink.dp(CARD_GAP_DP) + ink.dp(24f) + ink.dp(2f)
 
     private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
         if (cachedFadeWidth == width && cachedFadeHeight == height &&
@@ -1350,7 +1349,7 @@ class ClipboardPanel(
         }
     }
 
-    /** 搜索与剪贴板操作图标行固定在面板底部，保留 8dp 触摸安全边距。 */
+    /** 搜索与剪贴板操作图标行悬浮在列表上层底部，保留 8dp 触摸安全边距。 */
     private fun actionRowTop() = height - ink.dp(42f)
     private fun actionButtonBounds(index: Int): RectF {
         // 三个圆角悬浮操作按钮与搜索框同高，保持独立触摸热区。
@@ -1918,7 +1917,7 @@ class ClipboardPanel(
         private const val SEARCH_EDITOR_ACTIVE = "search_editor_active"
         private const val SEARCH_BAR_DP = 42f
         private const val GROUP_BAR_DP = 48f
-        private const val FLOATING_BOTTOM_SAFE_DP = 18f
+        private const val FLOATING_BOTTOM_SAFE_DP = 8f
         private const val CARD_MARGIN_DP = 10f
         private const val CARD_PADDING_DP = 10f
         private const val CARD_GAP_DP = 8f
