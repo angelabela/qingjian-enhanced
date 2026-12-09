@@ -218,7 +218,11 @@ class KeyPainter(
         drawKeyBackgroundImage(canvas, bounds)
         if (keyVisualStyle == 1) drawCartoonArtwork(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
-        if (pressGlowAlpha > 0) drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
+        // 五彩键帽的渐变本身就是完整底色；回车键再叠加品牌色径向按压光会把渐变压暗，
+        // 造成只有回车键在按下时突然变深。五彩回车保留波浪轮廓反馈，但不叠加这层染色。
+        if (pressGlowAlpha > 0 && !(brand && keyVisualStyle == 2)) {
+            drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
+        }
         if (customBorderColor != 0 && !borderlessKeys) {
             fill.shader = null
             fill.style = Paint.Style.STROKE
