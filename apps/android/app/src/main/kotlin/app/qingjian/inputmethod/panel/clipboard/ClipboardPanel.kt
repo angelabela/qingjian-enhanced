@@ -340,7 +340,7 @@ class ClipboardPanel(
 
     private val count get() = if (showingPhrases) shownPhrases().size else visibleClipIndices.size
 
-    private fun groupTop() = height - ink.dp(GROUP_BAR_DP)
+    private fun groupTop() = height - ink.dp(GROUP_BAR_DP + FLOATING_BOTTOM_SAFE_DP)
 
     /** 点击搜索框后弹出独立的 26 键 QWERTY 小键盘，不依赖系统输入法或输入连接。 */
     private var searchPopup: PopupWindow? = null
@@ -813,7 +813,7 @@ class ClipboardPanel(
             pasteNextCellRect.setEmpty()
         }
         // 列表从通用图标栏下方开始；底部搜索与操作控件悬浮覆盖在卡片上方。
-        val listTop = ink.dp(6f)
+        val listTop = 0f
         // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
         val listBottom = height - ink.dp(4f)
         list.set(0f, listTop, width.toFloat(), listBottom)
@@ -862,9 +862,9 @@ class ClipboardPanel(
         }
         val fadeBounds = listClipBounds
         val topFadeHeight = if (showingPhrases) {
-            minOf(ink.dp(68f), fadeBounds.height() * 0.25f).coerceAtLeast(1f)
+            minOf(ink.dp(88f), fadeBounds.height() * 0.34f).coerceAtLeast(1f)
         } else {
-            minOf(ink.dp(54f), fadeBounds.height() * 0.21f).coerceAtLeast(1f)
+            minOf(ink.dp(82f), fadeBounds.height() * 0.32f).coerceAtLeast(1f)
         }
         val bottomFadeHeight = if (showingPhrases) {
             minOf(ink.dp(104f), fadeBounds.height() * 0.39f).coerceAtLeast(1f)
@@ -882,8 +882,8 @@ class ClipboardPanel(
             0f, topFadeStart, 0f, topFadeEnd,
             // 顶边保留少量可见 alpha，避免列表起始处形成一条完全透明的空缝；
             // 随后快速过渡到完整不透明，滚动与静止状态都保持连续渐隐。
-            intArrayOf(Color.TRANSPARENT, 0x28FFFFFF, 0xA8FFFFFF.toInt(), Color.WHITE),
-            floatArrayOf(0f, 0.36f, 0.80f, 1f),
+            intArrayOf(Color.TRANSPARENT, 0x18FFFFFF, 0x72FFFFFF, Color.WHITE),
+            floatArrayOf(0f, 0.24f, 0.70f, 1f),
             Shader.TileMode.CLAMP,
         )
         canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, itemFadeMaskPaint)
@@ -902,7 +902,7 @@ class ClipboardPanel(
             // 分组栏浮动在列表内容上层；列表可延伸到面板底部，分组按钮不再占一整行。
             val groupLeft = ink.dp(6f)
             val groupRight = width - ink.dp(54f)
-            groups.setBounds(groupLeft, groupTop(), groupRight, height.toFloat() - ink.dp(4f))
+            groups.setBounds(groupLeft, groupTop(), groupRight, height.toFloat() - ink.dp(FLOATING_BOTTOM_SAFE_DP))
             groups.draw(canvas)
             drawPhraseAddButton(canvas)
         }
@@ -1313,7 +1313,7 @@ class ClipboardPanel(
     }
 
     /** 悬浮操作行贴近面板底部，但保留 12dp 安全间距。 */
-    private fun actionRowTop() = height - ink.dp(46f)
+    private fun actionRowTop() = height - ink.dp(46f + FLOATING_BOTTOM_SAFE_DP)
     private fun actionButtonBounds(index: Int): RectF {
         // 三个圆角悬浮操作按钮与搜索框同高，保持独立触摸热区。
         val buttonWidth = ink.dp(32f)
@@ -1559,7 +1559,7 @@ class ClipboardPanel(
     private fun drawPhraseAddButton(canvas: Canvas) {
         val size = ink.dp(40f)
         val right = width - ink.dp(7f)
-        val bottom = height - ink.dp(8f)
+        val bottom = height - ink.dp(FLOATING_BOTTOM_SAFE_DP)
         pageAddButton.set(right - size, bottom - size, right, bottom)
         pageAddHit.set(pageAddButton)
         ink.fill.color = palette.surface
@@ -1880,6 +1880,7 @@ class ClipboardPanel(
         private const val SEARCH_EDITOR_ACTIVE = "search_editor_active"
         private const val SEARCH_BAR_DP = 42f
         private const val GROUP_BAR_DP = 48f
+        private const val FLOATING_BOTTOM_SAFE_DP = 18f
         private const val CARD_MARGIN_DP = 10f
         private const val CARD_PADDING_DP = 10f
         private const val CARD_GAP_DP = 8f
