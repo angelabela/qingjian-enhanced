@@ -87,6 +87,9 @@ class ClipboardPanel(
         selected = if (phrasesFirst) PHRASES else CLIPS
     }
     private val showingPhrases get() = tabs.selected == PHRASES
+    /** 选中胶囊沿图标栏滑动，位置独立于页面状态，切页时保留弹性过渡。 */
+    private var modeCapsulePosition = tabs.selected.toFloat()
+    private var modeCapsuleAnimator: ValueAnimator? = null
     private val pageAddButton = RectF()
     private val pageAddHit = RectF()
     private var pageTransitionProgress = 1f
@@ -205,6 +208,7 @@ class ClipboardPanel(
 
     init { activeInstance = WeakReference(this) }
     private val searchRect = RectF()
+    private val floatingControlPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val searchCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = palette.brand
         strokeWidth = ink.dp(1.3f)
@@ -834,14 +838,15 @@ class ClipboardPanel(
     override fun onDraw(canvas: Canvas) {
         // 顶部统一为 Emoji / 键盘切换栏的图标胶囊，不显示标题、返回键或删除键。
         drawClipboardModeBar(canvas)
-        val searchTop = headerHeight + ink.dp(SUMMARY_DP)
+        val searchTop = headerHeight + ink.dp(5f)
         if (!showingPhrases) {
-            // 搜索框固定占面板宽度 30%，三个功能按钮均分剩余空间。
-            searchRect.set(ink.dp(8f), searchTop + ink.dp(2f),
-                ink.dp(8f) + width * 0.27f, searchTop + ink.dp(38f))
+            // 控件悬浮在列表上方，不再为搜索栏预留独立行高。
+            searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + width * 0.27f,
+                searchTop + ink.dp(34f))
             deleteBackwardRect.set(deleteBackwardBounds())
             pasteToggleRect.set(pasteToggleBounds())
             pasteNextCellRect.set(pasteNextCellBounds())
+            drawFloatingControl(canvas, searchRect)
             ink.icon(canvas, Icon.SEARCH, searchRect.left + ink.dp(14f), searchRect.centerY(), 15f, palette.gloss)
             val queryLabel = searchQuery.ifEmpty { if (searchEditing) "" else if (clearArmed) "确认清空" else "搜索" }
             ink.textStart(canvas, queryLabel, 11.5f,
@@ -862,15 +867,17 @@ class ClipboardPanel(
                 searchRect.right + ink.dp(6f), searchRect.top,
                 searchRect.right + ink.dp(6f) + counterWidth, searchRect.bottom,
             )
-            // 计数只绘制文字，不铺底色；宽度随“命中数/总数”文本自动变化。
+            // 结果数量也做成独立悬浮小胶囊，宽度随命中数变化。
             if (counterRect.right <= deleteBackwardBounds().left - ink.dp(4f)) {
+                drawFloatingControl(canvas, counterRect)
                 ink.text(canvas, resultLabel, 10.5f, palette.text,
                     counterRect.centerX(), counterRect.centerY() + ink.dp(1f))
             }
+            drawFloatingControl(canvas, deleteBackwardRect)
             ink.icon(canvas, Icon.BACKSPACE, deleteBackwardRect.centerX(), deleteBackwardRect.centerY(), 18f, palette.text)
-            if (pasteEnter) ink.round(canvas, pasteToggleRect, 18f, palette.brand)
+            drawFloatingControl(canvas, pasteToggleRect, active = pasteEnter)
             ink.icon(canvas, Icon.ENTER, pasteToggleRect.centerX(), pasteToggleRect.centerY(), 18f, if (pasteEnter) palette.onBrand else palette.text)
-            if (pasteNextCell) ink.round(canvas, pasteNextCellRect, 18f, palette.brand)
+            drawFloatingControl(canvas, pasteNextCellRect, active = pasteNextCell)
             ink.icon(canvas, Icon.NEXT_CELL, pasteNextCellRect.centerX(), pasteNextCellRect.centerY(), 18f, if (pasteNextCell) palette.onBrand else palette.text)
         } else {
             searchRect.setEmpty()
@@ -878,9 +885,8 @@ class ClipboardPanel(
             pasteToggleRect.setEmpty()
             pasteNextCellRect.setEmpty()
         }
-        // 仅常用语页让列表向表头下方延伸 1dp，消除滑动到顶端时露出的背景细缝。
-        // 剪贴板页的搜索栏与列表起点完全不变。
-        val listTop = if (showingPhrases) headerHeight - ink.dp(8f) else searchTop + ink.dp(SEARCH_BAR_DP)
+        // 两页列表都从表头下方延伸；剪贴板搜索控件作为浮层覆盖在卡片上方。
+        val listTop = headerHeight - ink.dp(8f)
         // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
         val listBottom = height - ink.dp(4f)
         list.set(0f, listTop, width.toFloat(), listBottom)
@@ -1343,14 +1349,14 @@ class ClipboardPanel(
         }
     }
 
-    private fun actionRowTop() = headerHeight + ink.dp(SUMMARY_DP)
+    private fun actionRowTop() = headerHeight + ink.dp(5f)
     private fun actionButtonBounds(index: Int): RectF {
-        // 按图标的实际绘制宽度与固定留白定宽，三个按钮靠右排列。
-        val buttonWidth = ink.dp(18f + 14f)
-        val gap = ink.dp(6f)
+        // 三个圆角悬浮操作按钮与搜索框同高，保持独立触摸热区。
+        val buttonWidth = ink.dp(32f)
+        val gap = ink.dp(5f)
         val right = width - ink.dp(8f)
         val buttonLeft = right - (3 - index) * (buttonWidth + gap) + gap
-        return RectF(buttonLeft, actionRowTop() + ink.dp(2f), buttonLeft + buttonWidth, actionRowTop() + ink.dp(38f))
+        return RectF(buttonLeft, actionRowTop(), buttonLeft + buttonWidth, actionRowTop() + ink.dp(34f))
     }
     private fun deleteBackwardBounds(): RectF = actionButtonBounds(0)
     private fun pasteToggleBounds(): RectF = actionButtonBounds(1)
@@ -1620,9 +1626,32 @@ class ClipboardPanel(
 
     private fun switchTab(index: Int, animate: Boolean = false, direction: Float = 0f) {
         if (index == tabs.selected) return
+        modeCapsuleAnimator?.cancel()
+        if (animate) {
+            modeCapsuleAnimator = ValueAnimator.ofFloat(modeCapsulePosition, index.toFloat()).apply {
+                duration = 280L
+                interpolator = android.view.animation.OvershootInterpolator(0.82f)
+                addUpdateListener {
+                    modeCapsulePosition = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+            animatePageTransition(direction)
+        } else {
+            modeCapsulePosition = index.toFloat()
+        }
         tabs.selected = index
-        if (animate) animatePageTransition(direction)
         collapse()
+    }
+
+    /** 搜索框、计数与操作按钮共用的悬浮玻璃胶囊底板。 */
+    private fun drawFloatingControl(canvas: Canvas, rect: RectF, active: Boolean = false) {
+        floatingControlPaint.style = Paint.Style.FILL
+        floatingControlPaint.color = if (active) palette.brand else palette.surface
+        floatingControlPaint.setShadowLayer(ink.dp(6f), 0f, ink.dp(2f), 0x44000000)
+        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, floatingControlPaint)
+        floatingControlPaint.clearShadowLayer()
     }
 
     /** 顶部图标切换栏：胶囊底板与选中胶囊共用 Emoji/键盘切换的轻量视觉。 */
@@ -1634,9 +1663,10 @@ class ClipboardPanel(
         val outer = RectF(left, cy - barHeight / 2f, left + barWidth, cy + barHeight / 2f)
         ink.round(canvas, outer, 19f, palette.surface)
         val itemWidth = barWidth / 2f
+        val capsuleLeft = left + itemWidth * modeCapsulePosition
         val selected = RectF(
-            left + itemWidth * tabs.selected + ink.dp(3f), outer.top + ink.dp(3f),
-            left + itemWidth * (tabs.selected + 1) - ink.dp(3f), outer.bottom - ink.dp(3f),
+            capsuleLeft + ink.dp(3f), outer.top + ink.dp(3f),
+            capsuleLeft + itemWidth - ink.dp(3f), outer.bottom - ink.dp(3f),
         )
         ink.round(canvas, selected, 16f, palette.accent)
         ink.icon(canvas, Icon.CLIPBOARD, left + itemWidth / 2f, cy, 21f,
@@ -1968,7 +1998,6 @@ class ClipboardPanel(
         private const val CLIPS = 0
         private const val PHRASES = 1
         private const val AUTO_MEMORY_GROUP = "自动记忆"
-        private const val SUMMARY_DP = 4f
         private const val SEARCH_STATE_PREFS = "clipboard_search_state"
         private const val SEARCH_EDITOR_ACTIVE = "search_editor_active"
         private const val SEARCH_BAR_DP = 42f
