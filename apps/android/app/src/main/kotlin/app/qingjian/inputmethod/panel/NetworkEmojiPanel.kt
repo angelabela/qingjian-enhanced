@@ -124,8 +124,11 @@ class NetworkEmojiPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (!embedded) drawHeader(canvas, null)
+        // 嵌入 Emoji 网格时保持透明，直接透出输入法统一背景；独立模式才绘制面板底色。
+        if (!embedded) {
+            super.onDraw(canvas)
+            drawHeader(canvas, null)
+        }
         canvas.save()
         canvas.clipRect(resultsBounds)
         val columns = 4
@@ -156,9 +159,6 @@ class NetworkEmojiPanel(
             } else {
                 ink.text(canvas, "…", 18f, palette.gloss, image.centerX(), image.centerY() + dp(5f))
             }
-            val creator = item.creator.ifBlank { item.license.uppercase() }
-            ink.text(canvas, creator, 9f, palette.gloss,
-                cellLeft + cellWidth / 2f, cellTop + dp(80f), maxWidth = cellWidth - dp(6f))
         }
         canvas.restore()
 
