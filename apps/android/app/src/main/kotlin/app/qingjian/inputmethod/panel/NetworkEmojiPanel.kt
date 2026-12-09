@@ -98,6 +98,8 @@ class NetworkEmojiPanel(
     }
 
     init {
+        // 作为 Emoji 网格的嵌入式子面板时绝不能绘制自己的不透明 View 背景。
+        if (embedded) setBackgroundColor(android.graphics.Color.TRANSPARENT)
         isFocusable = true
         isFocusableInTouchMode = true
         Selection.setSelection(queryText, queryText.length)
