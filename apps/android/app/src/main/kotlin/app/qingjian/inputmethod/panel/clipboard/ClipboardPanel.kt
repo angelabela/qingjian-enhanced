@@ -82,14 +82,9 @@ class ClipboardPanel(
     headerHeight: Float,
     phrasesFirst: Boolean,
 ) : PanelView(context, palette, actions, headerHeight) {
-    private val tabs = Tabs(ink, scrollable(true) { _, _ -> false }, Tabs.Style.PILL).apply {
-        labels = listOf("剪贴板", "常用语")
-        selected = if (phrasesFirst) PHRASES else CLIPS
-    }
-    private val showingPhrases get() = tabs.selected == PHRASES
-    /** 选中胶囊沿图标栏滑动，位置独立于页面状态，切页时保留弹性过渡。 */
-    private var modeCapsulePosition = tabs.selected.toFloat()
-    private var modeCapsuleAnimator: ValueAnimator? = null
+    /** 剪贴板与常用语由输入法通用工具栏中的两个图标分别打开，不再绘制面板内切换栏。 */
+    private val showingPhrases = phrasesFirst
+    override val hasHeader get() = false
     private val pageAddButton = RectF()
     private val pageAddHit = RectF()
     private var pageTransitionProgress = 1f
@@ -239,7 +234,7 @@ class ClipboardPanel(
     // 列表沿用顶部工具栏的跟手、惯性、边缘轻弹与弹簧回正物理参数。
     // 剪贴板与常用语共用此状态，切换输入框/单元格时保留原有偏移。
     private val listScroll = scrollable(false, friction = 0.011f, elastic = true, toolbarMotion = true) { x, y -> list.contains(x, y) }
-    private var restoreClipScrollPending = !phrasesFirst && tabs.selected == CLIPS
+    private var restoreClipScrollPending = !phrasesFirst
 
     /** 展开着的那一张（列表里的下标），-1 是都收着。 */
     private var expanded = -1
@@ -331,10 +326,6 @@ class ClipboardPanel(
     private var deleteRepeatStarted = false
 
     /** 剪贴板与常用语之间的横向切页手势；纵向列表滚动和卡片长按逻辑保持原样。 */
-    private var panelSwipeTracking = false
-    private var panelSwipeConsumed = false
-    private var panelSwipeDownX = 0f
-    private var panelSwipeDownY = 0f
 
     private val activateSwipeRunnable = Runnable {
         if (swipeTracking && swipeClipIndex >= 0 && !showingPhrases) {
@@ -656,7 +647,8 @@ class ClipboardPanel(
         getLocationOnScreen(location)
         val screen = resources.displayMetrics
         val initialX = ((screen.widthPixels - popupWidth) / 2).coerceIn(0, (screen.widthPixels - popupWidth).coerceAtLeast(0))
-        val initialY = (location[1] + searchRect.bottom + ink.dp(6f)).toInt()
+        // 搜索键盘浮窗从底部搜索胶囊上方向上展开，避免超出输入法面板与屏幕边界。
+        val initialY = (location[1] + searchRect.top - popupHeight - ink.dp(6f)).toInt()
             .coerceIn(0, (screen.heightPixels - popupHeight).coerceAtLeast(0))
         popupCurrentX = initialX
         popupCurrentY = initialY
@@ -730,21 +722,6 @@ class ClipboardPanel(
     override fun accessibilityElements(): List<AccessibilityElement> {
         if (list.isEmpty) return emptyList()
         val elements = mutableListOf<AccessibilityElement>()
-        val modeWidth = ink.dp(104f)
-        val modeLeft = (width - modeWidth) / 2f
-        val modeTop = (headerHeight - ink.dp(38f)) / 2f
-        elements += AccessibilityElement(
-            "剪贴板页面" + if (!showingPhrases) "，当前页面" else "",
-            RectF(modeLeft, modeTop, modeLeft + modeWidth / 2f, modeTop + ink.dp(38f)),
-            selected = !showingPhrases,
-            virtualId = 3001,
-        )
-        elements += AccessibilityElement(
-            "常用语页面" + if (showingPhrases) "，当前页面" else "",
-            RectF(modeLeft + modeWidth / 2f, modeTop, modeLeft + modeWidth, modeTop + ink.dp(38f)),
-            selected = showingPhrases,
-            virtualId = 3002,
-        )
         if (!showingPhrases) {
     if (!searchRect.isEmpty) {
         elements += AccessibilityElement(
@@ -837,8 +814,7 @@ class ClipboardPanel(
 
     override fun onDraw(canvas: Canvas) {
         // 顶部统一为 Emoji / 键盘切换栏的图标胶囊，不显示标题、返回键或删除键。
-        drawClipboardModeBar(canvas)
-        val searchTop = headerHeight + ink.dp(5f)
+        val searchTop = actionRowTop()
         if (!showingPhrases) {
             // 控件悬浮在列表上方，不再为搜索栏预留独立行高。
             searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + width * 0.27f,
@@ -854,7 +830,7 @@ class ClipboardPanel(
             pasteNextCellRect.setEmpty()
         }
         // 两页列表都从表头下方延伸；剪贴板搜索控件作为浮层覆盖在卡片上方。
-        val listTop = headerHeight - ink.dp(8f)
+        val listTop = ink.dp(6f)
         // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
         val listBottom = height - ink.dp(4f)
         list.set(0f, listTop, width.toFloat(), listBottom)
@@ -1355,7 +1331,8 @@ class ClipboardPanel(
         }
     }
 
-    private fun actionRowTop() = headerHeight + ink.dp(5f)
+    /** 悬浮操作行贴近面板底部，但保留 12dp 安全间距。 */
+    private fun actionRowTop() = height - ink.dp(46f)
     private fun actionButtonBounds(index: Int): RectF {
         // 三个圆角悬浮操作按钮与搜索框同高，保持独立触摸热区。
         val buttonWidth = ink.dp(32f)
@@ -1374,45 +1351,7 @@ class ClipboardPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        // 横向滑动在「剪贴板 / 常用语」之间切换；纵向移动仍交给原列表滚动逻辑。
-        if (preview == null && qrPreview == null && !searchEditing) {
-            when (event.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    panelSwipeTracking = true
-                    panelSwipeConsumed = false
-                    panelSwipeDownX = event.x
-                    panelSwipeDownY = event.y
-                }
-                android.view.MotionEvent.ACTION_MOVE -> if (panelSwipeTracking && !panelSwipeConsumed) {
-                    val dx = event.x - panelSwipeDownX
-                    val dy = event.y - panelSwipeDownY
-                    val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-                    if (kotlin.math.abs(dx) > slop * 1.5f &&
-                        kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f) {
-                        panelSwipeConsumed = true
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        val target = if (dx < 0f) PHRASES else CLIPS
-                        switchTab(target, animate = true, direction = if (dx < 0f) 1f else -1f)
-                        Haptics.tap(context)
-                        return true
-                    }
-                }
-                android.view.MotionEvent.ACTION_UP,
-                android.view.MotionEvent.ACTION_CANCEL -> {
-                    if (panelSwipeConsumed) {
-                        panelSwipeTracking = false
-                        panelSwipeConsumed = false
-                        parent?.requestDisallowInterceptTouchEvent(false)
-                        return true
-                    }
-                    panelSwipeTracking = false
-                }
-            }
-        } else {
-            panelSwipeTracking = false
-            panelSwipeConsumed = false
-        }
-        // 摘要栏热区由本面板独占处理，避免父容器抢走按钮触摸序列。
+remove internal page swipe        // 摘要栏热区由本面板独占处理，避免父容器抢走按钮触摸序列。
         if (pasteSummaryTracking || (event.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
                 isPasteSummaryTouch(event.x, event.y))) {
             when (event.actionMasked) {
@@ -1608,10 +1547,6 @@ class ClipboardPanel(
                     .apply()
                 invalidate()
             }
-            y < headerHeight -> {
-                val target = if (x < width / 2f) CLIPS else PHRASES
-                switchTab(target, animate = true, direction = if (target == PHRASES) 1f else -1f)
-            }
             showingPhrases && pageAddHit.contains(x, y) -> {
                 Haptics.tap(context)
                 actions.editPhrase(null, visiblePhraseGroups.getOrNull(groups.selected) ?: PhraseRules.defaultGroup)
@@ -1627,28 +1562,7 @@ class ClipboardPanel(
             }
             list.contains(x, y) -> tapList(x, y - list.top + listScroll.offset)
         }
-        if (!(y < headerHeight && isRightIcon(x, y))) clearArmed = false
-    }
-
-    private fun switchTab(index: Int, animate: Boolean = false, direction: Float = 0f) {
-        if (index == tabs.selected) return
-        modeCapsuleAnimator?.cancel()
-        if (animate) {
-            modeCapsuleAnimator = ValueAnimator.ofFloat(modeCapsulePosition, index.toFloat()).apply {
-                duration = 280L
-                interpolator = android.view.animation.OvershootInterpolator(0.82f)
-                addUpdateListener {
-                    modeCapsulePosition = it.animatedValue as Float
-                    invalidate()
-                }
-                start()
-            }
-            animatePageTransition(direction)
-        } else {
-            modeCapsulePosition = index.toFloat()
-        }
-        tabs.selected = index
-        collapse()
+        clearArmed = false
     }
 
     /** 搜索框、计数与操作按钮共用的悬浮玻璃胶囊底板。 */
@@ -1658,27 +1572,6 @@ class ClipboardPanel(
         floatingControlPaint.setShadowLayer(ink.dp(6f), 0f, ink.dp(2f), 0x44000000)
         canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, floatingControlPaint)
         floatingControlPaint.clearShadowLayer()
-    }
-
-    /** 顶部图标切换栏：胶囊底板与选中胶囊共用 Emoji/键盘切换的轻量视觉。 */
-    private fun drawClipboardModeBar(canvas: Canvas) {
-        val cy = headerHeight / 2f
-        val barWidth = ink.dp(104f)
-        val barHeight = ink.dp(38f)
-        val left = (width - barWidth) / 2f
-        val outer = RectF(left, cy - barHeight / 2f, left + barWidth, cy + barHeight / 2f)
-        ink.round(canvas, outer, 19f, palette.surface)
-        val itemWidth = barWidth / 2f
-        val capsuleLeft = left + itemWidth * modeCapsulePosition
-        val selected = RectF(
-            capsuleLeft + ink.dp(3f), outer.top + ink.dp(3f),
-            capsuleLeft + itemWidth - ink.dp(3f), outer.bottom - ink.dp(3f),
-        )
-        ink.round(canvas, selected, 16f, palette.accent)
-        ink.icon(canvas, Icon.CLIPBOARD, left + itemWidth / 2f, cy, 21f,
-            if (!showingPhrases) palette.onBrand else palette.gloss)
-        ink.icon(canvas, Icon.PHRASES, left + itemWidth * 1.5f, cy, 21f,
-            if (showingPhrases) palette.onBrand else palette.gloss)
     }
 
     /** 常用语新增入口悬浮在底部分组胶囊旁，样式与 Emoji 的浮动分类栏一致。 */
