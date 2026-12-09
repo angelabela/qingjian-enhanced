@@ -827,8 +827,8 @@ class ClipboardPanel(
         } else {
             restoreClipScrollPending = false
         }
-        // 顶部裁切从列表真实起点开始：不能把透明遮罩区域扩展到列表上方，
-        // 否则搜索栏与列表之间会露出一条没有卡片内容的透明带。底部仍延伸 8dp。
+        // 顶部裁切从列表真实起点开始：不能把透明遮罩区域扩展到通用图标栏，
+        // 否则面板顶部与第一张卡片之间会露出一条透明带。底部仍延伸 8dp。
         val listClipBounds = RectF(
             list.left, list.top, list.right, list.bottom + ink.dp(8f),
         )
@@ -838,7 +838,7 @@ class ClipboardPanel(
         // 不要在常用语列表整块铺 surface，否则卡片和底板同色，会视觉上融合成一整片。
         if (count == 0) {
             ink.text(
-                canvas, if (showingPhrases) "这组还没有常用语，点右上角 + 加一条" else "复制的文字和图片会出现在这里",
+                canvas, if (showingPhrases) "这组还没有常用语，点右下角 + 加一条" else "复制的文字和图片会出现在这里",
                 14f, palette.gloss, width / 2f, list.top + ink.dp(60f),
             )
         }
