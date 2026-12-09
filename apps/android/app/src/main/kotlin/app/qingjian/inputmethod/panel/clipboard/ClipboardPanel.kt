@@ -871,7 +871,7 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val topFadeHeight = ink.dp(24f)
+        val topFadeHeight = ink.dp(88f)
         val bottomFadeHeight = if (showingPhrases) ink.dp(104f) else ink.dp(64f)
         ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
@@ -1087,8 +1087,8 @@ class ClipboardPanel(
         invalidate()
     }
 
-    /** 面板 View 已位于宿主图标栏下方，不能再次叠加 headerHeight；只保留 2dp 间距和渐隐高度。 */
-    private fun topInset(): Float = ink.dp(26f)
+    /** 列表从面板顶部附近开始，首卡片直接进入长距离柔和渐隐区。 */
+    private fun topInset(): Float = ink.dp(2f)
 
     private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
         if (cachedFadeWidth == width && cachedFadeHeight == height &&
@@ -1097,19 +1097,19 @@ class ClipboardPanel(
         cachedFadeWidth = width
         cachedFadeHeight = height
         // 面板局部坐标从图标栏下方开始，渐隐也从本 View 顶部计算。
-        val barBottom = 0f
+        val fadeStart = -topHeight * 0.3f
         topFadeShader = LinearGradient(
             0f,
-            barBottom - topHeight * 0.3f,
+            fadeStart,
             0f,
-            barBottom + topHeight,
+            topHeight,
             intArrayOf(
                 0x00000000,
-                0x33000000,
-                0xB3000000.toInt(),
+                0x12000000,
+                0x55000000,
                 0xFF000000.toInt(),
             ),
-            floatArrayOf(0f, 0.3f, 0.7f, 1f),
+            floatArrayOf(0f, 0.25f, 0.62f, 1f),
             Shader.TileMode.CLAMP,
         )
         bottomFadeShader = LinearGradient(
@@ -1135,7 +1135,10 @@ class ClipboardPanel(
             y += ink.dp(CARD_GAP_DP)
         }
         listScroll.overscrollLimit = list.height() * 0.15f
-        listScroll.max = y - list.height()
+        // 底部悬浮控件覆盖列表上层；最大滚动量额外预留空间，确保最后一张卡片
+        // 滚到末尾时完整显示在悬浮栏上方，并保留卡片与面板边缘的呼吸边距。
+        val floatingReserve = if (showingPhrases) ink.dp(92f) else ink.dp(88f)
+        listScroll.max = (y - list.height() + floatingReserve).coerceAtLeast(0f)
     }
 
     private fun textWidth() = (width - ink.dp(CARD_MARGIN_DP) * 2 - ink.dp(CARD_PADDING_DP) * 2 - ink.dp(CHEVRON_DP)).toInt()
@@ -1349,15 +1352,15 @@ class ClipboardPanel(
         }
     }
 
-    /** 搜索与剪贴板操作图标行悬浮在列表上层底部，保留 8dp 触摸安全边距。 */
-    private fun actionRowTop() = height - ink.dp(42f)
+    /** 搜索与剪贴板操作图标行悬浮覆盖列表下部，不贴列表底边，留出可见的呼吸空间。 */
+    private fun actionRowTop() = height - ink.dp(76f)
     private fun actionButtonBounds(index: Int): RectF {
         // 三个圆角悬浮操作按钮与搜索框同高，保持独立触摸热区。
         val buttonWidth = ink.dp(32f)
         val gap = ink.dp(5f)
         val right = width - ink.dp(8f)
         val buttonLeft = right - (3 - index) * (buttonWidth + gap) + gap
-        return RectF(buttonLeft, actionRowTop(), buttonLeft + buttonWidth, actionRowTop() + ink.dp(34f))
+        return RectF(buttonLeft, actionRowTop(), buttonLeft + buttonWidth, actionRowTop() + ink.dp(40f))
     }
     private fun deleteBackwardBounds(): RectF = actionButtonBounds(0)
     private fun pasteToggleBounds(): RectF = actionButtonBounds(1)
@@ -1917,7 +1920,7 @@ class ClipboardPanel(
         private const val SEARCH_EDITOR_ACTIVE = "search_editor_active"
         private const val SEARCH_BAR_DP = 42f
         private const val GROUP_BAR_DP = 48f
-        private const val FLOATING_BOTTOM_SAFE_DP = 8f
+        private const val FLOATING_BOTTOM_SAFE_DP = 36f
         private const val CARD_MARGIN_DP = 10f
         private const val CARD_PADDING_DP = 10f
         private const val CARD_GAP_DP = 8f
