@@ -1147,7 +1147,8 @@ class QingjianInputMethodService :
             numberPageOwnerPackage != null &&
             numberPageOwnerPackage == currentInputEditorInfo?.packageName
         skipNextNumericWindowShowAnimation = keepNumericPage
-        sameEditorFinishPackage = currentInputEditorInfo?.packageName.takeIf { finishingInput }
+        sameEditorFinishPackage = (currentInputEditorInfo?.packageName ?: lastInputEditorPackage)
+            .takeIf { finishingInput }
         sameEditorFinishAtMs = if (finishingInput && sameEditorFinishPackage != null) {
             android.os.SystemClock.uptimeMillis()
         } else 0L
