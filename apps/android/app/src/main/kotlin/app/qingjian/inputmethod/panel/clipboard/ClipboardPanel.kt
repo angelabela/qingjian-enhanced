@@ -82,7 +82,7 @@ class ClipboardPanel(
     headerHeight: Float,
     phrasesFirst: Boolean,
 ) : PanelView(context, palette, actions, headerHeight) {
-    private val tabs = Tabs(ink, scrollable(true) { _, _ -> false }, Tabs.Style.UNDERLINE).apply {
+    private val tabs = Tabs(ink, scrollable(true) { _, _ -> false }, Tabs.Style.PILL).apply {
         labels = listOf("剪贴板", "常用语")
         selected = if (phrasesFirst) PHRASES else CLIPS
     }
@@ -305,6 +305,12 @@ class ClipboardPanel(
     private var swipeOffsetX = 0f
     private var swipeClipIndex = -1
     private var deleteRepeatStarted = false
+
+    /** 剪贴板与常用语之间的横向切页手势；纵向列表滚动和卡片长按逻辑保持原样。 */
+    private var panelSwipeTracking = false
+    private var panelSwipeConsumed = false
+    private var panelSwipeDownX = 0f
+    private var panelSwipeDownY = 0f
 
     private val activateSwipeRunnable = Runnable {
         if (swipeTracking && swipeClipIndex >= 0 && !showingPhrases) {
@@ -788,7 +794,8 @@ class ClipboardPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
-        drawHeader(canvas, tabs, if (showingPhrases) Icon.PLUS else Icon.TRASH, immersive = true)
+        // 顶部仅保留与 Emoji 分类一致的胶囊页签；剪贴板页不再显示清空图标。
+        drawHeader(canvas, tabs, if (showingPhrases) Icon.PLUS else null, immersive = true)
         val searchTop = headerHeight + ink.dp(SUMMARY_DP)
         if (!showingPhrases) {
             // 搜索框固定占面板宽度 30%，三个功能按钮均分剩余空间。
@@ -1312,6 +1319,43 @@ class ClipboardPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        // 横向滑动在「剪贴板 / 常用语」之间切换；纵向移动仍交给原列表滚动逻辑。
+        if (preview == null && qrPreview == null && !searchEditing) {
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    panelSwipeTracking = true
+                    panelSwipeConsumed = false
+                    panelSwipeDownX = event.x
+                    panelSwipeDownY = event.y
+                }
+                android.view.MotionEvent.ACTION_MOVE -> if (panelSwipeTracking && !panelSwipeConsumed) {
+                    val dx = event.x - panelSwipeDownX
+                    val dy = event.y - panelSwipeDownY
+                    val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                    if (kotlin.math.abs(dx) > slop * 1.5f &&
+                        kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f) {
+                        panelSwipeConsumed = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        switchTab(if (dx < 0f) PHRASES else CLIPS)
+                        Haptics.tap(context)
+                        return true
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    if (panelSwipeConsumed) {
+                        panelSwipeTracking = false
+                        panelSwipeConsumed = false
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                        return true
+                    }
+                    panelSwipeTracking = false
+                }
+            }
+        } else {
+            panelSwipeTracking = false
+            panelSwipeConsumed = false
+        }
         // 摘要栏热区由本面板独占处理，避免父容器抢走按钮触摸序列。
         if (pasteSummaryTracking || (event.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
                 isPasteSummaryTouch(event.x, event.y))) {
