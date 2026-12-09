@@ -43,6 +43,8 @@ class NetworkEmojiPanel(
     actions: PanelActions,
     headerHeight: Float,
     initialQuery: String? = null,
+    /** true 时作为 Emoji 面板内的网络分类内容绘制，不创建独立搜索结果页。 */
+    private val embedded: Boolean = false,
 ) : PanelView(context, palette, actions, headerHeight), FloatingEditor {
 
     private data class ImageResult(
@@ -123,7 +125,7 @@ class NetworkEmojiPanel(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        drawHeader(canvas, null)
+        if (!embedded) drawHeader(canvas, null)
         canvas.save()
         canvas.clipRect(resultsBounds)
         val columns = 4
@@ -167,7 +169,19 @@ class NetworkEmojiPanel(
         invalidate()
     }
 
-    /** 按用户配置的网址模板搜索；只在用户打开网络表情面板时请求。 */
+    /** 更新候选栏入口传入的关键词，并直接刷新当前网格。 */
+    fun setSearchQuery(query: String?) {
+        val normalized = query?.trim()?.take(120).orEmpty()
+        if (queryText.toString() == normalized) {
+            search()
+            return
+        }
+        queryText.replace(0, queryText.length, normalized)
+        Selection.setSelection(queryText, queryText.length)
+        search()
+    }
+
+    /** 按用户配置的网址模板搜索；结果始终绘制在当前网络表情网格内。 */
     fun search() {
         val sequence = requestSequence.incrementAndGet()
         resultItems.clear()
@@ -414,7 +428,7 @@ class NetworkEmojiPanel(
                 file
             }
             mainHandler.post {
-                if (sequence != requestSequence.get() || !isAttachedToWindow) {
+                if (sequence != requestSequence.get() || (!embedded && !isAttachedToWindow) || detached) {
                     result.getOrNull()?.delete()
                     return@post
                 }
@@ -518,11 +532,17 @@ class NetworkEmojiPanel(
         }
     }
 
-    override fun onDetachedFromWindow() {
+    /** 供 Emoji 宿主面板释放嵌入式搜索器；可重复调用。 */
+    fun dispose() {
+        if (detached) return
         detached = true
         requestSequence.incrementAndGet()
         worker.shutdownNow()
         bitmapCache.evictAll()
+    }
+
+    override fun onDetachedFromWindow() {
+        dispose()
         super.onDetachedFromWindow()
     }
 
