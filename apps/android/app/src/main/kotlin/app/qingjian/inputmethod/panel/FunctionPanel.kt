@@ -1197,7 +1197,7 @@ class FunctionPanel(
         ink.round(canvas, restore, 8f, palette.brand)
         ink.fill.style = android.graphics.Paint.Style.STROKE
         ink.fill.strokeWidth = ink.dp(0.8f)
-        ink.fill.color = palette.text
+        ink.fill.color = palette.faint
         canvas.drawRoundRect(restore, ink.dp(8f), ink.dp(8f), ink.fill)
         ink.fill.style = android.graphics.Paint.Style.FILL
         ink.text(canvas, "默认", 10.5f,
