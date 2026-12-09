@@ -247,8 +247,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     }
 
     private fun defaultColorBounds(rowTop: Float) = RectF(
-        card.right - ink.dp(62f), rowTop + ink.dp(66f),
-        card.right - ink.dp(14f), rowTop + ink.dp(80f),
+        card.right - ink.dp(62f), rowTop + ink.dp(65f),
+        card.right - ink.dp(14f), rowTop + ink.dp(81f),
     )
 
     private fun drawDefaultColorBox(canvas: Canvas, rowTop: Float, color: Int) {
