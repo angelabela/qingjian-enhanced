@@ -384,8 +384,8 @@ class FunctionPanel(
             val controlsTop = card.top + ink.dp(84f) - effectScroll.offset
             val left = card.left + ink.dp(14f)
             val right = card.right - ink.dp(14f)
-            result += AccessibilityElement("恢复当前区域主题文字颜色",
-                RectF(card.right - ink.dp(98f), controlsTop + ink.dp(4f), card.right - ink.dp(10f), controlsTop + ink.dp(32f)), virtualId = 50010)
+            result += AccessibilityElement("字体颜色默认主题色",
+                RectF(textColorDefaultBounds(controlsTop)).apply { inset(-ink.dp(2f), -ink.dp(2f)) }, virtualId = 50010)
             val colorY = controlsTop + ink.dp(49f)
             val hsv = FloatArray(3)
             android.graphics.Color.colorToHSV(currentTextColor(), hsv)
@@ -481,8 +481,8 @@ class FunctionPanel(
                 rangeMin = 0f, rangeMax = 360f, rangeCurrent = selectionHsv[0],
                 onSetProgress = { value -> updateTextSlider(selectionColorLeft +
                     (selectionColorRight - selectionColorLeft) * (value / 360f), 3) }, virtualId = 52010)
-            result += AccessibilityElement("恢复候选栏选中框主题色",
-                RectF(card.right - ink.dp(98f), selectionTop + ink.dp(68f), card.right - ink.dp(10f), selectionTop + ink.dp(94f)),
+            result += AccessibilityElement("候选栏选中框默认主题色",
+                RectF(selectionColorDefaultBounds(selectionTop)).apply { inset(-ink.dp(2f), -ink.dp(2f)) },
                 virtualId = 52011)
             val viewport = RectF(card.left, card.top + ink.dp(6f), card.right, card.bottom - ink.dp(6f))
             accessibilityScrollElement("文字效果设置列表，可滚动", viewport, effectScroll, virtualId = 1000003)?.let(result::add)
@@ -824,6 +824,29 @@ class FunctionPanel(
     private fun currentTextColor(): Int = Settings.preferences(context).getInt(textColorKey(), 0).takeIf { it != 0 } ?: palette.text
     private fun currentCandidateSelectionColor(): Int = Settings.preferences(context)
         .getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).takeIf { it != 0 } ?: palette.brand
+
+    /** 色相滑条下方统一的默认颜色框；点击后清除自定义色，恢复主题默认值。 */
+    private fun textColorDefaultBounds(controlsTop: Float) = RectF(
+        card.right - ink.dp(56f), controlsTop + ink.dp(55f),
+        card.right - ink.dp(10f), controlsTop + ink.dp(68f),
+    )
+
+    private fun selectionColorDefaultBounds(selectionTop: Float) = RectF(
+        card.right - ink.dp(58f), selectionTop + ink.dp(130f),
+        card.right - ink.dp(12f), selectionTop + ink.dp(148f),
+    )
+
+    private fun drawDefaultColorBox(canvas: Canvas, bounds: RectF, color: Int) {
+        ink.round(canvas, bounds, 5f, color)
+        ink.fill.style = android.graphics.Paint.Style.STROKE
+        ink.fill.strokeWidth = ink.dp(0.8f)
+        ink.fill.color = palette.text
+        canvas.drawRoundRect(bounds, ink.dp(5f), ink.dp(5f), ink.fill)
+        ink.fill.style = android.graphics.Paint.Style.FILL
+        ink.text(canvas, "默认", 8f,
+            if (palette.dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK,
+            bounds.centerX(), bounds.centerY())
+    }
     private fun currentTextSize(): Int = Settings.preferences(context).getInt(textSizeKey(),
         if (selectedTextTarget == 0) selectedCandidateFontSize else Settings.preferences(context).getInt(Settings.KEY_KEY_FONT_SIZE, 20)).coerceIn(1, 50)
     private fun currentTextWeight(): Settings.FontWeight = Settings.FontWeight.of(
@@ -894,12 +917,8 @@ class FunctionPanel(
 
         // RGB 色带：触摸时按色相连续取色，颜色即时写入当前区域。
         ink.textStart(canvas, "字体颜色 RGB", 11.5f, palette.text,
-            card.left + ink.dp(14f), controlsTop + ink.dp(18f), card.right - ink.dp(112f))
-        // 恢复按钮单独留出上下空间，不再与标题和色带挤在一起。
-        val restoreThemeRect = RectF(card.right - ink.dp(98f), controlsTop + ink.dp(4f),
-            card.right - ink.dp(10f), controlsTop + ink.dp(32f))
-        ink.round(canvas, restoreThemeRect, 9f, palette.functionalKey)
-        ink.text(canvas, "恢复主题色", 9.5f, palette.text, restoreThemeRect.centerX(), restoreThemeRect.centerY())
+            card.left + ink.dp(14f), controlsTop + ink.dp(18f), card.right - ink.dp(14f))
+        // 默认颜色框固定在色相滑条正下方，不挤占预设色行。
         val colorY = controlsTop + ink.dp(49f)
         val colorRect = RectF(left, colorY - ink.dp(6f), right, colorY + ink.dp(6f))
         val rainbow = intArrayOf(0xFFFF3030.toInt(), 0xFFFFD430.toInt(), 0xFF55E85A.toInt(),
@@ -920,8 +939,9 @@ class FunctionPanel(
         canvas.drawCircle(colorMarker, colorY, ink.dp(7f), ink.fill)
         ink.fill.color = textColor
         canvas.drawCircle(colorMarker, colorY, ink.dp(4.5f), ink.fill)
+        drawDefaultColorBox(canvas, textColorDefaultBounds(controlsTop), palette.text)
 
-        // 11 种固定预设紧贴在字体颜色 RGB 色带下方。
+        // 固定预设色保留在默认颜色框下一行。
         val swatchY = controlsTop + ink.dp(68f)
         val swatchWidth = minOf(ink.dp(18f), (right - left) / TEXT_PRESET_COLORS.size - ink.dp(2f))
         val swatchHeight = ink.dp(12f)
@@ -1087,9 +1107,8 @@ class FunctionPanel(
         val selectionRestoreRect = RectF(card.right - ink.dp(98f), selectionTop + ink.dp(68f),
             card.right - ink.dp(10f), selectionTop + ink.dp(94f))
         ink.text(canvas, "选中框颜色 RGB", 11f, palette.text,
-            card.left + ink.dp(14f) + ink.dp(43f), selectionRestoreRect.centerY())
-        ink.round(canvas, selectionRestoreRect, 9f, palette.functionalKey)
-        ink.text(canvas, "恢复主题色", 9.5f, palette.text, selectionRestoreRect.centerX(), selectionRestoreRect.centerY())
+            card.left + ink.dp(14f) + ink.dp(43f), selectionTop + ink.dp(81f))
+        drawDefaultColorBox(canvas, selectionColorDefaultBounds(selectionTop), palette.brand)
         val selectionColorY = selectionTop + ink.dp(120f)
         val selectionColorRect = RectF(left, selectionColorY - ink.dp(6f), right, selectionColorY + ink.dp(6f))
         ink.fill.shader = android.graphics.LinearGradient(selectionColorRect.left, 0f, selectionColorRect.right, 0f,
@@ -1572,8 +1591,7 @@ class FunctionPanel(
                     return
                 }
                 val controlsTop = targetTop + ink.dp(48f)
-                val restoreThemeRect = RectF(card.right - ink.dp(98f), controlsTop + ink.dp(4f),
-                    card.right - ink.dp(10f), controlsTop + ink.dp(32f))
+                val restoreThemeRect = textColorDefaultBounds(controlsTop)
                 if (restoreThemeRect.contains(x, contentY)) {
                     // 写入 0 表示不保存自定义色，绘制与输入时自动跟随当前主题色。
                     setTextInt(textColorKey(), 0)
@@ -1662,8 +1680,7 @@ class FunctionPanel(
                     }
                     return
                 }
-                val selectionRestoreRect = RectF(card.right - ink.dp(98f), selectionTop + ink.dp(68f),
-                    card.right - ink.dp(10f), selectionTop + ink.dp(94f))
+                val selectionRestoreRect = selectionColorDefaultBounds(selectionTop)
                 if (selectionRestoreRect.contains(x, contentY)) {
                     Settings.preferences(context).edit()
                         .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
