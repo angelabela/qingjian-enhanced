@@ -1310,7 +1310,10 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 var galleryError: Throwable? = null
                 val gallerySaved = if (fromVideo) {
                     runCatching { saveToSystemGallery(file) }
-                        .onFailure { galleryError = it }
+                        .onFailure {
+                            galleryError = it
+                            AppLog.error("[CUSTOM_ANIMATION_GALLERY] save failed file=${file.name}: ${it.message}", it)
+                        }
                         .getOrDefault(false)
                 } else false
                 Triple(file, fromVideo, gallerySaved to galleryError)
@@ -1356,6 +1359,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
      * 旧版系统使用公共 Pictures 目录并请求媒体扫描，权限不足时不影响自定义表情保存。
      */
     private fun saveToSystemGallery(file: File): Boolean {
+        require(file.isFile && file.length() > 0L) { "动画文件不存在或为空" }
         val mimeType = when (file.extension.lowercase()) {
             "gif" -> "image/gif"
             "webp" -> "image/webp"
@@ -1364,29 +1368,24 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         val resolver = context.contentResolver
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Qingjian")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            // 先写 Images 集合（相册标准读取入口）；部分 OEM 对 GIF/WebP 的 Images 插入支持不完整，
+            // 再回退 Files 集合。两种路径都写入 Pictures/Qingjian，并验证 IS_PENDING 和实际字节数。
+            val imageResult = runCatching {
+                publishGalleryCopy(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, file, mimeType)
             }
-            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IOException("无法创建相册媒体项目")
-            try {
-                val output = resolver.openOutputStream(uri, "w")
-                    ?: throw IOException("无法打开相册文件")
-                file.inputStream().use { input -> output.use { input.copyTo(it) } }
-                val published = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+            val savedUri = imageResult.getOrElse { imageError ->
+                AppLog.warn("[CUSTOM_ANIMATION_GALLERY] Images insert failed; fallback to Files: ${imageError.message}")
+                runCatching {
+                    publishGalleryCopy(MediaStore.Files.getContentUri("external"), file, mimeType)
+                }.getOrElse { filesError ->
+                    throw IOException(
+                        "图片媒体库写入失败（Images: ${imageError.message}; Files: ${filesError.message}）",
+                        filesError,
+                    )
                 }
-                if (resolver.update(uri, published, null, null) <= 0) {
-                    throw IOException("相册文件发布失败")
-                }
-                return true
-            } catch (error: Throwable) {
-                resolver.delete(uri, null, null)
-                throw error
             }
+            AppLog.info("[CUSTOM_ANIMATION_GALLERY] published uri=$savedUri name=${file.name} mime=$mimeType bytes=${file.length()}")
+            return true
         }
 
         val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
@@ -1396,8 +1395,61 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         }
         val destination = File(directory, file.name)
         file.copyTo(destination, overwrite = true)
+        if (!destination.isFile || destination.length() != file.length()) {
+            throw IOException("相册文件复制校验失败")
+        }
         MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf(mimeType), null)
         return true
+    }
+
+    /** 写入并验证一份公共媒体副本；失败时删除未发布的半成品。 */
+    private fun publishGalleryCopy(
+        collection: android.net.Uri,
+        file: File,
+        mimeType: String,
+    ): android.net.Uri {
+        val resolver = context.contentResolver
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Qingjian")
+            put(MediaStore.MediaColumns.DATE_ADDED, nowSeconds)
+            put(MediaStore.MediaColumns.DATE_MODIFIED, nowSeconds)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(collection, values)
+            ?: throw IOException("无法创建相册媒体项目")
+        var published = false
+        try {
+            resolver.openOutputStream(uri, "w")?.use { output ->
+                file.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IOException("无法打开相册文件")
+            val publishValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+                put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
+            }
+            resolver.update(uri, publishValues, null, null)
+            val verified = resolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.IS_PENDING),
+                null, null, null,
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) false
+                else {
+                    val sizeIndex = cursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                    val pendingIndex = cursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+                    val actualSize = if (sizeIndex >= 0) cursor.getLong(sizeIndex) else -1L
+                    val pending = if (pendingIndex >= 0) cursor.getInt(pendingIndex) else 0
+                    actualSize == file.length() && pending == 0
+                }
+            } ?: false
+            if (!verified) throw IOException("相册文件发布后校验失败")
+            published = true
+            return uri
+        } finally {
+            if (!published) resolver.delete(uri, null, null)
+        }
     }
 
     private fun launchPicker(video: Boolean) {
