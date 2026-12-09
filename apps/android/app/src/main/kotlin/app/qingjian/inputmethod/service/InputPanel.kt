@@ -855,6 +855,8 @@ class InputPanel(
         private set
 
     private var panelView: View? = null
+    /** NETWORK_EMOJI 入口统一路由到 Emoji 面板内部的网络分类，不再创建独立结果页。 */
+    private var openingNetworkEmoji = false
     /** 正在逐键坠落的键盘快照；关闭或连续切换时立即回收位图。 */
     private var fallingKeyboardOverlay: FallingKeyboardOverlay? = null
     /** 页面切换时暂时保留的上一页；关闭/再次切换必须一并清理。 */
@@ -1200,6 +1202,20 @@ class InputPanel(
     }
 
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
+        if (kind == PanelKind.NETWORK_EMOJI) {
+            val query = text.trim().takeIf { it.isNotEmpty() }
+            if (openPanel == PanelKind.EMOJI) {
+                (panelView as? CatalogPanel)?.openNetworkEmoji(query)
+                return
+            }
+            openingNetworkEmoji = true
+            try {
+                open(PanelKind.EMOJI, text, hasSelection)
+            } finally {
+                openingNetworkEmoji = false
+            }
+            return
+        }
         // Repeated taps on the already-open tool must not reconstruct its view or
         // reset its internal state. A different tool replaces the current one.
         if (openPanel == kind && panelView != null) {
@@ -1240,13 +1256,17 @@ class InputPanel(
             PanelKind.KEYBOARDS -> KeyboardPickerPanel(context, palette, actions, header, settings.layout)
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
             PanelKind.WIFI -> WifiPanel(context, palette, actions, header) { showWifiKeyboard() }
-            PanelKind.NETWORK_EMOJI -> NetworkEmojiPanel(
-                context, palette, actions, header,
-                initialQuery = text.takeIf { it.isNotBlank() },
+            PanelKind.NETWORK_EMOJI -> CatalogPanel(
+                context, palette, actions, header, PanelKind.EMOJI,
+                leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
+                initialNetworkQuery = text.takeIf { it.isNotBlank() },
+                initialNetworkTab = true,
             )
             PanelKind.SYMBOLS, PanelKind.EMOJI -> CatalogPanel(
                 context, palette, actions, header, kind,
                 leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
+                initialNetworkQuery = text.takeIf { openingNetworkEmoji && it.isNotBlank() },
+                initialNetworkTab = openingNetworkEmoji,
             )
             PanelKind.CUSTOM_ANIMATIONS -> CustomAnimationPanel(context, palette, actions, header)
             PanelKind.CANDIDATES -> CandidateGrid(context, palette, actions, header, settings.candidateFontSize / 20f, bar.candidateTextStyleEngine)
