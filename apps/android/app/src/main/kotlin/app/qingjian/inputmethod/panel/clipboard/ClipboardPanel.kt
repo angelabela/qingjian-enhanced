@@ -87,25 +87,6 @@ class ClipboardPanel(
     override val hasHeader get() = false
     private val pageAddButton = RectF()
     private val pageAddHit = RectF()
-    private var pageTransitionProgress = 1f
-    private var pageTransitionOffset = 0f
-    private var pageTransitionAnimator: ValueAnimator? = null
-    private fun animatePageTransition(direction: Float) {
-        pageTransitionAnimator?.cancel()
-        pageTransitionProgress = 0f
-        pageTransitionOffset = direction * ink.dp(22f)
-        pageTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 230L
-            interpolator = android.view.animation.DecelerateInterpolator(1.5f)
-            addUpdateListener {
-                pageTransitionProgress = it.animatedValue as Float
-                pageTransitionOffset = direction * ink.dp(22f) * (1f - pageTransitionProgress)
-                invalidate()
-            }
-            start()
-        }
-    }
-
     private var clips: List<ClipItem> = ClipboardStore.list(context, actions.clipboardLimit)
     private var searchQuery = ""
     private data class ClipSearchEntry(val sourceIndex: Int, val text: String, val alternatives: Array<String>) {
@@ -324,8 +305,6 @@ class ClipboardPanel(
     private var swipeOffsetX = 0f
     private var swipeClipIndex = -1
     private var deleteRepeatStarted = false
-
-    /** 剪贴板与常用语之间的横向切页手势；纵向列表滚动和卡片长按逻辑保持原样。 */
 
     private val activateSwipeRunnable = Runnable {
         if (swipeTracking && swipeClipIndex >= 0 && !showingPhrases) {
@@ -813,7 +792,7 @@ class ClipboardPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
-        // 顶部统一为 Emoji / 键盘切换栏的图标胶囊，不显示标题、返回键或删除键。
+        // 面板顶部由宿主显示输入法通用图标栏；本页不再绘制独立标题栏。
         val searchTop = actionRowTop()
         if (!showingPhrases) {
             // 控件悬浮在列表上方，不再为搜索栏预留独立行高。
@@ -829,7 +808,7 @@ class ClipboardPanel(
             pasteToggleRect.setEmpty()
             pasteNextCellRect.setEmpty()
         }
-        // 两页列表都从表头下方延伸；剪贴板搜索控件作为浮层覆盖在卡片上方。
+        // 列表从通用图标栏下方开始；底部搜索与操作控件悬浮覆盖在卡片上方。
         val listTop = ink.dp(6f)
         // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
         val listBottom = height - ink.dp(4f)
@@ -861,9 +840,7 @@ class ClipboardPanel(
         }
         // 所有卡片先绘制到同一图层，再统一施加列表顶部渐隐遮罩。
         // 这样相邻卡片、卡片间距和文字共用同一条连续 alpha 曲线，不会逐项出现遮罩接缝。
-        val transitionAlpha = (pageTransitionProgress * 255f).toInt().coerceIn(0, 255)
-        val listLayer = canvas.saveLayerAlpha(listClipBounds, transitionAlpha)
-        canvas.translate(pageTransitionOffset, 0f)
+        val listLayer = canvas.save()
         for (i in 0 until count) {
             val top = list.top + tops[i] - listScroll.offset
             val bottom = list.top + bottoms[i] - listScroll.offset
@@ -1351,7 +1328,7 @@ class ClipboardPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-remove internal page swipe        // 摘要栏热区由本面板独占处理，避免父容器抢走按钮触摸序列。
+        // 底部悬浮操作行由本面板独占处理，避免父容器抢走按钮触摸序列。
         if (pasteSummaryTracking || (event.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
                 isPasteSummaryTouch(event.x, event.y))) {
             when (event.actionMasked) {
@@ -1894,8 +1871,6 @@ remove internal page swipe        // 摘要栏热区由本面板独占处理，�
         private val IMAGE_DECODER = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "qingjian-clipboard-image").apply { isDaemon = true }
         }
-        private const val CLIPS = 0
-        private const val PHRASES = 1
         private const val AUTO_MEMORY_GROUP = "自动记忆"
         private const val SEARCH_STATE_PREFS = "clipboard_search_state"
         private const val SEARCH_EDITOR_ACTIVE = "search_editor_active"
