@@ -1019,6 +1019,9 @@ class QingjianInputMethodService :
         // ordinary editor session instead.
         val keepNumericKeyboardForSameEditor = composer.page == Composer.Page.NUMBERS &&
             numberPageOwnerPackage == info.packageName
+        val sameEditorHandoff = sameEditorFinishAtMs > 0L &&
+            android.os.SystemClock.uptimeMillis() - sameEditorFinishAtMs in 0L..900L &&
+            sameEditorFinishPackage == info.packageName
         if (keepNumericKeyboardForSameEditor) {
             // 部分宿主在同页字段切换时会短暂隐藏输入视图；复用原来的九宫格键盘实例，
             // 只恢复可见性，不调用 setInputView/onCreateInputView，避免重新加载与跳页。
@@ -1026,8 +1029,12 @@ class QingjianInputMethodService :
             AppLog.info("[NUMERIC_LIFECYCLE] retained existing numeric keyboard editor=${info.packageName}/${info.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         }
         val gameTarget = game.target()
-        val stalePanelRebuild = !keepActivePanel && inputPanelStale && !keepNumericKeyboardForSameEditor
-        val gameModeRebuild = gameTarget != game.packageName && !keepNumericKeyboardForSameEditor
+        // 回车导致同一应用快速切到下一个输入框时，复用现有输入视图；showKeyboard 会按新 EditorInfo 更新键位，
+        // 不需要为了短暂的 inset 差异重新 setInputView，否则整套键盘会闪退再闪入。
+        val stalePanelRebuild = !keepActivePanel && inputPanelStale &&
+            !keepNumericKeyboardForSameEditor && !sameEditorHandoff
+        val gameModeRebuild = gameTarget != game.packageName &&
+            !keepNumericKeyboardForSameEditor && !sameEditorHandoff
         AppLog.info(
             "[NUMERIC_LIFECYCLE] rebuildCheck page=${composer.page} " +
                 "owner=$numberPageOwnerPackage editor=${info.packageName}/${info.fieldId} " +
