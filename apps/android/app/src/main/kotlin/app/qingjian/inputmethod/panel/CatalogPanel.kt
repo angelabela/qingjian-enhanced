@@ -76,6 +76,7 @@ class CatalogPanel(
     private val grid = RectF()
     /** 网络搜索结果直接嵌入当前 Emoji 网格，不再切换到独立结果页。 */
     private var networkResultsPanel: NetworkEmojiPanel? = null
+    private var networkGestureActive = false
     private val bottom = RectF()
     /** Emoji 分类悬浮条独立于底部操作键区，避开宿主面板的底边裁剪。 */
     private val emojiFloatingTabs = RectF()
@@ -1272,13 +1273,21 @@ class CatalogPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (emojiWorkspace && section?.name == NETWORK_EMOJI_CATEGORY && grid.contains(event.x, event.y)) {
-            val network = ensureNetworkResultsPanel()
-            val forwarded = MotionEvent.obtain(event)
-            forwarded.offsetLocation(-grid.left, -grid.top)
-            network.dispatchTouchEvent(forwarded)
-            forwarded.recycle()
-            return true
+        if (emojiWorkspace && section?.name == NETWORK_EMOJI_CATEGORY) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                networkGestureActive = grid.contains(event.x, event.y)
+            }
+            if (networkGestureActive) {
+                val network = ensureNetworkResultsPanel()
+                val forwarded = MotionEvent.obtain(event)
+                forwarded.offsetLocation(-grid.left, -grid.top)
+                network.dispatchTouchEvent(forwarded)
+                forwarded.recycle()
+                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    networkGestureActive = false
+                }
+                return true
+            }
         }
         if (customAnimationInfoText != null) {
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
