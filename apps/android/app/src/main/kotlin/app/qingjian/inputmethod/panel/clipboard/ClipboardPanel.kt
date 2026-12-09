@@ -279,10 +279,17 @@ class ClipboardPanel(
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
         maskFilter = BlurMaskFilter(ink.dp(4f), BlurMaskFilter.Blur.NORMAL)
     }
-    /** 顶部用 DST_OUT 从离屏列表层擦除，透明处直接露出面板真实背景。 */
+    /** 顶部渐隐使用 DST_IN：遮罩 alpha 从 0 连续升至 255，避免渐隐末端硬边。 */
     private val topFadeOutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+        color = Color.BLACK
+        alpha = 255
     }
+    /** 渐变仅在尺寸变化时重建，避免每帧分配 LinearGradient。 */
+    private var cachedFadeWidth = -1
+    private var cachedFadeHeight = -1
+    private var topFadeShader: LinearGradient? = null
+    private var bottomFadeShader: LinearGradient? = null
     /** 长按打开的大图（图片完整路径），null 是没开。 */
     private var preview: String? = null
     private var previewDecoded: Pair<String, Bitmap?>? = null
@@ -816,10 +823,10 @@ class ClipboardPanel(
             pasteToggleRect.setEmpty()
             pasteNextCellRect.setEmpty()
         }
-        // 列表从通用图标栏下方开始；底部搜索与操作控件悬浮覆盖在卡片上方。
+        // 搜索/操作图标行固定在面板底部；剪贴板列表在其上方结束，不再被图标遮挡。
         val listTop = 0f
-        // 常用语列表铺到面板底部；分组/默认分组按钮作为浮层覆盖在列表上，不再预留独立行。
-        val listBottom = height - ink.dp(4f)
+        val listBottom = if (showingPhrases) height - ink.dp(4f)
+            else actionRowTop() - ink.dp(CARD_GAP_DP)
         list.set(0f, listTop, width.toFloat(), listBottom)
         arrange()
         if (!showingPhrases) {
@@ -865,38 +872,33 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val topFadeHeight = if (showingPhrases) {
-            minOf(ink.dp(88f), fadeBounds.height() * 0.34f).coerceAtLeast(1f)
-        } else {
-            minOf(ink.dp(82f), fadeBounds.height() * 0.32f).coerceAtLeast(1f)
-        }
-        val bottomFadeHeight = if (showingPhrases) {
-            minOf(ink.dp(104f), fadeBounds.height() * 0.39f).coerceAtLeast(1f)
-        } else {
-            minOf(ink.dp(82f), fadeBounds.height() * 0.31f).coerceAtLeast(1f)
-        }
+        val topFadeHeight = ink.dp(40f)
+        val bottomFadeHeight = if (showingPhrases) ink.dp(104f) else ink.dp(64f)
+        ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
-        // 两个面板共用连续 DST_IN 遮罩。底部渐隐延伸到列表外 8dp，
-        // 使卡片、阴影和文字一起淡出，而不是在渐隐层上沿留下透明缝。
-        val topFadeStart = list.top
-        val topFadeEnd = list.top + topFadeHeight
-        // DST_OUT 直接从离屏列表层扣除 alpha：上沿完全透明，向下平滑恢复卡片，
-        // 不绘制任何仿背景色，因此露出的是面板实际的动态/视频背景。
-        topFadeOutPaint.shader = LinearGradient(
-            0f, topFadeStart, 0f, topFadeEnd,
-            intArrayOf(Color.TRANSPARENT, Color.BLACK),
-            floatArrayOf(0f, 1f),
-            Shader.TileMode.CLAMP,
+
+        // 顶部 DST_IN 遮罩从列表最上沿开始绘制；渐变起点以上 alpha=0，
+        // 过渡结束后 alpha=255。卡片静止时由 topInset() 放在完全不透明区。
+        val barBottom = headerHeight + ink.dp(CARD_GAP_DP)
+        val topFadeStart = barBottom - topFadeHeight * 0.3f
+        val topFadeEnd = barBottom + topFadeHeight
+        topFadeOutPaint.shader = topFadeShader
+        canvas.drawRect(
+            fadeBounds.left, list.top,
+            fadeBounds.right, topFadeEnd,
+            topFadeOutPaint,
         )
-        canvas.drawRect(fadeBounds.left, topFadeStart, fadeBounds.right, topFadeEnd, topFadeOutPaint)
         topFadeOutPaint.shader = null
-        itemFadeMaskPaint.shader = LinearGradient(
-            0f, fadeBounds.bottom - bottomFadeHeight, 0f, fadeBounds.bottom,
-            intArrayOf(Color.WHITE, 0x66FFFFFF, Color.TRANSPARENT),
-            floatArrayOf(0f, 0.65f, 1f),
-            Shader.TileMode.CLAMP,
+
+        // 底部同样只使用 alpha 遮罩，统一黑色色标，避免颜色值造成误读。
+        itemFadeMaskPaint.shader = bottomFadeShader
+        canvas.drawRect(
+            fadeBounds.left,
+            fadeBounds.bottom - bottomFadeHeight,
+            fadeBounds.right,
+            fadeBounds.bottom,
+            itemFadeMaskPaint,
         )
-        canvas.drawRect(fadeBounds.left, fadeBounds.bottom - bottomFadeHeight, fadeBounds.right, fadeBounds.bottom, itemFadeMaskPaint)
         itemFadeMaskPaint.shader = null
         canvas.restoreToCount(listLayer)
         canvas.restore()
@@ -1089,10 +1091,46 @@ class ClipboardPanel(
     }
 
     /** 量出每张卡片的高；展开的那张多一行操作。 */
+    /** 第一张卡片从顶栏渐隐结束位置之后开始，静止时保持完全不透明。 */
+    private fun topInset(): Float =
+        headerHeight + ink.dp(CARD_GAP_DP) + ink.dp(40f) + ink.dp(2f)
+
+    private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
+        if (cachedFadeWidth == width && cachedFadeHeight == height &&
+            topFadeShader != null && bottomFadeShader != null
+        ) return
+        cachedFadeWidth = width
+        cachedFadeHeight = height
+        val barBottom = headerHeight + ink.dp(CARD_GAP_DP)
+        topFadeShader = LinearGradient(
+            0f,
+            barBottom - topHeight * 0.3f,
+            0f,
+            barBottom + topHeight,
+            intArrayOf(
+                0x00000000,
+                0x33000000,
+                0xB3000000.toInt(),
+                0xFF000000.toInt(),
+            ),
+            floatArrayOf(0f, 0.3f, 0.7f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        bottomFadeShader = LinearGradient(
+            0f,
+            bottom - bottomHeight,
+            0f,
+            bottom,
+            intArrayOf(0xFF000000.toInt(), 0x66000000, 0x00000000),
+            floatArrayOf(0f, 0.65f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
     private fun arrange() {
         tops = FloatArray(count)
         bottoms = FloatArray(count)
-        var y = ink.dp(2f)
+        var y = topInset()
         for (i in 0 until count) {
             tops[i] = y
             val actionHeight = if (i == expanded && actionLabels().isNotEmpty()) ink.dp(ACTIONS_DP) * expansionProgress else 0f
@@ -1315,8 +1353,8 @@ class ClipboardPanel(
         }
     }
 
-    /** 悬浮操作行贴近面板底部，但保留 12dp 安全间距。 */
-    private fun actionRowTop() = height - ink.dp(46f + FLOATING_BOTTOM_SAFE_DP)
+    /** 搜索与剪贴板操作图标行固定在面板底部，保留 8dp 触摸安全边距。 */
+    private fun actionRowTop() = height - ink.dp(42f)
     private fun actionButtonBounds(index: Int): RectF {
         // 三个圆角悬浮操作按钮与搜索框同高，保持独立触摸热区。
         val buttonWidth = ink.dp(32f)
