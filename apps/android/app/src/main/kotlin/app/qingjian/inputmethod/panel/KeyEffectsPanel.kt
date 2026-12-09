@@ -260,7 +260,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         canvas.drawRoundRect(bounds, ink.dp(5f), ink.dp(5f), ink.fill)
         ink.fill.style = Paint.Style.FILL
         ink.text(canvas, "默认", 8.5f,
-            if (palette.dark) android.graphics.Color.WHITE else android.graphics.Color.BLACK,
+            if (android.graphics.Color.luminance(color) > 0.55f) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
             bounds.centerX(), bounds.centerY())
     }
 
