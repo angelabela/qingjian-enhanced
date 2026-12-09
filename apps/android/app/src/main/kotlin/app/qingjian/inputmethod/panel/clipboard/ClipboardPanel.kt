@@ -879,9 +879,7 @@ class ClipboardPanel(
 
         // 顶部 DST_IN 遮罩从列表最上沿开始绘制；渐变起点以上 alpha=0，
         // 过渡结束后 alpha=255。卡片静止时由 topInset() 放在完全不透明区。
-        val barBottom = headerHeight + ink.dp(CARD_GAP_DP)
-        val topFadeStart = barBottom - topFadeHeight * 0.3f
-        val topFadeEnd = barBottom + topFadeHeight
+        val topFadeEnd = headerHeight + ink.dp(CARD_GAP_DP) + topFadeHeight
         topFadeOutPaint.shader = topFadeShader
         canvas.drawRect(
             fadeBounds.left, list.top,
@@ -1090,7 +1088,6 @@ class ClipboardPanel(
         invalidate()
     }
 
-    /** 量出每张卡片的高；展开的那张多一行操作。 */
     /** 第一张卡片从顶栏渐隐结束位置之后开始，静止时保持完全不透明。 */
     private fun topInset(): Float =
         headerHeight + ink.dp(CARD_GAP_DP) + ink.dp(40f) + ink.dp(2f)
