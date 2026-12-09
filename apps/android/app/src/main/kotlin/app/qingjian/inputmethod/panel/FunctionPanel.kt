@@ -390,7 +390,7 @@ class FunctionPanel(
             val hsv = FloatArray(3)
             android.graphics.Color.colorToHSV(currentTextColor(), hsv)
             result += AccessibilityElement("字体颜色色相，" + hsv[0].toInt() + "度",
-                RectF(left, colorY - ink.dp(12f), right, colorY + ink.dp(12f)),
+                RectF(left, colorY - ink.dp(6f), right, colorY + ink.dp(6f)),
                 rangeMin = 0f, rangeMax = 360f, rangeCurrent = hsv[0],
                 onSetProgress = { value -> updateTextSlider(left + (right - left) * (value / 360f), 0) }, virtualId = 50011)
             val colorSwatchY = controlsTop + ink.dp(68f)
@@ -477,7 +477,7 @@ class FunctionPanel(
             val selectionHsv = FloatArray(3)
             android.graphics.Color.colorToHSV(currentCandidateSelectionColor(), selectionHsv)
             result += AccessibilityElement("候选栏选中框颜色，色相 ${selectionHsv[0].toInt()} 度",
-                RectF(selectionColorLeft, selectionColorTop - ink.dp(12f), selectionColorRight, selectionColorTop + ink.dp(12f)),
+                RectF(selectionColorLeft, selectionColorTop - ink.dp(6f), selectionColorRight, selectionColorTop + ink.dp(6f)),
                 rangeMin = 0f, rangeMax = 360f, rangeCurrent = selectionHsv[0],
                 onSetProgress = { value -> updateTextSlider(selectionColorLeft +
                     (selectionColorRight - selectionColorLeft) * (value / 360f), 3) }, virtualId = 52010)
