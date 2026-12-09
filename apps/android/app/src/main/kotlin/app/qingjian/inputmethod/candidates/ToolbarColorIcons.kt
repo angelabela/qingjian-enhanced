@@ -4,14 +4,23 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
 
-/** Soft pastel flat toolbar glyphs. No shadow, blur, or external assets. */
+/** Flat pastel toolbar glyphs with restrained gradient fill and soft ambient lift. */
 internal object ToolbarColorIcons {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val bounds = RectF()
     private lateinit var canvas: Canvas
+    private val supported = setOf(
+        Icon.MIC, Icon.EMOJI, Icon.KEYBOARD, Icon.CLIPBOARD, Icon.TRANSLATE,
+        Icon.SYMBOLS, Icon.DOWNLOAD, Icon.CLOUD, Icon.AI_CHAT, Icon.RESIZE,
+        Icon.PHRASES, Icon.GLOBE, Icon.SETTINGS, Icon.CAMERA, Icon.WIFI, Icon.HIDE,
+    )
+
+    fun supports(icon: Icon): Boolean = icon in supported
 
     fun draw(target: Canvas, icon: Icon, cx: Float, cy: Float, size: Float) {
         canvas = target
@@ -53,8 +62,22 @@ internal object ToolbarColorIcons {
         canvas.restoreToCount(save)
     }
 
-    private fun fill(color:Int) { paint.color=color; paint.style=Paint.Style.FILL; paint.shader=null }
-    private fun stroke(color:Int,width:Float) { paint.color=color; paint.style=Paint.Style.STROKE; paint.strokeWidth=width; paint.strokeCap=Paint.Cap.ROUND; paint.strokeJoin=Paint.Join.ROUND; paint.shader=null }
+    private fun fill(color:Int) {
+        paint.style = Paint.Style.FILL
+        val top = lighten(color, 0.24f)
+        paint.shader = LinearGradient(0f, 1f, 24f, 23f, top, color, Shader.TileMode.CLAMP)
+        paint.setShadowLayer(1.25f, 0f, 0.8f, 0x26000000)
+    }
+    private fun lighten(color: Int, amount: Float): Int {
+        fun channel(value: Int) = (value + (255 - value) * amount).toInt().coerceIn(0, 255)
+        return android.graphics.Color.argb(
+            android.graphics.Color.alpha(color),
+            channel(android.graphics.Color.red(color)),
+            channel(android.graphics.Color.green(color)),
+            channel(android.graphics.Color.blue(color)),
+        )
+    }
+    private fun stroke(color:Int,width:Float) { paint.clearShadowLayer(); paint.color=color; paint.style=Paint.Style.STROKE; paint.strokeWidth=width; paint.strokeCap=Paint.Cap.ROUND; paint.strokeJoin=Paint.Join.ROUND; paint.shader=null }
     private fun drawPath() { canvas.drawPath(path,paint) }
     private fun round(l:Float,t:Float,r:Float,b:Float,rad:Float) { canvas.drawRoundRect(l,t,r,b,rad,rad,paint) }
     private fun circle(x:Float,y:Float,r:Float) { canvas.drawCircle(x,y,r,paint) }
