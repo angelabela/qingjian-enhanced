@@ -394,7 +394,8 @@ class FunctionPanel(
                 rangeMin = 0f, rangeMax = 360f, rangeCurrent = hsv[0],
                 onSetProgress = { value -> updateTextSlider(left + (right - left) * (value / 360f), 0) }, virtualId = 50011)
             val colorSwatchY = controlsTop + ink.dp(68f)
-            val swatchStep = minOf(ink.dp(22f), (right - left) / TEXT_PRESET_COLORS.size)
+            val swatchRight = right - ink.dp(52f)
+            val swatchStep = minOf(ink.dp(22f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
             val swatchWidth = minOf(ink.dp(18f), swatchStep - ink.dp(2f))
             TEXT_PRESET_COLORS.forEachIndexed { index, color ->
                 val swatchLeft = left + index * swatchStep
@@ -471,7 +472,7 @@ class FunctionPanel(
                     selected = selectedEntry == index, virtualId = 53000 + index,
                 )
             }
-            val selectionColorTop = selectionTop + ink.dp(112f)
+            val selectionColorTop = selectionTop + ink.dp(120f)
             val selectionColorLeft = card.left + ink.dp(14f)
             val selectionColorRight = card.right - ink.dp(14f)
             val selectionHsv = FloatArray(3)
@@ -943,9 +944,10 @@ class FunctionPanel(
 
         // 固定预设色保留在默认颜色框下一行。
         val swatchY = controlsTop + ink.dp(68f)
-        val swatchWidth = minOf(ink.dp(18f), (right - left) / TEXT_PRESET_COLORS.size - ink.dp(2f))
+        val swatchRight = right - ink.dp(52f)
+        val swatchWidth = minOf(ink.dp(18f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size - ink.dp(2f))
         val swatchHeight = ink.dp(12f)
-        val swatchStep = minOf(ink.dp(22f), (right - left) / TEXT_PRESET_COLORS.size)
+        val swatchStep = minOf(ink.dp(22f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
         TEXT_PRESET_COLORS.forEachIndexed { index, color ->
             val swatchLeft = left + index * swatchStep
             val bounds = RectF(swatchLeft, swatchY, swatchLeft + swatchWidth, swatchY + swatchHeight)
@@ -1608,8 +1610,10 @@ class FunctionPanel(
                 }
                 val swatchY = controlsTop + ink.dp(68f)
                 if (contentY in (swatchY - ink.dp(3f))..(swatchY + ink.dp(17f))) {
-                    val swatchStep = minOf(ink.dp(22f), (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size)
-                    val index = ((x - (card.left + ink.dp(14f))) / swatchStep.coerceAtLeast(1f)).toInt()
+                    val swatchLeft = card.left + ink.dp(14f)
+                    val swatchRight = card.right - ink.dp(14f) - ink.dp(52f)
+                    val swatchStep = minOf(ink.dp(22f), (swatchRight - swatchLeft).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
+                    val index = ((x - swatchLeft) / swatchStep.coerceAtLeast(1f)).toInt()
                     if (index in TEXT_PRESET_COLORS.indices) {
                         setTextInt(textColorKey(), TEXT_PRESET_COLORS[index])
                         actions.refreshTextEffects()
