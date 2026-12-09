@@ -74,11 +74,15 @@ class ClipboardWatcher(
         val uri = item.uri
         val mime = uri?.let { runCatching { context.contentResolver.getType(it) }.getOrNull() }
         AppLog.debug("[CLIPBOARD_DIAG] first item uriPresent=${uri != null} mime=${mime ?: "none"} textPresent=${item.text != null}")
-        // 剪贴板历史只保存文字：图片 URI/MIME 一律跳过，不下载、不缓存、不写入本地历史。
-        if (mime?.startsWith("image/") == true ||
-            (item.text == null && item.htmlText == null &&
-                clip.description.mimeTypes.any { it.startsWith("image/") })) {
-            AppLog.info("[CLIPBOARD_DIAG] image clip ignored: text-only clipboard history")
+        // 只跳过纯图片项目；如果同一项目同时带有文字和图片 MIME，仍保留其中的文字。
+        val hasTextPayload = item.text != null || item.htmlText != null
+        val hasImageMime = (0 until clip.description.mimeTypeCount).any { index ->
+            clip.description.getMimeType(index)?.startsWith("image/") == true
+        }
+        val isImageOnly = !hasTextPayload &&
+            (mime?.startsWith("image/") == true || hasImageMime)
+        if (isImageOnly) {
+            AppLog.info("[CLIPBOARD_DIAG] image-only clip ignored: text-only clipboard history")
             return
         }
         // 某些应用复制的是 URI/Intent：text 为空时仍允许系统转换成可粘贴文本。
