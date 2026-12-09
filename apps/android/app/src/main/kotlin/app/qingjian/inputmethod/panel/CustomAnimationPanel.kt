@@ -1312,7 +1312,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     runCatching { saveToSystemGallery(file) }
                         .onFailure {
                             galleryError = it
-                            AppLog.error("[CUSTOM_ANIMATION_GALLERY] save failed file=${file.name}: ${it.message}", it)
+                            AppLog.error("[CUSTOM_ANIMATION_GALLERY] save failed file=${file.name}: ${it.message} ${android.util.Log.getStackTraceString(it)}")
                         }
                         .getOrDefault(false)
                 } else false
