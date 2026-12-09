@@ -846,39 +846,7 @@ class ClipboardPanel(
             deleteBackwardRect.set(deleteBackwardBounds())
             pasteToggleRect.set(pasteToggleBounds())
             pasteNextCellRect.set(pasteNextCellBounds())
-            drawFloatingControl(canvas, searchRect)
-            ink.icon(canvas, Icon.SEARCH, searchRect.left + ink.dp(14f), searchRect.centerY(), 15f, palette.gloss)
-            val queryLabel = searchQuery.ifEmpty { if (searchEditing) "" else if (clearArmed) "确认清空" else "搜索" }
-            ink.textStart(canvas, queryLabel, 11.5f,
-                if (searchQuery.isEmpty()) palette.gloss else palette.text,
-                searchRect.left + ink.dp(26f), searchRect.centerY() + ink.dp(1f),
-                searchRect.right - ink.dp(30f))
-            if (searchEditing && searchCursorVisible) {
-                val cursorX = (searchRect.left + ink.dp(26f) + ink.measure(searchQuery, 11.5f))
-                    .coerceAtMost(searchRect.right - ink.dp(29f))
-                canvas.drawLine(cursorX, searchRect.centerY() - ink.dp(8f),
-                    cursorX, searchRect.centerY() + ink.dp(8f), searchCursorPaint)
-            }
-            if (searchQuery.isNotEmpty()) ink.icon(canvas, Icon.CLOSE, searchRect.right - ink.dp(11f), searchRect.centerY(), 13f, palette.gloss)
-            val resultCount = if (searchQuery.isBlank()) 0 else visibleClipIndices.size.coerceIn(0, clips.size)
-            val resultLabel = "$resultCount/${clips.size}"
-            val counterWidth = ink.measure(resultLabel, 10.5f) + ink.dp(10f)
-            val counterRect = RectF(
-                searchRect.right + ink.dp(6f), searchRect.top,
-                searchRect.right + ink.dp(6f) + counterWidth, searchRect.bottom,
-            )
-            // 结果数量也做成独立悬浮小胶囊，宽度随命中数变化。
-            if (counterRect.right <= deleteBackwardBounds().left - ink.dp(4f)) {
-                drawFloatingControl(canvas, counterRect)
-                ink.text(canvas, resultLabel, 10.5f, palette.text,
-                    counterRect.centerX(), counterRect.centerY() + ink.dp(1f))
-            }
-            drawFloatingControl(canvas, deleteBackwardRect)
-            ink.icon(canvas, Icon.BACKSPACE, deleteBackwardRect.centerX(), deleteBackwardRect.centerY(), 18f, palette.text)
-            drawFloatingControl(canvas, pasteToggleRect, active = pasteEnter)
-            ink.icon(canvas, Icon.ENTER, pasteToggleRect.centerX(), pasteToggleRect.centerY(), 18f, if (pasteEnter) palette.onBrand else palette.text)
-            drawFloatingControl(canvas, pasteNextCellRect, active = pasteNextCell)
-            ink.icon(canvas, Icon.NEXT_CELL, pasteNextCellRect.centerX(), pasteNextCellRect.centerY(), 18f, if (pasteNextCell) palette.onBrand else palette.text)
+            // 控件矩形先计算；绘制延后到列表之后，确保浮层始终位于卡片上方。
         } else {
             searchRect.setEmpty()
             deleteBackwardRect.setEmpty()
@@ -972,6 +940,7 @@ class ClipboardPanel(
         itemFadeMaskPaint.shader = null
         canvas.restoreToCount(listLayer)
         canvas.restore()
+        if (!showingPhrases) drawClipboardSearchControls(canvas)
         if (showingPhrases) {
             // 分组栏浮动在列表内容上层；列表可延伸到面板底部，分组按钮不再占一整行。
             val groupLeft = ink.dp(6f)
@@ -982,6 +951,43 @@ class ClipboardPanel(
         }
         preview?.let { drawPreview(canvas, it) }
         qrPreview?.let { drawQrPreview(canvas, it) }
+    }
+
+    /** 搜索框、结果数量与三个操作按钮作为浮层绘制在滚动卡片上方。 */
+    private fun drawClipboardSearchControls(canvas: Canvas) {
+        if (searchRect.isEmpty) return
+        drawFloatingControl(canvas, searchRect)
+        ink.icon(canvas, Icon.SEARCH, searchRect.left + ink.dp(14f), searchRect.centerY(), 15f, palette.gloss)
+        val queryLabel = searchQuery.ifEmpty { if (searchEditing) "" else if (clearArmed) "确认清空" else "搜索" }
+        ink.textStart(canvas, queryLabel, 11.5f,
+            if (searchQuery.isEmpty()) palette.gloss else palette.text,
+            searchRect.left + ink.dp(26f), searchRect.centerY() + ink.dp(1f),
+            searchRect.right - ink.dp(30f))
+        if (searchEditing && searchCursorVisible) {
+            val cursorX = (searchRect.left + ink.dp(26f) + ink.measure(searchQuery, 11.5f))
+                .coerceAtMost(searchRect.right - ink.dp(29f))
+            canvas.drawLine(cursorX, searchRect.centerY() - ink.dp(8f),
+                cursorX, searchRect.centerY() + ink.dp(8f), searchCursorPaint)
+        }
+        if (searchQuery.isNotEmpty()) ink.icon(canvas, Icon.CLOSE, searchRect.right - ink.dp(11f), searchRect.centerY(), 13f, palette.gloss)
+        val resultCount = if (searchQuery.isBlank()) 0 else visibleClipIndices.size.coerceIn(0, clips.size)
+        val resultLabel = "$resultCount/${clips.size}"
+        val counterWidth = ink.measure(resultLabel, 10.5f) + ink.dp(10f)
+        val counterRect = RectF(
+            searchRect.right + ink.dp(6f), searchRect.top,
+            searchRect.right + ink.dp(6f) + counterWidth, searchRect.bottom,
+        )
+        if (counterRect.right <= deleteBackwardBounds().left - ink.dp(4f)) {
+            drawFloatingControl(canvas, counterRect)
+            ink.text(canvas, resultLabel, 10.5f, palette.text,
+                counterRect.centerX(), counterRect.centerY() + ink.dp(1f))
+        }
+        drawFloatingControl(canvas, deleteBackwardRect)
+        ink.icon(canvas, Icon.BACKSPACE, deleteBackwardRect.centerX(), deleteBackwardRect.centerY(), 18f, palette.text)
+        drawFloatingControl(canvas, pasteToggleRect, active = pasteEnter)
+        ink.icon(canvas, Icon.ENTER, pasteToggleRect.centerX(), pasteToggleRect.centerY(), 18f, if (pasteEnter) palette.onBrand else palette.text)
+        drawFloatingControl(canvas, pasteNextCellRect, active = pasteNextCell)
+        ink.icon(canvas, Icon.NEXT_CELL, pasteNextCellRect.centerX(), pasteNextCellRect.centerY(), 18f, if (pasteNextCell) palette.onBrand else palette.text)
     }
 
     /** 长按图片的大图：盖住整个面板，图按比例放到最大，底下 关闭 / 发送。 */
