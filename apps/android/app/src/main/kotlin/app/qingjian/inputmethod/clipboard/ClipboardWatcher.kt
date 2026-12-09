@@ -15,9 +15,9 @@ import app.qingjian.inputmethod.settings.Settings
 import kotlin.concurrent.thread
 
 /**
- * 盯着系统剪贴板，复制了文字或图片就记进剪贴板历史。默认输入法读剪贴板不要权限（安卓 10 起只有它和前台应用能读）。
+ * 盯着系统剪贴板，只将文字记进剪贴板历史；图片一律忽略。默认输入法读剪贴板不要权限（安卓 10 起只有它和前台应用能读）。
  * 标了敏感的（密码管理器复制的密码，安卓 13 的 `EXTRA_IS_SENSITIVE`）不记；设置里关了「记录剪贴板」也不记历史。
- * 图片读字节放后台线程，太大的（超过 [MAX_IMAGE_BYTES]）不记。
+ * 图片内容不读取、不下载，也不保存。
  * 历史记录按内容指纹去重；新文字预览独立于历史记录开关。
  */
 class ClipboardWatcher(
@@ -75,23 +75,10 @@ class ClipboardWatcher(
         val uri = item.uri
         val mime = uri?.let { runCatching { context.contentResolver.getType(it) }.getOrNull() }
         AppLog.debug("[CLIPBOARD_DIAG] first item uriPresent=${uri != null} mime=${mime ?: "none"} textPresent=${item.text != null}")
-        if (uri != null && mime?.startsWith("image/") == true) {
-            if (!settings.recordClipboard) {
-                AppLog.debug("[CLIPBOARD_DIAG] image clip ignored: history recording disabled")
-                return
-            }
-            val identity = "image:$mime:$uri:${clip.description.timestamp}"
-            if (!firstSeen(identity)) return
-            thread(name = "qingjian-clipboard-image") {
-                val bytes = runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        val buffer = input.readNBytesCompat(MAX_IMAGE_BYTES + 1)
-                        buffer.takeIf { it.size <= MAX_IMAGE_BYTES }
-                    }
-                }.getOrNull() ?: return@thread
-                ClipboardStore.addImage(context, bytes, ClipboardImageProvider.extensionOf(mime), settings.clipboardLimit)
-                main.post { ClipboardSync.changed() }
-            }
+        // 剪贴板历史只保存文字：图片 URI/MIME 一律跳过，不下载、不缓存、不写入本地历史。
+        if (mime?.startsWith("image/") == true ||
+            clip.description.mimeTypes.any { it.startsWith("image/") }) {
+            AppLog.info("[CLIPBOARD_DIAG] image clip ignored: text-only clipboard history")
             return
         }
         // 某些应用复制的是 URI/Intent：text 为空时仍允许系统转换成可粘贴文本。
@@ -157,18 +144,5 @@ class ClipboardWatcher(
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
 
-    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(64 * 1024)
-        while (out.size() < limit) {
-            val read = read(buffer, 0, minOf(buffer.size, limit - out.size()))
-            if (read < 0) break
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
-    }
-
-    private companion object {
-        const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
-    }
+    private companion object
 }
