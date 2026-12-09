@@ -12,7 +12,6 @@ import android.os.Looper
 import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.core.store.ClipboardStore
 import app.qingjian.inputmethod.settings.Settings
-import kotlin.concurrent.thread
 
 /**
  * 盯着系统剪贴板，只将文字记进剪贴板历史；图片一律忽略。默认输入法读剪贴板不要权限（安卓 10 起只有它和前台应用能读）。
@@ -77,7 +76,8 @@ class ClipboardWatcher(
         AppLog.debug("[CLIPBOARD_DIAG] first item uriPresent=${uri != null} mime=${mime ?: "none"} textPresent=${item.text != null}")
         // 剪贴板历史只保存文字：图片 URI/MIME 一律跳过，不下载、不缓存、不写入本地历史。
         if (mime?.startsWith("image/") == true ||
-            clip.description.mimeTypes.any { it.startsWith("image/") }) {
+            (item.text == null && item.htmlText == null &&
+                clip.description.mimeTypes.any { it.startsWith("image/") })) {
             AppLog.info("[CLIPBOARD_DIAG] image clip ignored: text-only clipboard history")
             return
         }
