@@ -645,10 +645,15 @@ class CandidateBarView(
             idleHandler.postDelayed(hideIdleCandidates, 5_000L)
         }
         scroller.forceFinished(true)
-        if (!preserveScroll) scrollTo(0, 0)
+        if (preserveScroll && previousScroll > 0) {
+            // 同一拼音串收到本地/AI 补充结果时，平滑回到首项；不瞬间跳回，也不锁住旧滚动位置。
+            scroller.startScroll(previousScroll, 0, -previousScroll, 0, 180)
+            postInvalidateOnAnimation()
+        } else {
+            scrollTo(0, 0)
+        }
         // 输入连续到来时合并同一帧内的候选布局刷新，避免每个中间状态都同步调用 Rust render。
         scheduleRepaint()
-        if (preserveScroll) scrollTo(previousScroll.coerceIn(0, maxScroll()), 0)
         // 结构化记忆候选是当前输入的完整补全；自动滚入视口，用户无需先横向寻找它。
         if (strip.candidates.any { it.structured }) {
             scrollCandidateIntoView(strip.firstDisplayableCandidateIndex)
@@ -689,8 +694,9 @@ class CandidateBarView(
         canvas.restoreToCount(save)
     }
 
-    /** 候选选中后直接提交，不再播放字符飞出动画。 */
+    /** 记录被点选词条；若随下一组联想结果移除，弹簧动画会让它放大上浮淡出。 */
     fun animateCandidateCommit(index: Int) {
+        strip.markCandidatePicked(index)
         commitFlyText = null
     }
 
