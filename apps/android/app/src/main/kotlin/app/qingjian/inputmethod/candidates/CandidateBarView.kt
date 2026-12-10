@@ -1080,12 +1080,10 @@ class CandidateBarView(
         val frameId = strip.layoutFrameId
         val rect = strip.candidateEffectRect(index, candidateTextMaxWidth)
         val geometryKey = "$frameId:$index:${strip.preeditLength}:${strip.pinyinMode}"
-        if (lastGeometryDiagnosticKey != geometryKey) {
-            lastGeometryDiagnosticKey = geometryKey
-            Log.i("QJ_CANDIDATE_GEOMETRY",
-                "stage=layout selected=$index scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)} " +
-                    "view=${stripWidth}x$height ${strip.diagnosticGeometry(index, candidateTextMaxWidth)}")
-        }
+        // 诊断期间不做快照去重：每次实际进入选中框绘制链路都记录当前布局几何。
+        Log.i("QJ_CANDIDATE_GEOMETRY",
+            "stage=layout frame=$frameId selected=$index scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)} " +
+                "view=${stripWidth}x$height ${strip.diagnosticGeometry(index, candidateTextMaxWidth)}")
         if (rect == null) {
             val key = "$frameId:$index:null"
             if (lastPulseDiagnosticKey != key) {
@@ -1138,13 +1136,10 @@ class CandidateBarView(
             }
             return
         }
-        val finalGeometryKey = "$geometryKey:final"
-        if (lastGeometryFinalDiagnosticKey != finalGeometryKey) {
-            lastGeometryFinalDiagnosticKey = finalGeometryKey
-            Log.i("QJ_CANDIDATE_GEOMETRY",
-                "stage=selection selected=$index preClamp=$preClampSelectionRect final=$rect " +
-                    "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
-        }
+        // 每次都记录变换前后坐标，便于判断偏移来自弹簧变换、滚动还是边界裁切。
+        Log.i("QJ_CANDIDATE_GEOMETRY",
+            "stage=selection frame=$frameId selected=$index preClamp=$preClampSelectionRect final=$rect " +
+                "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
         val drawKey = "$frameId:$index:draw"
         if (lastPulseDiagnosticKey != drawKey) {
             lastPulseDiagnosticKey = drawKey
@@ -1262,6 +1257,10 @@ class CandidateBarView(
         canvas.drawRect(scrollX.toFloat(), 0f, rightEdge.toFloat(), height.toFloat(), pulseMaskPaint)
         pulseMaskPaint.shader = null
         canvas.restoreToCount(layer)
+        // 这是选中框 Canvas 绘制完成后的最终坐标；与 stage=layout/selection 配对分析。
+        Log.i("QJ_CANDIDATE_GEOMETRY",
+            "stage=draw frame=$frameId selected=$index rect=$rect effect=$candidateSelectionEffect " +
+                "canvasScroll=$scrollX view=${stripWidth}x$height")
         postInvalidateOnAnimation()
     }
 
