@@ -65,6 +65,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun waterRippleTop() = gravityDropTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun fireflyTop() = waterRippleTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun fireflySkinModeTop() = fireflyTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun fireflyModeChipWidth(): Float = ((card.width() - ink.dp(190f) - ink.dp(8f)) / 3f).coerceAtLeast(ink.dp(38f))
+    private fun fireflyModeStartX(): Float = card.right - ink.dp(12f) - fireflyModeChipWidth() * 3f - ink.dp(8f)
     private fun stretchTop() = fireflySkinModeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -151,11 +153,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             )
         }
         listOf("AUTO" to "自动", "DAY" to "白天", "NIGHT" to "夜晚").forEachIndexed { index, item ->
-            val leftX = card.left + ink.dp(14f) + index * ((card.width() - ink.dp(28f)) / 3f)
-            val step = (card.width() - ink.dp(28f)) / 3f
+            val step = fireflyModeChipWidth()
+            val leftX = fireflyModeStartX() + index * (step + ink.dp(4f))
             elements += AccessibilityElement(
                 "萤火虫昼夜模式：${item.second}${if (fireflySkinMode == item.first) "，已选中" else ""}",
-                RectF(leftX, fireflySkinModeTop() - offset + ink.dp(5f), leftX + step, fireflySkinModeTop() - offset + ink.dp(43f)),
+                RectF(leftX, fireflySkinModeTop() - offset + ink.dp(8f), leftX + step, fireflySkinModeTop() - offset + ink.dp(40f)),
                 selected = fireflySkinMode == item.first,
             )
         }
@@ -375,10 +377,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         val labels = arrayOf("自动", "白天", "夜晚")
         val values = arrayOf("AUTO", "DAY", "NIGHT")
         val gap = ink.dp(4f)
-        val available = card.width() - ink.dp(190f)
-        val chipWidth = ((available - gap * 2f) / 3f).coerceAtLeast(ink.dp(38f))
-        val total = chipWidth * 3f + gap * 2f
-        val startX = card.right - ink.dp(12f) - total
+        val chipWidth = fireflyModeChipWidth()
+        val startX = fireflyModeStartX()
         labels.forEachIndexed { index, label ->
             val bounds = RectF(startX + index * (chipWidth + gap), rowTop + ink.dp(8f),
                 startX + index * (chipWidth + gap) + chipWidth, rowTop + ink.dp(40f))
@@ -443,10 +443,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             notifyChanged()
         } else if (contentY >= fireflySkinModeTop() && contentY < stretchTop()) {
             val values = arrayOf("AUTO", "DAY", "NIGHT")
-            val index = ((x - card.left - ink.dp(14f)) / ((card.width() - ink.dp(28f)) / 3f))
-                .toInt().coerceIn(0, 2)
-            prefs.edit().putString(KEY_FIREFLY_SKIN_MODE, values[index]).apply()
-            notifyChanged()
+            val relativeX = x - fireflyModeStartX()
+            val chipWidth = fireflyModeChipWidth()
+            val step = chipWidth + ink.dp(4f)
+            val index = (relativeX / step).toInt().coerceIn(0, 2)
+            if (relativeX >= 0f && relativeX <= chipWidth * 3f + ink.dp(8f)) {
+                prefs.edit().putString(KEY_FIREFLY_SKIN_MODE, values[index]).apply()
+                notifyChanged()
+            }
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
             notifyChanged()
