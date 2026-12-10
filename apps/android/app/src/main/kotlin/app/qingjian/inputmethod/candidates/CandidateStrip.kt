@@ -752,11 +752,17 @@ class CandidateStrip(
      */
     fun springSelectionAnchorRect(index: Int): RectF? {
         val frame = image ?: return wordRect(index)
-        val rect = frame.wordRect(index) ?: return null
-        if (frame.candidatesTop == 0) {
-            rect.offset(0f, ((barHeight - frame.height) / 2).coerceAtLeast(0f))
-        }
-        return rect
+        val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
+        val nativeWord = frame.wordRect(index)
+        if (nativeWord != null) return RectF(nativeWord).apply { offset(0f, shift) }
+
+        // Kotlin 补充候选的弹簧锚点必须与 springTargets() 的 62% 正文区域一致，
+        // 不能拿包含释义的整格中心去缩放选中框。
+        val extraIndex = cachedExtraCandidatePositions?.get(index) ?: extraCandidates().indexOf(index)
+        val cell = extraRects().getOrNull(extraIndex) ?: return null
+        val hasGloss = candidates.getOrNull(index)?.senses?.isNotEmpty() == true
+        val wordBottom = if (hasGloss) cell.top + cell.height() * 0.62f else cell.bottom
+        return RectF(cell.left, cell.top, cell.right, wordBottom)
     }
 
     /** 首选词的整体视觉区域：同时包含词条和其下方的词性/英文释义 hit 区。 */
