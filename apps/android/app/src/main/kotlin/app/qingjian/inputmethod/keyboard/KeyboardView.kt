@@ -1129,6 +1129,10 @@ class KeyboardView(
         }
         fireflyField.enabled = fireflyEnabled
         if (fireflyEnabled) {
+            if (!fireflyWasEnabled) {
+                val mode = SkinMode.of(keyEffectPrefs.getString("keyboard_key_firefly_skin_mode", "AUTO"))
+                fireflyField.setSkin(DayPhase.resolve(mode))
+            }
             val dt = if (fireflyLastFrame == 0L) 0.016f
                 else ((now - fireflyLastFrame) / 1000f).coerceIn(0f, 0.032f)
             fireflyLastFrame = now
