@@ -262,6 +262,12 @@ class KeyPainter(
         if (keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
         if (keyVisualStyle == 1) drawCartoonArtwork(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
+        if (neonTextColor != 0) {
+            fill.shader = null
+            fill.style = Paint.Style.FILL
+            fill.color = 0x700B0B14
+            canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
+        }
         // 五彩键帽的渐变本身就是完整底色；回车键再叠加品牌色径向按压光会把渐变压暗，
         // 造成只有回车键在按下时突然变深。五彩回车保留波浪轮廓反馈，但不叠加这层染色。
         if (pressGlowAlpha > 0 && !(brand && keyVisualStyle == 2)) {
@@ -366,10 +372,15 @@ class KeyPainter(
 
     private fun blendNeonText(base: Int, neon: Int, amount: Float): Int {
         val t = amount.coerceIn(0f, 1f)
+        val hueMix = 0.35f + t * 0.35f
+        val r = Color.red(base) + (Color.red(neon) - Color.red(base)) * hueMix
+        val g = Color.green(base) + (Color.green(neon) - Color.green(base)) * hueMix
+        val b = Color.blue(base) + (Color.blue(neon) - Color.blue(base)) * hueMix
+        val white = t * 0.55f
         return Color.rgb(
-            (Color.red(base) + (Color.red(Color.WHITE) - Color.red(base)) * t).toInt(),
-            (Color.green(base) + (Color.green(Color.WHITE) - Color.green(base)) * t).toInt(),
-            (Color.blue(base) + (Color.blue(Color.WHITE) - Color.blue(base)) * t).toInt(),
+            (r + (255f - r) * white).toInt(),
+            (g + (255f - g) * white).toInt(),
+            (b + (255f - b) * white).toInt(),
         )
     }
 
