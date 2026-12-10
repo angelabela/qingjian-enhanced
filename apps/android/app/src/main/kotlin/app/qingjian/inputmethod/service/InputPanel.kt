@@ -1747,7 +1747,6 @@ class InputPanel(
     /** 回到键盘；页面淡出与键盘淡入同步执行，避免直接移除造成闪断。 */
     fun close() {
         val density = context.resources.displayMetrics.density
-        val exitDistance = 8f * density
         val floatingEditorOpen = openPanel == PanelKind.WIFI
         if (floatingEditorOpen) {
             main.visibility = View.VISIBLE
@@ -1785,7 +1784,6 @@ class InputPanel(
                     keyboard.draw(Canvas(bitmap))
                 }
             }.getOrNull()
-            val keyRects = keyboard.keyBoundsSnapshot()
             if (keyBitmap != null) {
                 keyboard.alpha = 1f
                 keyboard.scaleX = 1f

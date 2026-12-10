@@ -1708,14 +1708,16 @@ class FunctionPanel(
                     invalidate()
                     return
                 }
-                val swatchTop = card.bottom - ink.dp(119f)
-                val swatchBottom = card.bottom - ink.dp(84f)
+                val swatchTop = card.bottom - ink.dp(122f)
+                val swatchBottom = card.bottom - ink.dp(68f)
                 if (y in swatchTop..swatchBottom) {
                     val left = card.left + ink.dp(12f)
                     val gap = ink.dp(4f)
                     val itemWidth = (card.width() - ink.dp(24f) - gap * 5f) / 6f
-                    val index = ((x - left) / (itemWidth + gap)).toInt()
-                    if (index in 0..5) {
+                    val row = if (y < card.bottom - ink.dp(95f)) 0 else 1
+                    val column = ((x - left) / (itemWidth + gap)).toInt()
+                    val index = row * 6 + column
+                    if (column in 0..5 && index in 0..11) {
                         selectedVoiceSpectrumGradient = index
                         context.getSharedPreferences("voice", Context.MODE_PRIVATE).edit()
                             .putInt(VoicePanel.PREF_SPECTRUM_GRADIENT, index).apply()
@@ -1727,12 +1729,12 @@ class FunctionPanel(
                 val rowStep = ink.dp(64f)
                 val viewportBottom = card.bottom - ink.dp(136f)
                 val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-                val cardWidth = (card.width() - ink.dp(20f) - gapX) / 2f
+                val cardWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
                 if (y in rowTop..viewportBottom) {
-                    val column = if (x < card.left + ink.dp(10f) + cardWidth) 0 else 1
+                    val column = ((x - card.left - ink.dp(10f)) / (cardWidth + gapX)).toInt()
                     val row = ((y + effectScroll.offset - rowTop) / rowStep).toInt()
-                    val index = row * 2 + column
-                    if (row in 0 until ((VoicePanel.ANIMATION_STYLE_LABELS.size + 1) / 2) && index in VoicePanel.ANIMATION_STYLE_LABELS.indices) {
+                    val index = row * 3 + column
+                    if (column in 0..2 && row in 0 until ((VoicePanel.ANIMATION_STYLE_LABELS.size + 2) / 3) && index in VoicePanel.ANIMATION_STYLE_LABELS.indices) {
                         selectedVoiceStyle = when {
                             selectedVoiceStyle == VoicePanel.ANIMATION_DISABLED -> if (index == VoicePanel.ANIMATION_RANDOM_INDEX) -1 else index
                             (index == VoicePanel.ANIMATION_RANDOM_INDEX && selectedVoiceStyle == -1) || (index == selectedVoiceStyle) -> VoicePanel.ANIMATION_DISABLED
