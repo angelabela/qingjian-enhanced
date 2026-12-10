@@ -206,8 +206,6 @@ class Toolbar(
     }
     private val blur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BackdropBlur { it * density } else null
     private val pill = SlidingPill(invalidate, { it * density }, palette.brand, blur)
-    private val capsuleColorPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
-    private var lastCapsuleColor = Int.MIN_VALUE
     private var lastPillIndex = -1
     private val logo = context.getDrawable(R.drawable.ic_launcher_foreground)
     private val logoSlot = 62f * density
@@ -803,11 +801,6 @@ class Toolbar(
         if (compactVoiceExpanded && compactVoicePinRequested) {
             compactVoicePinRequested = false
             pinVoiceToLeadingEdge(viewWidth)
-        }
-        val capsuleColor = capsuleColorPrefs.getInt("toolbar_capsule_custom_color", 0)
-        if (capsuleColor != lastCapsuleColor) {
-            lastCapsuleColor = capsuleColor
-            pill.setTintColor(capsuleColor)
         }
         val cy = barHeight / 2
         val configuredTextColor = Settings.preferences(context).getInt(Settings.KEY_KEYBOARD_TEXT_COLOR, 0).takeIf { it != 0 } ?: palette.text

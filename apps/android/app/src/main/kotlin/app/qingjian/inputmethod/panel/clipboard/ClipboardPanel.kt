@@ -1089,7 +1089,7 @@ class ClipboardPanel(
     }
 
     /** 顶栏下方留出 2dp 呼吸间距，首条卡片静止时避开顶栏边界。 */
-    private fun topInset(): Float = ink.dp(52f + 2f)
+    private fun topInset(): Float = ink.dp(48f)
 
     private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
         if (cachedFadeWidth == width && cachedFadeHeight == height &&

@@ -434,17 +434,17 @@ class FunctionPanel(
             val rowTop = card.top + ink.dp(254f) - effectScroll.offset
             val rowStep = ink.dp(PanelMetrics.CONTROL_ROW_DP)
             val itemGap = ink.dp(8f)
-            val itemWidth = (card.width() - ink.dp(24f) - itemGap) / 2f
+            val itemWidth = (card.width() - ink.dp(24f) - itemGap * 2f) / 3f
             Settings.TextEffectPreset.entries.forEachIndexed { index, preset ->
-                val col = index % 2
-                val row = index / 2
+                val col = index % 3
+                val row = index / 3
                 val itemLeft = card.left + ink.dp(12f) + col * (itemWidth + itemGap)
                 val top = rowTop + row * rowStep
                 result += AccessibilityElement("文字效果，" + preset.label + if (selectedTextPreset == preset) "，已选中" else "",
                     RectF(itemLeft, top, itemLeft + itemWidth, top + ink.dp(74f)),
                     selected = selectedTextPreset == preset, virtualId = 51000 + index)
             }
-            val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStep + ink.dp(8f)
+            val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
             CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
                 val gap = ink.dp(4f)
                 val itemWidth = (card.width() - ink.dp(24f) - gap * 4f) / 5f
@@ -890,8 +890,8 @@ class FunctionPanel(
         val targetTopForScroll = card.top + ink.dp(8f + 28f)
         val presetRowTop = targetTopForScroll + ink.dp(218f)
         val rowStepForScroll = ink.dp(PanelMetrics.CONTROL_ROW_DP)
-        val selectionTopForScroll = presetRowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStepForScroll + ink.dp(8f)
-        val contentBottom = selectionTopForScroll + ink.dp(510f)
+        val selectionTopForScroll = presetRowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStepForScroll + ink.dp(8f)
+        val contentBottom = selectionTopForScroll + ink.dp(340f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
         canvas.save()
         canvas.clipRect(card.left, viewportTop, card.right, viewportBottom)
@@ -997,10 +997,10 @@ class FunctionPanel(
         val rowTop = targetTop + ink.dp(218f)
         val rowStep = ink.dp(PanelMetrics.CONTROL_ROW_DP)
         val itemGap = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-        val itemWidth = (card.width() - ink.dp(24f) - itemGap) / 2f
+        val itemWidth = (card.width() - ink.dp(24f) - itemGap * 2f) / 3f
         labels.forEachIndexed { index, preset ->
-            val column = index % 2
-            val row = index / 2
+            val column = index % 3
+            val row = index / 3
             val itemLeft = card.left + ink.dp(12f) + column * (itemWidth + itemGap)
             val bounds = RectF(itemLeft, rowTop + row * rowStep,
                 itemLeft + itemWidth, rowTop + row * rowStep + ink.dp(44f))
@@ -1087,7 +1087,7 @@ class FunctionPanel(
             }
         }
         if (selectedTextTarget == 0) {
-        val selectionTop = rowTop + ((labels.size + 1) / 2) * rowStep + ink.dp(8f)
+        val selectionTop = rowTop + ((labels.size + 2) / 3) * rowStep + ink.dp(8f)
         ink.textStart(canvas, "候选栏选中效果", 11.5f, palette.text,
             card.left + ink.dp(14f), selectionTop + ink.dp(13f), card.right - ink.dp(14f))
         val selectionGap = ink.dp(4f)
@@ -1157,66 +1157,8 @@ class FunctionPanel(
             ink.text(canvas, label, 8f, if (selected) palette.brand else palette.text,
                 bounds.centerX(), bounds.centerY(), maxWidth = entryWidth - ink.dp(2f))
         }
-        drawToolbarCapsuleColorControls(canvas, selectionTop)
         }
         canvas.restore()
-    }
-
-    private fun toolbarCapsuleColor(): Int =
-        context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
-            .getInt("toolbar_capsule_custom_color", 0).takeIf { it != 0 } ?: palette.brand
-
-    private fun drawToolbarCapsuleColorControls(canvas: Canvas, selectionTop: Float) {
-        val top = selectionTop + ink.dp(290f)
-        val prefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
-        val color = prefs.getInt("toolbar_capsule_custom_color", 0).takeIf { it != 0 } ?: palette.brand
-        ink.textStart(canvas, "工具栏选中胶囊颜色 RGB", 11.5f, palette.text,
-            card.left + ink.dp(14f), top + ink.dp(14f), card.right - ink.dp(14f))
-        val preview = RectF(card.right - ink.dp(82f), top + ink.dp(22f), card.right - ink.dp(14f), top + ink.dp(46f))
-        ink.round(canvas, preview, 12f, color)
-        ink.text(canvas, "预览", 9f, if (textLuminance(color) > 0.55f) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
-            preview.centerX(), preview.centerY())
-        val labels = listOf("R", "G", "B")
-        val channels = intArrayOf(android.graphics.Color.red(color), android.graphics.Color.green(color), android.graphics.Color.blue(color))
-        labels.forEachIndexed { index, label ->
-            val y = top + ink.dp(70f + index * 34f)
-            ink.textStart(canvas, label, 10f, palette.text, card.left + ink.dp(16f), y + ink.dp(4f), card.left + ink.dp(34f))
-            val left = card.left + ink.dp(42f)
-            val right = card.right - ink.dp(42f)
-            ink.fill.color = palette.functionalKey
-            ink.fill.strokeWidth = ink.dp(4f)
-            ink.fill.strokeCap = android.graphics.Paint.Cap.ROUND
-            canvas.drawLine(left, y, right, y, ink.fill)
-            ink.fill.color = palette.brand
-            val x = left + (right - left) * channels[index] / 255f
-            canvas.drawLine(left, y, x, y, ink.fill)
-            canvas.drawCircle(x, y, ink.dp(5f), ink.fill)
-            ink.text(canvas, channels[index].toString(), 9f, palette.gloss, card.right - ink.dp(20f), y + ink.dp(4f))
-        }
-        val restore = RectF(card.left + ink.dp(14f), top + ink.dp(174f), card.right - ink.dp(14f), top + ink.dp(204f))
-        ink.round(canvas, restore, 8f, palette.brand)
-        ink.fill.style = android.graphics.Paint.Style.STROKE
-        ink.fill.strokeWidth = ink.dp(0.8f)
-        ink.fill.color = palette.faint
-        canvas.drawRoundRect(restore, ink.dp(8f), ink.dp(8f), ink.fill)
-        ink.fill.style = android.graphics.Paint.Style.FILL
-        ink.text(canvas, "默认", 10.5f,
-            if (textLuminance(palette.brand) > 0.55f) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
-            restore.centerX(), restore.centerY())
-    }
-
-    private fun setToolbarCapsuleChannel(channel: Int, x: Float) {
-        val left = card.left + ink.dp(42f)
-        val right = card.right - ink.dp(42f)
-        val value = (((x - left) / (right - left).coerceAtLeast(1f)) * 255f).toInt().coerceIn(0, 255)
-        val prefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
-        val old = prefs.getInt("toolbar_capsule_custom_color", 0).takeIf { it != 0 } ?: palette.brand
-        val r = if (channel == 0) value else android.graphics.Color.red(old)
-        val g = if (channel == 1) value else android.graphics.Color.green(old)
-        val b = if (channel == 2) value else android.graphics.Color.blue(old)
-        prefs.edit().putInt("toolbar_capsule_custom_color", android.graphics.Color.rgb(r, g, b)).apply()
-        context.sendBroadcast(Intent(DynamicBackgroundActivity.ACTION_SETTINGS_CHANGED).setPackage(context.packageName))
-        invalidate()
     }
 
     /** AI 等待提示特效选择；预览只画在面板卡片中，实际效果仅附着于输入框等待文字。 */
@@ -1354,7 +1296,7 @@ class FunctionPanel(
             val targetTop = card.top + ink.dp(8f + 28f)
             val rowTopForRgb = targetTop + ink.dp(218f)
             val selectionTopForRgb = rowTopForRgb +
-                ((Settings.TextEffectPreset.entries.size + 1) / 2) * ink.dp(52f) + ink.dp(8f)
+                ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(8f)
             val rgbY = selectionTopForRgb + ink.dp(120f) - effectScroll.offset
             val rgbHit = RectF(card.left + ink.dp(8f), rgbY - ink.dp(18f),
                 card.right - ink.dp(8f), rgbY + ink.dp(18f))
@@ -1373,14 +1315,14 @@ class FunctionPanel(
                     if (event.x < card.centerX()) 1 else 2
                 else -> {
                     val rowTop = targetTop + ink.dp(218f)
-                    val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * ink.dp(52f) + ink.dp(8f)
+                    val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(8f)
                     if (selectedTextTarget == 0 && contentY in (selectionTop + ink.dp(104f))..(selectionTop + ink.dp(136f))) 3 else -1
                 }
             }
             val sliderTrackY = when (slider) {
                 0 -> controlsTop + ink.dp(49f)
                 1, 2 -> controlsTop + ink.dp(118f)
-                3 -> targetTop + ink.dp(218f) + ((Settings.TextEffectPreset.entries.size + 1) / 2) * ink.dp(52f) + ink.dp(128f)
+                3 -> targetTop + ink.dp(218f) + ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(128f)
                 else -> -1f
             }
             val trackLeft = when (slider) {
@@ -1400,31 +1342,6 @@ class FunctionPanel(
                 adjustingTextSlider = slider
                 parent?.requestDisallowInterceptTouchEvent(true)
                 updateTextSlider(event.x, slider)
-                return true
-            }
-            val capsuleTopTouch = targetTop + ink.dp(218f) +
-                ((Settings.TextEffectPreset.entries.size + 1) / 2) * ink.dp(52f) + ink.dp(368f)
-            val capsuleChannel = if (selectedTextTarget == 0) {
-                (0..2).firstOrNull { index ->
-                    kotlin.math.abs(event.y - (capsuleTopTouch + ink.dp(index * 34f) - effectScroll.offset)) <= ink.dp(18f) &&
-                        event.x in (card.left + ink.dp(26f))..(card.right - ink.dp(28f))
-                } ?: -1
-            } else -1
-            if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) && capsuleChannel >= 0) {
-                adjustingTextSlider = 10 + capsuleChannel
-                parent?.requestDisallowInterceptTouchEvent(true)
-                setToolbarCapsuleChannel(capsuleChannel, event.x)
-                return true
-            }
-            if (adjustingTextSlider in 10..12) {
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_MOVE -> setToolbarCapsuleChannel(adjustingTextSlider - 10, event.x)
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        setToolbarCapsuleChannel(adjustingTextSlider - 10, event.x)
-                        adjustingTextSlider = -1
-                        parent?.requestDisallowInterceptTouchEvent(false)
-                    }
-                }
                 return true
             }
             if (adjustingTextSlider >= 0) {
@@ -1498,7 +1415,7 @@ class FunctionPanel(
         val targetTop = card.top + ink.dp(8f + 28f)
         val rowTop = targetTop + ink.dp(218f)
         val rowStep = ink.dp(52f)
-        val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStep + ink.dp(8f)
+        val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
         val contentY = y + effectScroll.offset
         val selectionHit = contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(64f))
         val entryTop = selectionTop + ink.dp(150f)
@@ -1525,7 +1442,7 @@ class FunctionPanel(
             }
             3 -> Settings.preferences(context).edit().putInt(
                 Settings.KEY_CANDIDATE_SELECTION_COLOR,
-                android.graphics.Color.HSVToColor(floatArrayOf(fraction * 360f, 0.86f, 1f)),
+                android.graphics.Color.HSVToColor(floatArrayOf(fraction * 360f, 1f, 1f)),
             ).apply()
         }
         actions.refreshTextEffects()
@@ -1660,11 +1577,13 @@ class FunctionPanel(
                 val rowTop = targetTop + ink.dp(218f)
                 val rowStep = ink.dp(52f)
                 val row = ((contentY - rowTop) / rowStep).toInt()
-                val column = if (x < card.centerX()) 0 else 1
-                val index = row * 2 + column
+                val gridGap = ink.dp(8f)
+                val gridWidth = (card.width() - ink.dp(24f) - gridGap * 2f) / 3f
+                val column = ((x - (card.left + ink.dp(12f))) / (gridWidth + gridGap)).toInt()
+                val index = row * 3 + column
                 val preset = Settings.TextEffectPreset.entries.getOrNull(index)
-                if (preset != null && contentY >= rowTop &&
-                    contentY < rowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStep &&
+                if (preset != null && row >= 0 && column in 0..2 && contentY >= rowTop &&
+                    contentY < rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep &&
                     x in (card.left + ink.dp(12f))..(card.right - ink.dp(12f))) {
                     selectedTextPreset = preset
                     setTextChoice(if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, preset.name)
@@ -1674,7 +1593,7 @@ class FunctionPanel(
                     return
                 }
                 if (selectedTextTarget == 0) {
-                val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 1) / 2) * rowStep + ink.dp(8f)
+                val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
                 if (contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(64f)) &&
                     x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f))) {
                     val gap = ink.dp(4f)
@@ -1711,16 +1630,6 @@ class FunctionPanel(
                     return
                 }
                 val entryTop = selectionTop + ink.dp(150f)
-                val capsuleTop = selectionTop + ink.dp(290f)
-                val restoreCapsule = RectF(card.left + ink.dp(14f), capsuleTop + ink.dp(174f),
-                    card.right - ink.dp(14f), capsuleTop + ink.dp(204f))
-                if (restoreCapsule.contains(x, contentY)) {
-                    context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE).edit()
-                        .remove("toolbar_capsule_custom_color").apply()
-                    context.sendBroadcast(Intent(DynamicBackgroundActivity.ACTION_SETTINGS_CHANGED).setPackage(context.packageName))
-                    invalidate()
-                    return
-                }
                 if (contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(140f))) {
                     val gap = ink.dp(6f)
                     val width = (card.width() - ink.dp(24f) - gap * 2f) / 3f

@@ -1405,7 +1405,7 @@ class InputPanel(
         bottomActions?.visibility = View.VISIBLE
 
         if (previousPanel != null) {
-            // 面板到面板：旧页向左退出，新页从右侧进入；不经过键盘，不触发按键退场动画。
+            // 面板之间采用交叠溶解：新旧页面短暂共存，透明度与轻微缩放同步融合，不横向推拉。
             if (keepsToolbarVisible) {
                 main.visibility = View.VISIBLE
                 bottomActions?.visibility = View.VISIBLE
@@ -1420,21 +1420,32 @@ class InputPanel(
                 main.visibility = View.INVISIBLE
             }
             outgoingPanelView = previousPanel
+            previousPanel.translationX = 0f
+            previousPanel.translationY = 0f
+            previousPanel.scaleX = 1f
+            previousPanel.scaleY = 1f
+            panel.translationX = 0f
+            panel.translationY = 0f
+            panel.scaleX = 0.985f
+            panel.scaleY = 0.985f
             stack.addView(panel, params)
             previousPanel.animate().cancel()
             previousPanel.animate()
-                .translationX(-flyDistance * 0.08f)
                 .alpha(0f)
-                .setDuration(210L)
-                .setInterpolator(android.view.animation.AccelerateInterpolator())
+                .scaleX(1.015f)
+                .scaleY(1.015f)
+                .setDuration(280L)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
                 .withEndAction {
                     if (outgoingPanelView === previousPanel) outgoingPanelView = null
                     if (previousPanel.parent === stack) stack.removeView(previousPanel)
                     else if (previousPanel.parent === main) main.removeView(previousPanel)
+                    previousPanel.scaleX = 1f
+                    previousPanel.scaleY = 1f
                 }
                 .start()
-            panel.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(260L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+            panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300L)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
             overlay?.bringToFront()
             return
         }
