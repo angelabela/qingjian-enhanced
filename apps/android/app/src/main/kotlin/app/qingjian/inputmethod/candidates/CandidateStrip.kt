@@ -959,10 +959,10 @@ class CandidateStrip(
                 val maxTextWidth = minOf(contentViewWidth / 3f, 180f * density)
                 val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
-                    now = frameNow,
                 )
                 val transitioned = entryEffect in 8..10 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
+                    now = frameNow,
                 )
                 if (!fused && !transitioned) {
                     textStyles.drawReplacing(
