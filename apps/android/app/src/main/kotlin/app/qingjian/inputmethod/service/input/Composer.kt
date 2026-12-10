@@ -825,14 +825,17 @@ class Composer(private val engine: Engine, private val host: Host) {
             return
         }
         val before = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
-        if (before.isEmpty()) {
+        if (before.isEmpty() || !Character.isLetterOrDigit(before.codePointBefore(before.length))) {
             completing = false
             localCompletions = emptyList()
             localCompletionStart = Int.MAX_VALUE
+            predictionCompletions = emptyList()
+            visiblePredictionCompletions = emptyList()
+            predictionStart = Int.MAX_VALUE
             structuredCompletions = emptyList()
             structuredCompletionStart = Int.MAX_VALUE
             candidates = emptyList()
-            host.showComposition("", emptyList())
+            host.showComposition("", emptyList(), animateCandidates = false)
             return
         }
         rebuildCompletions(before)
