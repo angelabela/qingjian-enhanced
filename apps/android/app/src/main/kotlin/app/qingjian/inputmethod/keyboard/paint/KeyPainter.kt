@@ -144,7 +144,7 @@ class KeyPainter(
         keyBackgroundFrosted = frosted
     }
 
-    fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = enabled }
+    fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = false }
 
     fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 6) }
     fun setJellyPoints(points: FloatArray?) { jellyPoints = points }
@@ -198,8 +198,8 @@ class KeyPainter(
     }
 
     fun setKeyStyleEffects(edgeGlow: Boolean, threeDimensional: Boolean, floating: Boolean = false, keyHighlight: Boolean = false) {
-        edgeGlowEnabled = edgeGlow
-        threeDimensionalEnabled = threeDimensional
+        edgeGlowEnabled = false
+        threeDimensionalEnabled = false
         floatingKeysEnabled = floating
         keyHighlightEnabled = keyHighlight
     }
@@ -257,7 +257,6 @@ class KeyPainter(
         val brand = key is Key.Enter
         val baseFill = keyFillColor(key, down, brand)
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
-        if (threeDimensionalEnabled) drawKeyDepth(canvas, bounds)
         drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode())
         if (keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
         if (keyVisualStyle == 1) drawCartoonArtwork(canvas, bounds)
@@ -285,9 +284,6 @@ class KeyPainter(
             )
             fill.style = Paint.Style.FILL
         }
-        if (threeDimensionalEnabled) drawKey3dHighlight(canvas, bounds)
-        if (edgeGlowEnabled) drawKeyEdgeGlow(canvas, bounds, baseFill, key.hashCode())
-        if (marqueeEnabled && key is Key.Letter) key.label.firstOrNull()?.let { drawLetterMarquee(canvas, bounds, it) }
         // 五彩键帽已经通过 HSV 渐变表达按压状态；再叠加黑色品牌按压遮罩会让回车键
         // 单独变成深色。其他皮肤仍保留原有品牌键按压反馈。
         if (brand && down && keyVisualStyle != 2) {
