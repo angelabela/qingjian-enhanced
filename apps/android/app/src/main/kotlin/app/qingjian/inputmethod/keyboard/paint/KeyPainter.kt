@@ -248,6 +248,8 @@ class KeyPainter(
         canvas: Canvas, slot: KeySlot, down: Boolean,
         pressGlowAlpha: Int = 0, pressGlowColor: Int = palette.brand,
         cartoonPress: Float = if (down) 1f else 0f,
+        neonTextColor: Int = 0,
+        neonTextBoost: Float = 0f,
     ) {
         cartoonPressAmount = cartoonPress.coerceIn(0f, 1.15f)
         val key = slot.key
@@ -303,7 +305,7 @@ class KeyPainter(
         } else {
             customTextColor.takeIf { it != 0 } ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
         }
-        ink.color = labelColor
+        ink.color = if (neonTextColor != 0) blendNeonText(labelColor, neonTextColor, (neonTextBoost - 0.45f).coerceIn(0f, 1f)) else labelColor
         val label = label(key)
         when {
             key is Key.Space -> Unit
@@ -360,6 +362,15 @@ class KeyPainter(
         }
 
 
+    }
+
+    private fun blendNeonText(base: Int, neon: Int, amount: Float): Int {
+        val t = amount.coerceIn(0f, 1f)
+        return Color.rgb(
+            (Color.red(base) + (Color.red(Color.WHITE) - Color.red(base)) * t).toInt(),
+            (Color.green(base) + (Color.green(Color.WHITE) - Color.green(base)) * t).toInt(),
+            (Color.blue(base) + (Color.blue(Color.WHITE) - Color.blue(base)) * t).toInt(),
+        )
     }
 
     /** 手势提示直接显示在键帽内：上滑靠上、下滑靠下；优先完整文字，确实放不下才换语义图标。 */
