@@ -928,7 +928,8 @@ class KeyboardView(
         this.rows = nextRows
         this.side.enabled = side
         pressed.clear()
-        updateFloatingTargets()
+        floatingKeyMotions.clear()
+        floatingLastFrame = 0L
         pressGlowStates.clear()
         relayout()
     }
@@ -1038,7 +1039,7 @@ class KeyboardView(
             lastWaveFrame = now
             wave.wave.update(dtMs)
         }
-        val activeFloatingSlots = if (simulatedFloatEnabled) pressed.values.toList() else emptyList()
+        val activeFloatingSlots = if (simulatedFloatEnabled) pressed.values.distinct() else emptyList()
         val drawSlots = if (activeFloatingSlots.isEmpty()) slots else
             slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
                 slots.filter { slot -> activeFloatingSlots.any { it === slot } }
@@ -1949,6 +1950,7 @@ class KeyboardView(
         if (surfaceCandidateMode) listener.onCandidateSwipeEnd(commit = false)
         clearSurfaceCandidateSwipe()
         pressed.clear()
+        updateFloatingTargets()
         pressGlowStates.clear()
         stopWaveAnimations()
         trail.clear()
