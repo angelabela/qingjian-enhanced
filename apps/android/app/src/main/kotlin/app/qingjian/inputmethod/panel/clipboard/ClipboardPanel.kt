@@ -872,18 +872,18 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val barBottom = ink.dp(52f)
-        val fadeLen = ink.dp(44f)
-        val topFadeHeight = barBottom + fadeLen
+        val fadeEnd = barBottom()
+        val fadeLen = ink.dp(28f)
+        val topFadeHeight = fadeLen
         val bottomFadeHeight = if (showingPhrases) ink.dp(104f) else ink.dp(64f)
         ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
 
-        // 遮罩从列表真实起点画到顶栏底部 + 渐变长度；shader 起点提前到顶栏内部。
+        // 顶部渐隐完全压在顶栏内部，终点与第一张卡片顶部严格对齐。
         topFadeOutPaint.shader = topFadeShader
         canvas.drawRect(
             listClipBounds.left, list.top,
-            listClipBounds.right, barBottom + fadeLen,
+            listClipBounds.right, fadeEnd,
             topFadeOutPaint,
         )
         topFadeOutPaint.shader = null
@@ -1088,8 +1088,8 @@ class ClipboardPanel(
         invalidate()
     }
 
-    /** 列表顶部留白固定为 10dp。 */
-    private fun topInset(): Float = ink.dp(10f)
+    /** 顶栏真实底边；列表第一张卡片从此处开始，不额外叠加偏移。 */
+    private fun barBottom(): Float = ink.dp(46f)
 
     private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
         if (cachedFadeWidth == width && cachedFadeHeight == height &&
@@ -1097,19 +1097,17 @@ class ClipboardPanel(
         ) return
         cachedFadeWidth = width
         cachedFadeHeight = height
-        // 从顶栏内部 8dp 处开始渐隐，延伸到顶栏底部以下 44dp。
-        // DST_IN 使用多段 alpha 色标，避免旧版短渐变在顶栏底部形成硬边。
-        val barBottom = ink.dp(52f)
-        val fadeLen = ink.dp(44f)
-        val fadeStart = barBottom - ink.dp(8f)
-        val fadeEnd = barBottom + fadeLen
+        // 渐隐完全位于顶栏内部：起点 18dp，终点 46dp（列表起点）。
+        // DST_IN 的 alpha 色标让卡片从顶栏下缘进入时保持完整清晰。
+        val fadeEnd = barBottom()
+        val fadeStart = fadeEnd - ink.dp(28f)
         topFadeShader = LinearGradient(
             0f,
             fadeStart,
             0f,
             fadeEnd,
-            intArrayOf(0x00000000, 0x1A000000, 0x66000000, 0xCC000000.toInt(), 0xFF000000.toInt()),
-            floatArrayOf(0f, 0.2f, 0.5f, 0.8f, 1f),
+            intArrayOf(0x00000000, 0x33000000, 0xB3000000.toInt(), 0xFF000000.toInt()),
+            floatArrayOf(0f, 0.35f, 0.75f, 1f),
             Shader.TileMode.CLAMP,
         )
         bottomFadeShader = LinearGradient(
@@ -1126,7 +1124,7 @@ class ClipboardPanel(
     private fun arrange() {
         tops = FloatArray(count)
         bottoms = FloatArray(count)
-        var y = topInset()
+        var y = barBottom()
         for (i in 0 until count) {
             tops[i] = y
             val actionHeight = if (i == expanded && actionLabels().isNotEmpty()) ink.dp(ACTIONS_DP) * expansionProgress else 0f
@@ -1135,10 +1133,9 @@ class ClipboardPanel(
             y += ink.dp(CARD_GAP_DP)
         }
         listScroll.overscrollLimit = list.height() * 0.15f
-        // 底部悬浮控件覆盖列表上层；最大滚动量额外预留空间，确保最后一张卡片
-        // 滚到末尾时完整显示在悬浮栏上方，并保留卡片与面板边缘的呼吸边距。
-        val floatingReserve = if (showingPhrases) ink.dp(92f) else ink.dp(88f)
-        listScroll.max = (y - list.height() + floatingReserve).coerceAtLeast(0f)
+        // 为底部搜索/计数/操作浮层预留 56dp，确保最后一张卡片滚到底仍完整可见。
+        y += ink.dp(56f)
+        listScroll.max = (y - list.height()).coerceAtLeast(0f)
     }
 
     private fun textWidth() = (width - ink.dp(CARD_MARGIN_DP) * 2 - ink.dp(CARD_PADDING_DP) * 2 - ink.dp(CHEVRON_DP)).toInt()
