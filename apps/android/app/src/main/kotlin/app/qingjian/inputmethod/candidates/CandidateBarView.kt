@@ -647,7 +647,9 @@ class CandidateBarView(
         scroller.forceFinished(true)
         if (preserveScroll && previousScroll > 0) {
             // 同一拼音串收到本地/AI 补充结果时，平滑回到首项；不瞬间跳回，也不锁住旧滚动位置。
-            scroller.startScroll(previousScroll, 0, -previousScroll, 0, 180)
+            val returnFrom = previousScroll.coerceIn(0, maxScroll())
+            scrollTo(returnFrom, 0)
+            scroller.startScroll(returnFrom, 0, -returnFrom, 0, 180)
             postInvalidateOnAnimation()
         } else {
             scrollTo(0, 0)
