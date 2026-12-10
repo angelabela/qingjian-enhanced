@@ -122,10 +122,10 @@ internal class FireflyKeyboard(
     private fun spawn(index: Int, visible: Boolean) {
         var px = area.centerX()
         var py = area.centerY()
-        repeat(10) {
+        for (attempt in 0 until 10) {
             px = area.left + Random.nextFloat() * area.width()
             py = area.top + Random.nextFloat() * area.height()
-            if (!avoidKeys || !insideKey(px, py, 3f * dp)) return@repeat
+            if (!avoidKeys || !insideKey(px, py, 3f * dp)) break
         }
         x[index] = px
         y[index] = py
