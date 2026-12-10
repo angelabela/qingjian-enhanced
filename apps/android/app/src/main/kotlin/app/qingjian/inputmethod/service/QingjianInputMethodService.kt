@@ -1261,7 +1261,7 @@ class QingjianInputMethodService :
      */
     private fun scheduleLocalAiSuggestions(before: String, currentPanel: InputPanel) {
         val request = ++localAiSuggestionSequence
-        if (before.length < 3 || endsWithSymbolOrPunctuation(before) || isNgramPredictionDisabled()) {
+        if (before.length < 3 || !hasWordImmediatelyBeforeCursor(before) || endsWithSymbolOrPunctuation(before) || isNgramPredictionDisabled()) {
             currentPanel.showSmartSuggestions(emptyList()) {}
             return
         }
@@ -1912,6 +1912,13 @@ class QingjianInputMethodService :
             composer.privateInput || composer.directInput
     }
 
+    /** 光标前紧邻字符必须是文字或数字；空白、标点、符号及空上下文均不触发联想。 */
+    private fun hasWordImmediatelyBeforeCursor(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val codePoint = text.codePointBefore(text.length)
+        return Character.isLetterOrDigit(codePoint)
+    }
+
     /** 光标紧邻标点/符号时停止连续联想，避免把符号当成词语上下文。 */
     private fun endsWithSymbolOrPunctuation(text: String): Boolean {
         if (text.isEmpty()) return false
@@ -1934,7 +1941,7 @@ class QingjianInputMethodService :
 
     override fun predictNext(before: String, callback: (List<String>) -> Unit) {
         val connection = currentInputConnection ?: return
-        if (endsWithSymbolOrPunctuation(before)) {
+        if (!hasWordImmediatelyBeforeCursor(before) || endsWithSymbolOrPunctuation(before)) {
             ngramPredictionSequence++
             lastNgramContext = null
             lastNgramSuggestionCount = 0
@@ -2161,7 +2168,8 @@ class QingjianInputMethodService :
         if (shownCandidates.isEmpty() || panel?.openPanel != null) return false
         // 空格键与键盘面板共用同一个预选会话；避免上一笔未结束的索引残留。
         if (spaceCandidateSwipeIndex >= 0) onCandidateSwipeEnd(commit = false)
-        spaceCandidateSwipeIndex = 0
+        spaceCandidateSwipeIndex = (panel?.bar?.selectedCandidateIndex ?: 0)
+            .takeIf { it in shownCandidates.indices } ?: 0
         panel?.bar?.beginCandidateBrowsing()
         panel?.bar?.setGestureSelection(spaceCandidateSwipeIndex)
         return true
@@ -3199,16 +3207,7 @@ class QingjianInputMethodService :
         }
         if (panel?.cancelAiGeneration() == true) return
         if (cancelQuickAiGeneration()) return
-        // 只有删除前光标前仅剩一个码点、光标后也为空时才淡出候选；
-        // 删除普通文本中的一个字时保留新候选联想动画，避免两套动画叠加。
-        val connection = currentInputConnection
-        val before = runCatching { connection?.getTextBeforeCursor(2, 0)?.toString().orEmpty() }.getOrDefault("")
-        val after = runCatching { connection?.getTextAfterCursor(1, 0)?.toString().orEmpty() }.getOrDefault("")
-        val deletingFinalCharacter = before.isNotEmpty() &&
-            before.codePointCount(0, before.length) == 1 && after.isEmpty()
-        if (shownPreedit.isEmpty() && deletingFinalCharacter) {
-            panel?.bar?.requestBackspaceCandidateFade()
-        }
+        // 无拼音时删除键只清除候选内容，不再请求候选栏淡出，避免与连续联想动画冲突。
         composer.onBackspaceDown()
     }
 
