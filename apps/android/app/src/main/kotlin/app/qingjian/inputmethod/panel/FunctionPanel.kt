@@ -287,12 +287,13 @@ class FunctionPanel(
             val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
             val itemHeight = ink.dp(PanelMetrics.EFFECT_CARD_HEIGHT_DP)
             val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-            val cardWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
+            val cellWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
+            val cardWidth = cellWidth * 0.86f
             val viewportBottom = card.bottom - ink.dp(136f)
             labels.forEachIndexed { index, label ->
                 val column = index % 3
                 val row = index / 3
-                val left = card.left + ink.dp(10f) + column * (cardWidth + gapX)
+                val left = card.left + ink.dp(10f) + column * (cellWidth + gapX) + (cellWidth - cardWidth) / 2f
                 val top = rowTop + row * rowStep - effectScroll.offset
                 val bounds = RectF(left, top + (rowStep - itemHeight) / 2f,
                     left + cardWidth, top + (rowStep + itemHeight) / 2f)
@@ -568,7 +569,8 @@ class FunctionPanel(
         val itemHeight = ink.dp(56f)
         effectScroll.max = (rows * rowStep - viewportHeight).coerceAtLeast(0f)
         val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-        val cardWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
+        val cellWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
+            val cardWidth = cellWidth * 0.86f
 
         canvas.save()
         canvas.clipRect(card.left, rowTop, card.right, viewportBottom)
@@ -576,7 +578,7 @@ class FunctionPanel(
         labels.forEachIndexed { index, label ->
             val column = index % 3
             val row = index / 3
-            val left = card.left + ink.dp(10f) + column * (cardWidth + gapX)
+            val left = card.left + ink.dp(10f) + column * (cellWidth + gapX) + (cellWidth - cardWidth) / 2f
             val y = rowTop + row * rowStep
             val bounds = RectF(left, y + (rowStep - itemHeight) / 2f,
                 left + cardWidth, y + (rowStep + itemHeight) / 2f)
@@ -620,7 +622,7 @@ class FunctionPanel(
             canvas.drawRoundRect(bounds, ink.dp(4f), ink.dp(4f), ink.fill)
             ink.fill.style = android.graphics.Paint.Style.FILL
             val inset = ink.dp(1.5f)
-            ink.fill.shader = android.graphics.LinearGradient(bounds.left + inset, 0f, bounds.right - inset, 0f,
+            ink.fill.shader = android.graphics.LinearGradient(0f, bounds.top + inset, 0f, bounds.bottom - inset,
                 stops, null, android.graphics.Shader.TileMode.CLAMP)
             canvas.drawRoundRect(RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset),
                 ink.dp(3f), ink.dp(3f), ink.fill)

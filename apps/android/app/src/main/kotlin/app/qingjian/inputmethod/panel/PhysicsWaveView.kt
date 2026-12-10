@@ -300,6 +300,16 @@ class PhysicsWaveView @JvmOverloads constructor(
     private fun drawStyle(canvas: Canvas, renderStyle: Style) {
         val compactPhysics = isPhysicsStyle(renderStyle)
         canvas.save()
+        // 新增六组双色方案使用整个动效画布的纵向色带；单个频谱柱不再按横向频段分配颜色。
+        if (spectrumGradient in 6..11) {
+            paint.shader = android.graphics.LinearGradient(
+                0f, 0f, 0f, height.toFloat(),
+                SPECTRUM_GRADIENT_COLORS[spectrumGradient], null,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        } else {
+            paint.shader = null
+        }
         if (renderStyle == Style.RING_SPECTRUM) {
             // 环形频谱必须保持等比例；横向留白缩放会把圆形拉成椭圆。
             drawRingSpectrum(canvas)
@@ -329,6 +339,7 @@ class PhysicsWaveView @JvmOverloads constructor(
                 Style.PERSPECTIVE_TUNNEL -> drawPerspectiveTunnel(canvas)
             }
         }
+        paint.shader = null
         canvas.restore()
     }
 
@@ -366,11 +377,17 @@ class PhysicsWaveView @JvmOverloads constructor(
         }
         path.lineTo(previousX, previousY)
 
-        paint.shader = android.graphics.LinearGradient(
-            0f, 0f, w, 0f,
-            activeSpectrumGradientColors(),
-            null, android.graphics.Shader.TileMode.CLAMP,
-        )
+        paint.shader = if (spectrumGradient in 6..11) {
+            android.graphics.LinearGradient(
+                0f, 0f, 0f, h, activeSpectrumGradientColors(), null,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        } else {
+            android.graphics.LinearGradient(
+                0f, 0f, w, 0f, activeSpectrumGradientColors(), null,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND
@@ -847,6 +864,16 @@ class PhysicsWaveView @JvmOverloads constructor(
             return Color.HSVToColor(floatArrayOf((hueSeed + shift + index * spread) % 360f, 0.78f, 1f))
         }
         val colors = SPECTRUM_GRADIENT_COLORS[spectrumGradient]
+        if (spectrumGradient in 6..11) {
+            // 双色预设由画布纵向 Shader 负责上下过渡，不再把颜色映射到左右频段。
+            val a = colors.first()
+            val b = colors.last()
+            return Color.rgb(
+                (((a ushr 16) and 0xFF) + (((b ushr 16) and 0xFF) - ((a ushr 16) and 0xFF)) * 0.5f).toInt(),
+                (((a ushr 8) and 0xFF) + (((b ushr 8) and 0xFF) - ((a ushr 8) and 0xFF)) * 0.5f).toInt(),
+                ((a and 0xFF) + ((b and 0xFF) - (a and 0xFF)) * 0.5f).toInt(),
+            )
+        }
         val base = index.toFloat() / (smoothFft.size - 1).coerceAtLeast(1)
         val position = ((base + shift / 360f * 0.10f) % 1f + 1f) % 1f
         val point = position * (colors.size - 1)

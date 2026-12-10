@@ -31,6 +31,7 @@ import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 
 /**
  * 自绘键盘。多指各自跟踪（快打时前一指没抬后一指已落），抬起时出键；退格长按连发；
@@ -140,6 +141,58 @@ class KeyboardView(
     private var rows: List<List<Key>> = emptyList()
     private var slots: List<KeySlot> = emptyList()
     private val pressed = HashMap<Int, KeySlot>()
+    private class MotionSpring(var value: Float = 0f, var target: Float = 0f) {
+        var velocity = 0f
+        fun step(dt: Float, stiffness: Float = 320f, damping: Float = 22f) {
+            velocity += (-stiffness * (value - target) - damping * velocity) * dt
+            value += velocity * dt
+        }
+        val settled: Boolean get() = abs(value - target) < 0.002f && abs(velocity) < 0.01f
+    }
+    private class FloatingKeyMotion {
+        val ox = MotionSpring()
+        val oy = MotionSpring()
+        val scale = MotionSpring(1f, 1f)
+    }
+    private val floatingKeyMotions = java.util.IdentityHashMap<KeySlot, FloatingKeyMotion>()
+    private var floatingLastFrame = 0L
+
+    /** 根据所有当前按下的键重新叠加排斥目标，支持快速多点触控。 */
+    private fun updateFloatingTargets() {
+        if (!keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) return
+        val active = pressed.values.distinct()
+        val push = metrics.density * 7f
+        val range = metrics.density * 110f
+        for (slot in slots) {
+            val motion = floatingKeyMotions.getOrPut(slot) { FloatingKeyMotion() }
+            if (active.any { it === slot }) {
+                motion.ox.target = 0f
+                motion.oy.target = 0f
+                motion.scale.target = 1.12f
+                continue
+            }
+            var targetX = 0f
+            var targetY = 0f
+            var targetScale = 1f
+            for (downSlot in active) {
+                val dx = slot.bounds.centerX() - downSlot.bounds.centerX()
+                val dy = slot.bounds.centerY() - downSlot.bounds.centerY()
+                val distance = hypot(dx, dy)
+                if (distance >= range || distance < 1f) continue
+                val remaining = 1f - distance / range
+                val factor = remaining * remaining
+                targetX += dx / distance * push * factor
+                targetY += dy / distance * push * factor
+                targetScale = min(targetScale, 1f - 0.04f * factor)
+            }
+            // 不让边缘键被推出 View 的可绘制区域。
+            motion.ox.target = targetX.coerceIn(-slot.bounds.left, width - slot.bounds.right)
+            motion.oy.target = targetY.coerceIn(-slot.bounds.top, height - slot.bounds.bottom)
+            motion.scale.target = targetScale
+        }
+        postInvalidateOnAnimation()
+    }
+
     private data class PressGlowState(val slot: KeySlot, var releasedAt: Long = 0L)
     private val pressGlowStates = HashMap<Int, PressGlowState>()
     private data class ActiveWaveKey(
@@ -160,7 +213,9 @@ class KeyboardView(
         pressGlowStates[pointer]?.let { state ->
             if (state.releasedAt == 0L) state.releasedAt = android.os.SystemClock.uptimeMillis()
         }
-        return pressed.remove(pointer)
+        val released = pressed.remove(pointer)
+        if (released != null) updateFloatingTargets()
+        return released
     }
 
     private val timer = Handler(Looper.getMainLooper())
@@ -873,6 +928,7 @@ class KeyboardView(
         this.rows = nextRows
         this.side.enabled = side
         pressed.clear()
+        updateFloatingTargets()
         pressGlowStates.clear()
         relayout()
     }
@@ -959,6 +1015,22 @@ class KeyboardView(
         }
         val physicalPressEnabled = keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
         val clickWaveEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_wave", false)
+        val simulatedFloatEnabled = keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)
+        var floatingMoving = false
+        if (!simulatedFloatEnabled) {
+            floatingKeyMotions.clear()
+            floatingLastFrame = 0L
+        } else {
+            val dt = if (floatingLastFrame == 0L) 0.016f
+                else ((now - floatingLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            floatingLastFrame = now
+            for (slot in slots) {
+                val motion = floatingKeyMotions.getOrPut(slot) { FloatingKeyMotion() }
+                motion.ox.step(dt); motion.oy.step(dt); motion.scale.step(dt)
+                if (!motion.ox.settled || !motion.oy.settled || !motion.scale.settled) floatingMoving = true
+            }
+            if (floatingMoving && isShown) postInvalidateOnAnimation() else if (!floatingMoving) floatingLastFrame = 0L
+        }
         if (!clickWaveEnabled && activeWaveKey != null) stopWaveAnimations()
         val wave = activeWaveKey
         if (wave != null) {
@@ -966,7 +1038,11 @@ class KeyboardView(
             lastWaveFrame = now
             wave.wave.update(dtMs)
         }
-        for (slot in slots) {
+        val activeFloatingSlots = if (simulatedFloatEnabled) pressed.values.toList() else emptyList()
+        val drawSlots = if (activeFloatingSlots.isEmpty()) slots else
+            slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
+                slots.filter { slot -> activeFloatingSlots.any { it === slot } }
+        for (slot in drawSlots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
                 .maxOfOrNull { state ->
@@ -977,6 +1053,12 @@ class KeyboardView(
                 } ?: 0
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
+            val floatMotion = if (simulatedFloatEnabled) floatingKeyMotions.getOrPut(slot) { FloatingKeyMotion() } else null
+            if (floatMotion != null) {
+                canvas.translate(floatMotion.ox.value, floatMotion.oy.value)
+                canvas.scale(floatMotion.scale.value, floatMotion.scale.value,
+                    slot.bounds.centerX(), slot.bounds.centerY())
+            }
             val slotWave = wave?.takeIf { it.slot === slot }
             if (physicalPressEnabled && down && slotWave == null) {
                 val depth = resources.displayMetrics.density * 2.2f
@@ -1191,6 +1273,7 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) updateFloatingTargets()
                 pressGlowStates[pointer] = PressGlowState(slot)
                 if (keyEffectPrefs.getBoolean("keyboard_key_click_wave", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
