@@ -1208,7 +1208,7 @@ class KeyboardView(
                         pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
                         cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
                         neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
-                        neonTextBoost = neonState?.glow?.value ?: 0f,
+                        neonTextBoost = neonState?.glow?.v ?: 0f,
                     )
                 }
             } else {
@@ -1216,7 +1216,7 @@ class KeyboardView(
                     canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
                     cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
                     neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
-                    neonTextBoost = neonState?.glow?.value ?: 0f,
+                    neonTextBoost = neonState?.glow?.v ?: 0f,
                 )
             }
             if (neonState != null) neonPainter.drawCore(canvas, slot.bounds, neonState, comboState)
@@ -1229,8 +1229,8 @@ class KeyboardView(
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
-        if (neonEnabled) neonSparks.draw(canvas)
         if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
+        if (neonEnabled) neonSparks.draw(canvas)
         if (isShown && neonEnabled && (neonMoving || neonSparksMoving)) {
             postInvalidateOnAnimation()
         } else if (!neonMoving && !neonSparksMoving) {
