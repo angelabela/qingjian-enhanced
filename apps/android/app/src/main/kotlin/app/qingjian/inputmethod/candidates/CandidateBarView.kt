@@ -434,6 +434,7 @@ class CandidateBarView(
     private var activePulseStartedAt = 0L
     /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
     private var lastPulseDiagnosticKey: String? = null
+    private var lastGeometryDiagnosticKey: String? = null
     /** 候选选中框沿用工具栏胶囊的双弹簧横向滑动；仅影响绘制，不影响命中。 */
     private val selectionFrameMotion = SlidingSelectionFrame { postInvalidateOnAnimation() }
     private val pulseMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1077,6 +1078,13 @@ class CandidateBarView(
         )
         val frameId = strip.layoutFrameId
         val rect = strip.candidateEffectRect(index, candidateTextMaxWidth)
+        val geometryKey = "$frameId:$index:${strip.preeditLength}:${strip.pinyinMode}"
+        if (lastGeometryDiagnosticKey != geometryKey) {
+            lastGeometryDiagnosticKey = geometryKey
+            Log.i("QJ_CANDIDATE_GEOMETRY",
+                "stage=layout selected=$index scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)} " +
+                    "view=${stripWidth}x$height ${strip.diagnosticGeometry(index, candidateTextMaxWidth)}")
+        }
         if (rect == null) {
             val key = "$frameId:$index:null"
             if (lastPulseDiagnosticKey != key) {
@@ -1108,6 +1116,7 @@ class CandidateBarView(
         // View 的滚动变换会统一作用于 onDraw 画布；这里仅补候选内容的左内边距，
         // 不能再次减 scrollX，否则滚动时选中框会比候选文字多移动一倍。
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
+        val preClampSelectionRect = android.graphics.RectF(rect)
         rect.top = rect.top.coerceAtLeast(3f * density)
         rect.bottom = rect.bottom.coerceAtMost(height - 3f * density)
         if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite() ||
@@ -1127,6 +1136,12 @@ class CandidateBarView(
                 Log.d("QJ_SELECTION_FRAME", "offscreen frame=$frameId selected=$index rect=$rect scroll=$scrollX viewport=$stripWidth")
             }
             return
+        }
+        val finalGeometryKey = "$geometryKey:final"
+        if (lastGeometryDiagnosticKey == geometryKey) {
+            Log.i("QJ_CANDIDATE_GEOMETRY",
+                "stage=selection selected=$index preClamp=$preClampSelectionRect final=$rect " +
+                    "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
         }
         val drawKey = "$frameId:$index:draw"
         if (lastPulseDiagnosticKey != drawKey) {
