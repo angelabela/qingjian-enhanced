@@ -159,6 +159,11 @@ class KeyboardView(
     private var floatingLastFrame = 0L
     private val cartoonKeyMotions = java.util.IdentityHashMap<KeySlot, CartoonKeyMotion>()
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
+    // 滑动拉伸只作用于键帽绘制矩阵；不改变键位 bounds 和触摸命中。
+    private val keyStretchMotions = java.util.IdentityHashMap<KeySlot, KeyStretchMotion>()
+    private data class KeyStretchTouch(val startX: Float, val startY: Float)
+    private val keyStretchTouches = HashMap<Int, KeyStretchTouch>()
+    private var keyStretchLastFrame = 0L
     private val dropKeyMotions = java.util.IdentityHashMap<KeySlot, KeyDropMotion>()
     private var dropLastFrame = 0L
     private val rippleKeyStates = java.util.IdentityHashMap<KeySlot, RippleKeyState>()
@@ -246,6 +251,11 @@ class KeyboardView(
             neonKeyStates[released]?.up()
             if (neonKeyStates.containsKey(released)) postInvalidateOnAnimation()
             updateFloatingTargets()
+        }
+        keyStretchTouches.remove(pointer)
+        if (released != null && pressed.values.none { it === released }) {
+            keyStretchMotions[released]?.release()
+            postInvalidateOnAnimation()
         }
         if (pressed.isEmpty()) fireflyField.onUp()
         return released
@@ -1048,6 +1058,23 @@ class KeyboardView(
         val glowColor = configuredGlow.takeIf { it != 0 } ?: palette.brand
         val now = android.os.SystemClock.uptimeMillis()
         val fireflyEnabled = keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
+        val keyStretchEnabled = keyEffectPrefs.getBoolean("keyboard_key_stretch", false)
+        var keyStretchMoving = false
+        if (keyStretchEnabled) {
+            val dt = if (keyStretchLastFrame == 0L) 0.016f
+                else ((now - keyStretchLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            keyStretchLastFrame = now
+            val iterator = keyStretchMotions.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                if (!entry.value.update(dt) && entry.value.settled) iterator.remove()
+                else keyStretchMoving = true
+            }
+        } else {
+            keyStretchLastFrame = 0L
+            keyStretchMotions.clear()
+            keyStretchTouches.clear()
+        }
         fireflyField.enabled = fireflyEnabled
         if (fireflyEnabled) {
             val dt = if (fireflyLastFrame == 0L) 0.016f
@@ -1247,6 +1274,7 @@ class KeyboardView(
                 canvas.scale(floatMotion.scale.value, floatMotion.scale.value,
                     slot.bounds.centerX(), slot.bounds.centerY())
             }
+            if (keyStretchEnabled) keyStretchMotions[slot]?.apply(canvas, slot.bounds)
             val slotWave = wave?.takeIf { it.slot === slot }
             if (physicalPressEnabled && down && slotWave == null) {
                 val depth = resources.displayMetrics.density * 2.2f
@@ -1306,6 +1334,11 @@ class KeyboardView(
             postInvalidateOnAnimation()
         } else if (!rippleMoving) {
             rippleLastFrame = 0L
+        }
+        if (isShown && keyStretchEnabled && keyStretchMoving) {
+            postInvalidateOnAnimation()
+        } else if (!keyStretchMoving) {
+            keyStretchLastFrame = 0L
         }
         if (isShown && fireflyEnabled) {
             // 常驻萤火虫以约 30fps 更新，避免与键盘其余动画争抢 60fps 帧预算。
@@ -1511,6 +1544,12 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (keyEffectPrefs.getBoolean("keyboard_key_stretch", false) &&
+                    slot.bounds.contains(event.getX(index), event.getY(index))
+                ) {
+                    keyStretchTouches[pointer] = KeyStretchTouch(event.getX(index), event.getY(index))
+                    keyStretchMotions.getOrPut(slot) { KeyStretchMotion() }
+                }
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
                     keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
                 ) {
@@ -1638,6 +1677,7 @@ class KeyboardView(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                trackKeyStretch(event)
                 activeWaveKey?.let { waveState ->
                     val wavePointerIndex = event.findPointerIndex(waveState.pointerId)
                     if (wavePointerIndex < 0 ||
@@ -1824,6 +1864,26 @@ class KeyboardView(
         }
         invalidate()
         return true
+    }
+
+    /** 将当前触点相对按下点的位移转换为橡皮筋拉伸，不参与任何输入手势判定。 */
+    private fun trackKeyStretch(event: MotionEvent) {
+        if (!keyEffectPrefs.getBoolean("keyboard_key_stretch", false)) return
+        var changed = false
+        for (index in 0 until event.pointerCount) {
+            val pointer = event.getPointerId(index)
+            val slot = pressed[pointer] ?: continue
+            val start = keyStretchTouches[pointer] ?: continue
+            val dx = event.getX(index) - start.startX
+            val dy = event.getY(index) - start.startY
+            keyStretchMotions.getOrPut(slot) { KeyStretchMotion() }
+                .drag(dx, dy, slot.bounds, resources.displayMetrics.density * 4f)
+            changed = true
+        }
+        if (changed) {
+            keyStretchLastFrame = 0L
+            postInvalidateOnAnimation()
+        }
     }
 
     /** 只有从 Z/X/C/V 键开始并明显向下滑动才触发编辑操作；水平偏移过大则交还原手势。 */
@@ -2254,6 +2314,8 @@ class KeyboardView(
     private fun release() {
         if (surfaceCandidateMode) listener.onCandidateSwipeEnd(commit = false)
         clearSurfaceCandidateSwipe()
+        pressed.values.distinct().forEach { keyStretchMotions[it]?.release() }
+        keyStretchTouches.clear()
         pressed.clear()
         fireflyField.onUp()
         updateFloatingTargets()
