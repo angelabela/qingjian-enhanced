@@ -79,6 +79,7 @@ internal class FireflyKeyboard(
     private val ty = FloatArray(capacity)
     private val tk = IntArray(capacity) { -1 }
     private var inited = false
+    private val butterflyField = ButterflyField(dp, count = 4)
 
     private var combo = 0
     private var lastHit = -10f
@@ -132,6 +133,8 @@ internal class FireflyKeyboard(
     /** 布局改变时传入当前 KeySlot.bounds；仅在布局阶段创建快照。 */
     fun setKeys(list: List<RectF>) {
         keys = list
+        butterflyField.setKeys(list)
+        butterflyField.area.set(area)
         gv = FloatArray(list.size)
         gvel = FloatArray(list.size)
         gt = FloatArray(list.size)
@@ -183,6 +186,7 @@ internal class FireflyKeyboard(
 
     fun onDown(px: Float, py: Float) {
         if (!enabled) return
+        butterflyField.onDown(px, py)
         val key = keyIndexAt(px, py)
         if (key < 0) return
         val rect = keys[key]
@@ -236,6 +240,10 @@ internal class FireflyKeyboard(
         if (!enabled || area.isEmpty || keys.isEmpty()) return false
         val dt = dtInput.coerceIn(0f, 0.032f)
         clock += dt
+        butterflyField.enabled = enabled
+        butterflyField.active = skin == Skin.DAY && pendingSkin != Skin.NIGHT
+        butterflyField.alphaMul = skinFade
+        butterflyField.update(dt)
         if (!inited) {
             for (index in 0 until capacity) spawn(index, index < baseCount)
             inited = true
@@ -410,39 +418,11 @@ internal class FireflyKeyboard(
 
     fun drawFireflies(canvas: Canvas) {
         if (!enabled || !inited) return
-        if (skin == Skin.DAY) drawButterflies(canvas) else drawNight(canvas)
+        if (skin == Skin.DAY) butterflyField.draw(canvas) else drawNight(canvas)
     }
 
-    private fun drawButterflies(canvas: Canvas) {
-        for (index in 0 until capacity) {
-            val f = fade[index] * skinFade
-            if (f <= 0.01f) continue
-            val alpha = (255f * f).toInt().coerceIn(0, 255)
-            val wingSize = size[index] * 3.2f
-            val open = abs(sin(flap[index])) * 0.85f + 0.15f
-            wingP.color = bflyColor[index]
-            wingP.alpha = (alpha * 0.92f).toInt()
-            wingLine.alpha = alpha
-            wingLine.strokeWidth = 1.3f * dp / wingSize.coerceAtLeast(0.1f)
-            canvas.save()
-            canvas.translate(x[index], y[index])
-            canvas.rotate(Math.toDegrees(heading[index].toDouble()).toFloat())
-            canvas.save()
-            canvas.scale(wingSize * open, wingSize)
-            canvas.drawPath(wing, wingP)
-            canvas.drawPath(wing, wingLine)
-            canvas.restore()
-            canvas.save()
-            canvas.scale(-wingSize * open, wingSize)
-            canvas.drawPath(wing, wingP)
-            canvas.drawPath(wing, wingLine)
-            canvas.restore()
-            bodyP.alpha = alpha
-            canvas.drawRoundRect(-0.09f * wingSize, -0.55f * wingSize,
-                0.09f * wingSize, 0.9f * wingSize, 0.09f * wingSize, 0.09f * wingSize, bodyP)
-            canvas.restore()
-        }
-    }
+    /** 旧版简化蝴蝶已停用，白天统一由 ButterflyField 绘制。 */
+    private fun drawButterflies(canvas: Canvas) = Unit
 
     private fun drawNight(canvas: Canvas) {
         val baseHue = 62f - 40f * heat
@@ -476,5 +456,6 @@ internal class FireflyKeyboard(
         lastHit = -10f
         for (index in qKey.indices) qKey[index] = -1
         gv.fill(0f); gvel.fill(0f); gt.fill(0f)
+        butterflyField.clear()
     }
 }
