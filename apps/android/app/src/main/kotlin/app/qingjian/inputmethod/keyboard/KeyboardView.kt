@@ -1167,7 +1167,6 @@ class KeyboardView(
                 JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
             } else null
             val neonState = if (neonEnabled) neonKeyStates[slot] else null
-            if (neonState != null) neonPainter.drawGlow(canvas, slot.bounds, neonState, comboState)
             if (dropEnabled) {
                 val drop = dropKeyMotions[slot]
                 if (drop != null) {
@@ -1199,6 +1198,7 @@ class KeyboardView(
                     slot.bounds.centerX(), slot.bounds.centerY())
             }
             val slotWave = wave?.takeIf { it.slot === slot }
+            if (neonState != null) neonPainter.drawGlow(canvas, slot.bounds, neonState, comboState)
             if (physicalPressEnabled && down && slotWave == null) {
                 val depth = resources.displayMetrics.density * 2.2f
                 canvas.translate(0f, depth)
