@@ -49,19 +49,41 @@ internal class CandidateAnimator(private val density: Float) {
      * 候选数据已更新、但新布局帧尚未到达时，先把旧候选转为可绘制残影。
      * 不更新时间戳，避免这次“等待布局”的中间步骤误判为快速输入并吞掉新词错开。
      */
-    fun prepareForCandidateChange(now: Long = android.os.SystemClock.uptimeMillis(), fusion: Boolean = false) {
+    fun prepareForCandidateChange(
+        nextTexts: List<String>,
+        now: Long = android.os.SystemClock.uptimeMillis(),
+        fusion: Boolean = false,
+    ) {
+        val occurrences = HashMap<String, Int>()
+        val nextKeys = nextTexts.mapTo(HashSet()) { text ->
+            val occurrence = occurrences.getOrDefault(text, 0)
+            occurrences[text] = occurrence + 1
+            text + "\u0000" + occurrence
+        }
+        fun keepOrExit(cell: Cell) {
+            if (cell.key in nextKeys) {
+                // 共有词在等待新布局期间保持可见；收到新坐标后只做位置弹簧，不重新入场。
+                cell.exiting = false
+                cell.targetY = 0f
+                cell.targetAlpha = 1f
+                cell.targetScale = 1f
+                cell.delayUntil = now
+            } else if (!cell.exiting) {
+                val picked = cell.key == pickedKey
+                cell.exiting = true
+                cell.targetY = if (fusion) 0f else if (picked) -10f * density else 4f * density
+                cell.targetAlpha = 0f
+                cell.targetScale = if (picked) 1.16f else if (fusion) 0.98f else 0.95f
+                cell.delayUntil = now
+            }
+        }
         active.values.forEach { cell ->
-            val picked = cell.key == pickedKey
-            cell.exiting = true
-            cell.targetY = if (fusion) 0f else if (picked) -10f * density else 4f * density
-            cell.targetAlpha = 0f
-            cell.targetScale = if (picked) 1.16f else if (fusion) 0.98f else 0.95f
-            cell.delayUntil = now
+            keepOrExit(cell)
             leaving.add(cell)
         }
         active.clear()
+        leaving.forEach(::keepOrExit)
         while (leaving.size > MAX_EXITING) leaving.removeAt(0)
-        pickedKey = null
     }
 
     /** 仅在新布局帧通过上层校验后调用；x 是候选绘制矩形中心点。 */
@@ -102,6 +124,16 @@ internal class CandidateAnimator(private val density: Float) {
             next[key] = cell
         }
 
+        leaving.forEach { cell ->
+            if (!cell.exiting) {
+                val picked = cell.key == pickedKey
+                cell.exiting = true
+                cell.targetY = if (fusion) 0f else if (picked) -10f * density else 4f * density
+                cell.targetAlpha = 0f
+                cell.targetScale = if (picked) 1.16f else if (fusion) 0.98f else 0.95f
+                cell.delayUntil = now
+            }
+        }
         active.values.forEach { cell ->
             val picked = cell.key == pickedKey
             cell.exiting = true
