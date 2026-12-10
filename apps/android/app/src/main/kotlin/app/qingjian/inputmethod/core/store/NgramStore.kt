@@ -49,7 +49,9 @@ class NgramStore(
                 row.count.toDouble() * if (row.personal) PERSONAL_WEIGHT else 1.0
             }
             val total = effectiveCounts.sum().coerceAtLeast(1.0)
-            val weight = weights[index.coerceAtMost(weights.lastIndex)]
+            // 缺少更长上下文时向后回退，不能把空上下文热门词误当成最高优先级。
+            val weightIndex = (weights.size - keys.size + index).coerceIn(0, weights.lastIndex)
+            val weight = weights[weightIndex]
             rows.forEachIndexed { rowIndex, row ->
                 scores[row.next] = (scores[row.next] ?: 0.0) + weight * effectiveCounts[rowIndex] / total
             }
