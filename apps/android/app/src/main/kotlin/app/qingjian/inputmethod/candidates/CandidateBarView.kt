@@ -171,6 +171,7 @@ class CandidateBarView(
                 AccessibilityNodeInfo.ACTION_CLICK -> {
                     if (!isEnabled) return false
                     Haptics.tap(context)
+                    animateCandidateCommit(virtualViewId)
                     listener.onSelect(virtualViewId)
                     sendCandidateAccessibilityEvent(virtualViewId, AccessibilityEvent.TYPE_VIEW_CLICKED)
                     return true
