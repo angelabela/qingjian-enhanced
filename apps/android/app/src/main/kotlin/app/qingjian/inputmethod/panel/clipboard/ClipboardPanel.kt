@@ -872,7 +872,7 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val topFadeHeight = ink.dp(64f)
+        val topFadeHeight = ink.dp(78f)
         val bottomFadeHeight = if (showingPhrases) ink.dp(104f) else ink.dp(64f)
         ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
@@ -1106,12 +1106,12 @@ class ClipboardPanel(
             topHeight,
             intArrayOf(
                 0x00000000,
-                0x10000000,
-                0x38000000,
-                0xA8000000.toInt(),
+                0x06000000,
+                0x18000000,
+                0x58000000,
                 0xFF000000.toInt(),
             ),
-            floatArrayOf(0f, 0.18f, 0.43f, 0.78f, 1f),
+            floatArrayOf(0f, 0.16f, 0.40f, 0.76f, 1f),
             Shader.TileMode.CLAMP,
         )
         bottomFadeShader = LinearGradient(

@@ -387,8 +387,9 @@ class Toolbar(
         autoScroll.cancel()
         compactVoiceOffsetAnimator?.cancel()
         compactVoiceOffsetAnimator = ValueAnimator.ofFloat(offset, target).apply {
-            duration = 320L
-            interpolator = DecelerateInterpolator(1.25f)
+            duration = 360L
+            // Small overshoot gives the microphone slot a soft elastic settle in either direction.
+            interpolator = android.view.animation.OvershootInterpolator(0.62f)
             addUpdateListener {
                 offset = it.animatedValue as Float
                 requestInvalidate()
@@ -417,8 +418,9 @@ class Toolbar(
         val previousActiveTool = tools.firstOrNull { isToolActive(it) }
         activePanel = selectionPanel
         val nextActiveTool = tools.firstOrNull { isToolActive(it) }
-        if (nextActiveTool != null && nextActiveTool != previousActiveTool) {
-            ToolbarMotionIcons.play(nextActiveTool)
+        if (previousActiveTool != nextActiveTool) {
+            previousActiveTool?.let(ToolbarMotionIcons::stop)
+            nextActiveTool?.let(ToolbarMotionIcons::play)
         }
         autoScrolledSelection = -1
         autoScroll.cancel()

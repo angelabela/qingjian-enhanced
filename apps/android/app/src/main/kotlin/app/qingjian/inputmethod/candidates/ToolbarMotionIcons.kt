@@ -21,11 +21,21 @@ internal object ToolbarMotionIcons {
         strokeJoin = Paint.Join.ROUND
     }
     private val starts = HashMap<ToolbarTool, Long>()
+    private val looping = HashSet<ToolbarTool>()
 
     fun supports(tool: ToolbarTool): Boolean = tool in animatedTools
 
+    /** Start/restart the selected glyph's repeating motion. */
     fun play(tool: ToolbarTool) {
-        if (supports(tool)) starts[tool] = SystemClock.uptimeMillis()
+        if (supports(tool)) {
+            starts[tool] = SystemClock.uptimeMillis()
+            looping += tool
+        }
+    }
+
+    fun stop(tool: ToolbarTool) {
+        looping -= tool
+        starts.remove(tool)
     }
 
     /** Returns true only while a frame still needs scheduling. */
@@ -33,8 +43,10 @@ internal object ToolbarMotionIcons {
         if (!supports(tool)) return false
         val started = starts[tool] ?: -1L
         val elapsed = if (started < 0L) DURATION_MS else SystemClock.uptimeMillis() - started
-        val running = started >= 0L && elapsed < DURATION_MS
-        val t = if (started < 0L) 1f else (elapsed / DURATION_MS.toFloat()).coerceIn(0f, 1f)
+        val isLooping = tool in looping
+        val running = isLooping || (started >= 0L && elapsed < DURATION_MS)
+        val frameElapsed = if (isLooping) Math.floorMod(elapsed, DURATION_MS) else elapsed
+        val t = if (started < 0L) 1f else (frameElapsed / DURATION_MS.toFloat()).coerceIn(0f, 1f)
         paint.color = color
         val scale = size / 24f
         canvas.save()

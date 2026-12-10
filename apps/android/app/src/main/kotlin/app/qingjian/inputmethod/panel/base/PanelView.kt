@@ -1,5 +1,6 @@
 package app.qingjian.inputmethod.panel.base
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -9,6 +10,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.animation.OvershootInterpolator
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -39,6 +41,7 @@ abstract class PanelView(
 
     private val scrollables = mutableListOf<Scrollable>()
     private val headerCard = RectF()
+    private var entranceAnimator: ValueAnimator? = null
     private var accessibilityTabs: Tabs? = null
     private var accessibilityFocusedId = INVALID_ACCESSIBILITY_ID
     private var hoveredAccessibilityId = INVALID_ACCESSIBILITY_ID
@@ -538,7 +541,36 @@ abstract class PanelView(
      * Stop inertial scrolling and close virtual focus/hover before the view leaves its
      * accessibility tree, so a detached panel cannot retain stale interaction state.
      */
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        entranceAnimator?.cancel()
+        alpha = 0.96f
+        translationY = ink.dp(4f)
+        scaleX = 0.99f
+        scaleY = 0.99f
+        entranceAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 270L
+            interpolator = OvershootInterpolator(0.68f)
+            addUpdateListener { animator ->
+                val p = animator.animatedValue as Float
+                alpha = 0.96f + 0.04f * p.coerceIn(0f, 1f)
+                translationY = ink.dp(4f) * (1f - p)
+                val scale = 0.99f + 0.01f * p
+                scaleX = scale
+                scaleY = scale
+                if (p >= 1f) entranceAnimator = null
+            }
+            start()
+        }
+    }
+
     override fun onDetachedFromWindow() {
+        entranceAnimator?.cancel()
+        entranceAnimator = null
+        alpha = 1f
+        translationY = 0f
+        scaleX = 1f
+        scaleY = 1f
         scrollables.forEach { it.state.stop() }
         dragging = null
 
