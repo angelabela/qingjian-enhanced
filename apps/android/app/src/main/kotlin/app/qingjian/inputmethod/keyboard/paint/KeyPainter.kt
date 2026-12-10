@@ -58,6 +58,9 @@ class KeyPainter(
     private val waveTangent = FloatArray(2)
     private val cartoonBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val cartoonFacePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cartoonShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x33000000
+    }
     private val cartoonSidePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cartoonOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -843,7 +846,12 @@ class KeyPainter(
         when (keyVisualStyle) {
             5 -> {
                 // Thick cartoon sidewall and outlined face; all geometry is reused across frames.
-                val depth = 5f * density * (1f - cartoonPressAmount.coerceIn(0f, 1f))
+                val press = cartoonPressAmount.coerceIn(0f, 1f)
+                val depth = 5f * density * (1f - press)
+                cartoonShadowPaint.alpha = (0x33 * (1f - 0.6f * press)).toInt().coerceIn(0, 0x33)
+                val shadowWidth = bounds.width() * (0.46f - 0.06f * press)
+                canvas.drawOval(bounds.centerX() - shadowWidth, bounds.bottom - density,
+                    bounds.centerX() + shadowWidth, bounds.bottom + 5f * density, cartoonShadowPaint)
                 cartoonSideBounds.set(bounds.left, bounds.top + depth, bounds.right, bounds.bottom)
                 cartoonSidePaint.color = scaleAlpha(0xFFE8B98A.toInt(), keyBackgroundAlpha)
                 canvas.drawRoundRect(cartoonSideBounds, radius, radius, cartoonSidePaint)
