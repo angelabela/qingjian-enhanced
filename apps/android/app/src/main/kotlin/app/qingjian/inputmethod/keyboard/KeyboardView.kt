@@ -173,6 +173,11 @@ class KeyboardView(
     private val fireflyField = FireflyKeyboard(resources.displayMetrics.density)
     private var fireflyLastFrame = 0L
     private var fireflyWasEnabled = false
+    private var fireflyOverlayInvalidate: (() -> Unit)? = null
+    private var fireflyOverlayOffsetX = 0f
+    private var fireflyOverlayOffsetY = 0f
+    private var fireflyOverlayWidth = 0
+    private var fireflyOverlayHeight = 0
     private val neonKeyStates = java.util.IdentityHashMap<KeySlot, NeonState>()
     private val neonPainter = NeonPainter(resources.displayMetrics.density)
     private val comboState = ComboState()
@@ -763,6 +768,45 @@ class KeyboardView(
         invalidate()
     }
 
+    /** 将萤火虫粒子层扩展到 Stack 的完整输入面板；键位只作为吸引目标，不限制粒子游荡。 */
+    fun setFireflyOverlayGeometry(
+        panelWidth: Int,
+        panelHeight: Int,
+        keyboardOffsetX: Float,
+        keyboardOffsetY: Float,
+        invalidateOverlay: () -> Unit,
+    ) {
+        fireflyOverlayWidth = panelWidth
+        fireflyOverlayHeight = panelHeight
+        fireflyOverlayOffsetX = keyboardOffsetX
+        fireflyOverlayOffsetY = keyboardOffsetY
+        fireflyOverlayInvalidate = invalidateOverlay
+        updateFireflyGeometry()
+    }
+
+    private fun updateFireflyGeometry() {
+        if (fireflyOverlayWidth > 0 && fireflyOverlayHeight > 0) {
+            fireflyField.area.set(0f, 0f, fireflyOverlayWidth.toFloat(), fireflyOverlayHeight.toFloat())
+            fireflyField.setKeys(slots.map { slot ->
+                android.graphics.RectF(slot.bounds).apply {
+                    offset(fireflyOverlayOffsetX, fireflyOverlayOffsetY)
+                }
+            })
+        } else {
+            fireflyField.area.set(0f, 0f, width.toFloat(), height.toFloat())
+            fireflyField.setKeys(slots.map { it.bounds })
+        }
+    }
+
+    /** 由覆盖整个输入面板的透明 View 绘制；粒子与键帽共享 Stack 坐标。 */
+    fun drawFireflyOverlay(canvas: Canvas) {
+        if (!isShown || !keyEffectPrefs.getBoolean("keyboard_key_firefly", false)) return
+        for (keyIndex in slots.indices) {
+            fireflyField.drawKeyLit(canvas, keyIndex, 8f * metrics.density)
+        }
+        fireflyField.drawFireflies(canvas)
+    }
+
     fun setMarqueeEnabled(enabled: Boolean) {
         if (!marqueeEnabled) return
         marqueeEnabled = false
@@ -1037,8 +1081,7 @@ class KeyboardView(
         neonKeyStates.clear()
         neonLastFrame = 0L
         slots = metrics.layout(rows, side.enabled, width)
-        fireflyField.area.set(0f, 0f, width.toFloat(), height.toFloat())
-        fireflyField.setKeys(slots.map { it.bounds })
+        updateFireflyGeometry()
         fireflyLastFrame = 0L
         floatingKeyMotions.clear()
         floatingLastFrame = 0L
@@ -1310,11 +1353,18 @@ class KeyboardView(
         }
         if (waterRippleEnabled) rippleField.draw(canvas, rippleTimeSec)
         if (fireflyEnabled) {
-            // 独立于果冻/霓虹/按压变换：在所有键帽变换画布恢复后，按原始键矩形叠加暖光。
-            for (keyIndex in slots.indices) {
-                fireflyField.drawKeyLit(canvas, keyIndex, 8f * metrics.density)
+            val overlayInvalidate = fireflyOverlayInvalidate
+            if (overlayInvalidate != null) {
+                // 粒子由 Stack 级全屏覆盖层绘制，坐标覆盖候选栏、键盘与底部操作区域。
+                overlayInvalidate.invoke()
+            } else {
+                for (keyIndex in slots.indices) {
+                    fireflyField.drawKeyLit(canvas, keyIndex, 8f * metrics.density)
+                }
+                fireflyField.drawFireflies(canvas)
             }
-            fireflyField.drawFireflies(canvas)
+        } else {
+            fireflyOverlayInvalidate?.invoke()
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
@@ -1553,7 +1603,7 @@ class KeyboardView(
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
                     keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
                 ) {
-                    fireflyField.onDown(event.getX(index), event.getY(index))
+                    fireflyField.onDown(event.getX(index) + fireflyOverlayOffsetX, event.getY(index) + fireflyOverlayOffsetY)
                     postInvalidateOnAnimation()
                 }
                 if (keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false) &&
