@@ -26,6 +26,8 @@ import android.text.TextPaint
 import android.text.TextUtils
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.panel.base.PanelIcons
+import app.qingjian.inputmethod.panel.base.PanelLogoIcon
+import app.qingjian.inputmethod.panel.base.PanelLogoAnimation
 import app.qingjian.inputmethod.panel.PhysicsWaveView
 import app.qingjian.inputmethod.panel.SpectrumView
 import app.qingjian.inputmethod.panel.VoicePanel
@@ -207,7 +209,10 @@ class Toolbar(
     private val blur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BackdropBlur { it * density } else null
     private val pill = SlidingPill(invalidate, { it * density }, palette.brand, blur)
     private var lastPillIndex = -1
-    private val logo = context.getDrawable(R.drawable.ic_launcher_foreground)
+    private val panelLogo = PanelLogoIcon()
+    private val panelLogoAnimation = PanelLogoAnimation()
+    private var logoAnimationStarted = false
+    private var logoLastFrame = 0L
     private val logoSlot = 62f * density
     private val hideSlot = 62f * density
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -807,28 +812,22 @@ class Toolbar(
         if (configuredTextColor != adaptiveKeyTextColor) setAdaptiveColors(adaptiveBackgroundColors)
         val iconColors = animatedColors(SystemClock.uptimeMillis())
             ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
-        // 左侧 APP 标识保留资源自身的原始颜色，不参与工具栏图标自适应染色。
-        // 改为轻柔的呼吸悬浮：缩放与上下浮动错相循环，不再旋转图标，也不加辉光。
-        // 某些紧凑键盘高度下，固定 30dp 图标再叠加呼吸浮动会越过工具栏上下边缘。
-        // 根据实际绘制高度限制图标尺寸与浮动幅度，保证主图标始终完整留在左侧槽位内。
+        // 与面板表头共用同一款毛笔笔触 Logo；首次显示时播放逐笔写入和轻弹簧收势。
         val safeLogoSize = (barHeight - 6f * density).coerceAtLeast(16f * density)
-        val logoSize = minOf(30f * density, safeLogoSize).toInt()
-        val logoCentre = (logoSlot / 2).coerceAtLeast(logoSize / 2 + 2f * density)
-        val phase = (SystemClock.uptimeMillis() % LOGO_CYCLE_MS).toFloat() / LOGO_CYCLE_MS
-        val scale = 0.92f + 0.08f * (0.5f - 0.5f * cos(phase * 2f * Math.PI).toFloat())
-        val maxFloatY = ((barHeight - logoSize * scale) / 2f - 1f * density).coerceAtLeast(0f)
-        val floatY = sin(phase * 2f * Math.PI).toFloat() * minOf(1.4f * density, maxFloatY)
-        canvas.save()
-        canvas.translate(logoCentre, cy + floatY)
-        canvas.scale(scale, scale)
-        canvas.translate(-logoCentre, -cy)
-        logo?.alpha = 255
-        logo?.setBounds(
-            (logoCentre - logoSize / 2).toInt(), (cy - logoSize / 2).toInt(),
-            (logoCentre + logoSize / 2).toInt(), (cy + logoSize / 2).toInt(),
-        )
-        logo?.draw(canvas)
-        canvas.restore()
+        val logoSize = minOf(30f * density, safeLogoSize)
+        val logoCentre = (logoSlot / 2).coerceAtLeast(logoSize / 2f + 2f * density)
+        if (!logoAnimationStarted) {
+            panelLogoAnimation.play()
+            logoAnimationStarted = true
+            logoLastFrame = 0L
+        }
+        val logoNow = SystemClock.uptimeMillis()
+        val logoDt = if (logoLastFrame == 0L) 0.016f
+            else ((logoNow - logoLastFrame) / 1000f).coerceIn(0f, 0.032f)
+        logoLastFrame = logoNow
+        panelLogo.draw(canvas, logoCentre, cy, logoSize,
+            panelLogoAnimation.progress(logoNow), panelLogoAnimation.sx.value, panelLogoAnimation.sy.value)
+        if (panelLogoAnimation.update(logoDt, logoNow)) requestInvalidate() else logoLastFrame = 0L
 
         val liquidGlassEnabled = Settings.preferences(context).getBoolean(Settings.KEY_LIQUID_GLASS_ICONS, true)
         val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) backdropProvider?.invoke() else null
