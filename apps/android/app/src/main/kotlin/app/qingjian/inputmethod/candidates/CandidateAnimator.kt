@@ -42,7 +42,7 @@ internal class CandidateAnimator(private val density: Float) {
 
     /** 记录刚被点选的候选；它若在下一组候选中消失，会以更明显的上浮放大方式离场。 */
     fun markPicked(text: String, occurrence: Int = 0) {
-                pickedKey = text + "\u0000" + occurrence.coerceAtLeast(0)
+        pickedKey = text + "\u0000" + occurrence.coerceAtLeast(0)
     }
 
     /**
@@ -65,7 +65,13 @@ internal class CandidateAnimator(private val density: Float) {
     }
 
     /** 仅在新布局帧通过上层校验后调用；x 是候选绘制矩形中心点。 */
-    fun update(targets: List<Target>, now: Long = android.os.SystemClock.uptimeMillis(), fusion: Boolean = false) {
+    fun update(
+        targets: List<Target>,
+        now: Long = android.os.SystemClock.uptimeMillis(),
+        fusion: Boolean = false,
+        effect: Int = 6,
+        animateNew: Boolean = true,
+    ) {
         val interval = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
         if (interval >= 0L && interval < 80L) staggerDisabledUntil = now + 240L
         val useStagger = now >= staggerDisabledUntil
@@ -83,7 +89,7 @@ internal class CandidateAnimator(private val density: Float) {
                 it.exiting = false
             }
             val isNew = reused == null
-            val cell = reused ?: newCell(key, target.text, target.centerX, now, target.payload, fusion)
+            val cell = reused ?: newCell(key, target.text, target.centerX, now, target.payload, fusion, effect, animateNew)
             cell.payload = target.payload
             cell.targetX = target.centerX
             cell.targetY = 0f
@@ -91,8 +97,8 @@ internal class CandidateAnimator(private val density: Float) {
             cell.targetScale = 1f
             cell.exiting = false
             // 只有真正新增的词参与错开；旧词即使正在淡出后被复用，也不会重新排队入场。
-            cell.delayUntil = if (isNew && useStagger) now + enterOrdinal * 24L else now
-            if (isNew) enterOrdinal++
+            cell.delayUntil = if (isNew && animateNew && useStagger) now + enterOrdinal * 24L else now
+            if (isNew && animateNew) enterOrdinal++
             next[key] = cell
         }
 
@@ -112,15 +118,43 @@ internal class CandidateAnimator(private val density: Float) {
     }
 
     private fun newCell(
-        key: String, text: String, centerX: Float, now: Long, payload: Any?, fusion: Boolean,
-    ) = Cell(
-        key, text,
-        Spring(centerX, 380f, 24f),
-        Spring(if (fusion) 0f else 10f * density, 420f, 26f),
-        Spring(0f, 380f, 2f * sqrt(380f)),
-        Spring(if (fusion) 1.08f else 0.9f, 420f, 2f * sqrt(420f)),
-        centerX, 0f, 1f, 1f, now, payload = payload,
-    )
+        key: String,
+        text: String,
+        centerX: Float,
+        now: Long,
+        payload: Any?,
+        fusion: Boolean,
+        effect: Int,
+        animate: Boolean,
+    ): Cell {
+        val startX = when (effect) {
+            0 -> centerX + 9f * density
+            3 -> centerX - 9f * density
+            else -> centerX
+        }
+        val startY = when {
+            fusion -> 0f
+            effect == 1 -> -10f * density
+            effect == 4 -> -4f * density
+            effect == 6 -> 10f * density
+            else -> 0f
+        }
+        val startScale = when {
+            fusion -> 1.08f
+            effect == 2 -> 0.78f
+            effect == 4 -> 0.88f
+            effect == 6 -> 0.9f
+            else -> 1f
+        }
+        return Cell(
+            key, text,
+            Spring(if (animate) startX else centerX, 380f, 24f),
+            Spring(if (animate) startY else 0f, 420f, 26f),
+            Spring(if (animate) 0f else 1f, 380f, 2f * sqrt(380f)),
+            Spring(if (animate) startScale else 1f, 420f, 2f * sqrt(420f)),
+            centerX, 0f, 1f, 1f, now, payload = payload,
+        )
+    }
 
     /** 推进物理状态；返回 true 表示仍需下一帧重绘。 */
     fun advance(now: Long = android.os.SystemClock.uptimeMillis()): Boolean {
