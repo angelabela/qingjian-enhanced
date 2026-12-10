@@ -354,7 +354,7 @@ class CandidateStrip(
         if (changed && entryEffect in 0..6) {
             animateCandidateDiff = animateReveal
             if (animateReveal && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
-                candidateAnimator.prepareForCandidateChange()
+                candidateAnimator.prepareForCandidateChange(candidates.map { it.text })
             } else {
                 candidateAnimator.clear()
             }
