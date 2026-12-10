@@ -376,7 +376,6 @@ class CandidateBarView(
     private var idleFadeStartedAt = 0L
     /** 用户横向浏览当前这组无拼音联想后，保持候选可见；直到候选组/输入状态真正变化。 */
     private var suppressIdleFadeForCurrentCandidates = false
-    private var backspaceCandidateFadeRequested = false
     private val idleFadeDurationMs = 1_100L
     private var repaintPosted = false
     private val deferredRepaint = Runnable {
@@ -615,18 +614,10 @@ class CandidateBarView(
     /** 拼音行右侧的提示（删候选的结果）由渲染器从 Rust 那边的帧里取，这里只要拼音和候选。 */
     fun show(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
-        val previousPreedit = lastShownPreedit.orEmpty()
-        val previousCandidates = lastShownCandidates.orEmpty()
         if (lastShownPreedit != preedit || lastShownCandidates != candidates) {
             // 新的候选组才重新进入闲置计时；仅浏览/滚动同一组候选不会触发自动消失。
             suppressIdleFadeForCurrentCandidates = false
         }
-        // 只有删除键明确请求、且候选栏原本没有拼音时，空帧才走候选渐隐。
-        // 正常输入过程中候选自然消失必须立即清空，不能触发工具栏渐显动画。
-        val fadeOutToToolbar = backspaceCandidateFadeRequested &&
-            previousPreedit.isEmpty() && preedit.isEmpty() && candidates.isEmpty() &&
-            previousCandidates.isNotEmpty() && !strip.isEmpty
-        backspaceCandidateFadeRequested = false
         val preeditChanged = lastShownPreedit != preedit
         if (preedit.isEmpty()) visibleCaretIndex = -1
         else if (preeditChanged || visibleCaretIndex < 0) visibleCaretIndex = preedit.length
@@ -646,17 +637,9 @@ class CandidateBarView(
         if (preedit.isNotEmpty()) clearNotice()
         // Clear focus/hover before replacing position-based virtual IDs with different candidates.
         clearReplacedAccessibilityTargets(candidates)
-        strip.show(
-            if (fadeOutToToolbar) previousPreedit else preedit,
-            if (fadeOutToToolbar) previousCandidates else candidates,
-            animateCandidates && !fadeOutToToolbar,
-        )
+        strip.show(preedit, candidates, animateCandidates)
         strip.onCandidatesChanged()
-        idleFadeStartedAt = if (fadeOutToToolbar) android.os.SystemClock.uptimeMillis() else 0L
-        if (fadeOutToToolbar) {
-            Log.i("QJ_BAR_FADE", "reason=candidate_frame_empty durationMs=$idleFadeDurationMs toolbarReveal=true")
-            postInvalidateOnAnimation()
-        }
+        idleFadeStartedAt = 0L
         idleHandler.removeCallbacks(hideIdleCandidates)
         if (preedit.isEmpty() && candidates.isNotEmpty() && !suppressIdleFadeForCurrentCandidates) {
             idleHandler.postDelayed(hideIdleCandidates, 5_000L)
@@ -816,17 +799,6 @@ class CandidateBarView(
         }
         setBackgroundColor(if (enabled) android.graphics.Color.TRANSPARENT else backgroundColor)
         invalidate()
-    }
-
-    /** 在执行删除前登记一次候选渐隐请求；只允许无拼音、已有字词的候选栏消费它。 */
-    fun requestBackspaceCandidateFade(): Boolean {
-        val eligible = strip.candidates.isNotEmpty() && lastShownPreedit.isNullOrEmpty()
-        backspaceCandidateFadeRequested = eligible
-        if (eligible) {
-            idleHandler.removeCallbacks(hideIdleCandidates)
-            Log.i("QJ_BAR_FADE", "reason=backspace_request preeditEmpty=true candidateCount=${strip.candidates.size} durationMs=$idleFadeDurationMs")
-        }
-        return eligible
     }
 
     /** 删除键关闭剪贴板/验证码提示时，复用与候选栏闲置相同的 1.1 秒淡出节奏。 */
