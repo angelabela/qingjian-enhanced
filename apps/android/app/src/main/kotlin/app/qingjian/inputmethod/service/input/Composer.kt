@@ -1055,6 +1055,14 @@ class Composer(private val engine: Engine, private val host: Host) {
         connection.deleteSurroundingText(stale.length, 0)
     }
 
+    /** 取消当前输入对应的后台候选任务轮询；不触碰 Rust 已完成的候选状态。 */
+    private fun stopChoiceRescoring() {
+        handler.removeCallbacks(requestChoiceRescore)
+        handler.removeCallbacks(pollChoiceRescore)
+        choiceRescorePolls = 0
+        choiceRescoreStartedAt = 0L
+    }
+
     /** 输入框换了或键盘收起：组句不带走。 */
     fun abandon(preservePage: Boolean = false) {
         stopChoiceRescoring()
