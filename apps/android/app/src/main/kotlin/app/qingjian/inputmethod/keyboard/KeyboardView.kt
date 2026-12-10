@@ -2199,7 +2199,7 @@ class KeyboardView(
             if (!started) return true
         }
         if (!surfaceCandidateMode) return false
-        val currentStep = (-dx / (metrics.density * CANDIDATE_SWIPE_STEP_DP)).toInt()
+        val currentStep = (dx / (metrics.density * CANDIDATE_SWIPE_STEP_DP)).toInt()
         val delta = currentStep - surfaceCandidateLastStep
         if (delta != 0) {
             surfaceCandidateLastStep = currentStep
@@ -2336,7 +2336,7 @@ class KeyboardView(
             }
         }
         if (candidateSwipeMode) {
-            val currentStep = (-dx / (metrics.density * CANDIDATE_SWIPE_STEP_DP)).toInt()
+            val currentStep = (dx / (metrics.density * CANDIDATE_SWIPE_STEP_DP)).toInt()
             val delta = currentStep - candidateSwipeLastStep
             if (delta != 0) {
                 candidateSwipeLastStep = currentStep
