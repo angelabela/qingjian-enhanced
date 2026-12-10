@@ -489,12 +489,12 @@ class FunctionPanel(
                 RectF(selectionColorDefaultBounds(selectionTop)),
                 virtualId = 52011)
             val swatchLeft = card.left + ink.dp(14f)
-            val swatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
+            val selectionSwatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
             TEXT_PRESET_COLORS.forEachIndexed { index, color ->
                 val bounds = RectF(
-                    swatchLeft + index * swatchStep,
+                    swatchLeft + index * selectionSwatchStep,
                     selectionTop + ink.dp(153f),
-                    swatchLeft + index * swatchStep + minOf(ink.dp(18f), swatchStep - ink.dp(2f)),
+                    swatchLeft + index * selectionSwatchStep + minOf(ink.dp(18f), selectionSwatchStep - ink.dp(2f)),
                     selectionTop + ink.dp(165f),
                 )
                 result += AccessibilityElement(
