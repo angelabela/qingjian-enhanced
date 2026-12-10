@@ -6,6 +6,15 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
+import android.graphics.Paint
+import android.graphics.Path
+import android.os.SystemClock
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sqrt
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -25,6 +34,104 @@ import app.qingjian.inputmethod.theme.Palette
  * 面板的底子：盖住候选条与键盘那一整块。顶上一条与工具栏同高的表头（左边返回、中间页签、右边可选一个图标），
  * 下面由子类画。拖动交给手指落下处的那块 [ScrollState]（横或竖），没拖动就算点。
  */
+
+/** Canvas 毛笔撇画 Logo：中心线采样与逐点宽度，所有缓冲区长期复用。 */
+private class PanelBrushStroke(private val samples: Int = 48) {
+    private val x0 = 13.9f; private val y0 = 4.8f
+    private val x1 = 12.6f; private val y1 = 11.5f
+    private val x2 = 8.9f; private val y2 = 20.0f
+    private val maxW = 3.4f
+    private val cx = FloatArray(samples + 1)
+    private val cy = FloatArray(samples + 1)
+    private val w = FloatArray(samples + 1)
+    private val nx = FloatArray(samples + 1)
+    private val ny = FloatArray(samples + 1)
+    private val left = FloatArray((samples + 1) * 2)
+    private val right = FloatArray((samples + 1) * 2)
+    init {
+        for (i in 0..samples) {
+            val t = i / samples.toFloat(); val u = 1f - t
+            cx[i] = u*u*x0 + 2*u*t*x1 + t*t*x2
+            cy[i] = u*u*y0 + 2*u*t*y1 + t*t*y2
+            val tx = 2*u*(x1-x0) + 2*t*(x2-x1)
+            val ty = 2*u*(y1-y0) + 2*t*(y2-y1)
+            val len = hypot(tx, ty).coerceAtLeast(1e-4f)
+            nx[i] = -ty/len; ny[i] = tx/len
+            val head = (t/0.12f).coerceAtMost(1f)
+            w[i] = maxW * sqrt(head) * (1f-t).pow(0.85f)
+        }
+    }
+    fun build(out: Path, progress: Float, widthK: Float) {
+        out.rewind()
+        val p = progress.coerceIn(0f, 1f)
+        val n = (samples*p).toInt().coerceIn(1, samples)
+        val frac = samples*p-n
+        val total = if (n < samples) n+1 else n
+        for (i in 0..total) {
+            val partial = i == total && n < samples
+            val idx = if (partial) n else i.coerceAtMost(samples)
+            val prev = (idx-1).coerceAtLeast(0)
+            val f = if (partial) frac else 1f
+            val px = if (partial) cx[prev]+(cx[idx]-cx[prev])*f else cx[idx]
+            val py = if (partial) cy[prev]+(cy[idx]-cy[prev])*f else cy[idx]
+            val ww = (if (partial) w[prev]+(w[idx]-w[prev])*f else w[idx])*widthK*0.5f
+            left[i*2] = px+nx[idx]*ww; left[i*2+1] = py+ny[idx]*ww
+            right[i*2] = px-nx[idx]*ww; right[i*2+1] = py-ny[idx]*ww
+        }
+        out.moveTo(left[0], left[1])
+        for (i in 1..total) out.lineTo(left[i*2], left[i*2+1])
+        for (i in total downTo 0) out.lineTo(right[i*2], right[i*2+1])
+        out.close()
+    }
+}
+private class PanelLogoIcon {
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFAF1DC.toInt() }
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF14695C.toInt(); strokeJoin = Paint.Join.ROUND }
+    private val stroke = PanelBrushStroke()
+    private val path = Path()
+    private val rect = RectF(1.5f, 1.5f, 22.5f, 22.5f)
+    private fun ease(x: Float) = 1f-(1f-x)*(1f-x)*(1f-x)
+    fun draw(c: Canvas, x: Float, y: Float, size: Float, t: Float, sx: Float, sy: Float) {
+        val scale = size/24f
+        c.save(); c.translate(x,y); c.scale(scale*sx,scale*sy); c.translate(-12f,-12f)
+        c.drawRoundRect(rect,5f,5f,bg)
+        val write = ease((t/0.85f).coerceIn(0f,1f))
+        stroke.build(path,write,0.55f+0.45f*write)
+        c.drawPath(path,ink)
+        c.restore()
+    }
+}
+private class PanelLogoSpring(var value: Float = 1f) {
+    var target = 1f
+    var velocity = 0f
+    private var stiffness = 520f
+    private var damping = 13f
+    fun step(dt: Float) {
+        var left = dt
+        while (left > 0f) {
+            val h = min(left,1f/240f)
+            velocity += (-stiffness*(value-target)-damping*velocity)*h
+            value += velocity*h
+            left -= h
+        }
+    }
+    val settled get() = abs(value-target)<0.002f && abs(velocity)<0.02f
+}
+private class PanelLogoAnimation {
+    val sx = PanelLogoSpring()
+    val sy = PanelLogoSpring()
+    private var started = -1L
+    fun play() { started=SystemClock.uptimeMillis(); sy.velocity-=6f; sx.velocity+=3f }
+    fun nudge() { sy.velocity-=2.5f; sx.velocity+=1.2f }
+    fun progress(now: Long): Float = if (started<0L) 1f else ((now-started)/650f).coerceIn(0f,1f)
+    fun update(dt: Float, now: Long): Boolean {
+        sx.step(dt); sy.step(dt)
+        val writing = started>=0L && now-started<650L
+        if (!writing) started=-1L
+        return writing || !sx.settled || !sy.settled
+    }
+}
+
 @SuppressLint("ViewConstructor")
 abstract class PanelView(
     context: Context,
@@ -41,6 +148,9 @@ abstract class PanelView(
 
     private val scrollables = mutableListOf<Scrollable>()
     private val headerCard = RectF()
+    private val panelLogo = PanelLogoIcon()
+    private val panelLogoAnimation = PanelLogoAnimation()
+    private var logoLastFrame = 0L
     private var entranceAnimator: ValueAnimator? = null
     private var accessibilityTabs: Tabs? = null
     private var accessibilityFocusedId = INVALID_ACCESSIBILITY_ID
@@ -544,6 +654,8 @@ abstract class PanelView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         entranceAnimator?.cancel()
+        panelLogoAnimation.play()
+        logoLastFrame = 0L
         alpha = 0.96f
         translationY = ink.dp(4f)
         scaleX = 0.99f
@@ -601,6 +713,10 @@ abstract class PanelView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (hasHeader && event.y < headerHeight && event.x < ink.dp(BACK_WIDTH_DP)) {
+                    panelLogoAnimation.play()
+                    invalidate()
+                }
                 scrollVelocityTracker?.recycle()
                 scrollVelocityTracker = VelocityTracker.obtain()
                 scrollVelocityTracker?.addMovement(event)
@@ -669,7 +785,14 @@ abstract class PanelView(
             ink.round(canvas, headerCard, 14f, palette.surface)
         }
         val cy = headerCard.centerY()
-        ink.icon(canvas, leftIcon, ink.dp(BACK_WIDTH_DP) / 2, cy, 24f, if (leftIcon == PanelIcons.Icon.BACK) palette.text else palette.brand)
+        if (leftIcon == PanelIcons.Icon.BACK) {
+            val now = SystemClock.uptimeMillis()
+            val dt = if (logoLastFrame == 0L) 0.016f else min((now-logoLastFrame)/1000f,0.032f)
+            logoLastFrame = now
+            val logoSize = ink.dp(30f)
+            panelLogo.draw(canvas, ink.dp(29f), cy, logoSize, panelLogoAnimation.progress(now), panelLogoAnimation.sx.value, panelLogoAnimation.sy.value)
+            if (panelLogoAnimation.update(dt,now)) postInvalidateOnAnimation() else logoLastFrame = 0L
+        } else ink.icon(canvas, leftIcon, ink.dp(BACK_WIDTH_DP) / 2, cy, 24f, palette.brand)
         tabs?.let {
             it.setBounds(ink.dp(BACK_WIDTH_DP), headerCard.top, width - ink.dp(BACK_WIDTH_DP), headerCard.bottom)
             accessibilityTabs = it
