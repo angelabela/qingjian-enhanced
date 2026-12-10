@@ -77,7 +77,7 @@ internal class CandidateAnimator(private val density: Float) {
         targets.forEach { target ->
             val occurrence = seen.getOrDefault(target.text, 0)
             seen[target.text] = occurrence + 1
-            val key = "${target.text}\\u0000${occurrence}"
+            val key = "\${target.text}\u0000\${occurrence}"
             val reused = active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
                 leaving.remove(it)
                 it.exiting = false
