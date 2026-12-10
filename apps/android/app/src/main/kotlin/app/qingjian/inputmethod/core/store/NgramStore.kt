@@ -21,7 +21,7 @@ class NgramStore(
 
     private val appContext = context.applicationContext
 
-    private data class Row(val next: String, val count: Int)
+    private data class Row(val next: String, val count: Int, val personal: Boolean)
 
     private val cache = LruCache<String, List<Row>>(384)
 
@@ -45,10 +45,13 @@ class NgramStore(
         keys.forEachIndexed { index, key ->
             val rows = rowsFor(key)
             if (rows.isEmpty()) return@forEachIndexed
-            val total = rows.sumOf { it.count.toLong() }.toDouble().coerceAtLeast(1.0)
+            val effectiveCounts = rows.map { row ->
+                row.count.toDouble() * if (row.personal) PERSONAL_WEIGHT else 1.0
+            }
+            val total = effectiveCounts.sum().coerceAtLeast(1.0)
             val weight = weights[index.coerceAtMost(weights.lastIndex)]
-            rows.forEach { row ->
-                scores[row.next] = (scores[row.next] ?: 0.0) + weight * row.count / total
+            rows.forEachIndexed { rowIndex, row ->
+                scores[row.next] = (scores[row.next] ?: 0.0) + weight * effectiveCounts[rowIndex] / total
             }
         }
         return scores.entries
@@ -64,11 +67,12 @@ class NgramStore(
         cache.get(ctx)?.let { return it }
         val rows = ArrayList<Row>(16)
         readableDatabase.rawQuery(
-            "SELECT next,cnt FROM ngram WHERE ctx=? ORDER BY cnt DESC LIMIT 16",
+            "SELECT next,cnt,ts FROM ngram WHERE ctx=? " +
+                "ORDER BY CASE WHEN ts>0 THEN 1 ELSE 0 END DESC,cnt DESC LIMIT 16",
             arrayOf(ctx),
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                rows += Row(cursor.getString(0), cursor.getInt(1))
+                rows += Row(cursor.getString(0), cursor.getInt(1), cursor.getLong(2) > 0L)
             }
         }
         cache.put(ctx, rows)
@@ -176,6 +180,7 @@ class NgramStore(
         if (value.all { it.code < 128 }) value.lowercase(Locale.ROOT) else value
 
     companion object {
+        private const val PERSONAL_WEIGHT = 1000.0
         private const val SEP = '\u0001'
         private const val STOP = "。！？.!?；;\n"
 
