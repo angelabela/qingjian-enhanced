@@ -26,8 +26,8 @@ object Haptics {
 
     fun tap(context: Context) = vibrate(context, hold = false)
 
-    /** 长按弹出气泡、进挪光标这类，比敲键重一点。 */
-    fun hold(context: Context) = vibrate(context, hold = true)
+    /** 非按键输入的长按、手势与模式切换不产生震动。 */
+    fun hold(context: Context) = Unit
 
     private fun vibrate(context: Context, hold: Boolean) {
         val prefs = Settings.preferences(context)
