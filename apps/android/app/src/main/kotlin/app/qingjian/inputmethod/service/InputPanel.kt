@@ -2097,6 +2097,10 @@ class InputPanel(
                     child.measure(contentWidth, videoHeight)
                     continue
                 }
+                if (child === fireflyOverlay) {
+                    child.measure(contentWidth, MeasureSpec.makeMeasureSpec(main.measuredHeight, MeasureSpec.EXACTLY))
+                    continue
+                }
                 if (child is CloudSuggestionsView) {
                     // 悬浮 Tips 自己测量高度，不参与候选栏/键盘的垂直排版。
                     measureChild(child, widthMeasureSpec, heightMeasureSpec)
