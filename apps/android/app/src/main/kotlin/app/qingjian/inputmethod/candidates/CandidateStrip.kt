@@ -302,7 +302,7 @@ class CandidateStrip(
 
     /** 候选被点选时记录它的出现序号，供弹簧差异过渡绘制“送出”残影。 */
     fun markCandidatePicked(index: Int) {
-        if (entryEffect != 6) return
+        if (entryEffect !in 0..6) return
         val candidate = candidates.getOrNull(index) ?: return
         val occurrence = candidates.take(index).count { it.text == candidate.text }
         candidateAnimator.markPicked(candidate.text, occurrence)
