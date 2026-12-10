@@ -434,6 +434,7 @@ class CandidateBarView(
     private var activePulseStartedAt = 0L
     /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
     private var lastPulseDiagnosticKey: String? = null
+    private var lastSkippedHighlightDiagnosticKey: String? = null
     private var lastGeometryDiagnosticKey: String? = null
     private var lastGeometryFinalDiagnosticKey: String? = null
     /** 候选选中框沿用工具栏胶囊的双弹簧横向滑动；仅影响绘制，不影响命中。 */
@@ -1063,7 +1064,21 @@ class CandidateBarView(
         // 高亮框仍使用已校验的当前布局矩形，不参与候选文字的触摸命中计算。
         candidateSelectionEffect = Settings.preferences(context)
             .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, candidateSelectionEffect).coerceIn(0, 4)
-        if (index !in strip.candidates.indices) return
+        if (index !in strip.candidates.indices) {
+            val frameId = strip.layoutFrameId
+            val skipKey = "$frameId:$index:${strip.candidates.size}:${strip.preeditLength}:${strip.pinyinMode}"
+            if (lastSkippedHighlightDiagnosticKey != skipKey) {
+                lastSkippedHighlightDiagnosticKey = skipKey
+                Log.w(
+                    "QJ_CANDIDATE_GEOMETRY",
+                    "stage=skip reason=invalid_highlight frame=$frameId selected=$index " +
+                        "candidateCount=${strip.candidates.size} firstDisplayable=${strip.firstDisplayableCandidateIndex} " +
+                        "preeditLength=${strip.preeditLength} pinyinMode=${strip.pinyinMode} " +
+                        "scrollX=$scrollX view=${stripWidth}x$height",
+                )
+            }
+            return
+        }
         val now = android.os.SystemClock.uptimeMillis()
         // 高亮框的动画状态绑定当前候选下标；空格手势滑到下一个词时，特效框立即跟随。
         if (activePulseIndex != index) {
