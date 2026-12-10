@@ -134,7 +134,6 @@ class KeyboardView(
     )
     private var marqueeEnabled = keyMarqueeEnabled
     private val side = SideColumn(metrics.density) { item ->
-        tapFeedback()
         listener.onSideItem(item)
     }
 
@@ -1070,7 +1069,7 @@ class KeyboardView(
         }
         val activeFloatingSlots = if (simulatedFloatEnabled) pressed.values.distinct() else emptyList()
         val drawSlots = when {
-            cartoonSpringEnabled -> slots.filterNot { pressed.values.any { it === slot } } +
+            cartoonSpringEnabled -> slots.filterNot { slot -> pressed.values.any { it === slot } } +
                 slots.filter { slot -> pressed.values.any { it === slot } }
             activeFloatingSlots.isEmpty() -> slots
             else -> slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
