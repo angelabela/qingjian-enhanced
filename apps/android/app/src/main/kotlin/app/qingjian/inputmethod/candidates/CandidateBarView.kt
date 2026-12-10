@@ -1115,7 +1115,7 @@ class CandidateBarView(
             }
             return
         }
-        if (rect.right <= 0f || rect.left >= stripWidth) {
+        if (rect.right <= scrollX.toFloat() || rect.left >= (scrollX + stripWidth).toFloat()) {
             val key = "$frameId:$index:offscreen"
             if (lastPulseDiagnosticKey != key) {
                 lastPulseDiagnosticKey = key
