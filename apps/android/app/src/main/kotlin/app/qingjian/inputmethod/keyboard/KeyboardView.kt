@@ -990,6 +990,8 @@ class KeyboardView(
 
     private fun relayout() {
         slots = metrics.layout(rows, side.enabled, width)
+        floatingKeyMotions.clear()
+        floatingLastFrame = 0L
         side.bounds = metrics.sideBounds(width)
         clearUnavailableSideAccessibilityTargets()
         invalidate()

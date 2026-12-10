@@ -1088,7 +1088,7 @@ class ClipboardPanel(
         invalidate()
     }
 
-    /** 顶栏下方留出 2dp 呼吸间距，首条卡片静止时避开顶栏边界。 */
+    /** 列表顶部留白固定为 28dp，避免首条卡片与工具栏之间出现过大空隙。 */
     private fun topInset(): Float = ink.dp(28f)
 
     private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
