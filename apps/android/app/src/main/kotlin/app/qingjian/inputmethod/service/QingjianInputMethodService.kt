@@ -53,6 +53,7 @@ import app.qingjian.inputmethod.core.Engine
 import app.qingjian.inputmethod.core.InputOptions
 import app.qingjian.inputmethod.core.frame.Candidate
 import app.qingjian.inputmethod.core.store.ClipboardStore
+import app.qingjian.inputmethod.core.store.NgramStore
 import app.qingjian.inputmethod.core.store.StructuredTokenStore
 import app.qingjian.inputmethod.core.store.PhraseItem
 import app.qingjian.inputmethod.core.store.PhraseRules
@@ -132,6 +133,8 @@ class QingjianInputMethodService :
     // 常用语自动记忆包含拼音转换与磁盘写入，必须串行放后台，不能阻塞输入法主线程。
     private val phraseMemoryThread = HandlerThread("qingjian-phrase-memory").apply { start() }
     private val phraseMemoryHandler = Handler(phraseMemoryThread.looper)
+    private lateinit var ngramStore: NgramStore
+    private var ngramPredictionSequence = 0
     // GIF 帧渲染/量化在独立线程运行，绝不占用输入法主线程。
     private val animatedEmojiThread = HandlerThread("qingjian-emoji-export").apply { start() }
     private val animatedEmojiHandler = Handler(animatedEmojiThread.looper)
@@ -728,6 +731,11 @@ class QingjianInputMethodService :
         aiChat = AiChatGenerator(this)
         candidateReranker = CandidateContextReranker(this)
         composer = Composer(engine, this)
+        ngramStore = NgramStore(this)
+        phraseMemoryHandler.post {
+            runCatching { ngramStore.loadSeedIfEmpty(); ngramStore.prune() }
+                .onFailure { AppLog.warn("[NGRAM] seed initialization failed: ${it.javaClass.simpleName}") }
+        }
         quickTranslate = QuickTranslate(engine) { currentInputConnection }
         voice = VoiceInput(this, engine, this)
         Settings.load(this).let { settings ->
@@ -780,6 +788,7 @@ class QingjianInputMethodService :
         LocalAiModelManager.releaseRuntime()
         KeySounds.release()
         phraseMemoryHandler.removeCallbacksAndMessages(null)
+        if (::ngramStore.isInitialized) ngramStore.close()
         phraseMemoryThread.quitSafely()
         candidateRerankSequence++
         localAiSuggestionSequence++
@@ -900,6 +909,7 @@ class QingjianInputMethodService :
         // 在系统切换 InputConnection 前取消语音会话，防止迟到 AI 回复写入新输入框。
         voice.cancel()
         super.onStartInput(attribute, restarting)
+        ngramPredictionSequence++
         val nextEditorPackage = attribute.packageName
         val nextFieldId = attribute.fieldId
         if (nextEditorPackage != numberPageOwnerPackage) {
@@ -1854,6 +1864,61 @@ class QingjianInputMethodService :
         // 只在主线程读取 Core 当前输入模式并取得分词结果；逐字转拼音、组合码生成和文件写入移到后台。
         if (text.isBlank() || composer.privateInput || composer.directInput || !composer.chinese) return
         phraseMemoryHandler.post { rememberPhraseShortcuts(text) }
+    }
+
+    /** 密码、NO_SUGGESTIONS、NO_PERSONALIZED_LEARNING 与直输框均关闭本地联想和学习。 */
+    private fun isNgramPredictionDisabled(info: EditorInfo? = currentInputEditorInfo): Boolean {
+        if (info == null || !::composer.isInitialized) return true
+        val type = info.inputType
+        val inputClass = type and android.text.InputType.TYPE_MASK_CLASS
+        val variation = type and android.text.InputType.TYPE_MASK_VARIATION
+        val password = (inputClass == android.text.InputType.TYPE_CLASS_TEXT &&
+            variation in setOf(
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            )) || (inputClass == android.text.InputType.TYPE_CLASS_NUMBER &&
+            variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        val noSuggestions = inputClass == android.text.InputType.TYPE_CLASS_TEXT &&
+            type and android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+        return password || noSuggestions || info.wantsPrivacy() ||
+            composer.privateInput || composer.directInput
+    }
+
+    override fun predictNext(before: String, callback: (List<String>) -> Unit) {
+        val connection = currentInputConnection ?: return
+        if (!::ngramStore.isInitialized || isNgramPredictionDisabled() ||
+            hasActiveSelection || panel?.openPanel != null
+        ) {
+            callback(emptyList())
+            return
+        }
+        val request = ++ngramPredictionSequence
+        phraseMemoryHandler.post {
+            val result = runCatching { ngramStore.next(before, 8) }.getOrDefault(emptyList())
+            candidateRerankHandler.post {
+                if (request != ngramPredictionSequence || !::composer.isInitialized ||
+                    currentInputConnection !== connection || composer.composing ||
+                    isNgramPredictionDisabled() || hasActiveSelection || panel?.openPanel != null ||
+                    shownPreedit.isNotEmpty()
+                ) return@post
+                val liveBefore = runCatching {
+                    connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
+                }.getOrDefault("")
+                if (liveBefore == before) callback(result)
+            }
+        }
+    }
+
+    override fun learnCommittedText(before: String, committed: String) {
+        if (!::ngramStore.isInitialized || isNgramPredictionDisabled() ||
+            committed.isBlank() || committed.length > 12 ||
+            committed.any(Char::isWhitespace)
+        ) return
+        phraseMemoryHandler.post {
+            runCatching { ngramStore.learn(before, committed) }
+                .onFailure { AppLog.warn("[NGRAM] personal learning failed: ${it.javaClass.simpleName}") }
+        }
     }
 
     override fun rememberStructuredToken(token: String) {
