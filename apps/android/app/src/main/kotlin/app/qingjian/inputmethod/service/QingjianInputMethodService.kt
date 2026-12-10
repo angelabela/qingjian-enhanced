@@ -3207,7 +3207,7 @@ class QingjianInputMethodService :
         }
         if (panel?.cancelAiGeneration() == true) return
         if (cancelQuickAiGeneration()) return
-        // 无拼音时删除键只清除候选内容，不再请求候选栏淡出，避免与连续联想动画冲突。
+        // 无拼音时删除键不再清空候选栏或触发淡出；正常删除后由 Composer 按新光标上下文刷新联想。
         composer.onBackspaceDown()
     }
 
