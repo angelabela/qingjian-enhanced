@@ -59,7 +59,7 @@ internal class KeyStretchMotion {
     fun apply(canvas: Canvas, bounds: RectF) {
         if (value <= 0.001f || axis == 0) return
         val longScale = 1f + value
-        val shortScale = 1f / sqrt(longScale) // longScale * shortScale² 不放大面积；二维键帽按主轴补偿
+        val shortScale = 1f / longScale // 横纵缩放乘积为 1，保持键帽面积
         if (axis == 1) {
             val pivotX = if (direction > 0f) bounds.left else bounds.right
             canvas.scale(longScale, shortScale, pivotX, bounds.centerY())
