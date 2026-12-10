@@ -274,6 +274,14 @@ class CandidateStrip(
         get() = when (entryEffect) { 6 -> candidateAnimator.isRunning(); 7 -> steadicamAnimator.isRunning(); in 8..10 -> entryAnimator.isRunning(); else -> false }
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
+
+    /** 候选被点选时记录它的出现序号，供弹簧差异过渡绘制“送出”残影。 */
+    fun markCandidatePicked(index: Int) {
+        if (entryEffect != 6) return
+        val candidate = candidates.getOrNull(index) ?: return
+        val occurrence = candidates.take(index).count { it.text == candidate.text }
+        candidateAnimator.markPicked(candidate.text, occurrence)
+    }
     fun isEmojiCandidate(index: Int): Boolean {
         if (image?.emoji?.contains(index) == true) return true
         val text = candidates.getOrNull(index)?.text ?: return false
@@ -318,7 +326,10 @@ class CandidateStrip(
         if (this.preedit != preedit) pinyinHintFader.set(preedit)
         this.preedit = preedit
         this.candidates = candidates
-        if (changed && entryEffect == 6 && candidates.isEmpty()) candidateAnimator.update(emptyList())
+        if (changed && entryEffect == 6) {
+            if (preedit.isEmpty() && candidates.isEmpty()) candidateAnimator.clear()
+            else candidateAnimator.prepareForCandidateChange()
+        }
         if (changed && entryEffect == 7 && candidates.isEmpty()) steadicamAnimator.clear()
         if (changed && entryEffect in 8..10 && candidates.isEmpty()) entryAnimator.clear()
         if (changed) {
