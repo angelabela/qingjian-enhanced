@@ -764,9 +764,9 @@ class KeyboardView(
     }
 
     fun setMarqueeEnabled(enabled: Boolean) {
-        if (marqueeEnabled == enabled) return
-        marqueeEnabled = enabled
-        painter.setMarqueeEnabled(enabled)
+        if (!marqueeEnabled) return
+        marqueeEnabled = false
+        painter.setMarqueeEnabled(false)
         invalidate()
     }
 
@@ -829,8 +829,8 @@ class KeyboardView(
         val cartoonTheme = keyEffectPrefs.getInt("keyboard_key_cartoon_theme", 0).coerceIn(0, 9)
         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 1) loadCartoonKeyBitmap(cartoonTheme)
         painter.setKeyStyleEffects(
-            edgeGlow = keyEffectPrefs.getBoolean("keyboard_key_edge_glow", false),
-            threeDimensional = keyEffectPrefs.getBoolean("keyboard_key_3d", false),
+            edgeGlow = false,
+            threeDimensional = false,
             floating = keyEffectPrefs.getBoolean("keyboard_key_floating", false),
             keyHighlight = keyEffectPrefs.getBoolean("keyboard_key_highlight", false),
         )
