@@ -238,7 +238,8 @@ class CandidateStrip(
                 RectF(rawWord).apply { offset(0f, shift) }
             } else {
                 val cell = extraCell!!
-                val wordBottom = cell.top + cell.height() * 0.62f
+                val hasGloss = candidate.senses.firstOrNull() != null
+                val wordBottom = if (hasGloss) cell.top + cell.height() * 0.62f else cell.bottom
                 RectF(cell.left, cell.top, cell.right, wordBottom)
             }
             val role = when {
