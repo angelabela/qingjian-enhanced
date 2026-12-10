@@ -13,7 +13,7 @@ import kotlin.math.sin
 
 /** One-shot 24-unit toolbar glyph animations. Idle and completed frames are both t=1. */
 internal object ToolbarMotionIcons {
-    private const val DURATION_MS = 650L
+    private const val DURATION_MS = 900L
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f

@@ -404,10 +404,7 @@ class CandidateBarView(
         strokeWidth = maxOf(1f, density * 0.7f)
     }
     /** A narrow clear seam prevents the candidate strip from visually touching the panel edge. */
-    private val rightEdgeGapPaint = Paint().apply {
-        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
-    }
-
+    
     /** 候选右端 ⌄ 那一格的宽；候选滚到它底下为止。 */
     private val expandSlot = 46f * density
     private val expandFill = Paint()
@@ -521,7 +518,7 @@ class CandidateBarView(
     private val toolbarShown: Boolean get() = !resizing && (noticeOverridesCandidates || strip.isEmpty && notice == null)
 
     /** 候选能用的宽度：有 ⌄ 时让出那一格。 */
-    private val stripWidth: Int get() = (width - (if (expandable) expandSlot else 0f) - 1.25f * density).toInt().coerceAtLeast(1)
+    private val stripWidth: Int get() = if (expandable) width - expandSlot.toInt() else width
 
     /** 气泡对着的候选下标；气泡开着时高亮跟到它上面。 */
     private var popupIndex = -1
@@ -977,8 +974,6 @@ class CandidateBarView(
                 } else postInvalidateOnAnimation()
             }
             if (expandable) drawExpand(canvas)
-            // Keep a hairline transparent gap at the far right; it reveals the panel beneath.
-            canvas.drawRect(width - 1.25f * density, 0f, width.toFloat(), height.toFloat(), rightEdgeGapPaint)
             // 候选栏底部不再绘制横向下划分界线，避免与选中框/主题边缘产生重叠。
             drawCommitFly(canvas)
             Unit

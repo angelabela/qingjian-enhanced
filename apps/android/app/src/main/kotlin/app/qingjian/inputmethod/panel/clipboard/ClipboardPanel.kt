@@ -872,18 +872,18 @@ class ClipboardPanel(
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
-        val topFadeHeight = ink.dp(78f)
+        val barBottom = ink.dp(52f)
+        val fadeLen = ink.dp(44f)
+        val topFadeHeight = barBottom + fadeLen
         val bottomFadeHeight = if (showingPhrases) ink.dp(104f) else ink.dp(64f)
         ensureFadeShaders(topFadeHeight, bottomFadeHeight, fadeBounds.bottom)
         itemFadeMaskPaint.maskFilter = null
 
-        // 顶部 DST_IN 遮罩从本 View 顶部开始；不再把宿主图标栏高度重复计入局部坐标。
-        // 过渡结束后 alpha=255，第一张卡片从 26dp 处开始绘制。
-        val topFadeEnd = topFadeHeight
+        // 遮罩从列表真实起点画到顶栏底部 + 渐变长度；shader 起点提前到顶栏内部。
         topFadeOutPaint.shader = topFadeShader
         canvas.drawRect(
-            fadeBounds.left, list.top,
-            fadeBounds.right, topFadeEnd,
+            listClipBounds.left, list.top,
+            listClipBounds.right, barBottom + fadeLen,
             topFadeOutPaint,
         )
         topFadeOutPaint.shader = null
@@ -1088,8 +1088,8 @@ class ClipboardPanel(
         invalidate()
     }
 
-    /** 列表从面板顶部附近开始，首卡片直接进入长距离柔和渐隐区。 */
-    private fun topInset(): Float = ink.dp(2f)
+    /** 顶栏下方留出 2dp 呼吸间距，首条卡片静止时避开顶栏边界。 */
+    private fun topInset(): Float = ink.dp(52f + 2f)
 
     private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
         if (cachedFadeWidth == width && cachedFadeHeight == height &&
@@ -1097,21 +1097,19 @@ class ClipboardPanel(
         ) return
         cachedFadeWidth = width
         cachedFadeHeight = height
-        // 面板局部坐标从图标栏下方开始，渐隐也从本 View 顶部计算。
-        val fadeStart = -topHeight * 0.3f
+        // 从顶栏内部 8dp 处开始渐隐，延伸到顶栏底部以下 44dp。
+        // DST_IN 使用多段 alpha 色标，避免旧版短渐变在顶栏底部形成硬边。
+        val barBottom = ink.dp(52f)
+        val fadeLen = ink.dp(44f)
+        val fadeStart = barBottom - ink.dp(8f)
+        val fadeEnd = barBottom + fadeLen
         topFadeShader = LinearGradient(
             0f,
             fadeStart,
             0f,
-            topHeight,
-            intArrayOf(
-                0x00000000,
-                0x06000000,
-                0x18000000,
-                0x58000000,
-                0xFF000000.toInt(),
-            ),
-            floatArrayOf(0f, 0.16f, 0.40f, 0.76f, 1f),
+            fadeEnd,
+            intArrayOf(0x00000000, 0x1A000000, 0x66000000, 0xCC000000.toInt(), 0xFF000000.toInt()),
+            floatArrayOf(0f, 0.2f, 0.5f, 0.8f, 1f),
             Shader.TileMode.CLAMP,
         )
         bottomFadeShader = LinearGradient(
