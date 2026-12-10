@@ -708,6 +708,11 @@ class CandidateStrip(
         // 为防止过矮行而扩高后的 hit/accessibility 矩形。两者必须分开测量，
         // 否则选中框会按更高的虚拟矩形计算字号和 baseline，与 Canvas 字形错位。
         val rawFrameWord = frame.wordRect(index)
+        // 释义垂直定位必须使用 Rust 正文真实底边；wordRect() 会为命中/无障碍
+        // 最小高度而扩展，不能把扩展后的虚拟底边当成实际绘制边界。
+        val rawWordBottom = rawFrameWord?.bottom?.plus(
+            if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f,
+        ) ?: result.bottom
         val wordBounds = if (rawFrameWord != null) {
             RectF(rawFrameWord).apply {
                 if (frame.candidatesTop == 0) {
@@ -844,7 +849,7 @@ class CandidateStrip(
                         if (frame.candidatesTop == 0) {
                             offset(0f, ((barHeight - frame.height) / 2).coerceAtLeast(0f))
                         }
-                        top = maxOf(top - 2.5f * density, wordRect(index)?.bottom?.plus(density) ?: top)
+                        top = maxOf(top - 2.5f * density, rawWordBottom + density)
                         if (bottom <= top) bottom = top + glossLineHeight
                     }
                     val originalGlossSize = glossPaint.textSize
@@ -1037,7 +1042,9 @@ class CandidateStrip(
                     val glossRect = RectF(hit.rect).apply {
                         if (image.candidatesTop == 0) offset(0f, shift)
                         // 释义保持独立一行；若 hit 区与候选正文重叠，则向下移到正文行之后。
-                        val wordBottom = this@CandidateStrip.wordRect(candidateIndex)?.bottom ?: this.top
+                        // image.wordRect 是正文真实绘制格；wordRect() 的最小高度扩展
+                        // 只服务命中/无障碍，不能参与释义绘制，否则回退拼音后会拉开两行。
+                        val wordBottom = image.wordRect(candidateIndex)?.bottom?.plus(shift) ?: this.top
                         this.top = maxOf(this.top - 2.5f * density, wordBottom + density)
                         if (this.bottom <= this.top) {
                             this.bottom = this.top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
