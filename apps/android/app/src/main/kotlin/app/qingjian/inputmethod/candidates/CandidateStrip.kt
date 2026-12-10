@@ -40,6 +40,7 @@ class CandidateStrip(
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
         entryEffect = nextEntryEffect.coerceIn(0, 10)
+        if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
         if (previousEffect in 6..10 && entryEffect !in 6..10) { candidateAnimator.clear(); steadicamAnimator.clear(); entryAnimator.clear() }
         if (previousEffect != 7 && entryEffect == 7) steadicamAnimator.clear()
         if (entryEffect in 6..10) {
@@ -187,7 +188,7 @@ class CandidateStrip(
 
     /** 当前候选的选中框同步使用弹簧位移/缩放；仅供绘制，不参与命中区域。 */
     fun springSelectionTransform(index: Int): SelectionVisualTransform? {
-        if (entryEffect !in 6..7) return null
+        if (entryEffect !in 0..6) return null
         val candidate = candidates.getOrNull(index) ?: return null
         val occurrence = candidates.take(index).count { it.text == candidate.text }
         val transform = candidateAnimator.transform(candidate.text, occurrence) ?: return null
@@ -227,15 +228,38 @@ class CandidateStrip(
                     glossByCandidate.getOrPut(candidateIndex) { ArrayList() }.add(SpringGlossVisual(segment, glossRect))
                 }
             }
+        val extraIndices = extraCandidates()
+        val extraRectsByIndex = extraIndices.withIndex().associate { it.value to extraRects()[it.index] }
         return candidates.mapIndexedNotNull { index, candidate ->
-            val word = frame.wordRect(index) ?: return@mapIndexedNotNull null
-            val rect = RectF(word).apply { offset(0f, shift) }
+            val rawWord = frame.wordRect(index)
+            val extraCell = if (rawWord == null) extraRectsByIndex[index] else null
+            if (rawWord == null && extraCell == null) return@mapIndexedNotNull null
+            val rect = if (rawWord != null) {
+                RectF(rawWord).apply { offset(0f, shift) }
+            } else {
+                val cell = extraCell!!
+                val wordBottom = cell.top + cell.height() * 0.62f
+                RectF(cell.left, cell.top, cell.right, wordBottom)
+            }
             val role = when {
                 frame.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else -> CandidateTextStyleEngine.Role.CANDIDATE
             }
-            val visual = SpringCandidateVisual(candidate, rect, glossByCandidate[index].orEmpty(), role)
+            val glosses = glossByCandidate[index].orEmpty().toMutableList()
+            if (rawWord == null && extraCell != null) {
+                candidate.senses.firstOrNull()?.let { sense ->
+                    val gloss = listOf(sense.pos?.trim().orEmpty(), sense.text.trim())
+                        .filter { it.isNotEmpty() }.joinToString(" ")
+                    if (gloss.isNotEmpty()) {
+                        glosses += SpringGlossVisual(
+                            gloss,
+                            RectF(extraCell.left, rect.bottom, extraCell.right, extraCell.bottom),
+                        )
+                    }
+                }
+            }
+            val visual = SpringCandidateVisual(candidate, rect, glosses, role)
             CandidateAnimator.Target(candidate.text, rect.centerX(), visual)
         }
     }
@@ -265,13 +289,14 @@ class CandidateStrip(
     }
 
     private var textFadeActive = false
+    private var animateCandidateDiff = true
     private var revealDurationMs = TEXT_FADE_DURATION_MS
     private var revealStaggerMs = CANDIDATE_REVEAL_STAGGER_MS
     private var lastCandidateChangeAt = 0L
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
-        get() = when (entryEffect) { 6 -> candidateAnimator.isRunning(); 7 -> steadicamAnimator.isRunning(); in 8..10 -> entryAnimator.isRunning(); else -> false }
+        get() = when (entryEffect) { in 0..6 -> candidateAnimator.isRunning(); 7 -> steadicamAnimator.isRunning(); in 8..10 -> entryAnimator.isRunning(); else -> false }
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
 
@@ -326,9 +351,13 @@ class CandidateStrip(
         if (this.preedit != preedit) pinyinHintFader.set(preedit)
         this.preedit = preedit
         this.candidates = candidates
-        if (changed && entryEffect == 6) {
-            if (preedit.isEmpty() && candidates.isEmpty()) candidateAnimator.clear()
-            else candidateAnimator.prepareForCandidateChange()
+        if (changed && entryEffect in 0..6) {
+            animateCandidateDiff = animateReveal
+            if (animateReveal && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
+                candidateAnimator.prepareForCandidateChange()
+            } else {
+                candidateAnimator.clear()
+            }
         }
         if (changed && entryEffect == 7 && candidates.isEmpty()) steadicamAnimator.clear()
         if (changed && entryEffect in 8..10 && candidates.isEmpty()) entryAnimator.clear()
@@ -348,7 +377,8 @@ class CandidateStrip(
         cachedExtraWidths = null
         cachedExtraLayout = null
         cachedExtraLayout = null
-        if (entryEffect in 6..10) {
+        if (entryEffect in 0..10) {
+            // 0–6 由候选差异弹簧负责；7–10 各自的文字效果负责，避免两套透明度/缩放叠加。
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         } else if (animateReveal && changed && (entryEffect != 5 || samePreeditCandidateSwap) && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
@@ -418,7 +448,7 @@ class CandidateStrip(
 
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
-        if (entryEffect == 6) return candidateAnimator.advance()
+        if (entryEffect in 0..6) return candidateAnimator.advance()
         if (entryEffect == 7) return steadicamAnimator.advance()
         if (entryEffect in 8..10) return entryAnimator.advance()
         if (!textFadeActive) return false
@@ -497,7 +527,9 @@ class CandidateStrip(
         // 本地候选缺少主矩形属于布局协议错误，不能降级伪装成云候选补充项。
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
-        if (entryEffect == 6) candidateAnimator.update(springTargets(image)) else candidateAnimator.clear()
+        if (entryEffect in 0..6) {
+            candidateAnimator.update(springTargets(image), effect = entryEffect, animateNew = animateCandidateDiff)
+        } else candidateAnimator.clear()
         if (entryEffect == 7) {
             steadicamAnimator.update(
                 texts = candidates.mapIndexed { index, candidate -> index to candidate.text }.toMap(),
@@ -975,7 +1007,7 @@ class CandidateStrip(
         if (image == null) {
             // 新候选布局帧尚未到达时保持空白，不使用备用矩形绘制不完整候选行。
             drawFallback(canvas, scrollX, contentViewWidth)
-            if (entryEffect == 6) drawSpringExiting(canvas, scrollX, contentViewWidth)
+            if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentViewWidth)
             applyLeftFade(canvas, scrollX, contentViewWidth)
             canvas.restoreToCount(layer)
             return
@@ -1004,7 +1036,7 @@ class CandidateStrip(
             }
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
-            val springTransform = if (entryEffect == 6) candidateAnimator.transform(candidate.text, occurrence) else null
+            val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) {
                 springTransforms[index] = springTransform
                 applySpringTransform(canvas, candidateRect, springTransform)
@@ -1129,16 +1161,19 @@ class CandidateStrip(
             // 没有 Rust hit 矩形的云端/补充候选也必须走同一套 Android 样式引擎，
             // 不能再用 extraText 的 markColor + 粗体直接 drawText，否则会露出黑色粗体且丢失释义。
             val revealSave = canvas.save()
-            applyCandidateReveal(canvas, index, rect)
-            val alpha = candidateRevealAlpha(index)
+            val senses = candidate.senses.firstOrNull()
+            val wordBottom = if (senses == null) rect.bottom else rect.top + rect.height() * 0.62f
+            val wordRect = RectF(rect.left, rect.top, rect.right, wordBottom)
+            val occurrence = candidates.take(index).count { it.text == candidate.text }
+            val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
+            if (springTransform != null) applySpringTransform(canvas, wordRect, springTransform)
+            else applyCandidateReveal(canvas, index, wordRect)
+            val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
             val role = when {
                 image.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else -> CandidateTextStyleEngine.Role.CANDIDATE
             }
-            val senses = candidate.senses.firstOrNull()
-            val wordBottom = if (senses == null) rect.bottom else rect.top + rect.height() * 0.62f
-            val wordRect = RectF(rect.left, rect.top, rect.right, wordBottom)
             textStyles.drawReplacing(
                 canvas, candidate.text, wordRect, role,
                 eraseUnderlay = false,
