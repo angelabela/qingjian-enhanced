@@ -57,6 +57,23 @@ class KeyPainter(
     private val wavePosition = FloatArray(2)
     private val waveTangent = FloatArray(2)
     private val cartoonBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val cartoonFacePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cartoonSidePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cartoonOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 2.5f * density
+        color = 0xFF5A3420.toInt()
+    }
+    private val cartoonShinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.4f * density
+        color = 0xAAFFFFFF.toInt()
+    }
+    private val cartoonFaceBounds = RectF()
+    private val cartoonSideBounds = RectF()
+    private var cartoonPressAmount = 0f
     private val cartoonBitmapRect = RectF()
     private var cartoonBitmap: Bitmap? = null
     private var keyImageShader: BitmapShader? = null
@@ -110,7 +127,7 @@ class KeyPainter(
 
     fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = enabled }
 
-    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 4) }
+    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 5) }
     fun setBorderlessKeys(enabled: Boolean) { borderlessKeys = enabled }
     fun setCartoonBitmap(bitmap: Bitmap?) { cartoonBitmap = bitmap?.takeUnless { it.isRecycled } }
 
@@ -207,7 +224,12 @@ class KeyPainter(
         floatingShadowPaint.clearShadowLayer()
     }
 
-    fun drawKey(canvas: Canvas, slot: KeySlot, down: Boolean, pressGlowAlpha: Int = 0, pressGlowColor: Int = palette.brand) {
+    fun drawKey(
+        canvas: Canvas, slot: KeySlot, down: Boolean,
+        pressGlowAlpha: Int = 0, pressGlowColor: Int = palette.brand,
+        cartoonPress: Float = if (down) 1f else 0f,
+    ) {
+        cartoonPressAmount = cartoonPress.coerceIn(0f, 1.15f)
         val key = slot.key
         val bounds = slot.bounds
         val brand = key is Key.Enter
@@ -254,7 +276,9 @@ class KeyPainter(
         }
 
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
-        val labelColor = if (brand) {
+        val labelColor = if (keyVisualStyle == 5) {
+            0xFF5A3420.toInt()
+        } else if (brand) {
             if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
         } else {
             customTextColor.takeIf { it != 0 } ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
@@ -817,6 +841,22 @@ class KeyPainter(
         fill.style = Paint.Style.FILL
         val radius = metrics.radius
         when (keyVisualStyle) {
+            5 -> {
+                // Thick cartoon sidewall and outlined face; all geometry is reused across frames.
+                val depth = 5f * density * (1f - cartoonPressAmount.coerceIn(0f, 1f))
+                cartoonSideBounds.set(bounds.left, bounds.top + depth, bounds.right, bounds.bottom)
+                cartoonSidePaint.color = scaleAlpha(0xFFE8B98A.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(cartoonSideBounds, radius, radius, cartoonSidePaint)
+                cartoonOutlinePaint.strokeWidth = 2.5f * density
+                canvas.drawRoundRect(cartoonSideBounds, radius, radius, cartoonOutlinePaint)
+                cartoonFaceBounds.set(bounds.left, bounds.top, bounds.right, bounds.bottom - depth)
+                cartoonFacePaint.color = scaleSurfaceAlpha(0xFFFFF4E6.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(cartoonFaceBounds, radius, radius, cartoonFacePaint)
+                canvas.drawRoundRect(cartoonFaceBounds, radius, radius, cartoonOutlinePaint)
+                cartoonShinePaint.strokeWidth = 2.4f * density
+                canvas.drawLine(cartoonFaceBounds.left + 10f * density, cartoonFaceBounds.top + 8f * density,
+                    cartoonFaceBounds.left + 22f * density, cartoonFaceBounds.top + 8f * density, cartoonShinePaint)
+            }
             1 -> {
                 // The bundled 3D artwork supplies the character; keep the key plate allocation-free.
                 fill.shader = null
