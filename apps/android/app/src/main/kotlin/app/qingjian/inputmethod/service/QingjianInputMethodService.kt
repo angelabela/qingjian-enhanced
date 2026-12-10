@@ -776,6 +776,7 @@ class QingjianInputMethodService :
 
     override fun onDestroy() {
         AppLog.info("ime destroy")
+        ngramPredictionSequence++
         clipboardWatcher.stop()
         getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipboardPhoneListener)
         contacts.stop()
@@ -1895,8 +1896,8 @@ class QingjianInputMethodService :
 
     override fun predictNext(before: String, callback: (List<String>) -> Unit) {
         val connection = currentInputConnection ?: return
-        if (!::ngramStore.isInitialized || isNgramPredictionDisabled() ||
-            hasActiveSelection || panel?.openPanel != null
+        if (!::ngramStore.isInitialized || !isInputViewShown ||
+            isNgramPredictionDisabled() || hasActiveSelection || panel?.openPanel != null
         ) {
             callback(emptyList())
             return
@@ -1906,7 +1907,7 @@ class QingjianInputMethodService :
             val result = runCatching { ngramStore.next(before, 8) }.getOrDefault(emptyList())
             candidateRerankHandler.post {
                 if (request != ngramPredictionSequence || !::composer.isInitialized ||
-                    currentInputConnection !== connection || composer.composing ||
+                    !isInputViewShown || currentInputConnection !== connection || composer.composing ||
                     isNgramPredictionDisabled() || hasActiveSelection || panel?.openPanel != null ||
                     shownPreedit.isNotEmpty()
                 ) return@post
