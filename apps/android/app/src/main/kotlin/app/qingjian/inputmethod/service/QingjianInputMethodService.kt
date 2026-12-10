@@ -37,6 +37,7 @@ import app.qingjian.inputmethod.candidates.NotoEmojiAnimations
 import app.qingjian.inputmethod.cloud.AiChatGenerator
 import app.qingjian.inputmethod.cloud.CandidateContextReranker
 import app.qingjian.inputmethod.cloud.CloudConfig
+import app.qingjian.inputmethod.cloud.Network
 import app.qingjian.inputmethod.cloud.AiExpressionGenerator
 import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import app.qingjian.inputmethod.clipboard.sync.ClipboardSync
@@ -138,6 +139,8 @@ class QingjianInputMethodService :
     private val ngramHandler = Handler(ngramThread.looper)
     private lateinit var ngramStore: NgramStore
     private var ngramPredictionSequence = 0
+    private var lastNgramContext: String? = null
+    private var lastNgramSuggestionCount = 0
     // GIF 帧渲染/量化在独立线程运行，绝不占用输入法主线程。
     private val animatedEmojiThread = HandlerThread("qingjian-emoji-export").apply { start() }
     private val animatedEmojiHandler = Handler(animatedEmojiThread.looper)
@@ -916,6 +919,8 @@ class QingjianInputMethodService :
         voice.cancel()
         super.onStartInput(attribute, restarting)
         ngramPredictionSequence++
+        lastNgramContext = null
+        lastNgramSuggestionCount = 0
         val nextEditorPackage = attribute.packageName
         val nextFieldId = attribute.fieldId
         if (nextEditorPackage != numberPageOwnerPackage) {
@@ -1269,6 +1274,11 @@ class QingjianInputMethodService :
                 liveConnection.getTextBeforeCursor(160, 0)?.toString().orEmpty()
             }.getOrDefault("")
             if (liveBefore != before) return@postDelayed
+            // 本地 n-gram 已有至少 3 条可用方向时，不再启动额外 AI 推理。
+            if (lastNgramContext == liveBefore.takeLast(80) && lastNgramSuggestionCount >= 3) {
+                currentPanel.showSmartSuggestions(emptyList()) {}
+                return@postDelayed
+            }
             val deliver: (List<String>) -> Unit = { suggestions ->
                 if (request == localAiSuggestionSequence && panel === currentPanel &&
                     currentInputConnection === liveConnection && editor == null &&
@@ -1297,8 +1307,16 @@ class QingjianInputMethodService :
                 if (localResult.isSuccess && local.isNotEmpty()) {
                     deliver(local)
                 } else {
-                    aiChat.suggestInputContinuations(before) { cloudResult ->
-                        deliver(cloudResult.getOrDefault(emptyList()))
+                    val cloudSettings = Settings.load(this)
+                    val cloudAllowed = cloudSettings.cloudPredict &&
+                        (!cloudSettings.cloudWifiOnly || Network.onWifi(this))
+                    if (cloudAllowed) {
+                        // 只有用户主动开启「云联想与整句补全」后，才把最多 160 字上下文发给云端。
+                        aiChat.suggestInputContinuations(before) { cloudResult ->
+                            deliver(cloudResult.getOrDefault(emptyList()))
+                        }
+                    } else {
+                        deliver(emptyList())
                     }
                 }
             }
@@ -1914,7 +1932,11 @@ class QingjianInputMethodService :
                 val liveBefore = runCatching {
                     connection.getTextBeforeCursor(80, 0)?.toString().orEmpty()
                 }.getOrDefault("")
-                if (liveBefore == before) callback(result)
+                if (liveBefore == before) {
+                    lastNgramContext = before.takeLast(80)
+                    lastNgramSuggestionCount = result.size
+                    callback(result)
+                }
             }
         }
     }
