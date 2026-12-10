@@ -21,33 +21,88 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         val previousText: String?,
         val fromRect: RectF,
         val toRect: RectF,
-        val startedAt: Long,
+        var startedAt: Long,
+        val duration: Long,
         val matchedElement: Boolean,
     ) {
-        fun progress(now: Long): Float = ((now - startedAt).toFloat() / DURATION_MS).coerceIn(0f, 1f)
+        fun startIfNeeded(now: Long) {
+            if (startedAt == 0L) startedAt = now
+        }
+
+        fun rawProgress(now: Long): Float =
+            if (startedAt == 0L) 0f else ((now - startedAt).toFloat() / duration).coerceIn(0f, 1f)
     }
 
     private var previousItems: List<Item> = emptyList()
     private val tracks = HashMap<Int, Track>()
+    private val scratch = RectF()
     private var lastUpdateAt = 0L
 
+    private fun currentRect(track: Track, now: Long, out: RectF): RectF {
+        val p = ease(track.rawProgress(now))
+        out.set(
+            lerp(track.fromRect.left, track.toRect.left, p),
+            lerp(track.fromRect.top, track.toRect.top, p),
+            lerp(track.fromRect.right, track.toRect.right, p),
+            lerp(track.fromRect.bottom, track.toRect.bottom, p),
+        )
+        return out
+    }
+
+    private fun rectDistanceSquared(a: RectF, b: RectF): Float {
+        val dx = a.centerX() - b.centerX()
+        val dy = a.centerY() - b.centerY()
+        return dx * dx + dy * dy
+    }
+
     fun update(items: List<Item>, now: Long = SystemClock.uptimeMillis()) {
-        val elapsed = now - lastUpdateAt
+        val gap = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
+        val duration = if (gap < FAST_INPUT_SKIP_MS) FAST_INPUT_DURATION_MS else DURATION_MS
+        val runningTracks = tracks.toMap()
         tracks.clear()
-        // During rapid typing, do not queue visual work behind input. Keep the latest frame immediately.
-        val skipAnimation = lastUpdateAt != 0L && elapsed < FAST_INPUT_SKIP_MS
-        if (!skipAnimation && previousItems.isNotEmpty()) {
+        if (previousItems.isNotEmpty()) {
             items.forEach { item ->
                 val atIndex = previousItems.firstOrNull { it.index == item.index }
-                val matched = previousItems.filter { it.text == item.text }.minByOrNull { kotlin.math.abs(it.index - item.index) }
+                val matched = previousItems.asSequence()
+                    .filter { it.text == item.text }
+                    .minByOrNull { rectDistanceSquared(it.rect, item.rect) }
                 if (EFFECT_SHARED_ELEMENT == activeEffect) {
-                    if (matched != null && !sameRect(matched.rect, item.rect)) {
-                        tracks[item.index] = Track(null, RectF(matched.rect), RectF(item.rect), now, true)
-                    } else if (matched == null) {
-                        tracks[item.index] = Track(atIndex?.text, RectF(atIndex?.rect ?: item.rect), RectF(item.rect), now, false)
+                    if (matched != null) {
+                        val running = runningTracks[matched.index]
+                        val from = if (running != null && running.matchedElement) {
+                            RectF(currentRect(running, now, scratch))
+                        } else {
+                            RectF(matched.rect)
+                        }
+                        if (!sameRect(from, item.rect)) {
+                            tracks[item.index] = Track(
+                                previousText = null,
+                                fromRect = from,
+                                toRect = RectF(item.rect),
+                                startedAt = 0L,
+                                duration = duration,
+                                matchedElement = true,
+                            )
+                        }
+                    } else {
+                        tracks[item.index] = Track(
+                            previousText = atIndex?.text,
+                            fromRect = RectF(atIndex?.rect ?: item.rect),
+                            toRect = RectF(item.rect),
+                            startedAt = 0L,
+                            duration = duration,
+                            matchedElement = false,
+                        )
                     }
                 } else if (atIndex?.text != item.text) {
-                    tracks[item.index] = Track(atIndex?.text, RectF(atIndex?.rect ?: item.rect), RectF(item.rect), now, false)
+                    tracks[item.index] = Track(
+                        previousText = atIndex?.text,
+                        fromRect = RectF(atIndex?.rect ?: item.rect),
+                        toRect = RectF(item.rect),
+                        startedAt = 0L,
+                        duration = duration,
+                        matchedElement = false,
+                    )
                 }
             }
         }
@@ -73,7 +128,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         now: Long = SystemClock.uptimeMillis(),
     ): Boolean {
         val track = tracks[index] ?: return false
-        val raw = track.progress(now)
+        track.startIfNeeded(now)
+        val raw = track.rawProgress(now)
         if (raw >= 1f) return false
         val progress = smooth(raw)
         when (activeEffect) {
@@ -114,16 +170,12 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
             EFFECT_SHARED_ELEMENT -> {
                 val from = track.fromRect
                 val to = track.toRect
-                val moving = RectF(
-                    lerp(from.left, to.left, progress),
-                    lerp(from.top, to.top, progress),
-                    lerp(from.right, to.right, progress),
-                    lerp(from.bottom, to.bottom, progress),
-                )
+                val moving = currentRect(track, now, scratch)
                 if (!track.matchedElement) {
                     track.previousText?.takeIf { it.isNotEmpty() }?.let { old ->
+                        val oldAlpha = (255f * (1f - (progress * 1.8f).coerceAtMost(1f))).roundToInt()
                         styles.drawReplacing(canvas, old, from, role, eraseUnderlay = false,
-                            alphaMultiplier = (255f * (1f - progress)).roundToInt(), maxTextWidth = maxTextWidth)
+                            alphaMultiplier = oldAlpha, maxTextWidth = maxTextWidth)
                     }
                 }
                 val target = if (track.matchedElement) moving else to
@@ -133,7 +185,9 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                 }
                 styles.drawReplacing(
                     canvas, text, target, role, eraseUnderlay = false,
-                    alphaMultiplier = if (track.matchedElement) 255 else if (index == 0) (255f * progress).roundToInt() else (150f + 105f * progress).roundToInt(),
+                    alphaMultiplier = if (track.matchedElement) 255 else if (index == 0) {
+                        (255f * smooth((progress * 1.4f).coerceAtMost(1f))).roundToInt()
+                    } else (150f + 105f * progress).roundToInt(),
                     maxTextWidth = maxTextWidth,
                 )
                 canvas.restoreToCount(save)
@@ -237,12 +291,12 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     }
 
     fun advance(now: Long = SystemClock.uptimeMillis()): Boolean {
-        tracks.entries.removeAll { it.value.progress(now) >= 1f }
+        tracks.entries.removeAll { (_, track) -> track.startedAt != 0L && track.rawProgress(now) >= 1f }
         return isRunning(now)
     }
 
     fun isRunning(now: Long = SystemClock.uptimeMillis()): Boolean =
-        tracks.values.any { it.progress(now) < 1f }
+        tracks.values.any { it.startedAt == 0L || it.rawProgress(now) < 1f }
 
     fun clear() {
         tracks.clear()
@@ -268,11 +322,16 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     }
 
     private fun smooth(value: Float): Float = value * value * (3f - 2f * value)
+    private fun ease(value: Float): Float {
+        val u = 1f - value
+        return 1f - u * u * u
+    }
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
     private companion object {
         const val DURATION_MS = 185L
         const val FAST_INPUT_SKIP_MS = 82L
+        const val FAST_INPUT_DURATION_MS = 110L
         const val EFFECT_BLUR_FADE = 8
         const val EFFECT_CHARACTER_FLIP = 9
         const val EFFECT_SHARED_ELEMENT = 10
