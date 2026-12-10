@@ -512,84 +512,81 @@ internal class ButterflyField(
     }
 
     private fun drawOne(canvas: Canvas, i: Int) {
-        val f = fade[i] * mix * alphaMul
-        if (f <= 0.01f) return
-        val a = (255f * f).toInt().coerceIn(0, 255)
-        val u = sizeDp * dp * scale[i] / 100f
-        val kF = wingOpen(i, false)
-        val kH = wingOpen(i, true)
+        val opacity = fade[i] * mix * alphaMul
+        if (opacity <= 0.01f) return
+        val alpha = (255f * opacity).toInt().coerceIn(0, 255)
+        val unit = sizeDp * dp * scale[i] / 100f
+        val foreOpen = wingOpen(i, false)
+        val hindOpen = wingOpen(i, true)
         val flying = state[i] != LAND && state[i] != REST
         val bob = if (flying) sin(flap[i]) * 1.6f * dp else 0f
 
-        // 落地阴影
         if (shadowA[i] > 0.02f) {
-            shadowPaint.alpha = (0x38 * shadowA[i] * f).toInt().coerceIn(0, 255)
-            val sw = 95f * u * (0.25f + 0.75f * kF)
-            dst.set(x[i] - sw + 2f * dp, y[i] - 12f * u + 4f * dp,
-                x[i] + sw + 2f * dp, y[i] + 52f * u + 4f * dp)
+            shadowPaint.alpha = (0x38 * shadowA[i] * opacity).toInt().coerceIn(0, 255)
+            val shadowWidth = 95f * unit * (0.25f + 0.75f * foreOpen)
+            dst.set(x[i] - shadowWidth + 2f * dp, y[i] - 12f * unit + 4f * dp,
+                x[i] + shadowWidth + 2f * dp, y[i] + 52f * unit + 4f * dp)
             canvas.drawOval(dst, shadowPaint)
         }
 
         canvas.save()
         canvas.translate(x[i], y[i] + bob)
         canvas.rotate(Math.toDegrees(heading[i].toDouble()).toFloat())
-        canvas.scale(u, u)
-
         val art = arts[kind[i]]
-        wingPaint.alpha = a
-        // dst 使用翅膀预渲染时的逻辑坐标系；左右翅围绕身体中轴镜像。
-        dst.set(0f, -110f, 120f, 110f)
-        for (side in 0..1) {
-            val sx = if (side == 0) 1f else -1f
-            canvas.save()
-            canvas.scale(sx * kH, 0.9f + 0.1f * kH)
-            canvas.drawBitmap(art.hind, null, dst, wingPaint)
-            canvas.restore()
-        }
-        for (side in 0..1) {
-            val sx = if (side == 0) 1f else -1f
-            canvas.save()
-            canvas.scale(sx * kF, 0.9f + 0.1f * kF)
-            canvas.drawBitmap(art.fore, null, dst, wingPaint)
-            canvas.restore()
-        }
-        drawBody(canvas, i, a)
+        wingPaint.alpha = alpha
+        val foreWidth = 108f * unit
+        val hindWidth = 88f * unit
+        val foreHeight = 190f * unit
+        val hindHeight = 180f * unit
+
+        // 后翅略滞后，位于前翅下层。
+        canvas.save()
+        canvas.scale(1f, 1f)
+        dst.set(-hindWidth * hindOpen, -14f * unit - hindHeight * 0.5f,
+            0f, -14f * unit + hindHeight * 0.5f)
+        canvas.drawBitmap(art.hind, null, dst, wingPaint)
+        canvas.scale(-1f, 1f)
+        dst.set(-hindWidth * hindOpen, -14f * unit - hindHeight * 0.5f,
+            0f, -14f * unit + hindHeight * 0.5f)
+        canvas.drawBitmap(art.hind, null, dst, wingPaint)
         canvas.restore()
-    }
 
-    /** 躯干与触角，单位坐标：头朝上，胸在原点上方。 */
-    private fun drawBody(canvas: Canvas, i: Int, a: Int) {
-        bodyPaint.alpha = a
-        thoraxPaint.alpha = a
-        eyePaint.alpha = a
-        antennaPaint.alpha = a
-        segmentPaint.alpha = (a * 0.6f).toInt()
-        glintPaint.alpha = a
+        // 前翅左右镜像，围绕胸部开合。
+        canvas.save()
+        dst.set(0f, -foreHeight * 0.62f, foreWidth * foreOpen, foreHeight * 0.38f)
+        canvas.drawBitmap(art.fore, null, dst, wingPaint)
+        canvas.scale(-1f, 1f)
+        dst.set(0f, -foreHeight * 0.62f, foreWidth * foreOpen, foreHeight * 0.38f)
+        canvas.drawBitmap(art.fore, null, dst, wingPaint)
+        canvas.restore()
 
-        val sway = sin(clock * 2.6f + seed[i]) * 2.4f +
-            (if (state[i] == REST) sin(clock * 0.9f + seed[i] * 2f) * 3.5f else 0f)
-        for (side in 0..1) {
-            val s = if (side == 0) -1f else 1f
-            antennaPath.rewind()
-            antennaPath.moveTo(s * 2.6f, -46f)
-            antennaPath.quadTo(s * 9f + sway * 0.4f, -76f, s * 22f + sway, -98f)
-            canvas.drawPath(antennaPath, antennaPaint)
-            canvas.drawCircle(s * 22f + sway, -98f, 2.8f, bodyPaint)
-        }
-
+        bodyPaint.alpha = alpha
+        thoraxPaint.alpha = alpha
+        eyePaint.alpha = alpha
+        glintPaint.alpha = alpha
+        segmentPaint.alpha = alpha
+        antennaPaint.alpha = alpha
         canvas.drawPath(bodyPath, bodyPaint)
-        var yy = 6f
-        while (yy < 60f) {
-            canvas.drawLine(-5f, yy, 5f, yy, segmentPaint)
-            yy += 8f
-        }
-        canvas.drawOval(thoraxRect, thoraxPaint)
-        canvas.drawCircle(0f, -43f, 6.6f, bodyPaint)
-        for (side in 0..1) {
-            val s = if (side == 0) -1f else 1f
-            canvas.drawCircle(s * 3.6f, -45f, 2.2f, eyePaint)
-            canvas.drawCircle(s * 3.1f, -46f, 0.8f, glintPaint)
-        }
+        canvas.drawRoundRect(thoraxRect, 7f, 7f, thoraxPaint)
+        canvas.drawCircle(-3.5f, -39f, 4.8f, bodyPaint)
+        canvas.drawCircle(3.5f, -39f, 4.8f, bodyPaint)
+        canvas.drawCircle(-4.4f, -40f, 1.4f, eyePaint)
+        canvas.drawCircle(2.6f, -40f, 1.4f, eyePaint)
+        canvas.drawCircle(-4.8f, -40.6f, 0.55f, glintPaint)
+        canvas.drawCircle(2.2f, -40.6f, 0.55f, glintPaint)
+        canvas.drawLine(-4f, 8f, 4f, 8f, segmentPaint)
+        canvas.drawLine(-4.5f, 22f, 4.5f, 22f, segmentPaint)
+        canvas.drawLine(-3.8f, 36f, 3.8f, 36f, segmentPaint)
+        canvas.drawLine(-2.8f, 49f, 2.8f, 49f, segmentPaint)
+
+        val antennaWiggle = sin(clock * 4f + seed[i]) * 3f
+        antennaPath.rewind()
+        antennaPath.moveTo(-2f, -42f)
+        antennaPath.quadTo(-10f + antennaWiggle, -58f, -16f + antennaWiggle, -62f)
+        antennaPath.moveTo(2f, -42f)
+        antennaPath.quadTo(10f - antennaWiggle, -58f, 16f - antennaWiggle, -62f)
+        canvas.drawPath(antennaPath, antennaPaint)
+        canvas.restore()
     }
 
     fun clear() {
