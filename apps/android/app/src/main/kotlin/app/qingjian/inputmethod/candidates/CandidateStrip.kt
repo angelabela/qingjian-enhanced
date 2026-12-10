@@ -96,6 +96,35 @@ class CandidateStrip(
     /** 当前帧是否处于拼音预编辑；供异常布局诊断记录。 */
     val pinyinMode: Boolean get() = preedit.isNotEmpty()
 
+    val preeditLength: Int get() = preedit.length
+
+    /** 只输出几何和状态，不记录候选原文；用于复现拼音增删时的选中框错位。 */
+    fun diagnosticGeometry(index: Int, maxTextWidth: Float): String {
+        val frame = image ?: return "frame=null preeditLen=${preedit.length} candidates=${candidates.size}"
+        val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2f).coerceAtLeast(0f) else 0f
+        val rawWord = frame.wordRect(index)
+        val drawnWord = rawWord?.let { RectF(it).apply { offset(0f, shift) } }
+        val virtualWord = wordRect(index)
+        val glossRects = frame.hits.asSequence()
+            .filter { it.candidate == index && it.sense != null }
+            .map { hit ->
+                RectF(hit.rect).apply {
+                    if (frame.candidatesTop == 0) offset(0f, shift)
+                    val wordBottom = rawWord?.bottom?.plus(shift) ?: top
+                    top = maxOf(top - 2.5f * density, wordBottom + density)
+                    if (bottom <= top) {
+                        bottom = top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
+                    }
+                }.toShortString()
+            }.joinToString("|")
+        val effect = candidateEffectRect(index, maxTextWidth)
+        return "frame=${frame.frameId} size=${frame.width}x${frame.height} barH=$barHeight top=${frame.candidatesTop} shift=$shift " +
+            "rawWord=${rawWord?.toShortString() ?: "null"} drawnWord=${drawnWord?.toShortString() ?: "null"} " +
+            "virtualWord=${virtualWord?.toShortString() ?: "null"} effect=${effect?.toShortString() ?: "null"} " +
+            "glossRects=${glossRects.ifEmpty { "none" }} preeditLen=${preedit.length} edges=${frame.preeditEdges.size} " +
+            "pinyinY=${frame.preeditTop}..${frame.preeditBottom} pinyinX=${frame.preeditEdges.firstOrNull()}..${frame.preeditEdges.lastOrNull()}"
+    }
+
     /** 释义是否已加载出可绘制文本，和候选是否预留释义行分开记录。 */
     fun hasGloss(index: Int): Boolean = candidates.getOrNull(index)?.senses?.any { it.text.isNotBlank() || !it.pos.isNullOrBlank() } == true
     fun glossLoaded(index: Int): Boolean = candidates.getOrNull(index)?.senses?.isNotEmpty() == true
