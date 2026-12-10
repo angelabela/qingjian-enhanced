@@ -200,6 +200,9 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     private val composing: Boolean get() = preedit.isNotEmpty()
 
+    /** 服务层只读组合态，供预测请求判断是否应暂缓。 */
+    val isComposing: Boolean get() = composing
+
     /** 组句处在算式（`v1+2`）或码点里，见 [Frame.expression]。 */
     private var expression = false
 
