@@ -6,8 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
-import app.qingjian.inputmethod.keyboard.layout.KeySlot
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -155,9 +153,7 @@ internal class NeonPainter(private val dp: Float) {
         inner.set(bounds); inner.inset(inset, inset)
         corePaint.color = color
         corePaint.alpha = (170f + 85f * g.coerceAtMost(1f)).toInt().coerceIn(0, 255)
-        corePaint.setShadowLayer(3.5f * dp, 0f, 0f, color)
         canvas.drawRoundRect(inner, (radius - inset).coerceAtLeast(1f), (radius - inset).coerceAtLeast(1f), corePaint)
-        corePaint.clearShadowLayer()
         hotPaint.alpha = (120f + 135f * g.coerceAtMost(1f)).toInt().coerceIn(0, 255)
         inner.inset(0.5f * dp, 0.5f * dp)
         canvas.drawRoundRect(inner, (radius - 1.5f * dp).coerceAtLeast(1f), (radius - 1.5f * dp).coerceAtLeast(1f), hotPaint)
