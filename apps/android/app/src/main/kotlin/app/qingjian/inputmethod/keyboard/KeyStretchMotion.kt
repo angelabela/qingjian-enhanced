@@ -4,7 +4,6 @@ import android.graphics.Canvas
 import android.graphics.RectF
 import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /**
  * 手指拖动时沿主滑动轴拉伸键帽；另一轴按面积倒数缩小，近似保持二维体积。
