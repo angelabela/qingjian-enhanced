@@ -2420,6 +2420,8 @@ class QingjianInputMethodService :
         showKeyboard()
         // 单字是展开面板里的筛选：收起就回到全部候选
         if (candidates && composer.singleChars) composer.toggleSingleChars()
+        // 从剪贴板/工具面板返回键盘后，按粘贴后的光标上下文立即恢复下一词联想。
+        if (!composer.composing) composer.refreshCompletions()
     }
 
     override fun commitText(text: String) {
@@ -2550,7 +2552,7 @@ class QingjianInputMethodService :
         AppLog.info("clipboard commit: editor=${currentInputEditorInfo?.packageName}, enter=${prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_ENTER, false)}, nextCell=${prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_NEXT_CELL, false)}, panel=${panel?.openPanel}")
         // 点击项目只执行粘贴与可选的 Enter/Tab；绝不主动关闭剪贴板面板。
         // 剪贴板面板保持当前状态，用户只有点击面板返回键才会回到键盘。
-        composer.commitPanelText(text)
+        composer.commitPanelText(text, learn = false)
         if (connection != null) {
             when {
                 prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_NEXT_CELL, false) -> {
