@@ -30,7 +30,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) }
     private var activeSlider = -1
     private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
-    private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).coerceIn(0, 4)
+    private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).coerceIn(0, 5)
     private val cartoonTheme get() = prefs.getInt(KEY_CARTOON_THEME, 0).coerceIn(0, 9)
     private val frosted get() = prefs.getBoolean(KEY_FROSTED, false)
     private val marquee get() = prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false)
@@ -544,7 +544,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_ALPHA = "keyboard_key_alpha"
         const val KEY_VISUAL_STYLE = "keyboard_key_visual_style"
         const val KEY_CARTOON_THEME = "keyboard_key_cartoon_theme"
-        val KEY_STYLE_LABELS = arrayOf("原始", "卡通按键", "五彩按键", "新拟态按键", "机械按键")
+        val KEY_STYLE_LABELS = arrayOf("原始", "卡通按键", "五彩按键", "新拟态按键", "机械按键", "弹簧卡通")
         val CARTOON_THEME_LABELS = arrayOf("猫咪", "小狗", "小熊", "熊猫", "企鹅", "兔子", "机器人", "狐狸", "猫头鹰", "小龙")
         val CARTOON_THEME_FILES = arrayOf("cat", "dog", "bear", "panda", "penguin", "rabbit", "robot", "fox", "owl", "dragon")
         const val KEY_FROSTED = "keyboard_key_frosted"
