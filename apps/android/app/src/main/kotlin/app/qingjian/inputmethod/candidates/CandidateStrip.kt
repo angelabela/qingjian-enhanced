@@ -302,6 +302,8 @@ class CandidateStrip(
 
     fun show(preedit: String, candidates: List<Candidate>, animateReveal: Boolean = true) {
         val changed = this.preedit != preedit || this.candidates != candidates
+        // 同一拼音串下切换候选组时，即使选择了「无效果」，也保留轻柔渐入，避免整组字词闪现。
+        val samePreeditCandidateSwap = this.preedit == preedit && this.candidates != candidates
 
         if (changed) {
             // 新候选不能复用上一帧的矩形：先清空快照，等待与当前候选列表匹配的新 frame。
@@ -338,7 +340,7 @@ class CandidateStrip(
         if (entryEffect in 6..10) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
-        } else if (animateReveal && changed && entryEffect != 5 && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
+        } else if (animateReveal && changed && (entryEffect != 5 || samePreeditCandidateSwap) && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
             val now = android.os.SystemClock.uptimeMillis()
             val interval = if (lastCandidateChangeAt == 0L) Long.MAX_VALUE else now - lastCandidateChangeAt
             val rapidTyping = interval in 0L..180L
