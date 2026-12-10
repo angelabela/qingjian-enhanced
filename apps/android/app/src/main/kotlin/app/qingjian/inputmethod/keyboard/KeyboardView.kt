@@ -159,6 +159,8 @@ class KeyboardView(
     private var floatingLastFrame = 0L
     private val cartoonKeyMotions = java.util.IdentityHashMap<KeySlot, CartoonKeyMotion>()
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
+    private val dropKeyMotions = java.util.IdentityHashMap<KeySlot, KeyDropMotion>()
+    private var dropLastFrame = 0L
     private var jellyLastFrame = 0L
     private var jellyBreathingEnabled = true
     private val jellyDp = resources.displayMetrics.density
@@ -1035,6 +1037,21 @@ class KeyboardView(
         val keyVisualStyle = keyEffectPrefs.getInt("keyboard_key_visual_style", 0)
         val cartoonSpringEnabled = keyVisualStyle == 5
         val jellyEnabled = keyVisualStyle == 6
+        val dropEnabled = keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
+        var dropMoving = false
+        if (dropEnabled) {
+            val dt = if (dropLastFrame == 0L) 0.016f
+                else ((now - dropLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            dropLastFrame = now
+            val timeSec = now / 1000f
+            for (slot in slots) {
+                val motion = dropKeyMotions.getOrPut(slot) { KeyDropMotion() }
+                if (motion.update(dt, timeSec)) dropMoving = true
+            }
+        } else {
+            dropLastFrame = 0L
+            dropKeyMotions.clear()
+        }
         var jellyMoving = false
         val jellyTimeSec = now / 1000f
         if (jellyEnabled) {
@@ -1117,6 +1134,15 @@ class KeyboardView(
             val jellyMotion = if (jellyEnabled) jellyKeyMotions.getOrPut(slot) {
                 JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
             } else null
+            if (dropEnabled) {
+                val drop = dropKeyMotions[slot]
+                if (drop != null) {
+                    val dyPx = drop.dy.value
+                    val sq = drop.scale.value
+                    canvas.translate(0f, dyPx)
+                    canvas.scale(1f + (1f - sq) * 0.5f, sq, slot.bounds.centerX(), slot.bounds.bottom)
+                }
+            }
             if (jellyMotion != null) {
                 painter.setJellyPoints(jellyMotion.points)
                 val breathScale = if (jellyBreathingEnabled && isShown && pressed.values.none { it === slot })
@@ -1158,16 +1184,21 @@ class KeyboardView(
                     cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
                 )
             }
-            canvas.restoreToCount(keySave)
             painter.drawGestureHints(
                 canvas, slot,
                 gestureHintLabel(slot.key, upward = true),
                 gestureHintLabel(slot.key, upward = false),
             )
+            canvas.restoreToCount(keySave)
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
+        if (isShown && dropEnabled && dropMoving) {
+            postInvalidateOnAnimation()
+        } else if (!dropMoving) {
+            dropLastFrame = 0L
+        }
         if (isShown && jellyEnabled && (jellyMoving || jellyBreathingEnabled)) {
             // 30fps is visually smooth for a 1.2% scale pulse and avoids a 60fps idle loop.
             postInvalidateDelayed(33L)
@@ -1368,6 +1399,25 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false) &&
+                    slot.bounds.contains(event.getX(index), event.getY(index))) {
+                    val density = resources.displayMetrics.density.coerceAtLeast(0.01f)
+                    val originX = slot.bounds.centerX()
+                    val originY = slot.bounds.centerY()
+                    val triggerAt = android.os.SystemClock.uptimeMillis() / 1000f
+                    for (target in slots) {
+                        val distanceDp = hypot(target.bounds.centerX() - originX, target.bounds.centerY() - originY) / density
+                        if (distanceDp > KeyDropMotion.MAX_RANGE_DP) continue
+                        val falloff = 1f - distanceDp / KeyDropMotion.MAX_RANGE_DP
+                        val power = if (target === slot) 1f else falloff * falloff * 0.8f
+                        val state = dropKeyMotions.getOrPut(target) { KeyDropMotion() }
+                        if (state.fireAt < 0f || power > state.power) {
+                            state.fireAt = triggerAt + distanceDp / KeyDropMotion.RIPPLE_SPEED_DP_PER_SEC
+                            state.power = power
+                        }
+                    }
+                    postInvalidateOnAnimation()
+                }
                 when (keyEffectPrefs.getInt("keyboard_key_visual_style", 0)) {
                     5 -> {
                         cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }.down(slot.bounds, event.getX(index))
