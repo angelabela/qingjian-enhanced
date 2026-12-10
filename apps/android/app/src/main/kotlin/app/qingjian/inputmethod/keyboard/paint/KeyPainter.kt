@@ -102,6 +102,7 @@ class KeyPainter(
     private var keyVisualStyle = 0
     private var jellyPoints: FloatArray? = null
     private val jellyPath = Path()
+    private val gestureClipPath = Path()
     private val jellyMatrix = android.graphics.Matrix()
     private val jellyGradient = LinearGradient(0f, 0f, 0f, 1f,
         0xFFFF8FB1.toInt(), 0xFFE0568A.toInt(), Shader.TileMode.CLAMP)
@@ -575,6 +576,15 @@ class KeyPainter(
     fun drawGestureHints(canvas: Canvas, slot: KeySlot, upLabel: String?, downLabel: String?) {
         if (upLabel == null && downLabel == null) return
         val b = slot.bounds
+        val save = canvas.save()
+        if (keyVisualStyle == 6 && jellyPoints?.size ?: 0 >= 8) {
+            buildJellyPath(jellyPoints!!, b)
+            canvas.clipPath(jellyPath)
+        } else {
+            gestureClipPath.rewind()
+            gestureClipPath.addRoundRect(b, metrics.radius, metrics.radius, Path.Direction.CW)
+            canvas.clipPath(gestureClipPath)
+        }
         val onBrand = slot.key is Key.Enter
         val hintWidth = (b.width() - 8f * density).coerceAtLeast(10f * density)
         if (upLabel != null) {
@@ -590,6 +600,7 @@ class KeyPainter(
                 upward = false, onBrand = onBrand, maxLabelWidth = hintWidth,
             )
         }
+        canvas.restoreToCount(save)
     }
 
     private fun drawGestureHint(
