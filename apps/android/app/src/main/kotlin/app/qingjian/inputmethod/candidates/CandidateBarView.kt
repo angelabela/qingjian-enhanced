@@ -1105,7 +1105,9 @@ class CandidateBarView(
         // 选中框的左右边缘采用胶囊同款不对称双弹簧；仅替换视觉矩形。
         val movingRect = selectionFrameMotion.update(rect)
         rect.set(movingRect)
-        rect.offset(strip.leftInsetPx(stripWidth), 0f)
+        // CandidateStrip.draw uses viewX = contentX + leftInset - scrollX.
+        // Keep the selection frame in the same view-coordinate space after its spring update.
+        rect.offset(strip.leftInsetPx(stripWidth) - scrollX, 0f)
         rect.top = rect.top.coerceAtLeast(3f * density)
         rect.bottom = rect.bottom.coerceAtMost(height - 3f * density)
         if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite() ||
@@ -1118,7 +1120,7 @@ class CandidateBarView(
             }
             return
         }
-        if (rect.right <= scrollX || rect.left >= scrollX + stripWidth) {
+        if (rect.right <= 0f || rect.left >= stripWidth) {
             val key = "$frameId:$index:offscreen"
             if (lastPulseDiagnosticKey != key) {
                 lastPulseDiagnosticKey = key
@@ -1134,9 +1136,9 @@ class CandidateBarView(
         val phase = (elapsed % FIRST_CANDIDATE_PULSE_PERIOD_MS).toFloat() /
             FIRST_CANDIDATE_PULSE_PERIOD_MS
         val breath = (0.5f + 0.5f * sin(phase * (Math.PI * 2.0).toFloat()))
-        val layerBounds = android.graphics.RectF(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
+        val layerBounds = android.graphics.RectF(0f, 0f, stripWidth.toFloat(), height.toFloat())
         val layer = canvas.saveLayer(layerBounds, null)
-        canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
+        canvas.clipRect(0f, 0f, stripWidth.toFloat(), height.toFloat())
         // 收窄柔光底层的扩散范围，避免高光铺到候选文字上。
         val glow = android.graphics.RectF(rect).apply { inset(-2.5f * density, -2f * density) }
         val accent = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)

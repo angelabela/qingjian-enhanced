@@ -161,6 +161,9 @@ class KeyboardView(
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
     private val dropKeyMotions = java.util.IdentityHashMap<KeySlot, KeyDropMotion>()
     private var dropLastFrame = 0L
+    private val rippleKeyStates = java.util.IdentityHashMap<KeySlot, RippleKeyState>()
+    private val rippleField = RippleField(resources.displayMetrics.density)
+    private var rippleLastFrame = 0L
     private val neonKeyStates = java.util.IdentityHashMap<KeySlot, NeonState>()
     private val neonPainter = NeonPainter(resources.displayMetrics.density)
     private val comboState = ComboState()
@@ -1119,6 +1122,23 @@ class KeyboardView(
             cartoonKeyMotions.clear()
             cartoonStarBurst.clear()
         }
+        val waterRippleEnabled = keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
+        val rippleTimeSec = now / 1000f
+        var rippleMoving = false
+        if (waterRippleEnabled) {
+            val dt = if (rippleLastFrame == 0L) 0.016f
+                else ((now - rippleLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            rippleLastFrame = now
+            rippleMoving = rippleField.update(rippleTimeSec, slots, rippleKeyStates)
+            for (slot in slots) {
+                val state = rippleKeyStates.getOrPut(slot) { RippleKeyState() }
+                if (state.update(dt)) rippleMoving = true
+            }
+        } else {
+            rippleField.clear()
+            rippleKeyStates.clear()
+            rippleLastFrame = 0L
+        }
         val physicalPressEnabled = keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
         val clickWaveEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_wave", false)
         val simulatedFloatEnabled = keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)
@@ -1178,6 +1198,13 @@ class KeyboardView(
                     canvas.scale(1f + (1f - sq) * 0.5f, sq, slot.bounds.centerX(), slot.bounds.bottom)
                 }
             }
+            if (waterRippleEnabled) {
+                rippleKeyStates[slot]?.let { rippleState ->
+                    val q = rippleState.scale.value.coerceIn(0.72f, 1.08f)
+                    canvas.translate(0f, rippleState.dy.value)
+                    canvas.scale(1f + (1f - q) * 0.4f, q, slot.bounds.centerX(), slot.bounds.bottom)
+                }
+            }
             if (jellyMotion != null) {
                 painter.setJellyPoints(jellyMotion.points)
                 val breathScale = if (jellyBreathingEnabled && isShown && pressed.values.none { it === slot })
@@ -1232,6 +1259,7 @@ class KeyboardView(
             )
             canvas.restoreToCount(keySave)
         }
+        if (waterRippleEnabled) rippleField.draw(canvas, rippleTimeSec)
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
@@ -1245,6 +1273,11 @@ class KeyboardView(
             postInvalidateOnAnimation()
         } else if (!dropMoving) {
             dropLastFrame = 0L
+        }
+        if (isShown && waterRippleEnabled && rippleMoving) {
+            postInvalidateOnAnimation()
+        } else if (!rippleMoving) {
+            rippleLastFrame = 0L
         }
         if (isShown && jellyEnabled && (jellyMoving || jellyBreathingEnabled)) {
             // 30fps is visually smooth for a 1.2% scale pulse and avoids a 60fps idle loop.
@@ -1446,6 +1479,14 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false) &&
+                    slot.bounds.contains(event.getX(index), event.getY(index))
+                ) {
+                    rippleField.spawn(event.getX(index), event.getY(index),
+                        android.os.SystemClock.uptimeMillis() / 1000f)
+                    rippleLastFrame = 0L
+                    postInvalidateOnAnimation()
+                }
                 if (keyEffectPrefs.getBoolean("keyboard_key_neon", false)) {
                     val neon = neonKeyStates.getOrPut(slot) {
                         val hue = ((slot.bounds.centerX() / width.coerceAtLeast(1) * 300f + slot.bounds.centerY() * 0.2f) % 360f)

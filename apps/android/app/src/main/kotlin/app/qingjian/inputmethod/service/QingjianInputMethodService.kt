@@ -2208,22 +2208,45 @@ class QingjianInputMethodService :
 
     override fun openSymbolPanel() = openPanel(PanelKind.SYMBOLS)
 
-    override fun onToolbar(tool: ToolbarTool) = when (tool) {
-        ToolbarTool.EMOJI -> openPanel(PanelKind.EMOJI)
-        ToolbarTool.KEYBOARDS -> openPanel(PanelKind.KEYBOARDS)
-        ToolbarTool.VOICE -> voiceInput()
-        ToolbarTool.SYMBOLS -> openPanel(PanelKind.SYMBOLS)
-        ToolbarTool.CLIPBOARD -> clipboard()
-        ToolbarTool.DOWNLOAD_PRO -> openPanel(PanelKind.DOWNLOAD_PRO)
-        ToolbarTool.TRANSLATE -> toggleTranslate()
-        ToolbarTool.AI_EXPRESSION -> openPanel(PanelKind.AI_EXPRESSION)
-        ToolbarTool.AI_CHAT -> openPanel(PanelKind.AI_CHAT)
-        ToolbarTool.RESIZE -> startResize()
-        ToolbarTool.PHRASES -> openPanel(PanelKind.PHRASES)
-        ToolbarTool.SWITCH_INPUT_METHOD -> switchInputMethod()
-        ToolbarTool.SETTINGS -> openSettings()
-        ToolbarTool.SCAN -> openBarcodeScanner()
-        ToolbarTool.WIFI -> openPanel(PanelKind.WIFI)
+    override fun onToolbar(tool: ToolbarTool) {
+        // 再点当前已打开面板对应的工具图标：直接回到键盘，而不是重复打开同一面板。
+        val current = activePanelState
+        val tappedCurrentPanel = when (tool) {
+            ToolbarTool.EMOJI -> current == PanelKind.EMOJI
+            ToolbarTool.KEYBOARDS -> current == PanelKind.KEYBOARDS
+            ToolbarTool.SYMBOLS -> current == PanelKind.SYMBOLS
+            ToolbarTool.CLIPBOARD -> current == PanelKind.CLIPBOARD || current == PanelKind.PIECES
+            ToolbarTool.DOWNLOAD_PRO -> current == PanelKind.DOWNLOAD_PRO
+            ToolbarTool.TRANSLATE -> current == PanelKind.CONTEXT_TOOLS
+            ToolbarTool.AI_EXPRESSION -> current == PanelKind.AI_EXPRESSION
+            ToolbarTool.AI_CHAT -> current == PanelKind.AI_CHAT
+            ToolbarTool.PHRASES -> current == PanelKind.PHRASES
+            ToolbarTool.SETTINGS -> current == PanelKind.FUNCTIONS || current == PanelKind.DYNAMIC_BACKGROUND ||
+                current == PanelKind.KEY_EFFECTS || current == PanelKind.TOOLBAR
+            ToolbarTool.WIFI -> current == PanelKind.WIFI
+            else -> false
+        }
+        if (tappedCurrentPanel) {
+            onToolbarKeyboard()
+            return
+        }
+        when (tool) {
+            ToolbarTool.EMOJI -> openPanel(PanelKind.EMOJI)
+            ToolbarTool.KEYBOARDS -> openPanel(PanelKind.KEYBOARDS)
+            ToolbarTool.VOICE -> voiceInput()
+            ToolbarTool.SYMBOLS -> openPanel(PanelKind.SYMBOLS)
+            ToolbarTool.CLIPBOARD -> clipboard()
+            ToolbarTool.DOWNLOAD_PRO -> openPanel(PanelKind.DOWNLOAD_PRO)
+            ToolbarTool.TRANSLATE -> toggleTranslate()
+            ToolbarTool.AI_EXPRESSION -> openPanel(PanelKind.AI_EXPRESSION)
+            ToolbarTool.AI_CHAT -> openPanel(PanelKind.AI_CHAT)
+            ToolbarTool.RESIZE -> startResize()
+            ToolbarTool.PHRASES -> openPanel(PanelKind.PHRASES)
+            ToolbarTool.SWITCH_INPUT_METHOD -> switchInputMethod()
+            ToolbarTool.SETTINGS -> openSettings()
+            ToolbarTool.SCAN -> openBarcodeScanner()
+            ToolbarTool.WIFI -> openPanel(PanelKind.WIFI)
+        }
     }
 
     override fun onToolbarKeyboard() {
