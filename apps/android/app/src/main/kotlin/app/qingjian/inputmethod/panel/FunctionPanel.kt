@@ -622,8 +622,14 @@ class FunctionPanel(
             canvas.drawRoundRect(bounds, ink.dp(4f), ink.dp(4f), ink.fill)
             ink.fill.style = android.graphics.Paint.Style.FILL
             val inset = ink.dp(1.5f)
-            ink.fill.shader = android.graphics.LinearGradient(0f, bounds.top + inset, 0f, bounds.bottom - inset,
-                stops, null, android.graphics.Shader.TileMode.CLAMP)
+            ink.fill.shader = if (index >= 6) {
+                // 新增六组双色预设上下渐变；原有多色预设继续保持横向色带。
+                android.graphics.LinearGradient(0f, bounds.top + inset, 0f, bounds.bottom - inset,
+                    stops, null, android.graphics.Shader.TileMode.CLAMP)
+            } else {
+                android.graphics.LinearGradient(bounds.left + inset, 0f, bounds.right - inset, 0f,
+                    stops, null, android.graphics.Shader.TileMode.CLAMP)
+            }
             canvas.drawRoundRect(RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset),
                 ink.dp(3f), ink.dp(3f), ink.fill)
             ink.fill.shader = null
