@@ -746,7 +746,7 @@ class KeyboardView(
 
     init {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        painter.setMarqueeEnabled(keyMarqueeEnabled)
+        painter.setMarqueeEnabled(false)
         refreshKeyEffects()
         setBackgroundColor(if (transparentBackground) android.graphics.Color.TRANSPARENT else palette.board)
     }
@@ -808,7 +808,6 @@ class KeyboardView(
     }
 
     fun setMarqueeEnabled(enabled: Boolean) {
-        if (!marqueeEnabled) return
         marqueeEnabled = false
         painter.setMarqueeEnabled(false)
         invalidate()
