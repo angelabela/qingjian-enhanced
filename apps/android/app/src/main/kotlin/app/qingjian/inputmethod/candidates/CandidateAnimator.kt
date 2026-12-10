@@ -226,7 +226,7 @@ internal class CandidateAnimator(private val density: Float) {
             cell.scale.value.coerceIn(0.5f, 1.15f), cell.exiting, cell.payload)
     }
 
-    fun exitingTransforms(): List<Transform> = leaving.map {
+    fun exitingTransforms(): List<Transform> = leaving.filter { it.exiting }.map {
         Transform(it.x.value, it.y.value, it.alpha.value.coerceIn(0f, 1f),
             it.scale.value.coerceIn(0.5f, 1.15f), true, it.payload)
     }
