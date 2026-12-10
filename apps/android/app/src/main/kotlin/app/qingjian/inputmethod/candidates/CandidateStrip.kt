@@ -703,6 +703,19 @@ class CandidateStrip(
         return extraRects().getOrNull(extraIndex)?.let { RectF(it) }
     }
 
+    /**
+     * 与 CandidateAnimator.springTargets() 完全一致的正文绘制锚点。
+     * 不能使用 wordRect() 的最小触摸高度扩展结果，也不能使用包含释义的高亮合并框中心。
+     */
+    fun springSelectionAnchorRect(index: Int): RectF? {
+        val frame = image ?: return wordRect(index)
+        val rect = frame.wordRect(index) ?: return null
+        if (frame.candidatesTop == 0) {
+            rect.offset(0f, ((barHeight - frame.height) / 2).coerceAtLeast(0f))
+        }
+        return rect
+    }
+
     /** 首选词的整体视觉区域：同时包含词条和其下方的词性/英文释义 hit 区。 */
     fun candidateEffectRect(index: Int, maxTextWidth: Float? = null): RectF? {
         val result = wordRect(index) ?: return null
