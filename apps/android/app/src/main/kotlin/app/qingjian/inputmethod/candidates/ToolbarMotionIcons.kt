@@ -117,7 +117,7 @@ internal object ToolbarMotionIcons {
         c.save(); c.translate(0f,1.6f * sin(PI.toFloat()*t))
         rounded(c, RectF(9f,2.5f,15f,6.5f), 1.5f); c.restore()
         trimmed(c, path { moveTo(9f,12f); lineTo(15f,12f) }, t)
-        trimmed(c, path { moveTo(9f,16f); lineTo(13f,16f) }, (t-0.15f).coerceIn(0f,1f))
+        trimmed(c, path { moveTo(9f,16f); lineTo(13f,16f) }, t, 0.15f)
     }
     private fun phrases(c: Canvas, t: Float) {
         val bubble = path {
@@ -161,8 +161,7 @@ internal object ToolbarMotionIcons {
         c.save(); c.rotate(-10f*sin(2f*PI.toFloat()*t)*(1f-t),4f,20f); c.drawPath(pen,paint); c.restore()
         val s=if(t<0.3f) 0f else {
             val x=((t-0.3f)/0.7f).coerceIn(0f,1f)
-            val q=x-1f
-            (1f+1.2f*q*q*q+1.2f*q*q).coerceAtLeast(0f)
+            x*x*(2.70158f*x-1.70158f)
         }
         c.save(); c.scale(s,s,19.5f,18.5f); c.drawPath(sparkle(19.5f,18.5f,2.8f),paint); c.restore()
     }
