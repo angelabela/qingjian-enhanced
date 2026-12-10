@@ -414,7 +414,12 @@ class Toolbar(
             }
             return
         }
+        val previousActiveTool = tools.firstOrNull { isToolActive(it) }
         activePanel = selectionPanel
+        val nextActiveTool = tools.firstOrNull { isToolActive(it) }
+        if (nextActiveTool != null && nextActiveTool != previousActiveTool) {
+            ToolbarMotionIcons.play(nextActiveTool)
+        }
         autoScrolledSelection = -1
         autoScroll.cancel()
         if (selectionPanel == null) {
@@ -901,7 +906,11 @@ class Toolbar(
             val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
             canvas.save()
             canvas.scale(1.035f, 1.035f, selectedCx, selectedCy)
-            if (ToolbarColorIcons.supports(tool.icon)) {
+            if (ToolbarMotionIcons.supports(tool)) {
+                if (ToolbarMotionIcons.draw(canvas, tool, selectedCx, selectedCy, 27 * density, iconColor)) {
+                    requestInvalidate()
+                }
+            } else if (ToolbarColorIcons.supports(tool.icon)) {
                 ToolbarColorIcons.draw(canvas, tool.icon, selectedCx, selectedCy, 27 * density)
             } else if (liquidGlassEnabled) {
                 drawLiquidGlassIcon(canvas, tool.icon, selectedCx, selectedCy, 27 * density, backdrop, viewWidth, iconColor)
@@ -934,7 +943,9 @@ class Toolbar(
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
-                if (ToolbarColorIcons.supports(tool.icon)) {
+                if (ToolbarMotionIcons.supports(tool)) {
+                    ToolbarMotionIcons.draw(canvas, tool, cx, iconCy, 26 * density, iconColor)
+                } else if (ToolbarColorIcons.supports(tool.icon)) {
                     ToolbarColorIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density)
                 } else if (liquidGlassEnabled) {
                     drawLiquidGlassIcon(canvas, tool.icon, cx, iconCy, 26 * density, backdrop, viewWidth, iconColor)
