@@ -161,6 +161,11 @@ class KeyboardView(
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
     private val dropKeyMotions = java.util.IdentityHashMap<KeySlot, KeyDropMotion>()
     private var dropLastFrame = 0L
+    private val neonKeyStates = java.util.IdentityHashMap<KeySlot, NeonState>()
+    private val neonPainter = NeonPainter(resources.displayMetrics.density)
+    private val comboState = ComboState()
+    private val neonSparks = NeonSparks(resources.displayMetrics.density)
+    private var neonLastFrame = 0L
     private var jellyLastFrame = 0L
     private var jellyBreathingEnabled = true
     private val jellyDp = resources.displayMetrics.density
@@ -231,6 +236,7 @@ class KeyboardView(
         if (released != null) {
             cartoonKeyMotions[released]?.up()
             jellyKeyMotions[released]?.up()
+            neonKeyStates[released]?.up()
             updateFloatingTargets()
         }
         return released
@@ -1038,6 +1044,29 @@ class KeyboardView(
         val cartoonSpringEnabled = keyVisualStyle == 5
         val jellyEnabled = keyVisualStyle == 6
         val dropEnabled = keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
+        val neonEnabled = keyEffectPrefs.getBoolean("keyboard_key_neon", false)
+        var neonMoving = false
+        var neonSparksMoving = false
+        if (neonEnabled) {
+            val dt = if (neonLastFrame == 0L) 0.016f
+                else ((now - neonLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            neonLastFrame = now
+            val timeSec = now / 1000f
+            for (slot in slots) {
+                val state = neonKeyStates.getOrPut(slot) {
+                    val hue = ((slot.bounds.centerX() / width.coerceAtLeast(1) * 300f + slot.bounds.centerY() * 0.2f) % 360f)
+                    NeonState(hue)
+                }
+                if (state.update(dt)) neonMoving = true
+            }
+            if (comboState.update(dt, timeSec)) neonMoving = true
+            neonSparksMoving = neonSparks.update(dt)
+        } else {
+            neonLastFrame = 0L
+            neonKeyStates.clear()
+            comboState.reset()
+            neonSparks.clear()
+        }
         var dropMoving = false
         if (dropEnabled) {
             val dt = if (dropLastFrame == 0L) 0.016f
@@ -1134,6 +1163,8 @@ class KeyboardView(
             val jellyMotion = if (jellyEnabled) jellyKeyMotions.getOrPut(slot) {
                 JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
             } else null
+            val neonState = if (neonEnabled) neonKeyStates[slot] else null
+            if (neonState != null) neonPainter.drawGlow(canvas, slot.bounds, neonState, comboState)
             if (dropEnabled) {
                 val drop = dropKeyMotions[slot]
                 if (drop != null) {
@@ -1176,14 +1207,19 @@ class KeyboardView(
                         waveCanvas, slot, down = down,
                         pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
                         cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
+                        neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
+                        neonTextBoost = neonState?.glow?.value ?: 0f,
                     )
                 }
             } else {
                 painter.drawKey(
                     canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
                     cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
+                    neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
+                    neonTextBoost = neonState?.glow?.value ?: 0f,
                 )
             }
+            if (neonState != null) neonPainter.drawCore(canvas, slot.bounds, neonState, comboState)
             painter.drawGestureHints(
                 canvas, slot,
                 gestureHintLabel(slot.key, upward = true),
@@ -1193,7 +1229,13 @@ class KeyboardView(
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
+        if (neonEnabled) neonSparks.draw(canvas)
         if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
+        if (isShown && neonEnabled && (neonMoving || neonSparksMoving)) {
+            postInvalidateOnAnimation()
+        } else if (!neonMoving && !neonSparksMoving) {
+            neonLastFrame = 0L
+        }
         if (isShown && dropEnabled && dropMoving) {
             postInvalidateOnAnimation()
         } else if (!dropMoving) {
@@ -1399,6 +1441,19 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (keyEffectPrefs.getBoolean("keyboard_key_neon", false)) {
+                    val neon = neonKeyStates.getOrPut(slot) {
+                        val hue = ((slot.bounds.centerX() / width.coerceAtLeast(1) * 300f + slot.bounds.centerY() * 0.2f) % 360f)
+                        NeonState(hue)
+                    }
+                    neon.down()
+                    comboState.hit(android.os.SystemClock.uptimeMillis() / 1000f)
+                    if (comboState.burstPending) {
+                        comboState.burstPending = false
+                        neonSparks.emit(slot.bounds.centerX(), slot.bounds.top, 8 + comboState.count / 4)
+                    }
+                    postInvalidateOnAnimation()
+                }
                 if (keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))) {
                     val density = resources.displayMetrics.density.coerceAtLeast(0.01f)
@@ -2167,6 +2222,9 @@ class KeyboardView(
         }
 
         stopWaveAnimations()
+        neonPainter.clearCache()
+        neonKeyStates.clear()
+        neonSparks.clear()
         super.onDetachedFromWindow()
         release()
     }
