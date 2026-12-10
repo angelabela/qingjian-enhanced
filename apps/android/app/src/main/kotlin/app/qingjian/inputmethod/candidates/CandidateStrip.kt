@@ -1278,10 +1278,13 @@ class CandidateStrip(
             fallbackCandidateIndices += index
             if (rect.right < scrollX || rect.left > scrollX + viewWidth) return@forEachIndexed
             val revealSave = canvas.save()
-            applyCandidateReveal(canvas, index, rect)
-            val alpha = candidateRevealAlpha(index)
+            val occurrence = candidates.take(index).count { it.text == candidate.text }
+            val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
+            if (springTransform != null) applySpringTransform(canvas, rect, springTransform)
+            else applyCandidateReveal(canvas, index, rect)
+            val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
             val role = when {
-                candidate.text.codePoints().anyMatch { Character.getType(it) == Character.OTHER_SYMBOL.toInt() } ->
+                candidate.codePoints().anyMatch { Character.getType(it) == Character.OTHER_SYMBOL.toInt() } ->
                     CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else -> CandidateTextStyleEngine.Role.CANDIDATE
