@@ -179,10 +179,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                     }
                 }
                 val target = if (track.matchedElement) moving else to
+                // Keep glyph edges crisp: shared-element motion uses position and alpha only.
                 val save = canvas.save()
-                if (index == 0 && track.matchedElement) {
-                    canvas.scale(0.97f + 0.03f * progress, 0.97f + 0.03f * progress, target.centerX(), target.centerY())
-                }
                 styles.drawReplacing(
                     canvas, text, target, role, eraseUnderlay = false,
                     alphaMultiplier = if (track.matchedElement) 255 else if (index == 0) {
