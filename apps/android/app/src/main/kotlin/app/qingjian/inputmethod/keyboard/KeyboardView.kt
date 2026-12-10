@@ -132,7 +132,7 @@ class KeyboardView(
         settings.keyboardTextColor,
         scaledDensity = resources.displayMetrics.scaledDensity,
     )
-    private var marqueeEnabled = keyMarqueeEnabled
+    private var marqueeEnabled = false
     private val side = SideColumn(metrics.density) { item ->
         listener.onSideItem(item)
     }
