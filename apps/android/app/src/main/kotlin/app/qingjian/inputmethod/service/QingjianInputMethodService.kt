@@ -1261,7 +1261,7 @@ class QingjianInputMethodService :
      */
     private fun scheduleLocalAiSuggestions(before: String, currentPanel: InputPanel) {
         val request = ++localAiSuggestionSequence
-        if (before.length < 3 || isNgramPredictionDisabled()) {
+        if (before.length < 3 || endsWithSymbolOrPunctuation(before) || isNgramPredictionDisabled()) {
             currentPanel.showSmartSuggestions(emptyList()) {}
             return
         }
@@ -1912,8 +1912,35 @@ class QingjianInputMethodService :
             composer.privateInput || composer.directInput
     }
 
+    /** 光标紧邻标点/符号时停止连续联想，避免把符号当成词语上下文。 */
+    private fun endsWithSymbolOrPunctuation(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val codePoint = text.codePointBefore(text.length)
+        return when (Character.getType(codePoint)) {
+            Character.CONNECTOR_PUNCTUATION.toInt(),
+            Character.DASH_PUNCTUATION.toInt(),
+            Character.START_PUNCTUATION.toInt(),
+            Character.END_PUNCTUATION.toInt(),
+            Character.OTHER_PUNCTUATION.toInt(),
+            Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
+            Character.FINAL_QUOTE_PUNCTUATION.toInt(),
+            Character.MATH_SYMBOL.toInt(),
+            Character.CURRENCY_SYMBOL.toInt(),
+            Character.MODIFIER_SYMBOL.toInt(),
+            Character.OTHER_SYMBOL.toInt() -> true
+            else -> false
+        }
+    }
+
     override fun predictNext(before: String, callback: (List<String>) -> Unit) {
         val connection = currentInputConnection ?: return
+        if (endsWithSymbolOrPunctuation(before)) {
+            ngramPredictionSequence++
+            lastNgramContext = null
+            lastNgramSuggestionCount = 0
+            callback(emptyList())
+            return
+        }
         if (!::ngramStore.isInitialized || !isInputViewShown ||
             isNgramPredictionDisabled() || hasActiveSelection || panel?.openPanel != null
         ) {
@@ -3172,7 +3199,16 @@ class QingjianInputMethodService :
         }
         if (panel?.cancelAiGeneration() == true) return
         if (cancelQuickAiGeneration()) return
-        panel?.bar?.requestBackspaceCandidateFade()
+        // 只有删除前光标前仅剩一个码点、光标后也为空时才淡出候选；
+        // 删除普通文本中的一个字时保留新候选联想动画，避免两套动画叠加。
+        val connection = currentInputConnection
+        val before = runCatching { connection?.getTextBeforeCursor(2, 0)?.toString().orEmpty() }.getOrDefault("")
+        val after = runCatching { connection?.getTextAfterCursor(1, 0)?.toString().orEmpty() }.getOrDefault("")
+        val deletingFinalCharacter = before.isNotEmpty() &&
+            before.codePointCount(0, before.length) == 1 && after.isEmpty()
+        if (shownPreedit.isEmpty() && deletingFinalCharacter) {
+            panel?.bar?.requestBackspaceCandidateFade()
+        }
         composer.onBackspaceDown()
     }
 
