@@ -178,7 +178,7 @@ impl Session {
         }
     }
 
-    /// 用户停顿后把本轮候选送给选词模型后台打分；没有模型或没有待打分候选时返回 false。
+    /// 用户停顿后把本轮待处理的神经候选任务（含 P2C 整句生成）送到后台；没有待处理任务时返回 false。
     pub fn request_rescoring(&mut self) -> bool {
         if self.tools_open || self.engine.composition().is_empty() {
             return false;
@@ -186,7 +186,7 @@ impl Session {
         self.engine.request_rescoring()
     }
 
-    /// 取回选词模型结果；只有最新一轮结果到达才重查候选并返回新帧。
+    /// 取回后台神经模型结果；只有最新一轮结果到达才重查候选并返回新帧。
     pub fn poll_rescoring(&mut self) -> Option<Frame> {
         if self.tools_open || self.engine.composition().is_empty() || !self.engine.poll_rescoring() {
             return None;

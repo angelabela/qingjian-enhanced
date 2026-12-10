@@ -199,6 +199,24 @@ M1 上 Metal 空前文单条 6 ms、64 字前文 × 8 条 133 ms，离每键预�
 300 句评测结果与 f32 逐句一致、与 Python 对拍仍在容差内，延迟略快（64 字前文 × 8 条 27 → 25 ms）。空闲时 CPU 0 到 1%，敲键那一刻 10 到 18%。
 评测集全量（8322 句，`--eval-text`，同步模式，λ 0.5 前文 64）：改前平均 61 ms、最慢 781 ms；改后平均 24 ms、最慢 101 ms，命中率不变（41.6% / 79.1%）。
 
+## 第九轮：Android 含章 P2C 从按键同步链路移到后台（2026-12-10）
+
+**根因**：Android 装配时把 `P2cScorer` 接到了 `with_sentence_scorer`。干净拼音每次查询都会走
+`generated_sentence_candidates → generated_sentences → SentenceScorer::generate → P2c::convert`，
+所以每敲一个新键，就在输入回调所在的同步链路上重新做一次整句 beam search。词图的 `SpanCache`
+只能复用词库格子，不能复用不同按键前缀的 P2C 生成结果。当前生成参数是 beam 5、最多 32 字。
+
+**量化依据**：`docs/notes/p2c-latency-spike.md` 的 CPU 代理模型测试中，前文 64 字、beam 8、生成 16 字的中位数为
+415.7 ms（Metal 为 218.4 ms）。这不是当前 Android 参数的实机成绩，但足以说明 P2C 不能放在每键同步路径。
+
+**改法**：
+1. Android 改用 `with_async_sentence_scorer`。每键查询只记录当前按键对应的待生成任务，词图候选立即返回。
+2. Composer 停键防抖后调用既有 `requestRescoring`；`RescoreWorker` 在后台生成，并合并排队中的旧请求，只保留最新任务。
+3. 结果按原始按键串缓存；旧前缀的迟到结果不会替代当前输入，当前结果到达后再刷新候选。
+4. 请求与轮询不再受「知意 Transformer」开关限制。该开关只控制知意模型装配；含章 P2C 是独立模型，关闭知意不应连带关闭含章后台生成。
+
+**回归保护**：既有 `an_earlier_keystrokes_result_does_not_end_the_round` 测试覆盖异步生成、旧前缀迟到与当前轮次继续等待。真实 Android 设备上的输入延迟仍需安装后实测；不能用 CI 通过代替设备验证。
+
 ## 经验
 
 1. **先量再改，先打点再改。** 第三轮猜错两次的原因是凭「常识」判断热点（哈希查表、大数组二分都是教科书里的慢点），

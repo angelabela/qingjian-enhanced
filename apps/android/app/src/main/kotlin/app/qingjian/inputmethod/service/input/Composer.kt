@@ -1226,56 +1226,30 @@ class Composer(private val engine: Engine, private val host: Host) {
         handler.removeCallbacks(pollPrediction)
         if (engine.predicting && composing) handler.postDelayed(pollPrediction, PREDICTION_POLL_MS)
 
-        // 知意只在停键后异步打分；新按键会取消旧防抖，不阻塞按键绘制。
-        if (!engine.isZhiyiTransformerEnabled()) {
-            stopChoiceRescoring("zhiyi_transformer_disabled")
-        } else {
-            lastZhiyiDisabledLogPreedit = null
-            handler.removeCallbacks(requestChoiceRescore)
-            handler.removeCallbacks(pollChoiceRescore)
-            choiceRescorePolls = 0
-            if (composing) handler.postDelayed(requestChoiceRescore, CHOICE_RESCORE_DELAY_MS)
-        }
+        // 含章 P2C 与候选模型只在停键后后台执行；知意开关仅控制知意模型装配，不拦截含章任务。
+        handler.removeCallbacks(requestChoiceRescore)
+        handler.removeCallbacks(pollChoiceRescore)
+        choiceRescorePolls = 0
+        choiceRescoreStartedAt = 0L
+        if (composing) handler.postDelayed(requestChoiceRescore, CHOICE_RESCORE_DELAY_MS)
     }
 
     private var choiceRescorePolls = 0
     private var choiceRescoreStartedAt = 0L
     private var choiceRescorePreedit = ""
     private var choiceRescoreCandidateSnapshot: List<String> = emptyList()
-    private var lastZhiyiDisabledLogPreedit: String? = null
-
-    private fun stopChoiceRescoring(reason: String? = null) {
-        handler.removeCallbacks(requestChoiceRescore)
-        handler.removeCallbacks(pollChoiceRescore)
-        choiceRescorePolls = 0
-        choiceRescoreStartedAt = 0L
-        if (reason != null && lastZhiyiDisabledLogPreedit != preedit) {
-            lastZhiyiDisabledLogPreedit = preedit
-            AppLog.info("知意候选重排跳过 reason=$reason preedit=$preedit")
-        }
-    }
-
     private val requestChoiceRescore: Runnable = Runnable {
-        if (!engine.isZhiyiTransformerEnabled()) {
-            stopChoiceRescoring("zhiyi_transformer_disabled")
-            return@Runnable
-        }
-        lastZhiyiDisabledLogPreedit = null
         if (composing && engine.requestRescoring()) {
             choiceRescoreStartedAt = SystemClock.elapsedRealtime()
             choiceRescorePreedit = preedit
             choiceRescoreCandidateSnapshot = candidates.map { it.text }
             choiceRescorePolls = CHOICE_RESCORE_MAX_POLLS
-            AppLog.info("知意候选重排已提交 preedit=$choiceRescorePreedit candidate_count=${choiceRescoreCandidateSnapshot.size}")
+            AppLog.info("神经候选后台任务已提交 preedit=$choiceRescorePreedit candidate_count=${choiceRescoreCandidateSnapshot.size}")
             handler.postDelayed(pollChoiceRescore, CHOICE_RESCORE_POLL_MS)
         }
     }
 
     private val pollChoiceRescore: Runnable = Runnable {
-        if (!engine.isZhiyiTransformerEnabled()) {
-            stopChoiceRescoring("zhiyi_transformer_disabled")
-            return@Runnable
-        }
         if (!composing || choiceRescorePolls <= 0) return@Runnable
         val frame = engine.pollRescoring()
         if (frame != null && frame.preedit == preedit) {
@@ -1283,14 +1257,14 @@ class Composer(private val engine: Engine, private val host: Host) {
             host.showComposition(frame.preedit, frame.candidates, animateCandidates = false)
             val elapsed = (SystemClock.elapsedRealtime() - choiceRescoreStartedAt).coerceAtLeast(0L)
             val reordered = choiceRescoreCandidateSnapshot != frame.candidates.map { it.text }
-            AppLog.info("知意候选重排完成 elapsed_ms=$elapsed reordered=$reordered candidate_count=${frame.candidates.size}")
+            AppLog.info("神经候选后台任务完成 elapsed_ms=$elapsed reordered=$reordered candidate_count=${frame.candidates.size}")
             choiceRescorePolls = 0
         } else {
             choiceRescorePolls--
             if (choiceRescorePolls > 0) {
                 handler.postDelayed(pollChoiceRescore, CHOICE_RESCORE_POLL_MS)
             } else if (choiceRescoreStartedAt > 0L) {
-                AppLog.warn("知意候选重排等待超时 preedit=$choiceRescorePreedit")
+                AppLog.warn("神经候选后台任务等待超时 preedit=$choiceRescorePreedit")
                 choiceRescoreStartedAt = 0L
             }
         }

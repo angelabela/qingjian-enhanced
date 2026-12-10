@@ -1,10 +1,11 @@
-//! 神经重打分：整句转换的前几条路径交给字级模型（[`SentenceScorer`]）再排一次。
+//! 神经重打分与 P2C 整句生成：整句转换的前几条路径交给字级模型重排，或直接按拼音生成整句。
 //!
-//! 打分有两种接法：同步的（[`Engine::with_sentence_scorer`]，查询里当场打，CLI 评测用）和异步的
-//! （[`Engine::with_async_sentence_scorer`]，后台线程；壳里用）。两种都经过一张「前文 + 文本 → 神经分」的缓存
-//! （[`NeuralCache`]）：同步时缺的分当场补进去，异步时缺的先记下来，壳在用户停顿后调 [`Engine::request_rescoring`]
-//! 一次送去后台，[`Engine::poll_rescoring`] 收到结果后再查一次，这时全部路径的分都在缓存里，排序自然换成重排后的。
-//! 按键回调永远不等模型：先按词级模型出候选，模型的意见晚几十毫秒到。
+//! 模型任务有两种接法：同步的（[`Engine::with_sentence_scorer`]，查询里当场执行，仅供 CLI / 离线评测）和异步的
+//! （[`Engine::with_async_sentence_scorer`]，后台线程；Android 壳使用）。两种都经过 [`NeuralCache`]：
+//! 同步时缺的分数或生成结果当场补进去；异步时先记下待办，壳在用户停顿后调 [`Engine::request_rescoring`]
+//! 送去后台，再由 [`Engine::poll_rescoring`] 收到结果并重查当前输入。
+//! **按键回调不应同步执行 P2C 生成**：每个拼音前缀都不同，整句 beam search 会在每键重复解码；
+//! Android 必须使用异步接法，先按词图给候选，停键后再补模型生成结果。
 
 use crate::Engine;
 use crate::engine::take_last_chars;

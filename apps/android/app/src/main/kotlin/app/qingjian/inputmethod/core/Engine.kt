@@ -447,13 +447,13 @@ class Engine(context: Context, private val onReady: () -> Unit) {
     fun isZhiyiTransformerEnabled(): Boolean =
         !File(userDir(app), "models/zhiyi-transformer.disabled").exists()
 
-    /** 停键后把知意候选交给 Rust 后台线程；关闭模型时绝不提交新任务。 */
+    /** 停键后把当前待处理的神经候选任务（含章 P2C 整句生成）交给 Rust 后台线程。 */
     fun requestRescoring(): Boolean =
-        ready && isZhiyiTransformerEnabled() && Native.requestRescoring(handle)
+        ready && Native.requestRescoring(handle)
 
-    /** 模型关闭后不再轮询旧结果，避免已失效的打分结果回写候选。 */
+    /** 取回后台模型结果；当前组句有效时返回更新后的候选帧。 */
     fun pollRescoring(): Frame? =
-        if (ready && isZhiyiTransformerEnabled()) Native.pollRescoring(handle)?.let(Frame::parse) else null
+        if (ready) Native.pollRescoring(handle)?.let(Frame::parse) else null
 
     fun reset() {
         if (ready) Native.reset(handle)

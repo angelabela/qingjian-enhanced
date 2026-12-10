@@ -194,7 +194,7 @@ pub fn assemble(data_dir: &Path, user_dir: &Path) -> Result<Engine, AndroidError
     } else {
         tracing::warn!("没有可用的静态语言模型，使用词频整句");
     }
-    // 含章·通变：本地 P2C 模型按拼音生成整句候选；模型缺失或损坏时保留词图 + bigram 回退。
+    // 含章·通变：P2C 整句生成放在停键后的后台任务；按键查询先返回词图候选，模型结果到达后再补充整句。
     let neural_model = data_dir.join("hanzhang-tongbian-small.qjm");
     let mut hanzhang_choice: Option<Arc<CharScorer>> = None;
     if neural_model.is_file() {
@@ -209,7 +209,7 @@ pub fn assemble(data_dir: &Path, user_dir: &Path) -> Result<Engine, AndroidError
                             "本地整句生成与候选上下文重排模型已加载"
                         );
                         hanzhang_choice = Some(Arc::clone(&scorer));
-                        engine = engine.with_sentence_scorer(Box::new(p2c), None, None, None);
+                        engine = engine.with_async_sentence_scorer(Box::new(p2c), None, None, None);
                     }
                     None => tracing::warn!("本地模型缺少 P2C 分隔符，保留词图 + bigram"),
                 }
