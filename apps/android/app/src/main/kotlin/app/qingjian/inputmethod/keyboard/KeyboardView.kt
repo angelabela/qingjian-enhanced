@@ -164,6 +164,10 @@ class KeyboardView(
     private val rippleKeyStates = java.util.IdentityHashMap<KeySlot, RippleKeyState>()
     private val rippleField = RippleField(resources.displayMetrics.density)
     private var rippleLastFrame = 0L
+    // 萤火虫是独立粒子层，不读取其他键帽效果状态。
+    private val fireflyField = FireflyKeyboard(resources.displayMetrics.density)
+    private var fireflyLastFrame = 0L
+    private var fireflyWasEnabled = false
     private val neonKeyStates = java.util.IdentityHashMap<KeySlot, NeonState>()
     private val neonPainter = NeonPainter(resources.displayMetrics.density)
     private val comboState = ComboState()
@@ -243,6 +247,7 @@ class KeyboardView(
             if (neonKeyStates.containsKey(released)) postInvalidateOnAnimation()
             updateFloatingTargets()
         }
+        if (pressed.isEmpty()) fireflyField.onUp()
         return released
     }
 
@@ -1022,6 +1027,9 @@ class KeyboardView(
         neonKeyStates.clear()
         neonLastFrame = 0L
         slots = metrics.layout(rows, side.enabled, width)
+        fireflyField.area.set(0f, 0f, width.toFloat(), height.toFloat())
+        fireflyField.setKeys(slots.map { it.bounds })
+        fireflyLastFrame = 0L
         floatingKeyMotions.clear()
         floatingLastFrame = 0L
         side.bounds = metrics.sideBounds(width)
@@ -1039,6 +1047,19 @@ class KeyboardView(
         val configuredGlow = keyEffectPrefs.getInt("keyboard_key_press_glow_color", 0)
         val glowColor = configuredGlow.takeIf { it != 0 } ?: palette.brand
         val now = android.os.SystemClock.uptimeMillis()
+        val fireflyEnabled = keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
+        fireflyField.enabled = fireflyEnabled
+        if (fireflyEnabled) {
+            val dt = if (fireflyLastFrame == 0L) 0.016f
+                else ((now - fireflyLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            fireflyLastFrame = now
+            fireflyField.update(dt)
+            fireflyWasEnabled = true
+        } else {
+            fireflyLastFrame = 0L
+            if (fireflyWasEnabled) fireflyField.clear()
+            fireflyWasEnabled = false
+        }
         val iterator = pressGlowStates.entries.iterator()
         while (iterator.hasNext()) {
             val state = iterator.next().value
@@ -1252,6 +1273,10 @@ class KeyboardView(
                 )
             }
             if (neonState != null) neonPainter.drawCore(canvas, slot.bounds, neonState, comboState)
+            if (fireflyEnabled) {
+                // 粒子亮度只覆盖键帽视觉层，不改变键位矩形、点击命中或文字布局。
+                fireflyField.drawKeyLit(canvas, slots.indexOf(slot), 8f * metrics.density)
+            }
             painter.drawGestureHints(
                 canvas, slot,
                 gestureHintLabel(slot.key, upward = true),
@@ -1260,6 +1285,7 @@ class KeyboardView(
             canvas.restoreToCount(keySave)
         }
         if (waterRippleEnabled) rippleField.draw(canvas, rippleTimeSec)
+        if (fireflyEnabled) fireflyField.drawFireflies(canvas)
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
@@ -1278,6 +1304,10 @@ class KeyboardView(
             postInvalidateOnAnimation()
         } else if (!rippleMoving) {
             rippleLastFrame = 0L
+        }
+        if (isShown && fireflyEnabled) {
+            // 常驻萤火虫以约 30fps 更新，避免与键盘其余动画争抢 60fps 帧预算。
+            postInvalidateDelayed(33L)
         }
         if (isShown && jellyEnabled && (jellyMoving || jellyBreathingEnabled)) {
             // 30fps is visually smooth for a 1.2% scale pulse and avoids a 60fps idle loop.
@@ -1479,6 +1509,12 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
+                    keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
+                ) {
+                    fireflyField.onDown(event.getX(index), event.getY(index))
+                    postInvalidateOnAnimation()
+                }
                 if (keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
@@ -2217,6 +2253,7 @@ class KeyboardView(
         if (surfaceCandidateMode) listener.onCandidateSwipeEnd(commit = false)
         clearSurfaceCandidateSwipe()
         pressed.clear()
+        fireflyField.onUp()
         updateFloatingTargets()
         pressGlowStates.clear()
         stopWaveAnimations()
@@ -2268,6 +2305,8 @@ class KeyboardView(
         }
 
         stopWaveAnimations()
+        fireflyField.clear()
+        fireflyLastFrame = 0L
         neonPainter.clearCache()
         neonKeyStates.clear()
         neonSparks.clear()
