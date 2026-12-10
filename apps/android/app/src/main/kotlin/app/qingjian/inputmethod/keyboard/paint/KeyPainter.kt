@@ -304,14 +304,15 @@ class KeyPainter(
         }
 
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
-        val labelColor = if (keyVisualStyle == 5 || keyVisualStyle == 6) {
+        val baseLabelColor = if (keyVisualStyle == 5 || keyVisualStyle == 6) {
             0xFF5A3420.toInt()
         } else if (brand) {
             if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
         } else {
             customTextColor.takeIf { it != 0 } ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
         }
-        ink.color = if (neonTextColor != 0) blendNeonText(labelColor, neonTextColor, (neonTextBoost - 0.45f).coerceIn(0f, 1f)) else labelColor
+        val labelColor = if (neonTextColor != 0) blendNeonText(baseLabelColor, neonTextColor, (neonTextBoost - 0.45f).coerceIn(0f, 1f)) else baseLabelColor
+        ink.color = labelColor
         val label = label(key)
         when {
             key is Key.Space -> Unit
