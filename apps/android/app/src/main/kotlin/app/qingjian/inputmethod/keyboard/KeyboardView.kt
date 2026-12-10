@@ -158,6 +158,11 @@ class KeyboardView(
     private val floatingKeyMotions = java.util.IdentityHashMap<KeySlot, FloatingKeyMotion>()
     private var floatingLastFrame = 0L
     private val cartoonKeyMotions = java.util.IdentityHashMap<KeySlot, CartoonKeyMotion>()
+    private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
+    private var jellyLastFrame = 0L
+    private var jellyBreathingEnabled = true
+    private val jellyDp = resources.displayMetrics.density
+
     private val cartoonStarBurst = CartoonStarBurst(resources.displayMetrics.density)
     private var cartoonLastFrame = 0L
 
@@ -223,6 +228,7 @@ class KeyboardView(
         val released = pressed.remove(pointer)
         if (released != null) {
             cartoonKeyMotions[released]?.up()
+            jellyKeyMotions[released]?.up()
             updateFloatingTargets()
         }
         return released
@@ -1026,7 +1032,26 @@ class KeyboardView(
             }
             if (alpha <= 0 || !glowEnabled) iterator.remove()
         }
-        val cartoonSpringEnabled = keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5
+        val keyVisualStyle = keyEffectPrefs.getInt("keyboard_key_visual_style", 0)
+        val cartoonSpringEnabled = keyVisualStyle == 5
+        val jellyEnabled = keyVisualStyle == 6
+        var jellyMoving = false
+        val jellyTimeSec = now / 1000f
+        if (jellyEnabled) {
+            val dt = if (jellyLastFrame == 0L) 0.016f
+                else ((now - jellyLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            jellyLastFrame = now
+            for (slot in slots) {
+                val motion = jellyKeyMotions.getOrPut(slot) {
+                    JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
+                }
+                if (motion.update(dt)) jellyMoving = true
+                motion.writePoints(slot.bounds)
+            }
+        } else {
+            jellyLastFrame = 0L
+            jellyKeyMotions.clear()
+        }
         var cartoonMoving = false
         var cartoonSparksMoving = false
         if (cartoonSpringEnabled) {
@@ -1089,6 +1114,17 @@ class KeyboardView(
                 } ?: 0
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
+            val jellyMotion = if (jellyEnabled) jellyKeyMotions.getOrPut(slot) {
+                JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
+            } else null
+            if (jellyMotion != null) {
+                painter.setJellyPoints(jellyMotion.points)
+                val breathScale = if (jellyBreathingEnabled && isShown && pressed.values.none { it === slot })
+                    jellyMotion.breath(jellyTimeSec) else 1f
+                canvas.scale(breathScale, breathScale, slot.bounds.centerX(), slot.bounds.centerY())
+            } else {
+                painter.setJellyPoints(null)
+            }
             val cartoonMotion = if (cartoonSpringEnabled) cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() } else null
             if (cartoonMotion != null) {
                 canvas.translate(slot.bounds.centerX(), slot.bounds.bottom)
@@ -1132,6 +1168,12 @@ class KeyboardView(
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
+        if (isShown && jellyEnabled && (jellyMoving || jellyBreathingEnabled)) {
+            // 30fps is visually smooth for a 1.2% scale pulse and avoids a 60fps idle loop.
+            postInvalidateDelayed(33L)
+        } else if (!jellyMoving) {
+            jellyLastFrame = 0L
+        }
         if (isShown && cartoonSpringEnabled && (cartoonMoving || cartoonSparksMoving)) {
             postInvalidateOnAnimation()
         } else if (!cartoonMoving && !cartoonSparksMoving) {
@@ -1326,9 +1368,17 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
-                if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
-                    cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }.down(slot.bounds, event.getX(index))
-                    postInvalidateOnAnimation()
+                when (keyEffectPrefs.getInt("keyboard_key_visual_style", 0)) {
+                    5 -> {
+                        cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }.down(slot.bounds, event.getX(index))
+                        postInvalidateOnAnimation()
+                    }
+                    6 -> {
+                        jellyKeyMotions.getOrPut(slot) {
+                            JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
+                        }.down(slot.bounds, event.getX(index), event.getY(index), jellyDp)
+                        postInvalidateDelayed(16L)
+                    }
                 }
                 if (keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) updateFloatingTargets()
                 pressGlowStates[pointer] = PressGlowState(slot)

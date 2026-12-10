@@ -100,6 +100,21 @@ class KeyPainter(
     private var keyHighlightEnabled = false
     private var borderlessKeys = false
     private var keyVisualStyle = 0
+    private var jellyPoints: FloatArray? = null
+    private val jellyPath = Path()
+    private val jellyMatrix = android.graphics.Matrix()
+    private val jellyGradient = LinearGradient(0f, 0f, 0f, 1f,
+        0xFFFF8FB1.toInt(), 0xFFE0568A.toInt(), Shader.TileMode.CLAMP)
+    private val jellyGradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = jellyGradient }
+    private val jellyEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x55FFFFFF
+    }
+    private val jellyShinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x66FFFFFF
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private val gestureHint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * density
@@ -130,7 +145,8 @@ class KeyPainter(
 
     fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = enabled }
 
-    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 5) }
+    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 6) }
+    fun setJellyPoints(points: FloatArray?) { jellyPoints = points }
     fun setBorderlessKeys(enabled: Boolean) { borderlessKeys = enabled }
     fun setCartoonBitmap(bitmap: Bitmap?) { cartoonBitmap = bitmap?.takeUnless { it.isRecycled } }
 
@@ -240,7 +256,7 @@ class KeyPainter(
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         if (threeDimensionalEnabled) drawKeyDepth(canvas, bounds)
         drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode())
-        drawKeyBackgroundImage(canvas, bounds)
+        if (keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
         if (keyVisualStyle == 1) drawCartoonArtwork(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         // 五彩键帽的渐变本身就是完整底色；回车键再叠加品牌色径向按压光会把渐变压暗，
@@ -279,7 +295,7 @@ class KeyPainter(
         }
 
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
-        val labelColor = if (keyVisualStyle == 5) {
+        val labelColor = if (keyVisualStyle == 5 || keyVisualStyle == 6) {
             0xFF5A3420.toInt()
         } else if (brand) {
             if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
@@ -839,11 +855,48 @@ class KeyPainter(
         }
     }
 
+    private fun buildJellyPath(q: FloatArray, bounds: RectF) {
+        jellyPath.rewind()
+        val t = 0.28f
+        val x0=q[0]; val y0=q[1]; val x1=q[2]; val y1=q[3]
+        val x2=q[4]; val y2=q[5]; val x3=q[6]; val y3=q[7]
+        jellyPath.moveTo(x0+(x1-x0)*t, y0+(y1-y0)*t)
+        jellyPath.lineTo(x1+(x0-x1)*t, y1+(y0-y1)*t)
+        jellyPath.quadTo(x1,y1,x1+(x2-x1)*t,y1+(y2-y1)*t)
+        jellyPath.lineTo(x2+(x1-x2)*t,y2+(y1-y2)*t)
+        jellyPath.quadTo(x2,y2,x2+(x3-x2)*t,y2+(y3-y2)*t)
+        jellyPath.lineTo(x3+(x2-x3)*t,y3+(y2-y3)*t)
+        jellyPath.quadTo(x3,y3,x3+(x0-x3)*t,y3+(y0-y3)*t)
+        jellyPath.lineTo(x0+(x3-x0)*t,y0+(y3-y0)*t)
+        jellyPath.quadTo(x0,y0,x0+(x1-x0)*t,y0+(y1-y0)*t)
+        jellyPath.close()
+    }
+
     private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int) {
         fill.shader = null
         fill.style = Paint.Style.FILL
         val radius = metrics.radius
         when (keyVisualStyle) {
+            6 -> {
+                val q = jellyPoints
+                if (q != null && q.size >= 8) {
+                    buildJellyPath(q, bounds)
+                    jellyMatrix.setScale(1f, bounds.height())
+                    jellyMatrix.postTranslate(0f, bounds.top)
+                    jellyGradient.setLocalMatrix(jellyMatrix)
+                    jellyGradientPaint.alpha = (255f * keyBackgroundAlpha).toInt().coerceIn(0, 255)
+                    canvas.drawPath(jellyPath, jellyGradientPaint)
+                    jellyEdgePaint.strokeWidth = 1.8f * density
+                    canvas.drawPath(jellyPath, jellyEdgePaint)
+                    jellyShinePaint.strokeWidth = 2.4f * density
+                    val hx = q[0] + bounds.width() * 0.16f
+                    val hy = q[1] + bounds.height() * 0.20f
+                    canvas.drawLine(hx, hy, hx + bounds.width() * 0.22f, hy, jellyShinePaint)
+                } else {
+                    fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
+                    canvas.drawRoundRect(bounds, radius, radius, fill)
+                }
+            }
             5 -> {
                 // Thick cartoon sidewall and outlined face; all geometry is reused across frames.
                 val press = cartoonPressAmount.coerceIn(0f, 1f)
