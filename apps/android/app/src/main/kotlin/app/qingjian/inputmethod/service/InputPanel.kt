@@ -900,7 +900,7 @@ class InputPanel(
     private var lastToolbarColorSampleAt = 0L
 
     private val stack = Stack(
-        context, main,
+        context, main, keyboard,
         if (backgroundEffectActive) createFlowingBackground(settings.keyboardBackgroundStyle, videoBackgroundAlpha, videoBackgroundBrightness) else null,
         videoBackgroundUri, videoBackgroundAlpha, videoBackgroundBrightness, videoBackgroundBlur,
         videoBottomExtension,
@@ -1859,6 +1859,7 @@ class InputPanel(
     private class Stack(
         context: Context,
         private val main: View,
+        private val keyboard: KeyboardView,
         initialEffectBackground: FlowingKeyboardBackgroundDrawable?,
         videoUri: String?,
         videoAlpha: Float,
@@ -1952,6 +1953,25 @@ class InputPanel(
             }
             requestLayout()
             invalidate()
+        }
+
+        private val fireflyOverlay = object : View(context) {
+            init {
+                setBackgroundColor(Color.TRANSPARENT)
+                isClickable = false
+                isFocusable = false
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                keyboard.drawFireflyOverlay(canvas)
+            }
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            keyboard.setFireflyOverlayGeometry(
+                width, height, keyboard.left.toFloat(), keyboard.top.toFloat(),
+            ) { fireflyOverlay.invalidate() }
         }
 
         private var currentVideoUri: String? = videoUri?.takeIf { it.isNotBlank() }
@@ -2050,6 +2070,12 @@ class InputPanel(
             addView(main, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP,
+            ))
+            // 透明、不可触摸的粒子层覆盖 Stack 全尺寸；功能子面板仍会自然绘制在其上方。
+            addView(fireflyOverlay, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.TOP,
             ))
         }
