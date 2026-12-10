@@ -1273,10 +1273,6 @@ class KeyboardView(
                 )
             }
             if (neonState != null) neonPainter.drawCore(canvas, slot.bounds, neonState, comboState)
-            if (fireflyEnabled) {
-                // 粒子亮度只覆盖键帽视觉层，不改变键位矩形、点击命中或文字布局。
-                fireflyField.drawKeyLit(canvas, slots.indexOf(slot), 8f * metrics.density)
-            }
             painter.drawGestureHints(
                 canvas, slot,
                 gestureHintLabel(slot.key, upward = true),
@@ -1285,7 +1281,13 @@ class KeyboardView(
             canvas.restoreToCount(keySave)
         }
         if (waterRippleEnabled) rippleField.draw(canvas, rippleTimeSec)
-        if (fireflyEnabled) fireflyField.drawFireflies(canvas)
+        if (fireflyEnabled) {
+            // 独立于果冻/霓虹/按压变换：在所有键帽变换画布恢复后，按原始键矩形叠加暖光。
+            for (keyIndex in slots.indices) {
+                fireflyField.drawKeyLit(canvas, keyIndex, 8f * metrics.density)
+            }
+            fireflyField.drawFireflies(canvas)
+        }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
