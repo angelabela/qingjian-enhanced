@@ -140,6 +140,7 @@ class KeyboardView(
     private var rows: List<List<Key>> = emptyList()
     private var slots: List<KeySlot> = emptyList()
     private val pressed = HashMap<Int, KeySlot>()
+    private val cartoonDrawSlotBuffer = ArrayList<KeySlot>()
     private class MotionSpring(var value: Float = 0f, var target: Float = 0f) {
         var velocity = 0f
         var damping = 22f
@@ -1068,13 +1069,15 @@ class KeyboardView(
             wave.wave.update(dtMs)
         }
         val activeFloatingSlots = if (simulatedFloatEnabled) pressed.values.distinct() else emptyList()
-        val drawSlots = when {
-            cartoonSpringEnabled -> slots.filterNot { slot -> pressed.values.any { it === slot } } +
-                slots.filter { slot -> pressed.values.any { it === slot } }
-            activeFloatingSlots.isEmpty() -> slots
-            else -> slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
+        val drawSlots: List<KeySlot> = if (cartoonSpringEnabled) {
+            // Reuse a single buffer so the animated draw loop does not allocate filtered lists.
+            cartoonDrawSlotBuffer.clear()
+            for (slot in slots) if (pressed.values.none { it === slot }) cartoonDrawSlotBuffer.add(slot)
+            for (slot in slots) if (pressed.values.any { it === slot }) cartoonDrawSlotBuffer.add(slot)
+            cartoonDrawSlotBuffer
+        } else if (activeFloatingSlots.isEmpty()) slots else
+            slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
                 slots.filter { slot -> activeFloatingSlots.any { it === slot } }
-        }
         for (slot in drawSlots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
@@ -1126,9 +1129,9 @@ class KeyboardView(
                 gestureHintLabel(slot.key, upward = false),
             )
         }
-        if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
+        if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
         if (isShown && cartoonSpringEnabled && (cartoonMoving || cartoonSparksMoving)) {
             postInvalidateOnAnimation()
         } else if (!cartoonMoving && !cartoonSparksMoving) {
