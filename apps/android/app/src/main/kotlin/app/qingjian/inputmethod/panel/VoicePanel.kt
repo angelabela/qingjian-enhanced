@@ -81,7 +81,7 @@ class VoicePanel(
         }
         color = palette.brand
         spectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .getInt(PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 5)
+            .getInt(PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 11)
     }
     private val finishButton = TextView(context)
     private val undoButton = TextView(context)

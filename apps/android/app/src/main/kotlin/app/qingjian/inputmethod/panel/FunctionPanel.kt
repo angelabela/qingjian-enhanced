@@ -78,7 +78,7 @@ class FunctionPanel(
     private var voiceGlassStrength = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
         .getInt(VoicePanel.PREF_GLASS_STRENGTH, VoicePanel.DEFAULT_GLASS_STRENGTH).coerceIn(1, 50)
     private var selectedVoiceSpectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
-        .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 5)
+        .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 11)
     private var adjustingVoiceGlass = false
 
     private fun textEffectsActive(): Boolean {
@@ -211,7 +211,7 @@ class FunctionPanel(
             .getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
         compactVoiceMode = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(VoicePanel.PREF_CANDIDATE_MODE, false)
         selectedVoiceSpectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
-            .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 5)
+            .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 11)
         selectedCandidateFontSize = prefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
         selectedCandidateSelectionEffect = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 4)
         selectedFontWeight = Settings.FontWeight.of(prefs.getString(Settings.KEY_FONT_WEIGHT, null))
@@ -287,11 +287,11 @@ class FunctionPanel(
             val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
             val itemHeight = ink.dp(PanelMetrics.EFFECT_CARD_HEIGHT_DP)
             val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-            val cardWidth = (card.width() - ink.dp(20f) - gapX) / 2f
+            val cardWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
             val viewportBottom = card.bottom - ink.dp(136f)
             labels.forEachIndexed { index, label ->
-                val column = index % 2
-                val row = index / 2
+                val column = index % 3
+                val row = index / 3
                 val left = card.left + ink.dp(10f) + column * (cardWidth + gapX)
                 val top = rowTop + row * rowStep - effectScroll.offset
                 val bounds = RectF(left, top + (rowStep - itemHeight) / 2f,
@@ -306,12 +306,15 @@ class FunctionPanel(
             val swatchLeft = card.left + ink.dp(12f)
             val swatchGap = ink.dp(4f)
             val swatchWidth = (card.width() - ink.dp(24f) - swatchGap * 5f) / 6f
-            val gradientLabels = listOf("默认", "海洋", "日落", "极光", "霓虹", "冰晶")
-            for (index in 0..5) {
-                val left = swatchLeft + index * (swatchWidth + swatchGap)
+            for (index in PhysicsWaveView.SPECTRUM_GRADIENT_LABELS.indices) {
+                val row = index / 6
+                val column = index % 6
+                val left = swatchLeft + column * (swatchWidth + swatchGap)
+                val top = card.bottom - ink.dp(if (row == 0) 119f else 91f)
                 result += AccessibilityElement(
-                    "频谱渐变颜色，" + gradientLabels[index] + if (selectedVoiceSpectrumGradient == index) "，已选中" else "",
-                    RectF(left, card.bottom - ink.dp(119f), left + swatchWidth, card.bottom - ink.dp(84f)),
+                    "频谱渐变颜色，${PhysicsWaveView.SPECTRUM_GRADIENT_LABELS[index]}" +
+                        if (selectedVoiceSpectrumGradient == index) "，已选中" else "",
+                    RectF(left, top, left + swatchWidth, top + ink.dp(24f)),
                     selected = selectedVoiceSpectrumGradient == index,
                     virtualId = 20000 + index,
                 )
@@ -455,7 +458,7 @@ class FunctionPanel(
                     selected = selectedCandidateSelectionEffect == index, virtualId = 52000 + index,
                 )
             }
-            val entryTop = selectionTop + ink.dp(150f)
+            val entryTop = selectionTop + ink.dp(174f)
             val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
             val selectedEntry = Settings.preferences(context)
                 .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 10)
@@ -485,6 +488,20 @@ class FunctionPanel(
             result += AccessibilityElement("候选栏选中框默认主题色",
                 RectF(selectionColorDefaultBounds(selectionTop)),
                 virtualId = 52011)
+            val swatchLeft = card.left + ink.dp(14f)
+            val swatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
+            TEXT_PRESET_COLORS.forEachIndexed { index, color ->
+                val bounds = RectF(
+                    swatchLeft + index * swatchStep,
+                    selectionTop + ink.dp(153f),
+                    swatchLeft + index * swatchStep + minOf(ink.dp(18f), swatchStep - ink.dp(2f)),
+                    selectionTop + ink.dp(165f),
+                )
+                result += AccessibilityElement(
+                    "候选栏选中框颜色预设 ${index + 1}" + if (currentCandidateSelectionColor() == color) "，已选中" else "",
+                    bounds, selected = currentCandidateSelectionColor() == color, virtualId = 52020 + index,
+                )
+            }
             val viewport = RectF(card.left, card.top + ink.dp(6f), card.right, card.bottom - ink.dp(6f))
             accessibilityScrollElement("文字效果设置列表，可滚动", viewport, effectScroll, virtualId = 1000003)?.let(result::add)
             return result.mapNotNull { element ->
@@ -538,7 +555,7 @@ class FunctionPanel(
             card.left + ink.dp(16f), top + ink.dp(22f), card.right - ink.dp(12f))
 
         val labels = VoicePanel.ANIMATION_STYLE_LABELS
-        val rows = (labels.size + 1) / 2
+        val rows = (labels.size + 2) / 3
         val modeY = top + ink.dp(49f)
         ink.textStart(canvas, "候选栏显示语音动效", 11.5f, palette.text,
             card.left + ink.dp(14f), modeY + ink.dp(4f), card.right - ink.dp(70f))
@@ -551,14 +568,14 @@ class FunctionPanel(
         val itemHeight = ink.dp(56f)
         effectScroll.max = (rows * rowStep - viewportHeight).coerceAtLeast(0f)
         val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-        val cardWidth = (card.width() - ink.dp(20f) - gapX) / 2f
+        val cardWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
 
         canvas.save()
         canvas.clipRect(card.left, rowTop, card.right, viewportBottom)
         canvas.translate(0f, -effectScroll.offset)
         labels.forEachIndexed { index, label ->
-            val column = index % 2
-            val row = index / 2
+            val column = index % 3
+            val row = index / 3
             val left = card.left + ink.dp(10f) + column * (cardWidth + gapX)
             val y = rowTop + row * rowStep
             val bounds = RectF(left, y + (rowStep - itemHeight) / 2f,
@@ -574,8 +591,8 @@ class FunctionPanel(
 
             drawVoiceStylePreview(canvas, bounds, index, selected)
             val textColor = if (selected) palette.brand else palette.text
-            ink.textStart(canvas, label, 12.5f, textColor, bounds.left + ink.dp(43f),
-                bounds.centerY() - ink.dp(1f), bounds.right - ink.dp(7f))
+            ink.textStart(canvas, label, 10.5f, textColor, bounds.left + ink.dp(35f),
+                bounds.centerY() - ink.dp(1f), bounds.right - ink.dp(5f))
             if (selected) {
                 ink.fill.color = palette.brand
                 canvas.drawCircle(bounds.right - ink.dp(10f), bounds.top + ink.dp(10f), ink.dp(2.8f), ink.fill)
@@ -583,7 +600,7 @@ class FunctionPanel(
         }
         canvas.restore()
 
-        // 频谱渐变颜色：默认彩虹 + 五套独立配色，点击后立即写入语音偏好设置。
+        // 12 组频谱配色分两行展示；保留原有六组并增加六组双色渐变。
         val gradientLabelY = card.bottom - ink.dp(126f)
         ink.textStart(canvas, "频谱渐变颜色", 10.5f, palette.gloss,
             card.left + ink.dp(14f), gradientLabelY, card.right - ink.dp(10f))
@@ -591,25 +608,26 @@ class FunctionPanel(
         val swatchRight = card.right - ink.dp(12f)
         val swatchGap = ink.dp(4f)
         val swatchWidth = (swatchRight - swatchLeft - swatchGap * 5f) / 6f
-        val swatchTop = card.bottom - ink.dp(119f)
-        val swatchBottom = card.bottom - ink.dp(96f)
         PhysicsWaveView.SPECTRUM_GRADIENT_COLORS.forEachIndexed { index, stops ->
-            val left = swatchLeft + index * (swatchWidth + swatchGap)
-            val bounds = RectF(left, swatchTop, left + swatchWidth, swatchBottom)
+            val row = index / 6
+            val column = index % 6
+            val top = card.bottom - ink.dp(if (row == 0) 119f else 91f)
+            val left = swatchLeft + column * (swatchWidth + swatchGap)
+            val bounds = RectF(left, top, left + swatchWidth, top + ink.dp(13f))
             ink.fill.style = android.graphics.Paint.Style.STROKE
             ink.fill.strokeWidth = ink.dp(if (selectedVoiceSpectrumGradient == index) 1.5f else 0.55f)
             ink.fill.color = if (selectedVoiceSpectrumGradient == index) palette.brand else palette.faint
-            canvas.drawRoundRect(bounds, ink.dp(5f), ink.dp(5f), ink.fill)
+            canvas.drawRoundRect(bounds, ink.dp(4f), ink.dp(4f), ink.fill)
             ink.fill.style = android.graphics.Paint.Style.FILL
-            val inset = ink.dp(2f)
+            val inset = ink.dp(1.5f)
             ink.fill.shader = android.graphics.LinearGradient(bounds.left + inset, 0f, bounds.right - inset, 0f,
                 stops, null, android.graphics.Shader.TileMode.CLAMP)
             canvas.drawRoundRect(RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset),
-                ink.dp(4f), ink.dp(4f), ink.fill)
+                ink.dp(3f), ink.dp(3f), ink.fill)
             ink.fill.shader = null
-            ink.text(canvas, listOf("默认", "海洋", "日落", "极光", "霓虹", "冰晶")[index], 8.5f,
+            ink.text(canvas, PhysicsWaveView.SPECTRUM_GRADIENT_LABELS[index], 7.5f,
                 if (selectedVoiceSpectrumGradient == index) palette.brand else palette.gloss,
-                bounds.centerX(), card.bottom - ink.dp(85f))
+                bounds.centerX(), top + ink.dp(22f))
         }
 
         // 固定在样式列表下方的磨砂强度滑动条（1–50），拖动时即时保存。
@@ -891,7 +909,7 @@ class FunctionPanel(
         val presetRowTop = targetTopForScroll + ink.dp(218f)
         val rowStepForScroll = ink.dp(PanelMetrics.CONTROL_ROW_DP)
         val selectionTopForScroll = presetRowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStepForScroll + ink.dp(8f)
-        val contentBottom = selectionTopForScroll + ink.dp(340f)
+        val contentBottom = selectionTopForScroll + ink.dp(370f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
         canvas.save()
         canvas.clipRect(card.left, viewportTop, card.right, viewportBottom)
@@ -1128,8 +1146,30 @@ class FunctionPanel(
         ink.fill.color = selectionColor
         canvas.drawCircle(selectionMarkerX, selectionColorY, ink.dp(4.5f), ink.fill)
 
+        // 与字体颜色预设一致：选中框颜色滑条下方提供快速颜色块。
+        val selectionSwatchY = selectionTop + ink.dp(153f)
+        val selectionSwatchLeft = card.left + ink.dp(14f)
+        val selectionSwatchRight = card.right - ink.dp(14f)
+        val selectionSwatchStep = (selectionSwatchRight - selectionSwatchLeft) / TEXT_PRESET_COLORS.size
+        val selectionSwatchWidth = minOf(ink.dp(18f), selectionSwatchStep - ink.dp(2f))
+        TEXT_PRESET_COLORS.forEachIndexed { index, color ->
+            val swatchLeft = selectionSwatchLeft + index * selectionSwatchStep
+            val bounds = RectF(swatchLeft, selectionSwatchY, swatchLeft + selectionSwatchWidth,
+                selectionSwatchY + ink.dp(12f))
+            ink.fill.color = color
+            canvas.drawRoundRect(bounds, ink.dp(3f), ink.dp(3f), ink.fill)
+            if (selectionColor == color) {
+                ink.fill.style = android.graphics.Paint.Style.STROKE
+                ink.fill.strokeWidth = ink.dp(1.4f)
+                ink.fill.color = palette.text
+                canvas.drawRoundRect(RectF(bounds).apply { inset(-ink.dp(1f), -ink.dp(1f)) },
+                    ink.dp(4f), ink.dp(4f), ink.fill)
+                ink.fill.style = android.graphics.Paint.Style.FILL
+            }
+        }
+
         // 候选文字入场动画：独立于字形特效，修改后刷新候选栏以立即预览。
-        val entryTop = selectionTop + ink.dp(150f)
+        val entryTop = selectionTop + ink.dp(174f)
         ink.textStart(canvas, "候选文字入场效果", 11f, palette.text,
             card.left + ink.dp(14f), entryTop + ink.dp(10f), card.right - ink.dp(14f))
         val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
@@ -1417,8 +1457,8 @@ class FunctionPanel(
         val rowStep = ink.dp(52f)
         val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
         val contentY = y + effectScroll.offset
-        val selectionHit = contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(64f))
-        val entryTop = selectionTop + ink.dp(150f)
+        val selectionHit = contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(170f))
+        val entryTop = selectionTop + ink.dp(174f)
         val entryHit = contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(140f))
         return x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f)) && (selectionHit || entryHit)
     }
@@ -1629,7 +1669,20 @@ class FunctionPanel(
                     invalidate()
                     return
                 }
-                val entryTop = selectionTop + ink.dp(150f)
+                val selectionSwatchY = selectionTop + ink.dp(153f)
+                if (contentY in selectionSwatchY..(selectionSwatchY + ink.dp(15f))) {
+                    val swatchLeft = card.left + ink.dp(14f)
+                    val swatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
+                    val index = ((x - swatchLeft) / swatchStep.coerceAtLeast(1f)).toInt()
+                    if (index in TEXT_PRESET_COLORS.indices) {
+                        Settings.preferences(context).edit()
+                            .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, TEXT_PRESET_COLORS[index]).apply()
+                        actions.refreshTextEffects()
+                        invalidate()
+                    }
+                    return
+                }
+                val entryTop = selectionTop + ink.dp(174f)
                 if (contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(140f))) {
                     val gap = ink.dp(6f)
                     val width = (card.width() - ink.dp(24f) - gap * 2f) / 3f

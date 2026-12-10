@@ -858,7 +858,7 @@ class InputPanel(
     /** NETWORK_EMOJI 入口统一路由到 Emoji 面板内部的网络分类，不再创建独立结果页。 */
     private var openingNetworkEmoji = false
     /** 正在逐键坠落的键盘快照；关闭或连续切换时立即回收位图。 */
-    private var fallingKeyboardOverlay: FallingKeyboardOverlay? = null
+    private var keyboardBlendOverlay: KeyboardBlendOverlay? = null
     /** 页面切换时暂时保留的上一页；关闭/再次切换必须一并清理。 */
     private var outgoingPanelView: View? = null
     private var chatPanel: AiChatPanel? = null
@@ -1235,8 +1235,8 @@ class InputPanel(
         outgoingPanelView?.let(stack::removeView)
         outgoingPanelView = null
         val previousPanel = panelView
-        fallingKeyboardOverlay?.cancelAndRemove()
-        fallingKeyboardOverlay = null
+        keyboardBlendOverlay?.cancelAndRemove()
+        keyboardBlendOverlay = null
         if (previousPanel != null) {
             // 所有页面切换都保留真实上一页作为动画源，不先 close() 把界面重置成键盘。
             previousPanel.animate()?.cancel()
@@ -1398,7 +1398,9 @@ class InputPanel(
         }
         panel.alpha = 0f
         panel.translationX = if (previousPanel != null) flyDistance * 0.08f else 0f
-        panel.translationY = if (previousPanel == null) 18f * context.resources.displayMetrics.density else 0f
+        panel.translationY = 0f
+        panel.scaleX = 0.985f
+        panel.scaleY = 0.985f
         panelView = panel
         openPanel = kind
 
@@ -1461,7 +1463,6 @@ class InputPanel(
                     keyboard.draw(Canvas(bitmap))
                 }
         }.getOrNull()
-        val keyRects = keyboard.keyBoundsSnapshot()
         keyboard.visibility = View.INVISIBLE
         bottomActions?.animate()?.cancel()
         bottomActions?.alpha = 1f
@@ -1472,51 +1473,47 @@ class InputPanel(
         }
 
         stack.addView(panel, params)
-        panel.animate().alpha(1f).translationY(0f).setStartDelay(95L).setDuration(290L)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(300L)
+            .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
 
-        if (keyBitmap != null && keyRects.isNotEmpty()) {
-            val falling = FallingKeyboardOverlay(
-                context,
-                keyBitmap,
-                keyRects,
-                keyboard.left + main.left,
-                keyboard.top + main.top,
+        if (keyBitmap != null) {
+            val blend = KeyboardBlendOverlay(
+                context, keyBitmap,
+                keyboard.left + main.left, keyboard.top + main.top,
                 entering = false,
             ) {
-                if (fallingKeyboardOverlay === it) fallingKeyboardOverlay = null
+                if (keyboardBlendOverlay === it) keyboardBlendOverlay = null
                 if (it.parent === stack) stack.removeView(it)
             }
-            fallingKeyboardOverlay = falling
-            stack.addView(falling, FrameLayout.LayoutParams(
+            keyboardBlendOverlay = blend
+            stack.addView(blend, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ))
-            falling.start()
+            blend.start()
         } else {
             keyBitmap?.takeUnless { it.isRecycled }?.recycle()
         }
         if (!keepsToolbarVisible) main.visibility = View.INVISIBLE
         overlay?.bringToFront()
-        fallingKeyboardOverlay?.bringToFront()
+        keyboardBlendOverlay?.bringToFront()
     }
 
-    /** 将每个键帽从同一帧快照中裁出，逐个错开下坠、轻微旋转并淡出。 */
-    private class FallingKeyboardOverlay(
+    /** 键盘整页快照与功能面板交叠淡入淡出，所有按键作为一个连续表面轻微缩放融合。 */
+    private class KeyboardBlendOverlay(
         context: Context,
         private val bitmap: Bitmap,
-        private val keyRects: List<RectF>,
         private val originX: Int,
         private val originY: Int,
         val entering: Boolean = false,
-        private val onFinished: (FallingKeyboardOverlay) -> Unit,
+        private val onFinished: (KeyboardBlendOverlay) -> Unit,
     ) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private var progress = 0f
         private var disposed = false
         private val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 560L
-            interpolator = android.view.animation.LinearInterpolator()
+            duration = 300L
+            interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidate()
@@ -1524,7 +1521,7 @@ class InputPanel(
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     dispose()
-                    onFinished(this@FallingKeyboardOverlay)
+                    onFinished(this@KeyboardBlendOverlay)
                 }
             })
         }
@@ -1553,47 +1550,19 @@ class InputPanel(
             bitmap.takeUnless { it.isRecycled }?.recycle()
         }
 
-        // 根据真实键帽中心分行，再按每行从左到右排序，避免依赖 slots 的内部存储顺序。
-        private val dominoOrder: Map<Int, Int> = run {
-            val rows = mutableListOf<MutableList<Int>>()
-            keyRects.indices.sortedBy { keyRects[it].centerY() }.forEach { index ->
-                val row = rows.lastOrNull()
-                if (row == null || kotlin.math.abs(keyRects[index].centerY() - keyRects[row.first()].centerY()) > resources.displayMetrics.density * 12f) {
-                    rows += mutableListOf(index)
-                } else {
-                    row += index
-                }
-            }
-            val ordered = rows.flatMap { row -> row.sortedBy { keyRects[it].centerX() } }
-            (if (entering) ordered else ordered.asReversed()).mapIndexed { rank, index -> index to rank }.toMap()
-        }
-
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            if (disposed || bitmap.isRecycled || keyRects.isEmpty()) return
-            keyRects.forEachIndexed { index, bounds ->
-                val rank = dominoOrder[index] ?: index
-                val stagger = if (keyRects.size <= 1) 0f else rank.toFloat() / (keyRects.size - 1) * 0.58f
-                val phase = ((progress - stagger) / (1f - stagger).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-                val motion = if (entering) 1f - phase else phase
-                val left = bounds.left.toInt().coerceIn(0, bitmap.width - 1)
-                val top = bounds.top.toInt().coerceIn(0, bitmap.height - 1)
-                val right = bounds.right.toInt().coerceIn(left + 1, bitmap.width)
-                val bottom = bounds.bottom.toInt().coerceIn(top + 1, bitmap.height)
-                val keyWidth = (right - left).toFloat()
-                val keyHeight = (bottom - top).toFloat()
-                val centerX = originX + bounds.centerX()
-                val centerY = originY + bounds.centerY()
-                paint.alpha = ((if (entering) phase else 1f - phase) * 255f).toInt().coerceIn(0, 255)
-                canvas.save()
-                canvas.translate(centerX + (if (entering) -1f else 1f) * keyWidth * 0.42f * motion, centerY)
-                canvas.rotate((if (entering) -1f else 1f) * 9f * motion)
-                val scale = 1f - 0.055f * motion
-                canvas.scale(scale, scale)
-                val destination = RectF(-keyWidth / 2f, -keyHeight / 2f, keyWidth / 2f, keyHeight / 2f)
-                canvas.drawBitmap(bitmap, android.graphics.Rect(left, top, right, bottom), destination, paint)
-                canvas.restore()
-            }
+            if (disposed || bitmap.isRecycled) return
+            val alpha = (if (entering) progress else 1f - progress).coerceIn(0f, 1f)
+            val scale = if (entering) 0.985f + 0.015f * progress else 1f - 0.015f * progress
+            paint.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+            val centerX = originX + bitmap.width * 0.5f
+            val centerY = originY + bitmap.height * 0.5f
+            canvas.save()
+            canvas.translate(centerX, centerY)
+            canvas.scale(scale, scale)
+            canvas.drawBitmap(bitmap, -bitmap.width * 0.5f, -bitmap.height * 0.5f, paint)
+            canvas.restore()
             if (progress < 1f) postInvalidateOnAnimation()
         }
     }
@@ -1750,8 +1719,8 @@ class InputPanel(
      */
     fun retainNumericKeyboard() {
         if (openPanel != null) return
-        fallingKeyboardOverlay?.cancelAndRemove()
-        fallingKeyboardOverlay = null
+        keyboardBlendOverlay?.cancelAndRemove()
+        keyboardBlendOverlay = null
         bar.setAiMode(false)
         bar.setActivePanel(null)
         main.visibility = View.VISIBLE
@@ -1791,8 +1760,9 @@ class InputPanel(
             view.animate().cancel()
             view.animate()
                 .alpha(0f)
-                .translationY(exitDistance)
-                .setDuration(160L)
+                .scaleX(1.015f)
+                .scaleY(1.015f)
+                .setDuration(300L)
                 .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
                 .withEndAction {
                     if (view.parent === stack) stack.removeView(view)
@@ -1800,8 +1770,8 @@ class InputPanel(
                 }
                 .start()
         }
-        fallingKeyboardOverlay?.cancelAndRemove()
-        fallingKeyboardOverlay = null
+        keyboardBlendOverlay?.cancelAndRemove()
+        keyboardBlendOverlay = null
         bar.setAiMode(false)
         bar.setActivePanel(null)
         val returningFromPanel = panelView != null || outgoingPanelView != null || voiceView != null
@@ -1816,23 +1786,27 @@ class InputPanel(
                 }
             }.getOrNull()
             val keyRects = keyboard.keyBoundsSnapshot()
-            if (keyBitmap != null && keyRects.isNotEmpty()) {
+            if (keyBitmap != null) {
                 keyboard.alpha = 1f
+                keyboard.scaleX = 1f
+                keyboard.scaleY = 1f
                 keyboard.visibility = View.INVISIBLE
-                val entering = FallingKeyboardOverlay(
-                    context, keyBitmap, keyRects,
+                val entering = KeyboardBlendOverlay(
+                    context, keyBitmap,
                     keyboard.left + main.left, keyboard.top + main.top,
                     entering = true,
                 ) {
-                    if (fallingKeyboardOverlay === it) fallingKeyboardOverlay = null
+                    if (keyboardBlendOverlay === it) keyboardBlendOverlay = null
                     if (it.parent === stack) stack.removeView(it)
                     keyboard.visibility = View.VISIBLE
                     keyboard.alpha = 1f
+                    keyboard.scaleX = 1f
+                    keyboard.scaleY = 1f
                     keyboard.translationX = 0f
                     keyboard.translationY = 0f
                     keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
                 }
-                fallingKeyboardOverlay = entering
+                keyboardBlendOverlay = entering
                 stack.addView(entering, FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 ))
@@ -1842,10 +1816,12 @@ class InputPanel(
             } else {
                 keyBitmap?.takeUnless { it.isRecycled }?.recycle()
                 keyboard.alpha = 0f
-                keyboard.translationY = 14f * density
+                keyboard.scaleX = 0.985f
+                keyboard.scaleY = 0.985f
+                keyboard.translationY = 0f
                 keyboard.visibility = View.VISIBLE
-                keyboard.animate().alpha(1f).translationY(0f).setDuration(240L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+                keyboard.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300L)
+                    .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
             }
         } else {
             keyboard.alpha = 1f
