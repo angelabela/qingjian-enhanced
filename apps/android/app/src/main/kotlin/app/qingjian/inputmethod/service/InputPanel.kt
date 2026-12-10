@@ -1178,6 +1178,8 @@ class InputPanel(
         keyboard.animate().cancel()
         keyboard.translationX = 0f
         keyboard.translationY = 0f
+        keyboard.scaleX = 1f
+        keyboard.scaleY = 1f
         keyboard.alpha = 1f
         keyboard.visibility = View.VISIBLE
         bottomActions?.visibility = View.VISIBLE
@@ -1456,6 +1458,8 @@ class InputPanel(
         main.visibility = View.VISIBLE
         keyboard.animate().cancel()
         keyboard.translationX = 0f
+        keyboard.scaleX = 1f
+        keyboard.scaleY = 1f
         keyboard.alpha = 1f
         val keyBitmap = runCatching {
             if (keyboard.width <= 0 || keyboard.height <= 0) null else
