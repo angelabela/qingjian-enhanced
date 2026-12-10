@@ -43,7 +43,7 @@ class CandidateStrip(
         if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
         if (previousEffect in 6..10 && entryEffect !in 6..10) { candidateAnimator.clear(); steadicamAnimator.clear(); entryAnimator.clear() }
         if (previousEffect != 7 && entryEffect == 7) steadicamAnimator.clear()
-        if (entryEffect in 6..10) {
+        if (entryEffect in 0..10) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         }
@@ -1018,7 +1018,7 @@ class CandidateStrip(
             canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, fill)
         }
         val shift = if (top == 0) ((barHeight - image.height) / 2).coerceAtLeast(0f) else 0f
-        if (entryEffect == 6) drawSpringExiting(canvas, scrollX, contentViewWidth)
+        if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentViewWidth)
         val springTransforms = HashMap<Int, CandidateAnimator.Transform>()
         val springOccurrences = HashMap<String, Int>()
         // 选中/首选高亮统一由 CandidateBarView 绘制，确保同一时刻只有一个高亮层。
