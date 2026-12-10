@@ -42,7 +42,7 @@ internal class CandidateAnimator(private val density: Float) {
 
     /** 记录刚被点选的候选；它若在下一组候选中消失，会以更明显的上浮放大方式离场。 */
     fun markPicked(text: String, occurrence: Int = 0) {
-        pickedKey = "${text}\u0000${occurrence.coerceAtLeast(0)}"
+                pickedKey = text + "\u0000" + occurrence.coerceAtLeast(0)
     }
 
     /**
@@ -77,7 +77,7 @@ internal class CandidateAnimator(private val density: Float) {
         targets.forEach { target ->
             val occurrence = seen.getOrDefault(target.text, 0)
             seen[target.text] = occurrence + 1
-            val key = "\${target.text}\u0000\${occurrence}"
+            val key = target.text + "\u0000" + occurrence
             val reused = active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
                 leaving.remove(it)
                 it.exiting = false
