@@ -435,6 +435,7 @@ class CandidateBarView(
     /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
     private var lastPulseDiagnosticKey: String? = null
     private var lastGeometryDiagnosticKey: String? = null
+    private var lastGeometryFinalDiagnosticKey: String? = null
     /** 候选选中框沿用工具栏胶囊的双弹簧横向滑动；仅影响绘制，不影响命中。 */
     private val selectionFrameMotion = SlidingSelectionFrame { postInvalidateOnAnimation() }
     private val pulseMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1138,7 +1139,8 @@ class CandidateBarView(
             return
         }
         val finalGeometryKey = "$geometryKey:final"
-        if (lastGeometryDiagnosticKey == geometryKey) {
+        if (lastGeometryFinalDiagnosticKey != finalGeometryKey) {
+            lastGeometryFinalDiagnosticKey = finalGeometryKey
             Log.i("QJ_CANDIDATE_GEOMETRY",
                 "stage=selection selected=$index preClamp=$preClampSelectionRect final=$rect " +
                     "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
