@@ -153,7 +153,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                 } else {
                     styles.drawReplacing(
                         canvas, text, rect, role, eraseUnderlay = false,
-                        alphaMultiplier = (150f + 105f * progress).roundToInt(),
+                        alphaMultiplier = (255f * progress).roundToInt(),
                         maxTextWidth = maxTextWidth,
                         blurRadiusPx = (1f - progress) * 0.45f * density,
                     )
@@ -164,7 +164,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                     drawCharacterFlip(canvas, track.previousText, text, rect, styles.paint(role), maxTextWidth, raw)
                 } else {
                     styles.drawReplacing(canvas, text, rect, role, eraseUnderlay = false,
-                        alphaMultiplier = (150f + 105f * progress).roundToInt(), maxTextWidth = maxTextWidth)
+                        alphaMultiplier = (255f * progress).roundToInt(), maxTextWidth = maxTextWidth)
                 }
             }
             EFFECT_SHARED_ELEMENT -> {
@@ -185,7 +185,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                     canvas, text, target, role, eraseUnderlay = false,
                     alphaMultiplier = if (track.matchedElement) 255 else if (index == 0) {
                         (255f * smooth((progress * 1.4f).coerceAtMost(1f))).roundToInt()
-                    } else (150f + 105f * progress).roundToInt(),
+                    } else (255f * progress).roundToInt(),
                     maxTextWidth = maxTextWidth,
                 )
                 canvas.restoreToCount(save)
