@@ -1198,12 +1198,12 @@ class KeyboardView(
                     slot.bounds.centerX(), slot.bounds.centerY())
             }
             val slotWave = wave?.takeIf { it.slot === slot }
-            if (neonState != null) neonPainter.drawGlow(canvas, slot.bounds, neonState, comboState)
             if (physicalPressEnabled && down && slotWave == null) {
                 val depth = resources.displayMetrics.density * 2.2f
                 canvas.translate(0f, depth)
                 canvas.scale(0.965f, 0.965f, slot.bounds.centerX(), slot.bounds.centerY())
             }
+            if (neonState != null) neonPainter.drawGlow(canvas, slot.bounds, neonState, comboState)
             if (slotWave != null) {
                 slotWave.wave.draw(canvas) { waveCanvas ->
                     painter.drawKey(
