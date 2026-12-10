@@ -796,7 +796,7 @@ class QingjianInputMethodService :
         KeySounds.release()
         phraseMemoryHandler.removeCallbacksAndMessages(null)
         phraseMemoryThread.quitSafely()
-        ngramHandler.removeCallbacksAndMessages(null)
+        // 保留队列中已经确认的个人学习写入；先排入 close，再安全退出后台线程。
         if (::ngramStore.isInitialized) ngramHandler.post { ngramStore.close() }
         ngramThread.quitSafely()
         candidateRerankSequence++
