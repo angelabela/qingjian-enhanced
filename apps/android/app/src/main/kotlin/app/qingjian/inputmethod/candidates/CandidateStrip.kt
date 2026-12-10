@@ -1284,7 +1284,7 @@ class CandidateStrip(
             else applyCandidateReveal(canvas, index, rect)
             val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
             val role = when {
-                candidate.codePoints().anyMatch { Character.getType(it) == Character.OTHER_SYMBOL.toInt() } ->
+                candidate.text.codePoints().anyMatch { Character.getType(it) == Character.OTHER_SYMBOL.toInt() } ->
                     CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else -> CandidateTextStyleEngine.Role.CANDIDATE
