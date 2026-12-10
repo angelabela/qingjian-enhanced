@@ -323,7 +323,7 @@ class CandidateBarView(
             next.candidateFontSize / 20f,
             next.candidateFontWeight,
             CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset),
-            Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 10),
+            Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 10),
         )
         invalidate()
     }
@@ -1115,7 +1115,7 @@ class CandidateBarView(
             }
             return
         }
-        if (rect.right <= 0f || rect.left >= stripWidth) {
+        if (rect.right <= scrollX.toFloat() || rect.left >= (scrollX + stripWidth).toFloat()) {
             val key = "$frameId:$index:offscreen"
             if (lastPulseDiagnosticKey != key) {
                 lastPulseDiagnosticKey = key
