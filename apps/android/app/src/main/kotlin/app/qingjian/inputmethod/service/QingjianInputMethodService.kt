@@ -1943,7 +1943,7 @@ class QingjianInputMethodService :
 
     override fun learnCommittedText(before: String, committed: String) {
         if (!::ngramStore.isInitialized || isNgramPredictionDisabled() ||
-            committed.isBlank() || committed.length > 12 ||
+            !composer.options.learning || committed.isBlank() || committed.length > 12 ||
             committed.any(Char::isWhitespace)
         ) return
         ngramHandler.post {
