@@ -133,6 +133,9 @@ class QingjianInputMethodService :
     // 常用语自动记忆包含拼音转换与磁盘写入，必须串行放后台，不能阻塞输入法主线程。
     private val phraseMemoryThread = HandlerThread("qingjian-phrase-memory").apply { start() }
     private val phraseMemoryHandler = Handler(phraseMemoryThread.looper)
+    // n-gram 查询独立线程，避免被常用语分词/拼音生成任务排队阻塞。
+    private val ngramThread = HandlerThread("qingjian-ngram").apply { start() }
+    private val ngramHandler = Handler(ngramThread.looper)
     private lateinit var ngramStore: NgramStore
     private var ngramPredictionSequence = 0
     // GIF 帧渲染/量化在独立线程运行，绝不占用输入法主线程。
@@ -732,7 +735,7 @@ class QingjianInputMethodService :
         candidateReranker = CandidateContextReranker(this)
         composer = Composer(engine, this)
         ngramStore = NgramStore(this)
-        phraseMemoryHandler.post {
+        ngramHandler.post {
             runCatching { ngramStore.loadSeedIfEmpty(); ngramStore.prune() }
                 .onFailure { AppLog.warn("[NGRAM] seed initialization failed: ${it.javaClass.simpleName}") }
         }
@@ -788,8 +791,10 @@ class QingjianInputMethodService :
         LocalAiModelManager.releaseRuntime()
         KeySounds.release()
         phraseMemoryHandler.removeCallbacksAndMessages(null)
-        if (::ngramStore.isInitialized) ngramStore.close()
         phraseMemoryThread.quitSafely()
+        ngramHandler.removeCallbacksAndMessages(null)
+        if (::ngramStore.isInitialized) ngramHandler.post { ngramStore.close() }
+        ngramThread.quitSafely()
         candidateRerankSequence++
         localAiSuggestionSequence++
         stopQuickAiLoading(clearText = true)
@@ -1222,7 +1227,9 @@ class QingjianInputMethodService :
         val moved = newSelStart != candidatesEnd || newSelEnd != candidatesEnd
         if (candidatesEnd != -1 && moved) composer.onCursorMovedAway()
         // 只要光标折叠且已离开拼音组合态，就刷新下一词预测；覆盖外部粘贴、删除与光标跳转。
-        if (newSelStart == newSelEnd && !composer.composing && shownPreedit.isEmpty()) {
+        if (newSelStart == newSelEnd && !composer.composing && shownPreedit.isEmpty() &&
+            panel?.openPanel == null
+        ) {
             composer.refreshCompletions()
         }
         // 保留本地 AI 联想，但不再触发电量、内存、天气、位置等旧版 Tips。
@@ -1248,9 +1255,7 @@ class QingjianInputMethodService :
      */
     private fun scheduleLocalAiSuggestions(before: String, currentPanel: InputPanel) {
         val request = ++localAiSuggestionSequence
-        if (before.length < 3 || composer.privateInput || composer.directInput ||
-            currentInputEditorInfo?.wantsPrivacy() == true
-        ) {
+        if (before.length < 3 || isNgramPredictionDisabled()) {
             currentPanel.showSmartSuggestions(emptyList()) {}
             return
         }
@@ -1897,7 +1902,7 @@ class QingjianInputMethodService :
             return
         }
         val request = ++ngramPredictionSequence
-        phraseMemoryHandler.post {
+        ngramHandler.post {
             val result = runCatching { ngramStore.next(before, 8) }.getOrDefault(emptyList())
             candidateRerankHandler.post {
                 if (request != ngramPredictionSequence || !::composer.isInitialized ||
@@ -1918,7 +1923,7 @@ class QingjianInputMethodService :
             committed.isBlank() || committed.length > 12 ||
             committed.any(Char::isWhitespace)
         ) return
-        phraseMemoryHandler.post {
+        ngramHandler.post {
             runCatching { ngramStore.learn(before, committed) }
                 .onFailure { AppLog.warn("[NGRAM] personal learning failed: ${it.javaClass.simpleName}") }
         }
