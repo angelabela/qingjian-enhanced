@@ -1084,8 +1084,11 @@ class CandidateBarView(
         // 不论是默认首选还是用户横滑预选，都使用同一变换，避免文字移动而选中框留在原位。
         if (index in strip.candidates.indices) {
             strip.springSelectionTransform(index)?.let { transform ->
-                val baseCenterX = rect.centerX()
-                val baseCenterY = rect.centerY()
+                // 候选正文与释义共用正文格子的弹簧锚点；不能以合并后的双行高亮框中心缩放，
+                // 否则释义行会把中心向下拉，导致选中框夹在正文和英文释义之间。
+                val anchor = strip.springSelectionAnchorRect(index)
+                val baseCenterX = anchor?.centerX() ?: rect.centerX()
+                val baseCenterY = anchor?.centerY() ?: rect.centerY()
                 val dy = transform.offsetY
                 val scale = transform.scale.coerceIn(0.5f, 1.15f)
                 rect.set(
