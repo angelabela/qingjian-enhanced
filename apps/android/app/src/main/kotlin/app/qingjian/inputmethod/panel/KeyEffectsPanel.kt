@@ -30,7 +30,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) }
     private var activeSlider = -1
     private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
-    private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).coerceIn(0, 5)
+    private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).coerceIn(0, 6)
     private val cartoonTheme get() = prefs.getInt(KEY_CARTOON_THEME, 0).coerceIn(0, 9)
     private val frosted get() = prefs.getBoolean(KEY_FROSTED, false)
     private val marquee get() = prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false)
@@ -40,6 +40,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val keyHighlight get() = prefs.getBoolean(KEY_KEY_HIGHLIGHT, false)
     private val physicalPress get() = prefs.getBoolean(KEY_PHYSICAL_PRESS, false)
     private val clickWave get() = prefs.getBoolean(KEY_CLICK_WAVE, false)
+    private val gravityDrop get() = prefs.getBoolean(KEY_GRAVITY_DROP, false)
     private val simulatedFloat get() = prefs.getBoolean(KEY_SIMULATED_FLOAT, false)
     private val borderless get() = prefs.getBoolean(KEY_BORDERLESS, false)
     private val pressGlow get() = prefs.getBoolean(KEY_PRESS_GLOW, false)
@@ -52,7 +53,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun alphaTop() = top() + ink.dp(4f)
     private fun alphaTrackY() = alphaTop() + ink.dp(40f)
     private fun keyStyleTop() = alphaTop() + ink.dp(60f)
-    private fun cartoonThemeTop() = keyStyleTop() + ink.dp(76f)
+    private fun cartoonThemeTop() = keyStyleTop() + ink.dp(112f)
     private fun frostedTop() = cartoonThemeTop() + ink.dp(110f)
     private fun marqueeTop() = frostedTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun edgeGlowTop() = marqueeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -61,7 +62,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun keyHighlightTop() = floatingKeysTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun physicalPressTop() = keyHighlightTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickWaveTop() = physicalPressTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun simulatedFloatTop() = clickWaveTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun gravityDropTop() = clickWaveTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun simulatedFloatTop() = gravityDropTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun pressGlowTop() = borderlessTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun pressGlowColorTop() = pressGlowTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -98,12 +100,15 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 notifyChanged()
             },
         )
-        val styleStep = (card.width() - ink.dp(28f)) / KEY_STYLE_LABELS.size
+        val styleStep = (card.width() - ink.dp(28f)) / 4f
         KEY_STYLE_LABELS.forEachIndexed { index, label ->
-            val x = card.left + ink.dp(14f) + index * styleStep
+            val row = index / 4
+            val col = index % 4
+            val x = card.left + ink.dp(14f) + col * styleStep
+            val topY = keyStyleTop() - offset + ink.dp(25f + row * 36f)
             elements += AccessibilityElement(
                 "按键风格 " + label + (if (index == keyVisualStyle) "，已选中" else ""),
-                RectF(x, keyStyleTop() - offset + ink.dp(25f), x + styleStep - ink.dp(3f), keyStyleTop() - offset + ink.dp(62f)),
+                RectF(x, topY, x + styleStep - ink.dp(3f), topY + ink.dp(32f)),
                 selected = index == keyVisualStyle,
             )
         }
@@ -128,6 +133,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(keyHighlightTop(), "添加按键高光", keyHighlight),
             Triple(physicalPressTop(), "真实按键按压", physicalPress),
             Triple(clickWaveTop(), "点击形变回弹波浪", clickWave),
+            Triple(gravityDropTop(), "重力下坠效果", gravityDrop),
             Triple(simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat),
             Triple(borderlessTop(), "去掉按键边框", borderless),
             Triple(pressGlowTop(), "按下发光效果", pressGlow),
@@ -229,6 +235,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, keyHighlightTop(), "添加按键高光", keyHighlight, "在键帽上沿增加柔和反光，不影响按压发光")
         drawToggle(canvas, physicalPressTop(), "真实按键按压", physicalPress, "按住时键帽下沉并轻微缩小，松手立即回弹")
         drawToggle(canvas, clickWaveTop(), "点击形变回弹波浪", clickWave, "按压时边缘沿法线产生衰减波形，松开后弹簧回弹，水波纹裁剪在键帽内")
+        drawToggle(canvas, gravityDropTop(), "重力下坠效果", gravityDrop, "按键冲击波按距离依次传播，周围键帽下沉后弹回")
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
         drawToggle(canvas, borderlessTop(), "去掉按键边框", borderless, "隐藏键帽描边，保留背景、发光、按压和形变效果")
         drawToggle(canvas, pressGlowTop(), "按下发光效果", pressGlow, "按住按键发光，松手后渐淡；关闭不影响按键触摸")
@@ -311,10 +318,13 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun drawKeyStyleChoice(canvas: Canvas, rowTop: Float) {
         ink.textStart(canvas, "按键风格", 12.5f, palette.text,
             card.left + ink.dp(14f), rowTop + ink.dp(15f), card.right - ink.dp(12f))
-        val step = (card.width() - ink.dp(28f)) / KEY_STYLE_LABELS.size
+        val step = (card.width() - ink.dp(28f)) / 4f
         KEY_STYLE_LABELS.forEachIndexed { index, label ->
-            val left = card.left + ink.dp(14f) + index * step
-            val bounds = RectF(left, rowTop + ink.dp(25f), left + step - ink.dp(3f), rowTop + ink.dp(62f))
+            val row = index / 4
+            val col = index % 4
+            val left = card.left + ink.dp(14f) + col * step
+            val top = rowTop + ink.dp(25f + row * 36f)
+            val bounds = RectF(left, top, left + step - ink.dp(3f), top + ink.dp(32f))
             val selected = index == keyVisualStyle
             ink.round(canvas, bounds, 8f, if (selected) palette.brand else palette.functionalKey)
             ink.text(canvas, label, 9.5f, if (selected) palette.onBrand else palette.text,
@@ -361,9 +371,10 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         if (!card.contains(x, y)) return
         val contentY = y + scroll.offset
         if (contentY >= keyStyleTop() && contentY < cartoonThemeTop()) {
-            val step = (card.width() - ink.dp(28f)) / KEY_STYLE_LABELS.size
-            val index = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt()
-                .coerceIn(0, KEY_STYLE_LABELS.lastIndex)
+            val step = (card.width() - ink.dp(28f)) / 4f
+            val col = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 3)
+            val row = ((contentY - keyStyleTop() - ink.dp(25f)) / ink.dp(36f)).toInt().coerceIn(0, 1)
+            val index = (row * 4 + col).coerceIn(0, KEY_STYLE_LABELS.lastIndex)
             prefs.edit().putInt(KEY_VISUAL_STYLE, index).apply()
             notifyChanged()
         } else if (contentY >= cartoonThemeTop() && contentY < frostedTop()) {
@@ -393,8 +404,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= physicalPressTop() && contentY < clickWaveTop()) {
             prefs.edit().putBoolean(KEY_PHYSICAL_PRESS, !physicalPress).apply()
             notifyChanged()
-        } else if (contentY >= clickWaveTop() && contentY < simulatedFloatTop()) {
+        } else if (contentY >= clickWaveTop() && contentY < gravityDropTop()) {
             prefs.edit().putBoolean(KEY_CLICK_WAVE, !clickWave).apply()
+            notifyChanged()
+        } else if (contentY >= gravityDropTop() && contentY < simulatedFloatTop()) {
+            prefs.edit().putBoolean(KEY_GRAVITY_DROP, !gravityDrop).apply()
             notifyChanged()
         } else if (contentY >= simulatedFloatTop() && contentY < borderlessTop()) {
             prefs.edit().putBoolean(KEY_SIMULATED_FLOAT, !simulatedFloat).apply()
@@ -554,6 +568,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_KEY_HIGHLIGHT = "keyboard_key_highlight"
         const val KEY_PHYSICAL_PRESS = "keyboard_key_physical_press"
         const val KEY_CLICK_WAVE = "keyboard_key_click_wave"
+        const val KEY_GRAVITY_DROP = "keyboard_key_gravity_drop"
         const val KEY_SIMULATED_FLOAT = "keyboard_key_simulated_float"
         const val KEY_BORDERLESS = "keyboard_key_borderless"
         const val KEY_PRESS_GLOW = "keyboard_key_press_glow"
