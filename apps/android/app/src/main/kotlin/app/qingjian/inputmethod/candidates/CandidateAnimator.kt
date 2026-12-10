@@ -38,6 +38,31 @@ internal class CandidateAnimator(private val density: Float) {
     private var lastUpdateAt = 0L
     private var lastStepAt = 0L
     private var staggerDisabledUntil = 0L
+    private var pickedKey: String? = null
+
+    /** 记录刚被点选的候选；它若在下一组候选中消失，会以更明显的上浮放大方式离场。 */
+    fun markPicked(text: String, occurrence: Int = 0) {
+        pickedKey = "${text}\u0000${occurrence.coerceAtLeast(0)}"
+    }
+
+    /**
+     * 候选数据已更新、但新布局帧尚未到达时，先把旧候选转为可绘制残影。
+     * 不更新时间戳，避免这次“等待布局”的中间步骤误判为快速输入并吞掉新词错开。
+     */
+    fun prepareForCandidateChange(now: Long = android.os.SystemClock.uptimeMillis(), fusion: Boolean = false) {
+        active.values.forEach { cell ->
+            val picked = cell.key == pickedKey
+            cell.exiting = true
+            cell.targetY = if (fusion) 0f else if (picked) -10f * density else 4f * density
+            cell.targetAlpha = 0f
+            cell.targetScale = if (picked) 1.16f else if (fusion) 0.98f else 0.95f
+            cell.delayUntil = now
+            leaving.add(cell)
+        }
+        active.clear()
+        while (leaving.size > MAX_EXITING) leaving.removeAt(0)
+        pickedKey = null
+    }
 
     /** 仅在新布局帧通过上层校验后调用；x 是候选绘制矩形中心点。 */
     fun update(targets: List<Target>, now: Long = android.os.SystemClock.uptimeMillis(), fusion: Boolean = false) {
@@ -48,34 +73,41 @@ internal class CandidateAnimator(private val density: Float) {
 
         val seen = HashMap<String, Int>()
         val next = LinkedHashMap<String, Cell>()
-        targets.forEachIndexed { index, target ->
+        var enterOrdinal = 0
+        targets.forEach { target ->
             val occurrence = seen.getOrDefault(target.text, 0)
             seen[target.text] = occurrence + 1
-            val key = "${target.text}\u0000$occurrence"
-            val cell = active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
+            val key = "${target.text}\\u0000${occurrence}"
+            val reused = active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
                 leaving.remove(it)
                 it.exiting = false
-            } ?: newCell(key, target.text, target.centerX, now, target.payload, fusion)
+            }
+            val isNew = reused == null
+            val cell = reused ?: newCell(key, target.text, target.centerX, now, target.payload, fusion)
             cell.payload = target.payload
             cell.targetX = target.centerX
             cell.targetY = 0f
             cell.targetAlpha = 1f
             cell.targetScale = 1f
             cell.exiting = false
-            cell.delayUntil = if (cell.alpha.value < 0.999f && useStagger) now + index * 22L else now
+            // 只有真正新增的词参与错开；旧词即使正在淡出后被复用，也不会重新排队入场。
+            cell.delayUntil = if (isNew && useStagger) now + enterOrdinal * 24L else now
+            if (isNew) enterOrdinal++
             next[key] = cell
         }
 
         active.values.forEach { cell ->
+            val picked = cell.key == pickedKey
             cell.exiting = true
-            cell.targetY = if (fusion) 0f else -8f * density
+            cell.targetY = if (fusion) 0f else if (picked) -10f * density else 4f * density
             cell.targetAlpha = 0f
-            cell.targetScale = if (fusion) 0.98f else 0.95f
+            cell.targetScale = if (picked) 1.16f else if (fusion) 0.98f else 0.95f
             cell.delayUntil = now
             leaving.add(cell)
         }
         active.clear()
         active.putAll(next)
+        pickedKey = null
         while (leaving.size > MAX_EXITING) leaving.removeAt(0)
     }
 
@@ -141,6 +173,7 @@ internal class CandidateAnimator(private val density: Float) {
         lastUpdateAt = 0L
         lastStepAt = 0L
         staggerDisabledUntil = 0L
+        pickedKey = null
     }
 
     private companion object { const val MAX_EXITING = 12 }
