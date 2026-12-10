@@ -571,11 +571,11 @@ class Composer(private val engine: Engine, private val host: Host) {
     }
 
     /** 符号 / 表情面板里点的一格：组句中先顶首选再上屏。 */
-    fun commitPanelText(text: String) {
+    fun commitPanelText(text: String, learn: Boolean = true) {
         editHistory.beginGroup()
         try {
             if (composing) selectFirst()
-            commit(text)
+            commit(text, learn)
         } finally {
             editHistory.endGroup()
         }
@@ -1358,7 +1358,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         if (engine.predicting) handler.postDelayed(pollPrediction, PREDICTION_POLL_MS)
     }
 
-    private fun commit(text: String) {
+    private fun commit(text: String, learn: Boolean = true) {
         if (text.isEmpty()) return
         lastClearSnapshot = null
         clearAfterCursorNext = false
@@ -1373,7 +1373,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         val before = editHistory.capture(connection)
         if (connection.commitText(text, 1)) {
             editHistory.record(before, editHistory.capture(connection), insertedBefore = text)
-            host.learnCommittedText(beforeText, text)
+            if (learn) host.learnCommittedText(beforeText, text)
         }
     }
 
