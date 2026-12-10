@@ -84,7 +84,7 @@ private class PanelBrushStroke(private val samples: Int = 48) {
         out.close()
     }
 }
-private class PanelLogoIcon {
+internal class PanelLogoIcon {
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFAF1DC.toInt() }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF14695C.toInt(); strokeJoin = Paint.Join.ROUND }
     private val stroke = PanelBrushStroke()
@@ -101,7 +101,7 @@ private class PanelLogoIcon {
         c.restore()
     }
 }
-private class PanelLogoSpring(var value: Float = 1f) {
+internal class PanelLogoSpring(var value: Float = 1f) {
     var target = 1f
     var velocity = 0f
     private var stiffness = 520f
@@ -117,7 +117,7 @@ private class PanelLogoSpring(var value: Float = 1f) {
     }
     val settled get() = abs(value-target)<0.002f && abs(velocity)<0.02f
 }
-private class PanelLogoAnimation {
+internal class PanelLogoAnimation {
     val sx = PanelLogoSpring()
     val sy = PanelLogoSpring()
     private var started = -1L
