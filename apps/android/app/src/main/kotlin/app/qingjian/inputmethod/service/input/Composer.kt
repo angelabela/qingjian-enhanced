@@ -74,6 +74,12 @@ class Composer(private val engine: Engine, private val host: Host) {
         /** 用户确认上屏的内容：供 Android 壳保存个人短语缩写。 */
         fun onPhraseCommitted(text: String)
 
+        /** 后台查询光标前文的下一词候选；回调必须回到主线程并校验请求上下文。 */
+        fun predictNext(before: String, callback: (List<String>) -> Unit)
+
+        /** 只学习用户主动确认的短词；服务端负责隐私检查并在后台写入。 */
+        fun learnCommittedText(before: String, committed: String)
+
         /** 保存/查询本机的混合字母、数字与符号词条；私密输入时 Composer 不会调用。 */
         fun rememberStructuredToken(token: String)
         fun structuredTokenSuggestions(prefix: String): List<String>
@@ -92,7 +98,13 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     private var pinyinChoices: List<String> = emptyList()
 
-    /** 候选条上是补全（邮箱后缀），见 [refreshCompletions]。 */
+    /** 候选条上的下一词预测，追加在 Core 候选与标点之后。 */
+    private var predictionCompletions: List<String> = emptyList()
+    private var visiblePredictionCompletions: List<String> = emptyList()
+    private var predictionStart = Int.MAX_VALUE
+    private var predictionRequest = 0
+
+    /** 候选条上是补全（邮箱后缀/下一词），见 [refreshCompletions]。 */
     private var completing = false
 
     /** 删除键按下时在组句（见 [onBackspaceDown]）。 */
@@ -577,9 +589,13 @@ class Composer(private val engine: Engine, private val host: Host) {
             editHistory.clear()
             return target.commitText(text, 1)
         }
+        val beforeText = target.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
         val before = editHistory.capture(target)
         val committed = target.commitText(text, 1)
-        if (committed) editHistory.record(before, editHistory.capture(target), insertedBefore = text)
+        if (committed) {
+            editHistory.record(before, editHistory.capture(target), insertedBefore = text)
+            host.learnCommittedText(beforeText, text)
+        }
         return committed
     }
 
@@ -712,10 +728,19 @@ class Composer(private val engine: Engine, private val host: Host) {
             localCompletionStart = Int.MAX_VALUE
             commit(local)
             refreshCompletions()
-        } else {
-            apply(engine.select(nativeIndex))
-            if (!composing) refreshCompletions()
+            return
         }
+        val predictionIndex = index - predictionStart
+        val prediction = visiblePredictionCompletions.getOrNull(predictionIndex)
+        if (prediction != null) {
+            predictionCompletions = emptyList()
+            visiblePredictionCompletions = emptyList()
+            commit(prediction)
+            refreshCompletions()
+            return
+        }
+        apply(engine.select(nativeIndex))
+        if (!composing) refreshCompletions()
     }
 
     /** 展开面板里点了「全部 / 单字」。 */
@@ -791,13 +816,16 @@ class Composer(private val engine: Engine, private val host: Host) {
      */
     fun refreshCompletions() {
         if (composing) return
+        val request = ++predictionRequest
+        predictionCompletions = emptyList()
+        visiblePredictionCompletions = emptyList()
+        predictionStart = Int.MAX_VALUE
         if (!engine.ready || directInput || privateInput) {
             structuredCompletions = emptyList()
             structuredCompletionStart = Int.MAX_VALUE
             return
         }
         val before = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
-        val symbols = if (plainPunctuation) emptyList() else punctuationSuggestions(before)
         if (before.isEmpty()) {
             completing = false
             localCompletions = emptyList()
@@ -808,27 +836,53 @@ class Composer(private val engine: Engine, private val host: Host) {
             host.showComposition("", emptyList())
             return
         }
+        rebuildCompletions(before)
+        // 下一词在独立后台线程查询；只接受仍对应当前光标上下文的结果。
+        host.predictNext(before) { predicted ->
+            if (request != predictionRequest || composing || directInput || privateInput) return@predictNext
+            val liveBefore = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
+            if (liveBefore != before) return@predictNext
+            predictionCompletions = predicted.asSequence()
+                .filter { it.isNotBlank() && it.length <= 12 && it != before }
+                .distinct()
+                .take(8)
+                .toList()
+            rebuildCompletions(before)
+        }
+    }
+
+    private fun rebuildCompletions(before: String) {
+        val symbols = if (plainPunctuation) emptyList() else punctuationSuggestions(before)
         // 普通中文词句也请求 Core 的上下文补全；不能只在邮箱、网址或标点命中时才显示候选。
         val frameCandidates = if (plainPunctuation) emptyList() else engine.complete(before).candidates
         localCompletionStart = frameCandidates.size
         localCompletions = symbols
         val base = (frameCandidates + symbols.filterNot { symbol -> frameCandidates.any { it.text == symbol } }
             .map { Candidate(text = it, senses = emptyList()) }).distinctBy { it.text }
+        predictionStart = base.size
+        visiblePredictionCompletions = predictionCompletions.filterNot { suggestion ->
+            base.any { it.text == suggestion }
+        }
+        val withPredictions = base + visiblePredictionCompletions.map {
+            Candidate(text = it, senses = emptyList())
+        }
         val prefix = structuredTokenBuffer.toString()
-        // 连续联想只保留真正补全当前前缀的词；与 Core 候选、标点候选去重，避免同一词出现两次。
+        // 连续联想只保留真正补全当前前缀的词；与已有候选去重，避免同一词出现两次。
         structuredCompletions = if (canSuggestStructuredToken(prefix)) {
             host.structuredTokenSuggestions(prefix)
                 .asSequence()
                 .filter { it.isNotBlank() && it != prefix }
                 .distinct()
-                .filterNot { suggestion -> base.any { it.text == suggestion } }
+                .filterNot { suggestion -> withPredictions.any { it.text == suggestion } }
                 .take(5)
                 .toList()
         } else {
             emptyList()
         }
-        structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else base.size
-        val merged = base + structuredCompletions.map { Candidate(text = it, senses = emptyList(), structured = true) }
+        structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else withPredictions.size
+        val merged = withPredictions + structuredCompletions.map {
+            Candidate(text = it, senses = emptyList(), structured = true)
+        }
         candidates = merged
         completing = merged.isNotEmpty()
         host.showComposition("", merged)
@@ -1065,6 +1119,10 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     /** 输入框换了或键盘收起：组句不带走。 */
     fun abandon(preservePage: Boolean = false) {
+        predictionRequest++
+        predictionCompletions = emptyList()
+        visiblePredictionCompletions = emptyList()
+        predictionStart = Int.MAX_VALUE
         stopChoiceRescoring()
         undoHistory.clear()
         editHistory.clear()
@@ -1175,7 +1233,10 @@ class Composer(private val engine: Engine, private val host: Host) {
             editSucceeded = connection.deleteSurroundingText(frame.replace, 0) && replacementSnapshotComplete
         }
         if (frame.commit.isNotEmpty()) {
-            editSucceeded = connection.commitText(frame.commit, 1) && editSucceeded
+            val beforeCommittedText = connection.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
+            val committed = connection.commitText(frame.commit, 1)
+            editSucceeded = committed && editSucceeded
+            if (committed) host.learnCommittedText(beforeCommittedText, frame.commit)
             host.onPhraseCommitted(frame.commit)
         }
         if (frame.preedit.isNotEmpty()) {
@@ -1198,7 +1259,13 @@ class Composer(private val engine: Engine, private val host: Host) {
         preedit = frame.preedit
         if (preedit.isEmpty()) {
             preeditCaretIndex = -1
-        } else if (preedit != previousPreedit) {
+        } else {
+            predictionRequest++
+            predictionCompletions = emptyList()
+            visiblePredictionCompletions = emptyList()
+            predictionStart = Int.MAX_VALUE
+        }
+        if (preedit.isNotEmpty() && preedit != previousPreedit) {
             // 引擎在当前拼音光标处插入/删除时，用最长公共前后缀推算新光标，
             // 让用户在中间修正字母后仍能继续用空格滑动定位。
             var prefix = 0
@@ -1299,9 +1366,11 @@ class Composer(private val engine: Engine, private val host: Host) {
             connection.commitText(text, 1)
             return
         }
+        val beforeText = connection.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
         val before = editHistory.capture(connection)
         if (connection.commitText(text, 1)) {
             editHistory.record(before, editHistory.capture(connection), insertedBefore = text)
+            host.learnCommittedText(beforeText, text)
         }
     }
 
