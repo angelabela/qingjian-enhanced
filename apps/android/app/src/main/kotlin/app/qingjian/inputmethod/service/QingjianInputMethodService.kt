@@ -1221,7 +1221,10 @@ class QingjianInputMethodService :
         if (editor != null) return
         val moved = newSelStart != candidatesEnd || newSelEnd != candidatesEnd
         if (candidatesEnd != -1 && moved) composer.onCursorMovedAway()
-        if (candidatesEnd == -1 && newSelStart == newSelEnd) composer.refreshCompletions()
+        // 只要光标折叠且已离开拼音组合态，就刷新下一词预测；覆盖外部粘贴、删除与光标跳转。
+        if (newSelStart == newSelEnd && !composer.composing && shownPreedit.isEmpty()) {
+            composer.refreshCompletions()
+        }
         // 保留本地 AI 联想，但不再触发电量、内存、天气、位置等旧版 Tips。
         refreshSmartInfoSuggestions()
     }
