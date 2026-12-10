@@ -1233,7 +1233,7 @@ class QingjianInputMethodService :
         val moved = newSelStart != candidatesEnd || newSelEnd != candidatesEnd
         if (candidatesEnd != -1 && moved) composer.onCursorMovedAway()
         // 只要光标折叠且已离开拼音组合态，就刷新下一词预测；覆盖外部粘贴、删除与光标跳转。
-        if (newSelStart == newSelEnd && !composer.composing && shownPreedit.isEmpty() &&
+        if (newSelStart == newSelEnd && !composer.isComposing && shownPreedit.isEmpty() &&
             panel?.openPanel == null
         ) {
             composer.refreshCompletions()
@@ -1925,7 +1925,7 @@ class QingjianInputMethodService :
             val result = runCatching { ngramStore.next(before, 8) }.getOrDefault(emptyList())
             candidateRerankHandler.post {
                 if (request != ngramPredictionSequence || !::composer.isInitialized ||
-                    !isInputViewShown || currentInputConnection !== connection || composer.composing ||
+                    !isInputViewShown || currentInputConnection !== connection || composer.isComposing ||
                     isNgramPredictionDisabled() || hasActiveSelection || panel?.openPanel != null ||
                     shownPreedit.isNotEmpty()
                 ) return@post
@@ -2443,7 +2443,7 @@ class QingjianInputMethodService :
         // 单字是展开面板里的筛选：收起就回到全部候选
         if (candidates && composer.singleChars) composer.toggleSingleChars()
         // 从剪贴板/工具面板返回键盘后，按粘贴后的光标上下文立即恢复下一词联想。
-        if (!composer.composing) composer.refreshCompletions()
+        if (!composer.isComposing) composer.refreshCompletions()
     }
 
     override fun commitText(text: String) {
