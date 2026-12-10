@@ -1233,7 +1233,14 @@ class Composer(private val engine: Engine, private val host: Host) {
             editSucceeded = connection.deleteSurroundingText(frame.replace, 0) && replacementSnapshotComplete
         }
         if (frame.commit.isNotEmpty()) {
-            val beforeCommittedText = connection.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
+            // 当前 composing 拼音属于待替换输入，不应混入下一词的学习上下文。
+            val beforeWithPreedit = connection.getTextBeforeCursor(COMPLETION_CONTEXT + preedit.length, 0)
+                ?.toString().orEmpty()
+            val beforeCommittedText = if (preedit.isNotEmpty() && beforeWithPreedit.endsWith(preedit)) {
+                beforeWithPreedit.dropLast(preedit.length).takeLast(COMPLETION_CONTEXT)
+            } else {
+                beforeWithPreedit.takeLast(COMPLETION_CONTEXT)
+            }
             val committed = connection.commitText(frame.commit, 1)
             editSucceeded = committed && editSucceeded
             if (committed) host.learnCommittedText(beforeCommittedText, frame.commit)
