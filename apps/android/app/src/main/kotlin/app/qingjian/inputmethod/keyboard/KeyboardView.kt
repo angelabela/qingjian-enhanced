@@ -1016,6 +1016,8 @@ class KeyboardView(
     }
 
     private fun relayout() {
+        neonKeyStates.clear()
+        neonLastFrame = 0L
         slots = metrics.layout(rows, side.enabled, width)
         floatingKeyMotions.clear()
         floatingLastFrame = 0L
