@@ -258,7 +258,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.text(canvas, if (hasImage) "取消图片，恢复原按键颜色" else "选择按键背景图片",
             10.5f, palette.text, imageBounds.centerX(), imageBounds.centerY())
         canvas.restore()
-        if (marquee && isShown) postInvalidateDelayed(32L)
     }
 
     private fun defaultColorBounds(rowTop: Float) = RectF(
