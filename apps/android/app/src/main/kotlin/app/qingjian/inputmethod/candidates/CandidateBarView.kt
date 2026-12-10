@@ -1163,9 +1163,9 @@ class CandidateBarView(
         val phase = (elapsed % FIRST_CANDIDATE_PULSE_PERIOD_MS).toFloat() /
             FIRST_CANDIDATE_PULSE_PERIOD_MS
         val breath = (0.5f + 0.5f * sin(phase * (Math.PI * 2.0).toFloat()))
-        val layerBounds = android.graphics.RectF(0f, 0f, stripWidth.toFloat(), height.toFloat())
+        val layerBounds = android.graphics.RectF(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
         val layer = canvas.saveLayer(layerBounds, null)
-        canvas.clipRect(0f, 0f, stripWidth.toFloat(), height.toFloat())
+        canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
         // 收窄柔光底层的扩散范围，避免高光铺到候选文字上。
         val glow = android.graphics.RectF(rect).apply { inset(-2.5f * density, -2f * density) }
         val accent = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
