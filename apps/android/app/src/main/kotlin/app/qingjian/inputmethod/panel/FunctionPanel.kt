@@ -284,8 +284,8 @@ class FunctionPanel(
                 RectF(card.left + ink.dp(12f), card.top + ink.dp(36f), card.right - ink.dp(12f), card.top + ink.dp(68f)),
                 selected = compactVoiceMode, virtualId = 9000,
             )
-            val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
-            val itemHeight = ink.dp(PanelMetrics.EFFECT_CARD_HEIGHT_DP)
+            val rowStep = ink.dp(58f)
+            val itemHeight = ink.dp(50f)
             val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
             val cellWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
             val cardWidth = cellWidth * 0.86f
@@ -565,8 +565,8 @@ class FunctionPanel(
         // 底部预留频谱渐变选择器与磨砂强度滑动条，样式列表独立滚动。
         val viewportBottom = card.bottom - ink.dp(136f)
         val viewportHeight = (viewportBottom - rowTop).coerceAtLeast(0f)
-        val rowStep = ink.dp(64f)
-        val itemHeight = ink.dp(56f)
+        val rowStep = ink.dp(58f)
+        val itemHeight = ink.dp(50f)
         effectScroll.max = (rows * rowStep - viewportHeight).coerceAtLeast(0f)
         val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
         val cellWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
@@ -1734,7 +1734,7 @@ class FunctionPanel(
                     return
                 }
                 val rowTop = card.top + ink.dp(8f + 76f)
-                val rowStep = ink.dp(64f)
+                val rowStep = ink.dp(58f)
                 val viewportBottom = card.bottom - ink.dp(136f)
                 val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
                 val cardWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f

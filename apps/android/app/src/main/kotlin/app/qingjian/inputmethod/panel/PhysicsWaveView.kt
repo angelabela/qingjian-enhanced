@@ -1100,13 +1100,13 @@ class PhysicsWaveView @JvmOverloads constructor(
             intArrayOf(0xFF26E6C8.toInt(), 0xFF47A6FF.toInt(), 0xFF9B70FF.toInt(), 0xFF56E6A5.toInt()),
             intArrayOf(0xFFFF3BC8.toInt(), 0xFF9B5CFF.toInt(), 0xFF36D9FF.toInt(), 0xFF9CFF5A.toInt()),
             intArrayOf(0xFFEAFBFF.toInt(), 0xFF78D9FF.toInt(), 0xFF5E8BFF.toInt(), 0xFFC4B8FF.toInt()),
-            // 新增六组双色渐变：每组由两端颜色平滑过渡。
-            intArrayOf(0xFF9AF7D5.toInt(), 0xFF13BFA6.toInt()),
-            intArrayOf(0xFFFFA6C9.toInt(), 0xFF73B8FF.toInt()),
-            intArrayOf(0xFFFFD36E.toInt(), 0xFF9B6BFF.toInt()),
-            intArrayOf(0xFF52E0B5.toInt(), 0xFF526BFF.toInt()),
-            intArrayOf(0xFFB7F0FF.toInt(), 0xFF7085B8.toInt()),
-            intArrayOf(0xFFFF665E.toInt(), 0xFFCC4AA6.toInt()),
+            // 新增六组高对比双色渐变：两端采用更鲜明、色相差更大的颜色。
+            intArrayOf(0xFF00FFC2.toInt(), 0xFF006B3F.toInt()),
+            intArrayOf(0xFFFF3B9D.toInt(), 0xFF126BFF.toInt()),
+            intArrayOf(0xFFFFD400.toInt(), 0xFF6500FF.toInt()),
+            intArrayOf(0xFF00E676.toInt(), 0xFF4B00FF.toInt()),
+            intArrayOf(0xFF00CFFF.toInt(), 0xFFF4F7FF.toInt()),
+            intArrayOf(0xFFFF2D2D.toInt(), 0xFFA000FF.toInt()),
         )
     }
 

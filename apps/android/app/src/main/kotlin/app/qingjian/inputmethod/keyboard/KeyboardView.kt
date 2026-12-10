@@ -143,7 +143,8 @@ class KeyboardView(
     private val pressed = HashMap<Int, KeySlot>()
     private class MotionSpring(var value: Float = 0f, var target: Float = 0f) {
         var velocity = 0f
-        fun step(dt: Float, stiffness: Float = 320f, damping: Float = 22f) {
+        var damping = 22f
+        fun step(dt: Float, stiffness: Float = 320f) {
             velocity += (-stiffness * (value - target) - damping * velocity) * dt
             value += velocity * dt
         }
@@ -161,14 +162,18 @@ class KeyboardView(
     private fun updateFloatingTargets() {
         if (!keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) return
         val active = pressed.values.distinct()
-        val push = metrics.density * 7f
-        val range = metrics.density * 110f
+        val push = metrics.density * 10f
+        val range = metrics.density * 140f
+        val damping = if (active.isEmpty()) 14f else 22f
         for (slot in slots) {
             val motion = floatingKeyMotions.getOrPut(slot) { FloatingKeyMotion() }
+            motion.ox.damping = damping
+            motion.oy.damping = damping
+            motion.scale.damping = damping
             if (active.any { it === slot }) {
                 motion.ox.target = 0f
                 motion.oy.target = 0f
-                motion.scale.target = 1.12f
+                motion.scale.target = 1.2f
                 continue
             }
             var targetX = 0f
@@ -179,8 +184,7 @@ class KeyboardView(
                 val dy = slot.bounds.centerY() - downSlot.bounds.centerY()
                 val distance = hypot(dx, dy)
                 if (distance >= range || distance < 1f) continue
-                val remaining = 1f - distance / range
-                val factor = remaining * remaining
+                val factor = 1f - distance / range
                 targetX += dx / distance * push * factor
                 targetY += dy / distance * push * factor
                 targetScale = min(targetScale, 1f - 0.04f * factor)

@@ -1088,8 +1088,8 @@ class ClipboardPanel(
         invalidate()
     }
 
-    /** 列表顶部留白固定为 28dp，避免首条卡片与工具栏之间出现过大空隙。 */
-    private fun topInset(): Float = ink.dp(28f)
+    /** 列表顶部留白固定为 10dp。 */
+    private fun topInset(): Float = ink.dp(10f)
 
     private fun ensureFadeShaders(topHeight: Float, bottomHeight: Float, bottom: Float) {
         if (cachedFadeWidth == width && cachedFadeHeight == height &&
