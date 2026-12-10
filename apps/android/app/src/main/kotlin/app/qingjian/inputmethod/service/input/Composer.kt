@@ -589,13 +589,9 @@ class Composer(private val engine: Engine, private val host: Host) {
             editHistory.clear()
             return target.commitText(text, 1)
         }
-        val beforeText = target.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
         val before = editHistory.capture(target)
         val committed = target.commitText(text, 1)
-        if (committed) {
-            editHistory.record(before, editHistory.capture(target), insertedBefore = text)
-            host.learnCommittedText(beforeText, text)
-        }
+        if (committed) editHistory.record(before, editHistory.capture(target), insertedBefore = text)
         return committed
     }
 
