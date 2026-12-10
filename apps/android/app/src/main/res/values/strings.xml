@@ -128,7 +128,7 @@
     <string name="cloud_clear_key">清除密钥</string>
     <string name="cloud_note">填你自己的大模型服务；密钥加密存在手机上</string>
     <string name="cloud_predict_title">云联想与整句补全</string>
-    <string name="cloud_predict_note">打拼音停一下，云端给的词和整句排在第一个候选后面，带小云朵；会产生费用，私密输入框里不用</string>
+    <string name="cloud_predict_note">默认关闭。开启后，本地联想不足时会把光标前最多 160 个字符发送到你配置的云端模型，生成可点选的词语或整句；可能产生费用。密码、私密及禁用建议的输入框不会发送</string>
     <string name="cloud_wifi_only_title">只在 Wi-Fi 下使用</string>
     <string name="cloud_wifi_only_note">用流量时不发云联想，翻译照常</string>
     <string name="gloss_fill_title">补充译词</string>
