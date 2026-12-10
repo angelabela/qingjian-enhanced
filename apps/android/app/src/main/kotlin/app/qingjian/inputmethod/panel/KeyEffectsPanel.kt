@@ -33,9 +33,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).coerceIn(0, 6)
     private val cartoonTheme get() = prefs.getInt(KEY_CARTOON_THEME, 0).coerceIn(0, 9)
     private val frosted get() = prefs.getBoolean(KEY_FROSTED, false)
-    private val marquee get() = prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false)
-    private val edgeGlow get() = prefs.getBoolean(KEY_EDGE_GLOW, false)
-    private val threeDimensional get() = prefs.getBoolean(KEY_3D, false)
     private val floatingKeys get() = prefs.getBoolean(KEY_FLOATING_KEYS, false)
     private val keyHighlight get() = prefs.getBoolean(KEY_KEY_HIGHLIGHT, false)
     private val physicalPress get() = prefs.getBoolean(KEY_PHYSICAL_PRESS, false)
@@ -59,10 +56,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun keyStyleTop() = alphaTop() + ink.dp(60f)
     private fun cartoonThemeTop() = keyStyleTop() + ink.dp(112f)
     private fun frostedTop() = cartoonThemeTop() + ink.dp(110f)
-    private fun marqueeTop() = frostedTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun edgeGlowTop() = marqueeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun threeDimensionalTop() = edgeGlowTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun floatingKeysTop() = threeDimensionalTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun floatingKeysTop() = frostedTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun keyHighlightTop() = floatingKeysTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun physicalPressTop() = keyHighlightTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickWaveTop() = physicalPressTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -134,9 +128,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
         listOf(
             Triple(frostedTop(), "按键磨砂效果", frosted),
-            Triple(marqueeTop(), "字母按键跑马灯", marquee),
-            Triple(edgeGlowTop(), "边缘发光效果", edgeGlow),
-            Triple(threeDimensionalTop(), "立体按键效果", threeDimensional),
             Triple(floatingKeysTop(), "所有按键浮动效果", floatingKeys),
             Triple(keyHighlightTop(), "添加按键高光", keyHighlight),
             Triple(physicalPressTop(), "真实按键按压", physicalPress),
@@ -240,9 +231,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawKeyStyleChoice(canvas, keyStyleTop())
         drawCartoonThemeChoice(canvas, cartoonThemeTop())
         drawToggle(canvas, frostedTop(), "按键磨砂效果", frosted, "开启后键帽增加柔和玻璃雾面")
-        drawToggle(canvas, marqueeTop(), "字母按键跑马灯", marquee, "A-Z 依次流动，带彩虹渐变光尾")
-        drawToggle(canvas, edgeGlowTop(), "边缘发光效果", edgeGlow, "按键轮廓增加柔和外扩光晕")
-        drawToggle(canvas, threeDimensionalTop(), "立体按键效果", threeDimensional, "增加底部厚度阴影与顶部高光")
         drawToggle(canvas, floatingKeysTop(), "所有按键浮动效果", floatingKeys, "所有键帽悬浮于面板上方，增加柔和投影")
         drawToggle(canvas, keyHighlightTop(), "添加按键高光", keyHighlight, "在键帽上沿增加柔和反光，不影响按压发光")
         drawToggle(canvas, physicalPressTop(), "真实按键按压", physicalPress, "按住时键帽下沉并轻微缩小，松手立即回弹")
@@ -399,17 +387,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             val row = ((contentY - cartoonThemeTop() - ink.dp(25f)) / ink.dp(34f)).toInt().coerceIn(0, 1)
             prefs.edit().putInt(KEY_CARTOON_THEME, row * 5 + col).apply()
             notifyChanged()
-        } else if (contentY >= frostedTop() && contentY < marqueeTop()) {
+        } else if (contentY >= frostedTop() && contentY < floatingKeysTop()) {
             prefs.edit().putBoolean(KEY_FROSTED, !frosted).apply()
-            notifyChanged()
-        } else if (contentY >= marqueeTop() && contentY < edgeGlowTop()) {
-            prefs.edit().putBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, !marquee).apply()
-            notifyChanged()
-        } else if (contentY >= edgeGlowTop() && contentY < threeDimensionalTop()) {
-            prefs.edit().putBoolean(KEY_EDGE_GLOW, !edgeGlow).apply()
-            notifyChanged()
-        } else if (contentY >= threeDimensionalTop() && contentY < floatingKeysTop()) {
-            prefs.edit().putBoolean(KEY_3D, !threeDimensional).apply()
             notifyChanged()
         } else if (contentY >= floatingKeysTop() && contentY < keyHighlightTop()) {
             prefs.edit().putBoolean(KEY_FLOATING_KEYS, !floatingKeys).apply()
