@@ -39,6 +39,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val clickWave get() = prefs.getBoolean(KEY_CLICK_WAVE, false)
     private val waterRipple get() = prefs.getBoolean(KEY_WATER_RIPPLE, false)
     private val firefly get() = prefs.getBoolean(KEY_FIREFLY, false)
+    private val fireflySkinMode get() = prefs.getString(KEY_FIREFLY_SKIN_MODE, "AUTO") ?: "AUTO"
     private val keyStretch get() = prefs.getBoolean(KEY_STRETCH, false)
     private val gravityDrop get() = prefs.getBoolean(KEY_GRAVITY_DROP, false)
     private val neon get() = prefs.getBoolean(KEY_NEON, false)
@@ -63,7 +64,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun gravityDropTop() = clickWaveTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun waterRippleTop() = gravityDropTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun fireflyTop() = waterRippleTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun stretchTop() = fireflyTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun fireflySkinModeTop() = fireflyTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun stretchTop() = fireflySkinModeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -146,6 +148,15 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 RectF(left, rowTop - offset, right, rowTop + ink.dp(46f) - offset),
                 selected = enabled,
                 checked = enabled,
+            )
+        }
+        listOf("AUTO" to "自动", "DAY" to "白天", "NIGHT" to "夜晚").forEachIndexed { index, item ->
+            val leftX = card.left + ink.dp(14f) + index * ((card.width() - ink.dp(28f)) / 3f)
+            val step = (card.width() - ink.dp(28f)) / 3f
+            elements += AccessibilityElement(
+                "萤火虫昼夜模式：${item.second}${if (fireflySkinMode == item.first) "，已选中" else ""}",
+                RectF(leftX, fireflySkinModeTop() - offset + ink.dp(5f), leftX + step, fireflySkinModeTop() - offset + ink.dp(43f)),
+                selected = fireflySkinMode == item.first,
             )
         }
         fun addColors(rowTop: Float, label: String, colors: IntArray, selected: Int) {
@@ -237,7 +248,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, clickWaveTop(), "点击形变回弹波浪", clickWave, "按压时边缘沿法线产生衰减波形，松开后弹簧回弹，水波纹裁剪在键帽内")
         drawToggle(canvas, gravityDropTop(), "重力下坠效果", gravityDrop, "按键冲击波按距离依次传播，周围键帽下沉后弹回")
         drawToggle(canvas, waterRippleTop(), "水滴涟漪效果", waterRipple, "落点扩散三圈水波；波前扫过每个键时依次轻压并弹回")
-        drawToggle(canvas, fireflyTop(), "萤火虫键盘", firefly, "常驻发光粒子在键缝游荡；按键时吸入并点亮，连击增加粒子并传递暖光")
+        drawToggle(canvas, fireflyTop(), "萤火虫键盘", firefly, "夜晚萤火虫、白天蝴蝶；随时间自动切换")
+        drawFireflySkinMode(canvas, fireflySkinModeTop())
         drawToggle(canvas, stretchTop(), "滑动拉伸键", keyStretch, "手指滑动时沿方向拉长、另一方向按面积补偿收缩，松手后弹簧回弹")
         drawToggle(canvas, neonTop(), "霓虹发光键（连击变色）", neon, "预渲染彩色光晕；连续输入升温变色，连击时迸发火花")
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
@@ -358,6 +370,25 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
     }
 
+    private fun drawFireflySkinMode(canvas: Canvas, rowTop: Float) {
+        ink.textStart(canvas, "昼夜切换", 12f, palette.text, card.left + ink.dp(14f), rowTop + ink.dp(28f), card.right - ink.dp(190f))
+        val labels = arrayOf("自动", "白天", "夜晚")
+        val values = arrayOf("AUTO", "DAY", "NIGHT")
+        val gap = ink.dp(4f)
+        val available = card.width() - ink.dp(190f)
+        val chipWidth = ((available - gap * 2f) / 3f).coerceAtLeast(ink.dp(38f))
+        val total = chipWidth * 3f + gap * 2f
+        val startX = card.right - ink.dp(12f) - total
+        labels.forEachIndexed { index, label ->
+            val bounds = RectF(startX + index * (chipWidth + gap), rowTop + ink.dp(8f),
+                startX + index * (chipWidth + gap) + chipWidth, rowTop + ink.dp(40f))
+            val selected = fireflySkinMode == values[index]
+            ink.round(canvas, bounds, 9f, if (selected) palette.brand else palette.functionalKey)
+            ink.text(canvas, label, 10f, if (selected) palette.onBrand else palette.text,
+                bounds.centerX(), bounds.centerY() + ink.dp(3f))
+        }
+    }
+
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
         val cy = rowTop + ink.dp(23f)
         ink.textStart(canvas, label, 13f, palette.text, card.left + ink.dp(14f), cy - ink.dp(5f), card.right - ink.dp(78f))
@@ -407,8 +438,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= waterRippleTop() && contentY < fireflyTop()) {
             prefs.edit().putBoolean(KEY_WATER_RIPPLE, !waterRipple).apply()
             notifyChanged()
-        } else if (contentY >= fireflyTop() && contentY < stretchTop()) {
+        } else if (contentY >= fireflyTop() && contentY < fireflySkinModeTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY, !firefly).apply()
+            notifyChanged()
+        } else if (contentY >= fireflySkinModeTop() && contentY < stretchTop()) {
+            val values = arrayOf("AUTO", "DAY", "NIGHT")
+            val index = ((x - card.left - ink.dp(14f)) / ((card.width() - ink.dp(28f)) / 3f))
+                .toInt().coerceIn(0, 2)
+            prefs.edit().putString(KEY_FIREFLY_SKIN_MODE, values[index]).apply()
             notifyChanged()
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
@@ -577,6 +614,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_GRAVITY_DROP = "keyboard_key_gravity_drop"
         const val KEY_WATER_RIPPLE = "keyboard_key_water_ripple"
         const val KEY_FIREFLY = "keyboard_key_firefly"
+        const val KEY_FIREFLY_SKIN_MODE = "keyboard_key_firefly_skin_mode"
         const val KEY_STRETCH = "keyboard_key_stretch"
         const val KEY_NEON = "keyboard_key_neon"
         const val KEY_SIMULATED_FLOAT = "keyboard_key_simulated_float"
