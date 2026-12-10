@@ -267,6 +267,16 @@ class KeyboardView(
     }
 
     private val timer = Handler(Looper.getMainLooper())
+    private val fireflySkinTick = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) return
+            val mode = SkinMode.of(keyEffectPrefs.getString("keyboard_key_firefly_skin_mode", "AUTO"))
+            fireflyField.setSkin(DayPhase.resolve(mode))
+            invalidate()
+            fireflyOverlayInvalidate?.invoke()
+            timer.postDelayed(this, 60_000L)
+        }
+    }
     private var backspaceRepeatStarted = false
     private val repeatBackspace = object : Runnable {
         override fun run() {
@@ -2390,7 +2400,14 @@ class KeyboardView(
         clearChoiceState()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        timer.removeCallbacks(fireflySkinTick)
+        fireflySkinTick.run()
+    }
+
     override fun onDetachedFromWindow() {
+        timer.removeCallbacks(fireflySkinTick)
         // Clear virtual accessibility state while the keyboard is still attached to its parent.
         val focusedKey = accessibilityFocusedKey
         accessibilityFocusedKey = -1
