@@ -903,6 +903,7 @@ class CandidateStrip(
 
     /** [scrollX] 是视图已经滚过去的距离，画布已经按它平移过。 */
     fun draw(canvas: Canvas, scrollX: Int, viewWidth: Int, selectedIndex: Int = -1) {
+        val frameNow = android.os.SystemClock.uptimeMillis()
         advanceTextFade()
         val layer = canvas.saveLayer(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, null)
         val leftInset = leftInsetPx(viewWidth)
@@ -958,6 +959,7 @@ class CandidateStrip(
                 val maxTextWidth = minOf(contentViewWidth / 3f, 180f * density)
                 val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
+                    now = frameNow,
                 )
                 val transitioned = entryEffect in 8..10 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
