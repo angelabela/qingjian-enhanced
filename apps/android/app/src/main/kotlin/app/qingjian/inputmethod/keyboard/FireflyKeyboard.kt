@@ -28,7 +28,7 @@ internal class FireflyKeyboard(
     var attractRadius = 220f * dp
     var baseSpeed = 38f * dp
     var attractSpeed = 420f * dp
-    var avoidKeys = true
+    var avoidKeys = false
 
     private var keys: List<RectF> = emptyList()
     private var clock = 0f
