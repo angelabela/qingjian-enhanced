@@ -13,6 +13,21 @@ import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.*
 import kotlin.random.Random
+import java.util.Calendar
+
+internal enum class SkinMode {
+    AUTO, DAY, NIGHT;
+    companion object { fun of(value: String?): SkinMode = entries.firstOrNull { it.name == value } ?: AUTO }
+}
+
+internal object DayPhase {
+    fun resolve(mode: SkinMode, now: Calendar = Calendar.getInstance()): FireflyKeyboard.Skin = when (mode) {
+        SkinMode.DAY -> FireflyKeyboard.Skin.DAY
+        SkinMode.NIGHT -> FireflyKeyboard.Skin.NIGHT
+        SkinMode.AUTO -> if (now.get(Calendar.HOUR_OF_DAY) in 6 until 18)
+            FireflyKeyboard.Skin.DAY else FireflyKeyboard.Skin.NIGHT
+    }
+}
 
 /**
  * 独立的萤火虫键盘效果。只读取键矩形和按键按下/抬起事件；
@@ -23,7 +38,23 @@ internal class FireflyKeyboard(
     private val capacity: Int = 30,
     private val baseCount: Int = 14,
 ) {
+    enum class Skin { NIGHT, DAY }
+
     var enabled = false
+    var skin = Skin.NIGHT
+        private set
+    private var pendingSkin: Skin? = null
+    private var skinFade = 1f
+    private val heading = FloatArray(capacity)
+    private val flap = FloatArray(capacity)
+    private val bflyColor = IntArray(capacity)
+    private val dayColors = intArrayOf(
+        0xFFFF8A5B.toInt(), 0xFFFFC93C.toInt(), 0xFFFF6B9A.toInt(),
+        0xFF6BB8FF.toInt(), 0xFFB38CFF.toInt(), 0xFFFFFFFF.toInt(),
+    )
+    fun setSkin(s: Skin) { pendingSkin = if (s != skin) s else null }
+    private val absorbDur get() = if (skin == Skin.DAY) 0.7f else 0.28f
+    private val absorbFade get() = if (skin == Skin.DAY) 0.25f else 0.28f
     val area = RectF()
     var attractRadius = 220f * dp
     var baseSpeed = 38f * dp
@@ -140,6 +171,9 @@ internal class FireflyKeyboard(
         timer[index] = 0f
         fade[index] = if (visible) 1f else 0f
         tk[index] = -1
+        heading[index] = 0f
+        flap[index] = Random.nextFloat() * 6.28f
+        bflyColor[index] = dayColors[Random.nextInt(dayColors.size)]
     }
 
     private fun keyIndexAt(px: Float, py: Float): Int {
@@ -207,6 +241,18 @@ internal class FireflyKeyboard(
             inited = true
         }
 
+        val pend = pendingSkin
+        if (pend != null) {
+            skinFade = (skinFade - dt / 0.6f).coerceAtLeast(0f)
+            if (skinFade == 0f) {
+                skin = pend
+                pendingSkin = null
+                for (index in 0 until capacity) spawn(index, index < baseCount)
+            }
+        } else {
+            skinFade = min(1f, skinFade + dt / 0.6f)
+        }
+
         if (clock - lastHit > 1f) {
             heatTarget = (heatTarget - dt * 0.3f).coerceAtLeast(0f)
             if (heatTarget == 0f) combo = 0
@@ -255,8 +301,8 @@ internal class FireflyKeyboard(
                     timer[index] += dt
                     vx[index] *= (1f - 8f * dt).coerceAtLeast(0f)
                     vy[index] *= (1f - 8f * dt).coerceAtLeast(0f)
-                    fade[index] = (1f - timer[index] / 0.28f).coerceAtLeast(0f)
-                    if (timer[index] >= 0.28f) {
+                    fade[index] = ((absorbDur - timer[index]) / absorbFade).coerceIn(0f, 1f)
+                    if (timer[index] >= absorbDur) {
                         spawn(index, false)
                         state[index] = 3
                     }
@@ -270,6 +316,11 @@ internal class FireflyKeyboard(
             }
             x[index] += vx[index] * dt
             y[index] += vy[index] * dt
+            if (skin == Skin.DAY) {
+                val sp = hypot(vx[index], vy[index])
+                flap[index] += (if (state[index] == 2) 5f else 14f + 0.02f * sp / dp) * dt
+                if (sp > 8f * dp) heading[index] = atan2(vy[index], vx[index]) + 1.5708f
+            }
         }
 
         for (slot in 0 until queueSize) {
@@ -335,15 +386,68 @@ internal class FireflyKeyboard(
         if (key !in gv.indices) return
         val glow = gv[key]
         if (glow < 0.01f) return
-        litPaint.alpha = (glow.coerceIn(0f, 1.3f) * 110f).toInt().coerceIn(0, 255)
+        litPaint.color = if (skin == Skin.DAY) 0xFFFFB3C7.toInt() else 0xFFFFE27A.toInt()
+        litPaint.alpha = (glow.coerceIn(0f, 1.3f) * (if (skin == Skin.DAY) 70f else 110f) * skinFade).toInt().coerceIn(0, 255)
         canvas.drawRoundRect(keys[key], radius, radius, litPaint)
     }
 
+    private val wing = android.graphics.Path().apply {
+        moveTo(0f, -0.2f)
+        cubicTo(0.6f, -1.6f, 1.8f, -1.5f, 1.7f, -0.5f)
+        cubicTo(1.6f, 0.1f, 0.8f, 0.2f, 0f, 0.1f)
+        close()
+        moveTo(0f, 0.1f)
+        cubicTo(0.9f, 0.2f, 1.5f, 0.7f, 1.2f, 1.2f)
+        cubicTo(0.8f, 1.5f, 0.2f, 1.1f, 0f, 0.6f)
+        close()
+    }
+    private val wingP = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val wingLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0xFF5A3420.toInt()
+    }
+    private val bodyP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF5A3420.toInt() }
+
     fun drawFireflies(canvas: Canvas) {
         if (!enabled || !inited) return
+        if (skin == Skin.DAY) drawButterflies(canvas) else drawNight(canvas)
+    }
+
+    private fun drawButterflies(canvas: Canvas) {
+        for (index in 0 until capacity) {
+            val f = fade[index] * skinFade
+            if (f <= 0.01f) continue
+            val alpha = (255f * f).toInt().coerceIn(0, 255)
+            val wingSize = size[index] * 3.2f
+            val open = abs(sin(flap[index])) * 0.85f + 0.15f
+            wingP.color = bflyColor[index]
+            wingP.alpha = (alpha * 0.92f).toInt()
+            wingLine.alpha = alpha
+            wingLine.strokeWidth = 1.3f * dp / wingSize.coerceAtLeast(0.1f)
+            canvas.save()
+            canvas.translate(x[index], y[index])
+            canvas.rotate(Math.toDegrees(heading[index].toDouble()).toFloat())
+            canvas.save()
+            canvas.scale(wingSize * open, wingSize)
+            canvas.drawPath(wing, wingP)
+            canvas.drawPath(wing, wingLine)
+            canvas.restore()
+            canvas.save()
+            canvas.scale(-wingSize * open, wingSize)
+            canvas.drawPath(wing, wingP)
+            canvas.drawPath(wing, wingLine)
+            canvas.restore()
+            bodyP.alpha = alpha
+            canvas.drawRoundRect(-0.09f * wingSize, -0.55f * wingSize,
+                0.09f * wingSize, 0.9f * wingSize, 0.09f * wingSize, 0.09f * wingSize, bodyP)
+            canvas.restore()
+        }
+    }
+
+    private fun drawNight(canvas: Canvas) {
         val baseHue = 62f - 40f * heat
         for (index in 0 until capacity) {
-            val opacity = fade[index]
+            val opacity = fade[index] * skinFade
             if (opacity <= 0.01f) continue
             val blink = if (state[index] == 1 || state[index] == 2) 1f
                 else 0.35f + 0.65f * (0.5f + 0.5f * sin(phase[index]))
