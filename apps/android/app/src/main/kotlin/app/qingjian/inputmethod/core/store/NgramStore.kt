@@ -19,6 +19,8 @@ class NgramStore(
     name: String = "ngram.db",
 ) : SQLiteOpenHelper(context.applicationContext, name, null, 1) {
 
+    private val appContext = context.applicationContext
+
     private data class Row(val next: String, val count: Int)
 
     private val cache = LruCache<String, List<Row>>(384)
