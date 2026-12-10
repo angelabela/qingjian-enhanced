@@ -798,7 +798,7 @@ class KeyboardView(
         activeKeyBackgroundColor = background
         painter.setCustomKeyColors(border, background)
         painter.setBorderlessKeys(keyEffectPrefs.getBoolean("keyboard_key_borderless", false))
-        painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).coerceIn(0, 5))
+        painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).coerceIn(0, 6))
         val cartoonTheme = keyEffectPrefs.getInt("keyboard_key_cartoon_theme", 0).coerceIn(0, 9)
         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 1) loadCartoonKeyBitmap(cartoonTheme)
         painter.setKeyStyleEffects(
