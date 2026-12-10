@@ -180,7 +180,7 @@ class NgramStore(
         if (value.all { it.code < 128 }) value.lowercase(Locale.ROOT) else value
 
     companion object {
-        private const val PERSONAL_WEIGHT = 1000.0
+        private const val PERSONAL_WEIGHT = 1_000_000.0
         private const val SEP = '\u0001'
         private const val STOP = "。！？.!?；;\n"
 
