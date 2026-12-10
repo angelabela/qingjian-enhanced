@@ -1086,9 +1086,9 @@ class CandidateBarView(
             return
         }
         // 弹簧波浪期间，高亮框同步跟随当前候选的平移与缩放，避免先出现固定框、文字再追上来。
-        // 只有用户主动横滑预选时，选中框才跟随弹簧波浪候选变换；
-        // 闲置状态固定在首选项的基础布局矩形，不随候选文字入场动画左右漂移。
-        if (gestureSelectionIndex in strip.candidates.indices && index == gestureSelectionIndex) {
+        // 选中框必须跟随当前候选实际绘制的弹簧位移/缩放。
+        // 不论是默认首选还是用户横滑预选，都使用同一变换，避免文字移动而选中框留在原位。
+        if (index in strip.candidates.indices) {
             strip.springSelectionTransform(index)?.let { transform ->
                 val baseCenterX = rect.centerX()
                 val baseCenterY = rect.centerY()
@@ -1105,9 +1105,9 @@ class CandidateBarView(
         // 选中框的左右边缘采用胶囊同款不对称双弹簧；仅替换视觉矩形。
         val movingRect = selectionFrameMotion.update(rect)
         rect.set(movingRect)
-        // CandidateStrip.draw uses viewX = contentX + leftInset - scrollX.
-        // Keep the selection frame in the same view-coordinate space after its spring update.
-        rect.offset(strip.leftInsetPx(stripWidth) - scrollX, 0f)
+        // View 的滚动变换会统一作用于 onDraw 画布；这里仅补候选内容的左内边距，
+        // 不能再次减 scrollX，否则滚动时选中框会比候选文字多移动一倍。
+        rect.offset(strip.leftInsetPx(stripWidth), 0f)
         rect.top = rect.top.coerceAtLeast(3f * density)
         rect.bottom = rect.bottom.coerceAtMost(height - 3f * density)
         if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite() ||
