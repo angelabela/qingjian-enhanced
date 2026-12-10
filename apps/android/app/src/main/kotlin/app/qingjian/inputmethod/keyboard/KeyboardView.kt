@@ -237,6 +237,7 @@ class KeyboardView(
             cartoonKeyMotions[released]?.up()
             jellyKeyMotions[released]?.up()
             neonKeyStates[released]?.up()
+            if (neonKeyStates.containsKey(released)) postInvalidateOnAnimation()
             updateFloatingTargets()
         }
         return released
@@ -952,6 +953,8 @@ class KeyboardView(
         this.rows = nextRows
         this.side.enabled = side
         pressed.clear()
+        neonKeyStates.clear()
+        neonLastFrame = 0L
         floatingKeyMotions.clear()
         floatingLastFrame = 0L
         pressGlowStates.clear()
