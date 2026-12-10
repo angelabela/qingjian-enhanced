@@ -577,7 +577,7 @@ class KeyPainter(
         if (upLabel == null && downLabel == null) return
         val b = slot.bounds
         val save = canvas.save()
-        if (keyVisualStyle == 6 && jellyPoints?.size ?: 0 >= 8) {
+        if (keyVisualStyle == 6 && (jellyPoints?.size ?: 0) >= 8) {
             buildJellyPath(jellyPoints!!, b)
             canvas.clipPath(jellyPath)
         } else {
