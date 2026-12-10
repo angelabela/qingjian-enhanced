@@ -752,7 +752,13 @@ class CandidateStrip(
      * 不能使用 wordRect() 的最小触摸高度扩展结果，也不能使用包含释义的高亮合并框中心。
      */
     fun springSelectionAnchorRect(index: Int): RectF? {
-        val frame = image ?: return wordRect(index)
+        val frame = image ?: run {
+            val fallback = wordRect(index) ?: return null
+            if (candidates.getOrNull(index)?.senses?.firstOrNull() != null) {
+                fallback.bottom = fallback.top + fallback.height() * 0.62f
+            }
+            return fallback
+        }
         val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
         val nativeWord = frame.wordRect(index)
         if (nativeWord != null) return RectF(nativeWord).apply { offset(0f, shift) }
