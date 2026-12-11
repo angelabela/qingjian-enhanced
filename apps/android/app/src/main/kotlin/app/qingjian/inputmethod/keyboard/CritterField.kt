@@ -226,7 +226,17 @@ class CritterField(
     private fun deg(r: Float) = r * 57.29578f
     private fun rnd(a: Float, b: Float) = a + Random.nextFloat() * (b - a)
     private fun antU(i: Int) = antSizeDp * dp * aScale[i] / 100f
-    private fun cenU() = centipedeLenDp * dp / (N_SEG * SEG_U)
+    // 每吃掉一只蚂蚁就增长；限制最大体型，避免身体超出键盘活动区域。
+    private var cGrowth = 1f
+    private fun cenU() = centipedeLenDp * dp * cGrowth / (N_SEG * SEG_U)
+    private fun randomAntScale(): Float {
+        val r = Random.nextFloat()
+        return when {
+            r < 0.22f -> rnd(0.68f, 0.84f)   // 小蚂蚁
+            r < 0.78f -> rnd(0.88f, 1.12f)   // 中等蚂蚁
+            else -> rnd(1.18f, 1.42f)        // 大蚂蚁
+        }
+    }
 
     private fun wrap(a: Float): Float {
         var v = a
@@ -401,7 +411,7 @@ class CritterField(
             aState[i] = A_WAIT; aTimer[i] = 0f; aDur[i] = 0.6f + i * 1.6f
             aCrumb[i] = -1; aPartner[i] = -1; aTarget[i] = -1
             aSeed[i] = Random.nextFloat() * TWO_PI
-            aScale[i] = rnd(0.88f, 1.12f)
+            aScale[i] = randomAntScale()
             aVar[i] = Random.nextInt(3)
             aClip[i] = false; aHoleA[i] = 0f; aEat[i] = 0f
         }
@@ -409,6 +419,7 @@ class CritterField(
         for (k in 0 until P_N) pLife[k] = 0f
         for (k in 0 until S_N) sAge[k] = 99f
         bloodFx.clear()
+        cGrowth = 1f
         cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1
     }
 
@@ -723,7 +734,14 @@ class CritterField(
             }
             A_LEAVE -> {
                 aWant[i] = 40f * dp
-                if (approachHole(i, dt)) { aState[i] = A_BURROW; aTimer[i] = 0f; aClip[i] = true }
+                if (approachHole(i, dt)) {
+                    aState[i] = A_BURROW; aTimer[i] = 0f; aClip[i] = true
+                } else if (aTimer[i] > 8f) {
+                    // 洞口寻路超时：不允许蚂蚁一直追着错误目标跑出键盘。
+                    aState[i] = A_WALK; aTimer[i] = 0f; aClip[i] = false
+                    aAng[i] = atan2(area.centerY() - aY[i], area.centerX() - aX[i])
+                    aAge[i] = max(0f, aAge[i] - 8f)
+                }
             }
             A_BURROW -> {
                 aWant[i] = 20f * dp
@@ -738,6 +756,14 @@ class CritterField(
                     aCrumb[i] = -1
                     aClip[i] = false
                     aState[i] = A_WAIT; aTimer[i] = 0f; aDur[i] = rnd(5f, 12f)
+                } else if (aTimer[i] > 7f) {
+                    // 钻入状态异常卡住时恢复到键盘内，避免一直被裁剪成“消失”。
+                    aClip[i] = false
+                    aX[i] = aX[i].coerceIn(area.left + 14f * dp, area.right - 14f * dp)
+                    aY[i] = aY[i].coerceIn(area.top + 14f * dp, area.bottom - 14f * dp)
+                    aAng[i] = atan2(area.centerY() - aY[i], area.centerX() - aX[i])
+                    aState[i] = A_WALK; aTimer[i] = 0f
+                    aAge[i] = max(0f, aAge[i] - 8f)
                 }
             }
             A_MEET -> {
@@ -843,7 +869,7 @@ class CritterField(
 
     /** 沿轨迹往回量，等距放置身体各节，再多放 N_TAIL 个虚拟节给末对长腿用 */
     private fun layoutBody() {
-        val segPx = centipedeLenDp * dp / N_SEG
+        val segPx = centipedeLenDp * dp * cGrowth / N_SEG
         segX[0] = hx; segY[0] = hy
         var px = hx; var py = hy
         var idx = tNew
@@ -903,6 +929,8 @@ class CritterField(
             ants.aEat[v] = 0f; ants.aClip[v] = false
         }
         if (bloodEnabled) addStain(heldX(), heldY(), 9f * dp)
+        // 成功吃掉蚂蚁后，蜈蚣整体变长、变粗；成长跨越下一次钻出继续保留。
+        cGrowth = (cGrowth + 0.12f).coerceAtMost(2.4f)
         cVictim = -1
         cState = C_PAUSE; cTimer = 0f; cDur = 1.2f; cCd = 8f
     }
@@ -1005,6 +1033,11 @@ class CritterField(
                 if (cEmitT <= 0f) { cEmitT = 0.16f; emit(cHoleX, cHoleY, 2, 0, cHoleAng, 1.6f, 50f * dp) }
                 if (cHole.contains(segX[N_TOT - 1], segY[N_TOT - 1])) {
                     cState = C_WAIT; cTimer = 0f; cDur = rnd(8f, 16f); cClip = false
+                } else if (cTimer > 12f) {
+                    // 蜈蚣尾部未能完全钻入时解除裁剪并折返，避免整条身体消失在屏幕外。
+                    cClip = false; cState = C_CRAWL; cTimer = 0f
+                    cAng = atan2(area.centerY() - hy, area.centerX() - hx)
+                    cAge = max(0f, cLife - 8f); cCd = 2f
                 }
             }
         }
@@ -1068,16 +1101,18 @@ class CritterField(
     // ───────── 每帧更新 ─────────
     fun update(dt: Float): Boolean {
         if (!enabled) return false
-        clock += dt
-        mix = (mix + (if (active) dt else -dt) / 0.8f).coerceIn(0f, 1f)
+        // 屏幕掉帧时限制单帧位移，避免虫子一步跨出活动区域或轨迹缓存追不上头部。
+        val frameDt = dt.coerceIn(0f, 0.05f)
+        clock += frameDt
+        mix = (mix + (if (active) frameDt else -frameDt) / 0.8f).coerceIn(0f, 1f)
         if (!inited) { if (area.isEmpty) return false; inited = true }
         if (!active && mix <= 0f) {
             if (!parked) { park(); parked = true }
             return false
         }
         if (active) parked = false
-        if (!centipedeOnly) for (i in 0 until antCount) updateAnt(i, dt)
-        updateCentipede(dt)
+        if (!centipedeOnly) for (i in 0 until antCount) updateAnt(i, frameDt)
+        updateCentipede(frameDt)
         if (!centipedeOnly) {
             for (k in 0 until CR) {
                 if (k >= maxCrumbs) { crAlive[k] = false; continue }
@@ -1096,7 +1131,7 @@ class CritterField(
             }
         }
         interact()
-        updateFx(dt)
+        updateFx(frameDt)
         return true
     }
 
