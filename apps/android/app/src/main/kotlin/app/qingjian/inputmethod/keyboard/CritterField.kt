@@ -176,6 +176,7 @@ class CritterField(
     private var sCur = 0
     private val soilCols = intArrayOf(0xFF5A4030.toInt(), 0xFF7A5A40.toInt(), 0xFF3F2C20.toInt())
     private val bloodCols = intArrayOf(0xFFB3121A.toInt(), 0xFF7A0C12.toInt())
+    private val bloodFx = BloodFx(dp)
 
     // ───────── 绘制资源 ─────────
     private val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -407,6 +408,7 @@ class CritterField(
         for (k in 0 until CR) { crAlive[k] = false; crCarrier[k] = -1; crTimer[k] = 3f + 4f * k }
         for (k in 0 until P_N) pLife[k] = 0f
         for (k in 0 until S_N) sAge[k] = 99f
+        bloodFx.clear()
         cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1
     }
 
@@ -528,6 +530,11 @@ class CritterField(
 
     // ───────── 粒子与血迹 ─────────
     private fun emit(x: Float, y: Float, n: Int, kind: Int, ang: Float, spread: Float, speed: Float) {
+        if (kind == 1) {
+            bloodFx.enabled = bloodEnabled
+            bloodFx.splash(x, y, n, ang, spread, speed)
+            return
+        }
         repeat(n) {
             val i = pCur
             pCur = (pCur + 1) % P_N
@@ -536,17 +543,15 @@ class CritterField(
             pX[i] = x; pY[i] = y
             pVx[i] = cos(a) * sp; pVy[i] = sin(a) * sp
             pLife[i] = 1f; pDecay[i] = 1f / rnd(0.5f, 1.1f)
-            pKind[i] = kind
-            if (kind == 0) { pSize[i] = rnd(0.7f, 1.5f) * dp; pCol[i] = soilCols[Random.nextInt(3)] }
-            else { pSize[i] = rnd(0.6f, 1.6f) * dp; pCol[i] = bloodCols[Random.nextInt(2)] }
+            pKind[i] = 0
+            pSize[i] = rnd(0.7f, 1.5f) * dp
+            pCol[i] = soilCols[Random.nextInt(3)]
         }
     }
 
     private fun addStain(x: Float, y: Float, size: Float) {
-        val k = sCur
-        sCur = (sCur + 1) % S_N
-        sX[k] = x; sY[k] = y; sSize[k] = size
-        sRot[k] = rnd(0f, 360f); sAge[k] = 0f; sSeed[k] = rnd(0f, 6f)
+        bloodFx.enabled = bloodEnabled
+        bloodFx.stain(x, y, size)
     }
 
     // ───────── 蚂蚁行为 ─────────
@@ -1096,6 +1101,8 @@ class CritterField(
     }
 
     private fun updateFx(dt: Float) {
+        bloodFx.enabled = bloodEnabled
+        bloodFx.update(dt)
         val drag = max(0f, 1f - 3.2f * dt)
         for (i in 0 until P_N) {
             if (pLife[i] <= 0f) continue
@@ -1132,7 +1139,7 @@ class CritterField(
                 c.save(); c.translate(crX[k], crY[k]); paintCrumb(c, 2.6f * dp, crRot[k], (a * crFade[k]).toInt()); c.restore()
             }
         }
-        for (k in 0 until S_N) drawStain(c, k, a)
+        bloodFx.drawGround(c, a)
         if (!centipedeOnly) for (i in 0 until antCount) if (aHoleA[i] > 0.02f)
             drawHoleShadow(c, aHole[i], aHoleX[i], aHoleY[i], aHoleAng[i], aHoleA[i], a)
         if (cHoleA > 0.02f) drawHoleShadow(c, cHole, cHoleX, cHoleY, cHoleAng, cHoleA, a)
@@ -1145,6 +1152,7 @@ class CritterField(
             for (i in 0 until antCount) if (aState[i] == A_RIDE) drawAnt(c, i, a)
         }
         drawParticles(c, a)
+        bloodFx.drawAir(c, a)
     }
 
     private fun drawHoleShadow(c: Canvas, hole: RectF, x: Float, y: Float, ang: Float, al: Float, a: Int) {
