@@ -47,6 +47,12 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     private val sx = FloatArray(18)
     private val sy = FloatArray(18)
     private val sa = FloatArray(18)
+    // 固定容量 256 点的蜈蚣头部轨迹环形缓冲；身体按弧长从轨迹取样。
+    private val trailX = FloatArray(256)
+    private val trailY = FloatArray(256)
+    private var trailWrite = 0
+    private var trailStep = 1f
+    private var centiFleeAngle = 0f
     private val antColors = intArrayOf(0xFF211811.toInt(), 0xFF7C3219.toInt(), 0xFF49301D.toInt())
     private val antHighlights = intArrayOf(0xFF80614B.toInt(), 0xFFC66A3E.toInt(), 0xFF9A7954.toInt())
     private val plates = IntArray(18) { i ->
@@ -87,7 +93,11 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         if (centiState != 0 && centiState != 4) {
             var near = false
             for (k in 0 until 18) if (hypot(sx[k] - px, sy[k] - py) < 80f * dp) near = true
-            if (near) { centiState = 3; centiTimer = 0f; centiAngle = atan2(hy[0] - py, hx[0] - px) }
+            if (near) {
+                centiState = 3
+                centiTimer = 0f
+                centiFleeAngle = atan2(hy[0] - py, hx[0] - px)
+            }
         }
     }
 
@@ -161,9 +171,18 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                 return
             }
         }
-        if (fleeing && timer[i] > 1.5f) state[i] = 2
+        if (fleeing) {
+            angle[i] += wrap(fleeAngle[i] - angle[i]).coerceIn(-8f * dt, 8f * dt)
+            if (timer[i] > 1.5f) state[i] = 2
+        }
         if (state[i] == 2 && clock - lastTouch > 1.5f && Random.nextFloat() < dt * 0.08f) {
             state[i] = 5; timer[i] = 0f
+        }
+        if (state[i] == 2 && clock - lastTouch > 1.5f && Random.nextFloat() < dt * 0.022f) {
+            state[i] = 9; timer[i] = 0f
+        }
+        if (state[i] == 2 && clock - lastTouch > 1.5f && Random.nextFloat() < dt * 0.018f) {
+            state[i] = 10; timer[i] = 0f
         }
         if (state[i] == 2 && clock - lastTouch > 1.5f && Random.nextFloat() < dt * 0.035f) {
             val crumb = nearestCrumb(x[i], y[i], 130f * dp)
@@ -206,6 +225,14 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         if (state[i] == 5) {
             if (timer[i] > 1.2f) { state[i] = 2; timer[i] = 0f }
             else angle[i] += sin(clock * 3f + seed[i]) * dt
+        } else if (state[i] == 9) {
+            // 停步梳理触角：身体几乎静止，只轻微摆头。
+            if (timer[i] > 1.55f) { state[i] = 2; timer[i] = 0f }
+            angle[i] += sin(clock * 5f + seed[i]) * dt * 0.35f
+        } else if (state[i] == 10) {
+            // 原地环顾，左右交替转头后恢复行走。
+            if (timer[i] > 1.45f) { state[i] = 2; timer[i] = 0f }
+            angle[i] += sin(timer[i] * 4.2f + seed[i]) * dt * 1.8f
         } else {
             if (!fleeing) angle[i] += (Random.nextFloat() - 0.5f) * 1.7f * dt
             val edgeX = x[i] < area.left + 12f * dp || x[i] > area.right - 12f * dp
@@ -221,6 +248,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             4 -> 38f * dp
             6 -> 42f * dp
             7 -> 28f * dp
+            9, 10 -> 0f
             else -> 25f * dp
         }
         val elevated = onKey(x[i], y[i])
@@ -241,7 +269,18 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                 centiSpeed = 0f
                 centiAge = 0f
                 centiState = 1
-                for (k in 0 until 18) { sx[k] = hx[0]; sy[k] = hy[0] + k * 4f * dp }
+                trailStep = max(centipedeLenDp * dp / 36f, 1.2f * dp)
+                trailWrite = 0
+                for (p in 0 until 256) {
+                    trailX[p] = hx[0]
+                    trailY[p] = hy[0] + p * trailStep
+                }
+                for (k in 0 until 18) {
+                    val index = (trailWrite + k * 2) and 255
+                    sx[k] = trailX[index]
+                    sy[k] = trailY[index]
+                    sa[k] = centiAngle
+                }
             }
             return
         }
@@ -265,31 +304,47 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             }
         }
         if (centiState == 3) {
-            val edge = atan2(area.centerY() - hy[0], area.centerX() - hx[0])
-            centiAngle += wrap(edge - centiAngle).coerceIn(-8f * dt, 8f * dt)
+            centiAngle += wrap(centiFleeAngle - centiAngle).coerceIn(-8f * dt, 8f * dt)
         }
         if (centiState == 4) centiAngle += wrap(PI.toFloat() / 2f - centiAngle).coerceIn(-2f * dt, 2f * dt)
         val target = when (centiState) { 1 -> 38f * dp; 3 -> 110f * dp; 4 -> 38f * dp; else -> 30f * dp }
         centiSpeed += (target - centiSpeed) * min(1f, 4f * dt)
         hx[0] += cos(centiAngle) * centiSpeed * dt
         hy[0] += sin(centiAngle) * centiSpeed * dt
-        val spacing = centipedeLenDp * dp / 18f
-        sx[0] = hx[0]; sy[0] = hy[0]
-        for (k in 1 until 18) {
-            val dx = sx[k - 1] - sx[k]
-            val dy = sy[k - 1] - sy[k]
-            val d = hypot(dx, dy).coerceAtLeast(0.001f)
-            val pull = (d - spacing) / d
-            sx[k] += dx * pull
-            sy[k] += dy * pull
+        updateCentipedeTrail()
+        if (centiState == 4 && sy[17] > area.bottom + 20f * dp) {
+            centiState = 0
+            centiTimer = 8f + Random.nextFloat() * 8f
+        }
+    }
+
+    /**
+     * 将头部运动按固定弧长写入 256 点环形轨迹，再从轨迹等距采样 18 节身体。
+     * 这样急转弯时尾部会沿真实路径跟随，而不是直线弹簧拉扯。
+     */
+    private fun updateCentipedeTrail() {
+        val previousX = trailX[trailWrite]
+        val previousY = trailY[trailWrite]
+        val dx = hx[0] - previousX
+        val dy = hy[0] - previousY
+        val distance = hypot(dx, dy)
+        if (distance >= trailStep) {
+            val count = (distance / trailStep).toInt().coerceAtMost(32)
+            for (step in 1..count) {
+                val fraction = (step * trailStep / distance).coerceAtMost(1f)
+                trailWrite = (trailWrite + 1) and 255
+                trailX[trailWrite] = previousX + dx * fraction
+                trailY[trailWrite] = previousY + dy * fraction
+            }
+        }
+        for (k in 0 until 18) {
+            val index = (trailWrite - k * 2 + 512) and 255
+            sx[k] = trailX[index]
+            sy[k] = trailY[index]
         }
         for (k in 0 until 18) {
             val next = if (k == 0) 1 else k - 1
             sa[k] = atan2(sy[k] - sy[next], sx[k] - sx[next])
-        }
-        if (centiState == 4 && sy[17] > area.bottom + 20f * dp) {
-            centiState = 0
-            centiTimer = 8f + Random.nextFloat() * 8f
         }
     }
 
@@ -407,95 +462,183 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         c.scale(u, u)
         val body = antColors[i % antColors.size]
         val hi = antHighlights[i % antHighlights.size]
-        // 六条腿，左右交替三足步态。
-        stroke.color = alphaColor(0xFF2B211B.toInt(), a)
+
+        // 柔和贴地阴影，让腹部与六足从键帽表面浮起。
+        fill.color = alphaColor(0x52000000, a)
+        oval.set(-13f, 34f, 13f, 47f)
+        c.drawOval(oval, fill)
+
+        // 六足三足步态：每条腿由股节和胫节组成，膝点按两段 IK 求解。
         for (p in 0..2) for (side in -1..1 step 2) {
-            val phase = gait[i] * 6.28f + p * 2.1f + if (side < 0) PI.toFloat() else 0f
-            val lift = sin(phase).coerceAtLeast(0f) * 3f
-            val hipY = (p - 1) * 10f
-            val footX = side * (18f + lift)
-            val footY = hipY + cos(phase) * 7f
-            stroke.strokeWidth = 2.4f
-            c.drawLine(side * 5f, hipY, side * 12f, hipY + 5f, stroke)
-            c.drawLine(side * 12f, hipY + 5f, footX, footY, stroke)
+            val phase = gait[i] * 6.2831855f + p * 2.0943951f + if (side < 0) PI.toFloat() else 0f
+            val stride = sin(phase)
+            val lift = stride.coerceAtLeast(0f) * 4f
+            val hipY = (p - 1) * 8f
+            val footX = side * (18f + stride * 4f)
+            val footY = hipY + cos(phase) * 7f - lift
+            drawIkLeg(c, side * 5f, hipY, footX, footY, 12f, 14f,
+                if (side < 0) -1f else 1f, a, 2.2f)
         }
+
+        // 腹部（后腹）、腹柄、胸部三段分明，保留高光和甲壳分节。
         fill.color = alphaColor(body, a)
-        oval.set(-8f, -15f, 8f, 15f); c.drawOval(oval, fill)
-        oval.set(-10f, 15f, 10f, 42f); c.drawOval(oval, fill)
-        stroke.color = alphaColor(hi, (a * 0.34f).toInt())
-        stroke.strokeWidth = 0.9f
-        c.drawLine(-8f, 24f, 8f, 24f, stroke)
+        oval.set(-10f, 15f, 10f, 43f); c.drawOval(oval, fill)
+        oval.set(-3.3f, 10f, 3.3f, 20f); c.drawRoundRect(oval, 3f, 3f, fill)
+        oval.set(-8f, -8f, 8f, 15f); c.drawOval(oval, fill)
+        oval.set(-5f, -6f, -1f, 10f)
+        fill.color = alphaColor(hi, (a * 0.52f).toInt()); c.drawOval(oval, fill)
+        fill.color = alphaColor(hi, (a * 0.32f).toInt())
+        stroke.color = alphaColor(hi, (a * 0.42f).toInt())
+        stroke.strokeWidth = 1f
+        c.drawLine(-8f, 23f, 8f, 23f, stroke)
         c.drawLine(-9f, 32f, 9f, 32f, stroke)
         c.drawLine(-7f, 39f, 7f, 39f, stroke)
-        fill.color = alphaColor(hi, (a * 0.55f).toInt())
-        oval.set(-5f, -11f, -1f, 6f); c.drawOval(oval, fill)
-        oval.set(-5f, 20f, -1f, 35f); c.drawOval(oval, fill)
+
+        // 头部、复眼、上颚和不断摆动的双触角。
         fill.color = alphaColor(body, a)
-        oval.set(-9f, -35f, 9f, -17f); c.drawOval(oval, fill)
-        if (state[i] == 7) {
-            fill.color = alphaColor(0xFFF3DDB0.toInt(), a)
-            c.drawCircle(0f, -48f, 3.2f, fill)
-        }
+        oval.set(-9f, -29f, 9f, -12f); c.drawOval(oval, fill)
         for (side in -1..1 step 2) {
             fill.color = alphaColor(Color.BLACK, a)
-            c.drawCircle(side * 7f, -28f, 2f, fill)
-            fill.color = alphaColor(Color.WHITE, (a * 0.8f).toInt())
-            c.drawCircle(side * 6.5f, -28.7f, 0.7f, fill)
+            c.drawCircle(side * 6.5f, -22f, 2.2f, fill)
+            fill.color = alphaColor(Color.WHITE, (a * 0.82f).toInt())
+            c.drawCircle(side * 5.9f, -22.7f, 0.75f, fill)
             stroke.color = alphaColor(body, a)
-            stroke.strokeWidth = 1.4f
+            stroke.strokeWidth = 1.45f
             path.reset()
-            path.moveTo(side * 3f, -34f)
-            path.quadTo(side * 11f, -45f, side * (8f + sin(clock * 8f + seed[i]) * 2f), -49f)
+            path.moveTo(side * 3f, -27f)
+            path.quadTo(side * 10f, -39f, side * (8f + sin(clock * 7f + seed[i]) * 2f), -45f)
             c.drawPath(path, stroke)
+            path.reset()
+            path.moveTo(side * 3f, -13f)
+            path.quadTo(side * 8f, -10f, side * 5f, -7f)
+            c.drawPath(path, stroke)
+        }
+        if (state[i] == 7) {
+            fill.color = alphaColor(0xFFF3DDB0.toInt(), a)
+            c.drawCircle(0f, -49f, 3.2f, fill)
+        }
+        if (state[i] == 9) {
+            // 梳理时抬起前足擦拭触角。
+            stroke.color = alphaColor(0xFF2B211B.toInt(), a)
+            stroke.strokeWidth = 2.5f
+            val groom = sin(clock * 15f + seed[i]) * 5f
+            c.drawLine(-5f, -3f, -12f, -20f + groom, stroke)
+            c.drawLine(5f, -3f, 12f, -20f - groom, stroke)
         }
         c.restore()
     }
 
     private fun drawCentipede(c: Canvas, a: Int) {
         val u = centipedeLenDp * dp / (18f * 14f)
+        // 从尾到头绘制，前段压住后段连接处，逐节阴影增强立体感。
         for (k in 17 downTo 1) {
             c.save()
             c.translate(sx[k], sy[k])
             c.rotate(sa[k] * 180f / PI.toFloat() + 90f)
             c.scale(u, u)
-            stroke.color = alphaColor(0xFFD9A441.toInt(), a)
-            stroke.strokeWidth = 2.1f
+
+            fill.color = alphaColor(0x52000000, a)
+            oval.set(-13f, -3f, 14f, 12f)
+            c.drawOval(oval, fill)
+
+            // 每节左右一对步足，末节加长成为尾足；步态相位沿身体传播。
             for (side in -1..1 step 2) {
-                val wave = sin(clock * 8f - k * 0.65f + side) * 5f
-                val reach = if (k == 17) 42f else 23f
-                path.reset()
-                path.moveTo(side * 7f, 0f)
-                path.quadTo(side * (16f + wave), reach * 0.42f, side * (20f + wave), reach)
-                c.drawPath(path, stroke)
+                val phase = clock * 11f - k * 0.72f + if (side < 0) PI.toFloat() else 0f
+                val stride = sin(phase)
+                val lift = stride.coerceAtLeast(0f) * 5f
+                val tail = if (k == 17) 1.55f else 1f
+                val footX = side * ((22f + lift) * tail)
+                val footY = cos(phase) * 8f + sin(clock * 8f - k * 0.55f) * 2f
+                drawIkLeg(c, side * 6f, 0f, footX, footY,
+                    if (k == 17) 18f else 13f, if (k == 17) 25f else 16f,
+                    if (side < 0) -1f else 1f, a, 2.5f)
             }
+
             fill.color = alphaColor(plates[k], a)
             oval.set(-12f, -7f, 12f, 7f)
             c.drawRoundRect(oval, 6f, 6f, fill)
             stroke.color = alphaColor(0xFF492014.toInt(), a)
-            stroke.strokeWidth = 1.2f
+            stroke.strokeWidth = 1.25f
             c.drawRoundRect(oval, 6f, 6f, stroke)
-            fill.color = alphaColor(0x55FFFFFF, a)
+            fill.color = alphaColor(0x66FFFFFF, a)
             oval.set(-7f, -5f, 5f, -1f)
             c.drawOval(oval, fill)
+            stroke.color = alphaColor(0xFF542313, (a * 0.65f).toInt())
+            stroke.strokeWidth = 0.8f
+            c.drawLine(0f, -5f, 0f, 5f, stroke)
             c.restore()
         }
+
+        // 头部独立绘制：复眼、两根触角与一对毒颚。
         c.save()
         c.translate(sx[0], sy[0])
         c.rotate(centiAngle * 180f / PI.toFloat() + 90f)
         c.scale(u, u)
+        fill.color = alphaColor(0x52000000, a)
+        oval.set(-14f, -5f, 15f, 14f); c.drawOval(oval, fill)
         fill.color = alphaColor(0xFFA94A22.toInt(), a)
-        oval.set(-13f, -11f, 13f, 10f)
+        oval.set(-13f, -12f, 13f, 10f)
         c.drawRoundRect(oval, 7f, 7f, fill)
         stroke.color = alphaColor(0xFF3A0F08.toInt(), a)
         stroke.strokeWidth = 1.5f
+        c.drawRoundRect(oval, 7f, 7f, stroke)
         for (side in -1..1 step 2) {
-            c.drawCircle(side * 9f, -5f, 1.5f, stroke)
+            fill.color = alphaColor(0xFF1B0B06, a)
+            c.drawCircle(side * 8.5f, -5f, 2.3f, fill)
+            fill.color = alphaColor(0xFFFFDCA0, (a * 0.9f).toInt())
+            c.drawCircle(side * 7.8f, -5.8f, 0.8f, fill)
+
+            stroke.color = alphaColor(0xFF32100A, a)
+            stroke.strokeWidth = 1.5f
             path.reset()
-            path.moveTo(side * 3f, -8f)
-            path.quadTo(side * 12f, -18f, side * 8f, -24f)
+            path.moveTo(side * 4f, -9f)
+            path.quadTo(side * 12f, -20f, side * (10f + sin(clock * 6f + side) * 2f), -27f)
+            c.drawPath(path, stroke)
+
+            // 毒颚向前弯钩，头部受惊时张开幅度更大。
+            path.reset()
+            path.moveTo(side * 4f, 5f)
+            path.quadTo(side * (12f + if (centiState == 3) 5f else 0f), 12f,
+                side * 7f, 19f)
+            path.quadTo(side * 4f, 21f, side * 3f, 16f)
             c.drawPath(path, stroke)
         }
         c.restore()
+    }
+
+    /** 两段腿骨的二维逆运动学：按目标足点解出膝/肘关节，不创建临时对象。 */
+    private fun drawIkLeg(
+        c: Canvas,
+        hipX: Float,
+        hipY: Float,
+        footX: Float,
+        footY: Float,
+        upper: Float,
+        lower: Float,
+        bend: Float,
+        alpha: Int,
+        width: Float,
+    ) {
+        val dx = footX - hipX
+        val dy = footY - hipY
+        val rawDistance = hypot(dx, dy).coerceAtLeast(0.001f)
+        val distance = rawDistance.coerceIn(
+            abs(upper - lower) + 0.001f,
+            upper + lower - 0.001f,
+        )
+        val ux = dx / rawDistance
+        val uy = dy / rawDistance
+        val along = (upper * upper - lower * lower + distance * distance) / (2f * distance)
+        val height = sqrt((upper * upper - along * along).coerceAtLeast(0f))
+        val kneeX = hipX + ux * along - uy * height * bend
+        val kneeY = hipY + uy * along + ux * height * bend
+        stroke.color = alphaColor(0xFF392014, alpha)
+        stroke.strokeWidth = width
+        c.drawLine(hipX, hipY, kneeX, kneeY, stroke)
+        c.drawLine(kneeX, kneeY, footX, footY, stroke)
+        fill.color = alphaColor(0xFF21130D, alpha)
+        c.drawCircle(kneeX, kneeY, width * 0.62f, fill)
+        c.drawCircle(footX, footY, width * 0.48f, fill)
     }
 
     private fun wrap(v: Float): Float {
