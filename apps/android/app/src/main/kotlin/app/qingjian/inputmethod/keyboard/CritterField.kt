@@ -798,11 +798,27 @@ class CritterField(
     }
 
     private fun crawlSteer(dt: Float) {
-        cTurn += ((Random.nextFloat() - 0.5f) * 10f - cTurn * 2f) * dt
-        val und = 0.9f * sin(clock * 2.3f) * (cSpd / (36f * dp)).coerceIn(0f, 1.3f)
+        // 使用均值回归的转向噪声，避免随机角速度长期累积成固定圆周运动。
+        // 限制最大曲率，同时保留轻微左右摆动，让蜈蚣仍然自然探索。
+        cTurn += ((Random.nextFloat() - 0.5f) * 5.2f - cTurn * 3.4f) * dt
+        cTurn = cTurn.coerceIn(-1.15f, 1.15f)
+        val und = 0.55f * sin(clock * 2.3f) * (cSpd / (36f * dp)).coerceIn(0f, 1.15f)
         cAng += (cTurn + und) * dt
-        val e = edgeAngle(hx, hy, 34f * dp)
-        if (!e.isNaN()) cAng = turnToward(cAng, e, 2.2f, dt)
+
+        // 提前避让边缘；越接近边界转向越强，避免贴边绕圈。
+        val margin = 42f * dp
+        val nearest = minOf(hx - area.left, area.right - hx, hy - area.top, area.bottom - hy)
+        val e = edgeAngle(hx, hy, margin)
+        if (!e.isNaN()) {
+            val urgency = (1f - (nearest / margin).coerceIn(0f, 1f))
+            cAng = turnToward(cAng, e, 3.8f + 3.0f * urgency, dt)
+            cTurn *= (1f - 2.0f * dt).coerceAtLeast(0f)
+        }
+    }
+
+    private fun resetCrawlSteering() {
+        // 离开追逐/受惊/停顿状态后清除残余转向惯性，避免带着旧弯道继续兜圈。
+        cTurn *= 0.18f
     }
 
     private fun pushTrail() {
@@ -930,13 +946,13 @@ class CritterField(
                 } else tryHunt(dt)
             }
             C_PAUSE -> {
-                if (cTimer >= cDur) { cState = C_CRAWL; cTimer = 0f } else tryHunt(dt)
+                if (cTimer >= cDur) { resetCrawlSteering(); cState = C_CRAWL; cTimer = 0f } else tryHunt(dt)
             }
             C_HUNT -> {
                 val t = cTarget
                 if (t !in 0 until ants.antCount || cTimer > 4.2f ||
                     ants.aState[t] < A_WALK || ants.aState[t] > A_FLEE || ants.aState[t] == A_EATEN) {
-                    cState = C_CRAWL; cTimer = 0f; cCd = 4f
+                    resetCrawlSteering(); cState = C_CRAWL; cTimer = 0f; cCd = 4f
                 } else {
                     val dx = ants.aX[t] - hx; val dy = ants.aY[t] - hy
                     cAng = turnToward(cAng, atan2(dy, dx), 4.5f, dt)
@@ -967,7 +983,7 @@ class CritterField(
                 val e = edgeAngle(hx, hy, 30f * dp)
                 if (!e.isNaN()) cScaredAng = e
                 cAng = turnToward(cAng, cScaredAng + 0.5f * sin(clock * 8f), 10f, dt)
-                if (cTimer >= 1.1f) { cState = C_CRAWL; cTimer = 0f }
+                if (cTimer >= 1.1f) { resetCrawlSteering(); cState = C_CRAWL; cTimer = 0f }
             }
             C_LEAVE -> {
                 cWant = 40f * dp
