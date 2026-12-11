@@ -171,6 +171,9 @@ class KeyboardView(
     private var rippleLastFrame = 0L
     // 萤火虫是独立粒子层，不读取其他键帽效果状态。
     private val fireflyField = FireflyKeyboard(resources.displayMetrics.density)
+    // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
+    private val critterField = CritterField(resources.displayMetrics.density)
+    private var critterLastFrame = 0L
     private var fireflyLastFrame = 0L
     private var fireflyWasEnabled = false
     private var fireflyOverlayInvalidate: (() -> Unit)? = null
@@ -807,6 +810,16 @@ class KeyboardView(
             fireflyField.setKeys(slots.map { it.bounds })
         }
     }
+        if (fireflyOverlayWidth > 0 && fireflyOverlayHeight > 0) {
+            critterField.area.set(fireflyOverlayOffsetX, fireflyOverlayOffsetY,
+                fireflyOverlayOffsetX + width.toFloat(), fireflyOverlayOffsetY + height.toFloat())
+            critterField.setKeys(slots.map { slot -> android.graphics.RectF(slot.bounds).apply {
+                offset(fireflyOverlayOffsetX, fireflyOverlayOffsetY)
+            } })
+        } else {
+            critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
+            critterField.setKeys(slots.map { android.graphics.RectF(it.bounds) })
+        }
 
     /** 由覆盖整个输入面板的透明 View 绘制；粒子与键帽共享 Stack 坐标。 */
     fun drawFireflyOverlay(canvas: Canvas) {
@@ -1148,6 +1161,12 @@ class KeyboardView(
             if (fireflyWasEnabled) fireflyField.clear()
             fireflyWasEnabled = false
         }
+        val crittersEnabled = keyEffectPrefs.getBoolean("keyboard_key_critters", false)
+        critterField.active = crittersEnabled
+        val critterDt = if (critterLastFrame == 0L) 0.016f
+            else ((now - critterLastFrame) / 1000f).coerceIn(0f, 0.032f)
+        critterLastFrame = now
+        val crittersMoving = critterField.update(critterDt)
         val iterator = pressGlowStates.entries.iterator()
         while (iterator.hasNext()) {
             val state = iterator.next().value
@@ -1372,6 +1391,9 @@ class KeyboardView(
         if (waterRippleEnabled) rippleField.draw(canvas, rippleTimeSec)
         if (fireflyEnabled) {
             val overlayInvalidate = fireflyOverlayInvalidate
+        if (crittersMoving || crittersEnabled) {
+            critterField.draw(canvas)
+        }
             if (overlayInvalidate != null) {
                 // 粒子由 Stack 级全屏覆盖层绘制，坐标覆盖候选栏、键盘与底部操作区域。
                 overlayInvalidate.invoke()
@@ -1411,6 +1433,12 @@ class KeyboardView(
         if (isShown && fireflyEnabled) {
             // 常驻萤火虫以约 30fps 更新，避免与键盘其余动画争抢 60fps 帧预算。
             postInvalidateDelayed(33L)
+        }
+        if (isShown && (crittersMoving || crittersEnabled)) {
+            // 蚂蚁与蜈蚣按 30fps 更新，关闭后淡出完成即停止刷新。
+            postInvalidateDelayed(33L)
+        } else if (!crittersMoving) {
+            critterLastFrame = 0L
         }
         if (isShown && jellyEnabled && (jellyMoving || jellyBreathingEnabled)) {
             // 30fps is visually smooth for a 1.2% scale pulse and avoids a 60fps idle loop.
@@ -1612,6 +1640,13 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
+                    keyEffectPrefs.getBoolean("keyboard_key_critters", false)
+                ) {
+                    critterField.onDown(event.getX(index) + fireflyOverlayOffsetX,
+                        event.getY(index) + fireflyOverlayOffsetY)
+                    postInvalidateOnAnimation()
+                }
                 if (keyEffectPrefs.getBoolean("keyboard_key_stretch", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
