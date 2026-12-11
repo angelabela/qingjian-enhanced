@@ -39,6 +39,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val clickWave get() = prefs.getBoolean(KEY_CLICK_WAVE, false)
     private val waterRipple get() = prefs.getBoolean(KEY_WATER_RIPPLE, false)
     private val firefly get() = prefs.getBoolean(KEY_FIREFLY, false)
+    private val dandelion get() = prefs.getBoolean(KEY_FIREFLY_DANDELION, false)
+    private val fallingPetals get() = prefs.getBoolean(KEY_FIREFLY_PETALS, false)
     private val fireflySkinMode get() = prefs.getString(KEY_FIREFLY_SKIN_MODE, "AUTO") ?: "AUTO"
     private val keyStretch get() = prefs.getBoolean(KEY_STRETCH, false)
     private val gravityDrop get() = prefs.getBoolean(KEY_GRAVITY_DROP, false)
@@ -69,7 +71,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun fireflyModeStartX(): Float = card.right - ink.dp(12f) - fireflyModeChipWidth() * 3f - ink.dp(8f)
     private fun fireflyCountTop() = fireflySkinModeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private val fireflyButterflyCount get() = prefs.getInt(KEY_FIREFLY_BUTTERFLY_COUNT, 4).coerceIn(1, 12)
-    private fun stretchTop() = fireflyCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun dandelionTop() = fireflyCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun fallingPetalsTop() = dandelionTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun stretchTop() = fallingPetalsTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -146,6 +150,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat),
             Triple(borderlessTop(), "去掉按键边框", borderless),
             Triple(pressGlowTop(), "按下发光效果", pressGlow),
+            Triple(dandelionTop(), "蒲公英种子", dandelion),
+            Triple(fallingPetalsTop(), "飘落花瓣", fallingPetals),
         ).forEach { (rowTop, label, enabled) ->
             elements += AccessibilityElement(
                 "$label，${if (enabled) "已开启" else "已关闭"}",
@@ -267,6 +273,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, fireflyTop(), "萤火虫键盘", firefly, "夜晚萤火虫、白天蝴蝶；随时间自动切换")
         drawFireflySkinMode(canvas, fireflySkinModeTop())
         drawFireflyCount(canvas, fireflyCountTop())
+        drawToggle(canvas, dandelionTop(), "蒲公英种子", dandelion, "少量带冠毛的种子随风飘过，阵风时轻轻上扬")
+        drawToggle(canvas, fallingPetalsTop(), "飘落花瓣", fallingPetals, "花瓣缓慢旋转、左右轻摆并自然飘落")
         drawToggle(canvas, stretchTop(), "滑动拉伸键", keyStretch, "手指滑动时沿方向拉长、另一方向按面积补偿收缩，松手后弹簧回弹")
         drawToggle(canvas, neonTop(), "霓虹发光键（连击变色）", neon, "预渲染彩色光晕；连续输入升温变色，连击时迸发火花")
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
@@ -496,6 +504,12 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 prefs.edit().putInt(KEY_FIREFLY_BUTTERFLY_COUNT, next).apply()
                 notifyChanged()
             }
+        } else if (contentY >= dandelionTop() && contentY < fallingPetalsTop()) {
+            prefs.edit().putBoolean(KEY_FIREFLY_DANDELION, !dandelion).apply()
+            notifyChanged()
+        } else if (contentY >= fallingPetalsTop() && contentY < stretchTop()) {
+            prefs.edit().putBoolean(KEY_FIREFLY_PETALS, !fallingPetals).apply()
+            notifyChanged()
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
             notifyChanged()
@@ -665,6 +679,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_FIREFLY = "keyboard_key_firefly"
         const val KEY_FIREFLY_SKIN_MODE = "keyboard_key_firefly_skin_mode"
         const val KEY_FIREFLY_BUTTERFLY_COUNT = "keyboard_key_firefly_butterfly_count"
+        const val KEY_FIREFLY_DANDELION = "keyboard_key_firefly_dandelion"
+        const val KEY_FIREFLY_PETALS = "keyboard_key_firefly_petals"
         const val KEY_STRETCH = "keyboard_key_stretch"
         const val KEY_NEON = "keyboard_key_neon"
         const val KEY_SIMULATED_FLOAT = "keyboard_key_simulated_float"
