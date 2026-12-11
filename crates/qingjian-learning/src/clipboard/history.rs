@@ -16,7 +16,7 @@ pub const CLIPBOARD_IMAGE_DIR: &str = "clipboard-images";
 pub const DEFAULT_CLIPBOARD_LIMIT: usize = 1000;
 
 /// 一条文字最多存多少字符；再长的截断（整篇文章复制进来不该撑大文件）。
-pub const MAX_CLIPBOARD_TEXT_CHARS: usize = 20_000;
+pub const MAX_CLIPBOARD_TEXT_CHARS: usize = 200_000;
 
 #[derive(Debug)]
 pub struct ClipboardHistory {
@@ -126,8 +126,9 @@ impl ClipboardHistory {
         if text.trim().is_empty() {
             return Ok(false);
         }
+        let text: String = text.chars().take(MAX_CLIPBOARD_TEXT_CHARS).collect();
         self.place(ClipboardEntry {
-            text: text.to_owned(),
+            text,
             image: None,
             at,
         })?;
@@ -330,6 +331,18 @@ mod tests {
         let reopened = ClipboardHistory::open(&dir);
         assert_eq!(texts(&reopened), ["一", code]);
         assert_eq!(reopened.entries()[1].at, 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn text_capacity_is_200k_characters_for_local_and_synced_entries() {
+        let dir = temp_dir("clipboard-text-capacity");
+        let mut history = ClipboardHistory::open(&dir);
+        let long = "字".repeat(MAX_CLIPBOARD_TEXT_CHARS + 123);
+        history.add_at(&long, 1).unwrap();
+        assert_eq!(history.entries()[0].text.chars().count(), MAX_CLIPBOARD_TEXT_CHARS);
+        history.merge_text_at(&long, 2).unwrap();
+        assert_eq!(history.entries()[0].text.chars().count(), MAX_CLIPBOARD_TEXT_CHARS);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
