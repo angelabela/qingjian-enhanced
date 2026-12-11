@@ -262,7 +262,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             4 -> 38f * dp
             6 -> 42f * dp
             7 -> 28f * dp
-            9, 10, 11 -> 0f
+            5, 9, 10, 11 -> 0f
             else -> 25f * dp
         }
         val elevated = onKey(x[i], y[i])
