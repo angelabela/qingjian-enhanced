@@ -803,6 +803,20 @@ class Composer(private val engine: Engine, private val host: Host) {
      */
     fun refreshCompletions() {
         if (composing) return
+        if (page == Page.NUMBERS) {
+            predictionRequest++
+            predictionCompletions = emptyList()
+            visiblePredictionCompletions = emptyList()
+            predictionStart = Int.MAX_VALUE
+            localCompletions = emptyList()
+            localCompletionStart = Int.MAX_VALUE
+            structuredCompletions = emptyList()
+            structuredCompletionStart = Int.MAX_VALUE
+            completing = false
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
+            return
+        }
         val request = ++predictionRequest
         predictionCompletions = emptyList()
         visiblePredictionCompletions = emptyList()
@@ -829,11 +843,12 @@ class Composer(private val engine: Engine, private val host: Host) {
         rebuildCompletions(before)
         // 下一词在独立后台线程查询；只接受仍对应当前光标上下文的结果。
         host.predictNext(before) { predicted ->
-            if (request != predictionRequest || composing || directInput || privateInput) return@predictNext
+            if (request != predictionRequest || composing || page == Page.NUMBERS || directInput || privateInput) return@predictNext
             val liveBefore = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
             if (liveBefore != before) return@predictNext
             predictionCompletions = predicted.asSequence()
                 .filter { it.isNotBlank() && it.length <= 12 && it != before }
+                .filterNot { suggestion -> english && containsHan(suggestion) }
                 .distinct()
                 .take(8)
                 .toList()
@@ -841,17 +856,21 @@ class Composer(private val engine: Engine, private val host: Host) {
         }
     }
 
+    private fun containsHan(text: String): Boolean =
+        text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }
+
     private fun rebuildCompletions(before: String) {
         val symbols = if (plainPunctuation) emptyList() else punctuationSuggestions(before)
         // 普通中文词句也请求 Core 的上下文补全；不能只在邮箱、网址或标点命中时才显示候选。
         val frameCandidates = if (plainPunctuation) emptyList() else engine.complete(before).candidates
+            .filterNot { candidate -> english && containsHan(candidate.text) }
         localCompletionStart = frameCandidates.size
         localCompletions = symbols
         val base = (frameCandidates + symbols.filterNot { symbol -> frameCandidates.any { it.text == symbol } }
             .map { Candidate(text = it, senses = emptyList()) }).distinctBy { it.text }
         predictionStart = base.size
         visiblePredictionCompletions = predictionCompletions.filterNot { suggestion ->
-            base.any { it.text == suggestion }
+            (english && containsHan(suggestion)) || base.any { it.text == suggestion }
         }
         val withPredictions = base + visiblePredictionCompletions.map {
             Candidate(text = it, senses = emptyList())
@@ -1148,6 +1167,20 @@ class Composer(private val engine: Engine, private val host: Host) {
     fun showNumbers() {
         if (page == Page.NUMBERS) return
         page = Page.NUMBERS
+        predictionRequest++
+        handler.removeCallbacks(pollPrediction)
+        predictionCompletions = emptyList()
+        visiblePredictionCompletions = emptyList()
+        predictionStart = Int.MAX_VALUE
+        if (!composing) {
+            localCompletions = emptyList()
+            localCompletionStart = Int.MAX_VALUE
+            structuredCompletions = emptyList()
+            structuredCompletionStart = Int.MAX_VALUE
+            candidates = emptyList()
+            completing = false
+            host.showComposition("", emptyList(), animateCandidates = false)
+        }
         host.showKeyboard()
     }
 
@@ -1296,7 +1329,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         if (frame.notice.isNotEmpty()) host.showNotice(frame.notice)
         surrounding?.let { (before, after) -> engine.setSurrounding(before, after) }
         handler.removeCallbacks(pollPrediction)
-        if (engine.predicting && composing) handler.postDelayed(pollPrediction, PREDICTION_POLL_MS)
+        if (engine.predicting && composing && page != Page.NUMBERS) handler.postDelayed(pollPrediction, PREDICTION_POLL_MS)
 
         // 含章 P2C 与候选模型只在停键后后台执行；知意开关仅控制知意模型装配，不拦截含章任务。
         handler.removeCallbacks(requestChoiceRescore)
@@ -1344,12 +1377,12 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     /** 组句中隔一会儿取一次云联想结果；到了就插进候选重画，组句结束不再取。 */
     private val pollPrediction: Runnable = Runnable {
-        if (!composing) return@Runnable
+        if (!composing || page == Page.NUMBERS) return@Runnable
         val frame = engine.pollPrediction()
         if (frame != null && frame.preedit == preedit) {
             showCandidatesWithStructured(frame.candidates, animateCandidates = false)
         }
-        if (engine.predicting) handler.postDelayed(pollPrediction, PREDICTION_POLL_MS)
+        if (engine.predicting && page != Page.NUMBERS) handler.postDelayed(pollPrediction, PREDICTION_POLL_MS)
     }
 
     private fun commit(text: String, learn: Boolean = true) {
