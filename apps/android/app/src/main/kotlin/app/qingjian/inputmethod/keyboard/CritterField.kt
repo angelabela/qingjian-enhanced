@@ -492,7 +492,7 @@ class CritterField(
     }
 
     private fun spawnAnt(i: Int) {
-        aScale[i] = rnd(0.88f, 1.12f)
+        aScale[i] = randomAntScale()
         aVar[i] = Random.nextInt(3)
         pickHole(i, Float.NaN)
         val u = antU(i)
@@ -696,6 +696,10 @@ class CritterField(
                 val rx = aX[i] - cos(aAng[i]) * 54f * u
                 val ry = aY[i] - sin(aAng[i]) * 54f * u
                 if (!aHole[i].contains(rx, ry)) { aState[i] = A_WALK; aTimer[i] = 0f; aClip[i] = false }
+                else if (aTimer[i] > 5f) {
+                    // 出生动画异常卡住时解除洞口裁剪，避免蚂蚁长期藏在按键下面。
+                    aState[i] = A_WALK; aTimer[i] = 0f; aClip[i] = false
+                }
             }
             A_WALK -> {
                 aWant[i] = 38f * dp
@@ -969,6 +973,11 @@ class CritterField(
                 if (!peeking && cEmitT <= 0f) { cEmitT = 0.16f; emit(cHoleX, cHoleY, 2, 0, cHoleAng, 1.6f, 50f * dp) }
                 val past = (hx - cHoleX) * cos(cHoleAng) + (hy - cHoleY) * sin(cHoleAng)
                 if (past > 18f * dp) { cState = C_CRAWL; cTimer = 0f }
+                else if (cTimer > 8f) {
+                    // 蜈蚣出生路径卡住时解除裁剪并恢复活动，不让它永久藏在按键下。
+                    cClip = false; cState = C_CRAWL; cTimer = 0f
+                    cAng = atan2(area.centerY() - hy, area.centerX() - hx)
+                }
             }
             C_CRAWL -> {
                 cWant = 36f * dp
@@ -1117,10 +1126,10 @@ class CritterField(
             for (k in 0 until CR) {
                 if (k >= maxCrumbs) { crAlive[k] = false; continue }
                 if (!crAlive[k]) {
-                    crTimer[k] -= dt
+                    crTimer[k] -= frameDt
                     if (crTimer[k] <= 0f && active) spawnCrumb(k)
                 } else {
-                    crFade[k] = min(1f, crFade[k] + dt * 2f)
+                    crFade[k] = min(1f, crFade[k] + frameDt * 2f)
                     val ci = crCarrier[k]
                     if (ci >= 0) {
                         val u = antU(ci)
