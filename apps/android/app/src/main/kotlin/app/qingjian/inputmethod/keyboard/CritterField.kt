@@ -19,6 +19,8 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     val area = RectF()
     var antSizeDp = 14f
     var centipedeLenDp = 74f
+    var eatChance = 0.38f
+    var antRecoverSec = 9f
     private var keys: List<RectF> = emptyList()
     private var clock = 0f
     private var fade = 0f
@@ -43,6 +45,26 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     private val crumbTimer = FloatArray(2) { 3f + it * 3f }
     private val crumbAlive = BooleanArray(2)
     private val crumbCarrier = IntArray(2) { -1 }
+    private val holeX = FloatArray(2)
+    private val holeY = FloatArray(2)
+    private val holeActive = BooleanArray(2)
+    private val dirtX = FloatArray(18)
+    private val dirtY = FloatArray(18)
+    private val dirtVX = FloatArray(18)
+    private val dirtVY = FloatArray(18)
+    private val dirtLife = FloatArray(18)
+    private val bloodX = FloatArray(24)
+    private val bloodY = FloatArray(24)
+    private val bloodVX = FloatArray(24)
+    private val bloodVY = FloatArray(24)
+    private val bloodLife = FloatArray(24)
+    private val stainX = FloatArray(6)
+    private val stainY = FloatArray(6)
+    private val stainRadius = FloatArray(6)
+    private val stainLife = FloatArray(6)
+    private var particleCursor = 0
+    private var stainCursor = 0
+    private var eatenAnt = -1
     private val hx = FloatArray(1)
     private val hy = FloatArray(1)
     private val sx = FloatArray(18)
@@ -93,7 +115,18 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                 timer[i] = 0f
             }
         }
-        if (centiState != 0 && centiState != 4) {
+        if (centiState == 9) {
+            val victim = eatenAnt
+            if (victim in 0 until antCount) {
+                state[victim] = 3
+                fleeAngle[victim] = atan2(y[victim] - py, x[victim] - px)
+                timer[victim] = 0f
+            }
+            eatenAnt = -1
+            centiState = 3
+            centiFleeAngle = atan2(hy[0] - py, hx[0] - px)
+            centiTimer = 0f
+        } else if (centiState != 0 && centiState != 4 && centiState != 8) {
             var near = false
             for (k in 0 until 18) if (hypot(sx[k] - px, sy[k] - py) < 80f * dp) near = true
             if (near) {
@@ -122,6 +155,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         for (i in 0 until antCount) updateAnt(i, dt)
         updateCentipede(dt)
         updateCrumbs(dt)
+        updateV2Particles(dt)
         interact()
         return active || fade > 0f || state.any { it != 0 } || centiState != 0
     }
@@ -148,7 +182,10 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         timer[i] = 0f
         life[i] = 24f + Random.nextFloat() * 20f
         scale[i] = 0.88f + Random.nextFloat() * 0.24f
-        state[i] = 1
+        val hole = i % holeX.size
+        holeX[hole] = x[i]; holeY[hole] = area.bottom - 2f * dp; holeActive[hole] = true
+        state[i] = 12
+        spawnDirt(x[i], area.bottom - 3f * dp, 7)
     }
 
     private fun onKey(px: Float, py: Float): Boolean {
@@ -165,7 +202,26 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         timer[i] += dt
         val fleeing = state[i] == 3
         if (state[i] == 1 && y[i] < area.bottom - 20f * dp) state[i] = 2
-        if (state[i] == 2 && timer[i] > life[i]) state[i] = 4
+        if (state[i] == 12 && y[i] < area.bottom - 20f * dp) { state[i] = 2; holeActive[i % holeX.size] = false }
+        if (state[i] == 2 && timer[i] > life[i]) {
+            state[i] = 13; timer[i] = 0f
+            val hole = i % holeX.size
+            holeX[hole] = x[i].coerceIn(area.left + 8f * dp, area.right - 8f * dp)
+            holeY[hole] = area.bottom - 2f * dp; holeActive[hole] = true
+        }
+        if (state[i] == 14) {
+            speed[i] = 0f
+            if (timer[i] >= antRecoverSec) { state[i] = 0; timer[i] = 0.1f + Random.nextFloat() * 1.5f; eatenAnt = -1 }
+            return
+        }
+        if (state[i] == 13) {
+            val desired = atan2(area.bottom + 12f * dp - y[i], holeX[i % holeX.size] - x[i])
+            angle[i] += wrap(desired - angle[i]).coerceIn(-5f * dt, 5f * dt)
+            if (hypot(holeX[i % holeX.size] - x[i], area.bottom - y[i]) < 8f * dp) {
+                spawnDirt(x[i], area.bottom - 2f * dp, 8); state[i] = 0
+                timer[i] = antRecoverSec; holeActive[i % holeX.size] = false; return
+            }
+        }
         if (state[i] == 4) {
             val down = PI.toFloat() / 2f
             angle[i] += wrap(down - angle[i]).coerceIn(-2.5f * dt, 2.5f * dt)
@@ -258,12 +314,12 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             }
         }
         val target = when (state[i]) {
-            1 -> 34f * dp
+            1, 12 -> 34f * dp
             3 -> 90f * dp
             4 -> 38f * dp
             6 -> 42f * dp
             7 -> 28f * dp
-            5, 9, 10, 11 -> 0f
+            5, 9, 10, 11, 14 -> 0f
             else -> 25f * dp
         }
         val elevated = onKey(x[i], y[i])
@@ -312,9 +368,10 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             centiTimer = 0f
         }
         if (centiState == 2 && centiAge > 28f) {
-            centiState = 4
+            centiState = 8
             centiTimer = 0f
         }
+        if (centiState == 9 && centiTimer > 1.05f) { centiState = 2; centiTimer = 0f; eatenAnt = -1 }
         if (centiState == 3 && centiTimer > 1.2f) {
             centiState = 2
             centiTimer = 0f
@@ -363,10 +420,18 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                 if (centiState == 6 && distance < 34f * dp) {
                     centiState = 7 // STRIKE：短促加速扑近
                     centiTimer = 0f
-                } else if (centiState == 7 && (centiTimer > 0.62f || distance < 15f * dp)) {
-                    centiState = 5
-                    centiTimer = 0f
-                    centiTarget = -1
+                } else if (centiState == 7 && distance < 19f * dp) {
+                    if (Random.nextFloat() < eatChance.coerceIn(0f, 1f)) {
+                        state[targetAnt] = 14; timer[targetAnt] = 0f; speed[targetAnt] = 0f
+                        eatenAnt = targetAnt; spawnBlood(x[targetAnt], y[targetAnt])
+                        centiState = 9; centiTimer = 0f
+                    } else {
+                        fleeAngle[targetAnt] = atan2(y[targetAnt] - hy[0], x[targetAnt] - hx[0])
+                        state[targetAnt] = 3; timer[targetAnt] = 0f
+                        centiState = 5; centiTimer = 0f; centiTarget = -1
+                    }
+                } else if (centiState == 7 && centiTimer > 0.62f) {
+                    centiState = 5; centiTimer = 0f; centiTarget = -1
                 } else if (centiTimer > 3.8f) {
                     centiState = 2
                     centiTimer = 0f
@@ -378,12 +443,12 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         if (centiState == 3) {
             centiAngle += wrap(centiFleeAngle - centiAngle).coerceIn(-8f * dt, 8f * dt)
         }
-        if (centiState == 4) centiAngle += wrap(PI.toFloat() / 2f - centiAngle).coerceIn(-2f * dt, 2f * dt)
+        if (centiState == 4 || centiState == 8) centiAngle += wrap(PI.toFloat() / 2f - centiAngle).coerceIn(-2f * dt, 2f * dt)
         val targetSpeed = when (centiState) {
             1 -> 38f * dp
             3 -> 110f * dp
-            4 -> 38f * dp
-            5 -> 0f
+            4, 8 -> 42f * dp
+            5, 9 -> 0f
             6 -> 48f * dp
             7 -> 145f * dp
             else -> 30f * dp
@@ -394,7 +459,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         hx[0] += cos(centiAngle) * centiSpeed * dt
         hy[0] += sin(centiAngle) * centiSpeed * dt
         updateCentipedeTrail()
-        if (centiState == 4 && sy[17] > area.bottom + 20f * dp) {
+        if ((centiState == 4 || centiState == 8) && sy[17] > area.bottom + 20f * dp) {
             centiState = 0
             centiTimer = 8f + Random.nextFloat() * 8f
         }
@@ -538,8 +603,11 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             stroke.strokeWidth = 0.8f * dp
             canvas.drawCircle(crumbX[k], crumbY[k], 2.6f * dp, stroke)
         }
+        drawBloodAndStains(canvas, alpha)
         if (centiState != 0) drawCentipede(canvas, alpha)
-        for (i in 0 until antCount) if (state[i] != 0) drawAnt(canvas, i, alpha)
+        for (i in 0 until antCount) if (state[i] != 0 && state[i] != 14) drawAnt(canvas, i, alpha)
+        drawBurrowHoles(canvas, alpha)
+        drawDirt(canvas, alpha)
     }
 
     private fun drawAnt(c: Canvas, i: Int, a: Int) {
@@ -734,6 +802,79 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         fill.color = alphaColor(0xFF21130D.toInt(), alpha)
         c.drawCircle(kneeX, kneeY, width * 0.62f, fill)
         c.drawCircle(footX, footY, width * 0.48f, fill)
+    }
+
+
+    private fun spawnDirt(px: Float, py: Float, count: Int) {
+        repeat(count.coerceIn(1, dirtX.size)) {
+            val p = particleCursor++ % dirtX.size
+            dirtX[p] = px; dirtY[p] = py
+            dirtVX[p] = (Random.nextFloat() - 0.5f) * 72f * dp
+            dirtVY[p] = -Random.nextFloat() * 70f * dp - 12f * dp
+            dirtLife[p] = 0.35f + Random.nextFloat() * 0.45f
+        }
+    }
+    private fun spawnBlood(px: Float, py: Float) {
+        repeat(15) {
+            val p = particleCursor++ % bloodX.size
+            bloodX[p] = px; bloodY[p] = py
+            val a = Random.nextFloat() * 6.2831855f; val v = (22f + Random.nextFloat() * 88f) * dp
+            bloodVX[p] = cos(a) * v; bloodVY[p] = sin(a) * v - 24f * dp
+            bloodLife[p] = 0.42f + Random.nextFloat() * 0.55f
+        }
+        val p = stainCursor++ % stainX.size
+        stainX[p] = px; stainY[p] = py; stainRadius[p] = (2f + Random.nextFloat() * 3f) * dp; stainLife[p] = 8f
+    }
+    private fun updateV2Particles(dt: Float) {
+        for (i in dirtLife.indices) if (dirtLife[i] > 0f) {
+            dirtLife[i] -= dt; dirtX[i] += dirtVX[i] * dt; dirtY[i] += dirtVY[i] * dt
+            dirtVY[i] += 150f * dp * dt; dirtVX[i] *= 0.985f
+        }
+        for (i in bloodLife.indices) if (bloodLife[i] > 0f) {
+            bloodLife[i] -= dt; bloodX[i] += bloodVX[i] * dt; bloodY[i] += bloodVY[i] * dt
+            bloodVY[i] += 190f * dp * dt; bloodVX[i] *= 0.97f
+        }
+        for (i in stainLife.indices) if (stainLife[i] > 0f) stainLife[i] -= dt
+    }
+    private fun drawBurrowHoles(c: Canvas, a: Int) {
+        for (i in holeActive.indices) if (holeActive[i]) {
+            val px = holeX[i]; val py = holeY[i]
+            fill.color = alphaColor(0x990D0906.toInt(), a)
+            oval.set(px - 12f * dp, py - 4f * dp, px + 12f * dp, py + 5f * dp); c.drawOval(oval, fill)
+            stroke.color = alphaColor(0xFFB58A58.toInt(), a); stroke.strokeWidth = 1.7f * dp
+            oval.set(px - 14f * dp, py - 7f * dp, px + 14f * dp, py + 2f * dp); c.drawArc(oval, 180f, 180f, false, stroke)
+        }
+    }
+    private fun drawDirt(c: Canvas, a: Int) {
+        for (i in dirtLife.indices) if (dirtLife[i] > 0f) {
+            val f = (dirtLife[i] / 0.8f).coerceIn(0f, 1f)
+            fill.color = alphaColor(0xFF9A7046.toInt(), (a * f).toInt())
+            c.drawCircle(dirtX[i], dirtY[i], (0.8f + f * 1.2f) * dp, fill)
+        }
+    }
+    private fun drawBloodAndStains(c: Canvas, a: Int) {
+        for (i in stainLife.indices) if (stainLife[i] > 0f) {
+            val f = (stainLife[i] / 8f).coerceIn(0f, 1f)
+            fill.color = alphaColor(0xFF8E1717.toInt(), (a * f * 0.7f).toInt())
+            c.drawCircle(stainX[i], stainY[i], stainRadius[i], fill)
+        }
+        for (i in bloodLife.indices) if (bloodLife[i] > 0f) {
+            val f = (bloodLife[i] / 0.9f).coerceIn(0f, 1f)
+            fill.color = alphaColor(0xFFB51F24.toInt(), (a * f).toInt())
+            c.drawCircle(bloodX[i], bloodY[i], (0.8f + f * 1.8f) * dp, fill)
+        }
+    }
+    fun keyLiftFor(bounds: RectF): Float {
+        if (!active || fade <= 0.01f) return 0f
+        var lift = 0f
+        for (i in holeActive.indices) if (holeActive[i]) {
+            val dx = abs(bounds.centerX() - holeX[i]); val dy = abs(bounds.centerY() - holeY[i])
+            if (dx < bounds.width() * 0.8f && dy < bounds.height() * 1.8f) {
+                val p = (1f - dx / (bounds.width() * 0.8f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                lift = max(lift, (1.8f + sin(clock * 9f) * 0.5f) * dp * p)
+            }
+        }
+        return lift
     }
 
     private fun wrap(v: Float): Float {
