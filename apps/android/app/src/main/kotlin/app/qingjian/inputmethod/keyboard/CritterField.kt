@@ -251,7 +251,8 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             if (!fleeing) angle[i] += (Random.nextFloat() - 0.5f) * 1.7f * dt
             val edgeX = x[i] < area.left + 12f * dp || x[i] > area.right - 12f * dp
             val edgeY = y[i] < area.top + 12f * dp || y[i] > area.bottom - 12f * dp
-            if (edgeX || edgeY) {
+            // 离场和搬运食物时必须允许主动越过底边，不能被边缘回避逻辑拉回键盘。
+            if (state[i] != 4 && state[i] != 7 && (edgeX || edgeY)) {
                 val inward = atan2(area.centerY() - y[i], area.centerX() - x[i])
                 angle[i] += wrap(inward - angle[i]).coerceIn(-2.8f * dt, 2.8f * dt)
             }
