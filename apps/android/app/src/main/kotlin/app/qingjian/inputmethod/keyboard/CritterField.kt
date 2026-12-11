@@ -798,6 +798,21 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             c.restore()
         }
 
+        // 尖尾：四节收束后以小型锥形尾尖结束。
+        val tipX = sx[17] + cos(tailAngle) * tailStepPx * (N_TAIL + 0.78f)
+        val tipY = sy[17] + sin(tailAngle) * tailStepPx * (N_TAIL + 0.78f)
+        c.save()
+        c.translate(tipX, tipY)
+        c.rotate(tailAngle * 180f / PI.toFloat() + 90f)
+        path.reset()
+        path.moveTo(0f, -3.5f)
+        path.quadTo(4f, 3f, 0f, 12f)
+        path.quadTo(-4f, 3f, 0f, -3.5f)
+        path.close()
+        fill.color = alphaColor(0xFF6B3018.toInt(), a)
+        c.drawPath(path, fill)
+        c.restore()
+
         // 头部独立绘制：复眼、两根触角与一对毒颚。
         c.save()
         c.translate(sx[0], sy[0])
