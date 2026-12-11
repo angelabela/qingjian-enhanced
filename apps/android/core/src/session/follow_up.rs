@@ -45,8 +45,17 @@ impl Session {
 
     /// 点了联想词 `word`：上屏并记学习，接着给它后面的联想。
     pub(super) fn select_follow_up(&mut self, word: &str) -> Frame {
+        // 单字候选后的词库前缀补全会显示完整词（如「如」→「如何」），
+        // 选择时必须替换已上屏的前缀；真正的下一词/多字前缀续写仍然追加。
+        let replace = self
+            .after_commit
+            .as_deref()
+            .filter(|previous| !previous.is_empty() && word.starts_with(previous))
+            .map(|previous| previous.chars().count())
+            .unwrap_or(0);
         let commit = self.engine.commit_follow_up(word);
         let mut frame = self.refresh(commit.clone());
+        frame.replace = replace;
         self.offer_follow_ups(&commit, &mut frame);
         frame
     }
