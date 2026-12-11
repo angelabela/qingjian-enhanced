@@ -248,7 +248,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         if (state[i] == 13) {
             val desired = atan2(holeY[i] + 10f * dp - y[i], holeX[i] - x[i])
             angle[i] += wrap(desired - angle[i]).coerceIn(-5f * dt, 5f * dt)
-            if (hypot(holeX[i] - x[i], holeY[i] - y[i]) < 8f * dp) {
+            if (hypot(holeX[i] - x[i], holeY[i] + 10f * dp - y[i]) < 8f * dp) {
                 spawnDirt(x[i], holeY[i], 8, 60f); state[i] = 0
                 timer[i] = antRecoverSec; holeActive[i] = false; return
             }
