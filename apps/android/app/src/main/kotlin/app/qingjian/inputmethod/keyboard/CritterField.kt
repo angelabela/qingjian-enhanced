@@ -459,7 +459,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             }
         } else if (centiState == 6 || centiState == 7) {
             val targetAnt = centiTarget
-            if (targetAnt !in 0 until ants.antCount || ants.state[targetAnt] == 0 || ants.state[targetAnt] == 4) {
+            if (targetAnt !in 0 until ants.antCount || ants.state[targetAnt] == 0 || ants.state[targetAnt] == 4 || ants.state[targetAnt] == 14) {
                 centiState = 2
                 centiTarget = -1
                 centiTimer = 0f
