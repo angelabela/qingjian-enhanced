@@ -57,6 +57,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     private val targetCrumb = IntArray(antCount) { -1 }
     private val rideSegment = IntArray(antCount) { -1 }
     private val rideDuration = FloatArray(antCount)
+    private val rideField = arrayOfNulls<CritterField>(antCount)
     private val crumbX = FloatArray(2)
     private val crumbY = FloatArray(2)
     private val crumbTimer = FloatArray(2) { 3f + it * 3f }
@@ -594,12 +595,14 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
 
     private fun rideAnt(i: Int) {
         val ants = antSource ?: this
-        val k = rideSegment[i].coerceIn(2, 15)
-        ants.x[i] = sx[k] - sin(sa[k]) * 2f * dp
-        ants.y[i] = sy[k] + cos(sa[k]) * 2f * dp
-        ants.angle[i] = sa[k]
-        if (ants.timer[i] >= rideDuration[i] || centiState == 0) {
-            rideSegment[i] = -1
+        val ride = ants.rideField[i] ?: this
+        val k = ants.rideSegment[i].coerceIn(2, 15)
+        ants.x[i] = ride.sx[k] - sin(ride.sa[k]) * 2f * dp
+        ants.y[i] = ride.sy[k] + cos(ride.sa[k]) * 2f * dp
+        ants.angle[i] = ride.sa[k]
+        if (ants.timer[i] >= ants.rideDuration[i] || ride.centiState == 0) {
+            ants.rideSegment[i] = -1
+            ants.rideField[i] = null
             ants.fleeAngle[i] = ants.angle[i] + (if (Random.nextBoolean()) 1f else -1f) * PI.toFloat() / 2f
             ants.state[i] = 3
             ants.timer[i] = 0f
@@ -646,6 +649,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                     ants.state[i] = 8
                     ants.rideSegment[i] = bestSegment
                     ants.rideDuration[i] = 3f + Random.nextFloat() * 3f
+                    ants.rideField[i] = this
                     ants.timer[i] = 0f
                 } else {
                     ants.fleeAngle[i] = atan2(ants.y[i] - nearY, ants.x[i] - nearX)
