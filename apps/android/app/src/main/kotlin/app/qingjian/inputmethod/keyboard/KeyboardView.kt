@@ -1335,7 +1335,14 @@ class KeyboardView(
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
             var burrowLift = critterField.keyLiftFor(slot.bounds)
-            for (field in extraCentipedeFields) burrowLift = maxOf(burrowLift, field.keyLiftFor(slot.bounds))
+            var burrowTilt = critterField.keyTiltFor(slot.bounds)
+            for (field in extraCentipedeFields) {
+                burrowLift = maxOf(burrowLift, field.keyLiftFor(slot.bounds))
+                val candidateTilt = field.keyTiltFor(slot.bounds)
+                if (kotlin.math.abs(candidateTilt) > kotlin.math.abs(burrowTilt)) burrowTilt = candidateTilt
+            }
+            if (burrowTilt > 0.01f) canvas.rotate(-burrowTilt * 2.2f, slot.bounds.centerX(), slot.bounds.top)
+            else if (burrowTilt < -0.01f) canvas.rotate(-burrowTilt * 2.2f, slot.bounds.centerX(), slot.bounds.bottom)
             if (burrowLift > 0.05f) canvas.translate(0f, -burrowLift)
             val jellyMotion = if (jellyEnabled) jellyKeyMotions.getOrPut(slot) {
                 JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
