@@ -256,8 +256,6 @@ internal class FallingPetalField(
         style = Paint.Style.STROKE
         strokeWidth = 0.8f * dp
     }
-    private val matrix = android.graphics.Matrix()
-    private val bounds = RectF()
     private var clock = 0f
     private var inited = false
 
@@ -308,21 +306,14 @@ internal class FallingPetalField(
             val path = paths[i % paths.size]
             val paint = paints[i % paints.size]
             paint.alpha = alpha
-            matrix.reset()
-            matrix.setScale(size[i], size[i])
-            matrix.postRotate(rotation[i])
-            matrix.postTranslate(x[i], y[i])
-            path.transform(matrix, path)
-            path.computeBounds(bounds, true)
+            canvas.save()
+            canvas.translate(x[i], y[i])
+            canvas.rotate(rotation[i])
+            canvas.scale(size[i], size[i])
             canvas.drawPath(path, paint)
             edge.alpha = (alpha * 0.35f).toInt()
             canvas.drawPath(path, edge)
-            // Restore the shared template after its temporary transform.
-            matrix.reset()
-            matrix.setScale(1f / size[i], 1f / size[i])
-            matrix.postRotate(-rotation[i])
-            matrix.postTranslate(-x[i], -y[i])
-            path.transform(matrix, path)
+            canvas.restore()
         }
     }
 
