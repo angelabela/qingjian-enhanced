@@ -1264,6 +1264,18 @@ class Composer(private val engine: Engine, private val host: Host) {
             } else {
                 beforeWithPreedit.takeLast(COMPLETION_CONTEXT)
             }
+            // 候选上屏必须替换本轮拼音，而不是把候选追加到旧拼音后面。
+            // 部分宿主在 restartInput / 重新连接后会丢失 composing span，但 Composer
+            // 仍保留 preedit；先结束 composing，再核对光标前的精确后缀并删除，避免
+            // “如”选择“如何”变成“如如何”。只有完全匹配当前 preedit 才执行删除。
+            if (preedit.isNotEmpty()) {
+                connection.finishComposingText()
+                val stalePreedit = connection.getTextBeforeCursor(preedit.length, 0)?.toString()
+                if (stalePreedit == preedit) {
+                    val removed = connection.deleteSurroundingText(preedit.length, 0)
+                    editSucceeded = removed && editSucceeded
+                }
+            }
             val committed = connection.commitText(frame.commit, 1)
             editSucceeded = committed && editSucceeded
             if (committed) host.learnCommittedText(beforeCommittedText, frame.commit)
