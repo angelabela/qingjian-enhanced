@@ -544,7 +544,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
 
     private fun drawAnt(c: Canvas, i: Int, a: Int) {
         val keyBoost = if (onKey(x[i], y[i])) 1.08f else 1f
-        val u = antSizeDp * dp * scale[i] * keyBoost / 100f
+        val u = 2f * antSizeDp * dp * scale[i] * keyBoost / 100f
         c.save()
         c.translate(x[i], y[i])
         c.rotate(angle[i] * 180f / PI.toFloat() + 90f)
