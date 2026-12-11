@@ -1,0 +1,338 @@
+package app.qingjian.inputmethod.keyboard
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import kotlin.math.*
+import kotlin.random.Random
+
+/**
+ * 蚂蚁与蜈蚣独立动画层。所有运动状态使用预分配数组；
+ * 只在布局变化时更新按键矩形，不参与键盘触摸命中。
+ */
+internal class CritterField(private val dp: Float, private val antCount: Int = 5) {
+    var enabled = true
+    var active = true
+    var centipedeEnabled = true
+    val area = RectF()
+    var antSizeDp = 14f
+    var centipedeLenDp = 74f
+    private var keys: List<RectF> = emptyList()
+    private var clock = 0f
+    private var fade = 0f
+    private var lastTouch = -10f
+    private val x = FloatArray(antCount)
+    private val y = FloatArray(antCount)
+    private val angle = FloatArray(antCount)
+    private val speed = FloatArray(antCount)
+    private val gait = FloatArray(antCount)
+    private val timer = FloatArray(antCount)
+    private val life = FloatArray(antCount)
+    private val scale = FloatArray(antCount)
+    private val state = IntArray(antCount)
+    private val seed = FloatArray(antCount)
+    private val fleeAngle = FloatArray(antCount)
+    private val hx = FloatArray(1)
+    private val hy = FloatArray(1)
+    private val sx = FloatArray(18)
+    private val sy = FloatArray(18)
+    private val sa = FloatArray(18)
+    private val antColors = intArrayOf(0xFF211811.toInt(), 0xFF7C3219.toInt(), 0xFF49301D.toInt())
+    private val antHighlights = intArrayOf(0xFF80614B.toInt(), 0xFFC66A3E.toInt(), 0xFF9A7954.toInt())
+    private val plates = IntArray(18) { i ->
+        val t = i / 17f
+        mixColor(0xFFB5532A.toInt(), 0xFF6B3018.toInt(), t)
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val oval = RectF()
+    private val path = Path()
+    private var centiState = 0
+    private var centiTimer = 3f
+    private var centiAge = 0f
+    private var centiAngle = -PI.toFloat() / 2f
+    private var centiSpeed = 0f
+    private var initialized = false
+
+    init { reset() }
+
+    fun setKeys(list: List<RectF>) { keys = list }
+
+    fun onDown(px: Float, py: Float) {
+        lastTouch = clock
+        for (i in 0 until antCount) {
+            if (state[i] == 0 || state[i] == 4) continue
+            if (hypot(x[i] - px, y[i] - py) < 70f * dp) {
+                fleeAngle[i] = atan2(y[i] - py, x[i] - px)
+                state[i] = 3
+                timer[i] = 0f
+            }
+        }
+        if (centiState != 0 && centiState != 4) {
+            var near = false
+            for (k in 0 until 18) if (hypot(sx[k] - px, sy[k] - py) < 80f * dp) near = true
+            if (near) { centiState = 3; centiTimer = 0f; centiAngle = atan2(hy[0] - py, hx[0] - px) }
+        }
+    }
+
+    fun update(dtRaw: Float): Boolean {
+        if (!enabled || area.isEmpty) return false
+        val dt = dtRaw.coerceIn(0f, 0.032f)
+        clock += dt
+        fade = (fade + (if (active) dt else -dt) / 0.65f).coerceIn(0f, 1f)
+        if (fade <= 0f && !active) {
+            initialized = false
+            for (i in 0 until antCount) state[i] = 0
+            centiState = 0
+            return false
+        }
+        if (active && !initialized) {
+            reset()
+            initialized = true
+        }
+        for (i in 0 until antCount) updateAnt(i, dt)
+        updateCentipede(dt)
+        return active || fade > 0f || state.any { it != 0 } || centiState != 0
+    }
+
+    private fun reset() {
+        for (i in 0 until antCount) {
+            state[i] = 0
+            timer[i] = 0.6f + i * 1.3f
+            seed[i] = Random.nextFloat() * 6.28f
+            scale[i] = 0.88f + Random.nextFloat() * 0.24f
+            life[i] = 24f + Random.nextFloat() * 18f
+        }
+        centiState = 0
+        centiTimer = 3f
+        initialized = true
+    }
+
+    private fun spawnAnt(i: Int) {
+        x[i] = area.left + area.width() * (0.1f + Random.nextFloat() * 0.8f)
+        y[i] = area.bottom + 16f * dp
+        angle[i] = -PI.toFloat() / 2f
+        speed[i] = 0f
+        gait[i] = Random.nextFloat()
+        timer[i] = 0f
+        life[i] = 24f + Random.nextFloat() * 20f
+        scale[i] = 0.88f + Random.nextFloat() * 0.24f
+        state[i] = 1
+    }
+
+    private fun onKey(px: Float, py: Float): Boolean {
+        for (r in keys) if (r.contains(px, py)) return true
+        return false
+    }
+
+    private fun updateAnt(i: Int, dt: Float) {
+        if (state[i] == 0) {
+            timer[i] -= dt
+            if (active && timer[i] <= 0f) spawnAnt(i)
+            return
+        }
+        timer[i] += dt
+        val fleeing = state[i] == 3
+        if (state[i] == 1 && y[i] < area.bottom - 20f * dp) state[i] = 2
+        if (state[i] == 2 && timer[i] > life[i]) state[i] = 4
+        if (state[i] == 4 && y[i] > area.bottom + 20f * dp) {
+            state[i] = 0; timer[i] = 4f + Random.nextFloat() * 6f
+            return
+        }
+        if (fleeing && timer[i] > 1.5f) state[i] = 2
+        if (state[i] == 2 && clock - lastTouch > 1.5f && Random.nextFloat() < dt * 0.08f) {
+            state[i] = 5; timer[i] = 0f
+        }
+        if (state[i] == 5) {
+            if (timer[i] > 1.2f) { state[i] = 2; timer[i] = 0f }
+            else angle[i] += sin(clock * 3f + seed[i]) * dt
+        } else {
+            if (!fleeing) angle[i] += (Random.nextFloat() - 0.5f) * 1.7f * dt
+            val edgeX = x[i] < area.left + 12f * dp || x[i] > area.right - 12f * dp
+            val edgeY = y[i] < area.top + 12f * dp || y[i] > area.bottom - 12f * dp
+            if (edgeX || edgeY) {
+                val inward = atan2(area.centerY() - y[i], area.centerX() - x[i])
+                angle[i] += wrap(inward - angle[i]).coerceIn(-2.8f * dt, 2.8f * dt)
+            }
+        }
+        val target = when (state[i]) {
+            1 -> 34f * dp
+            3 -> 90f * dp
+            4 -> 38f * dp
+            else -> 25f * dp
+        }
+        val elevated = onKey(x[i], y[i])
+        val adjusted = target * if (elevated) 0.78f else 1f
+        speed[i] += (adjusted - speed[i]) * min(1f, 6f * dt)
+        x[i] += cos(angle[i]) * speed[i] * dt
+        y[i] += sin(angle[i]) * speed[i] * dt
+        gait[i] += speed[i] / (antSizeDp * dp).coerceAtLeast(1f) * dt * 0.7f
+    }
+
+    private fun updateCentipede(dt: Float) {
+        if (centiState == 0) {
+            centiTimer -= dt
+            if (active && centipedeEnabled && centiTimer <= 0f) {
+                hx[0] = area.left + area.width() * (0.2f + Random.nextFloat() * 0.6f)
+                hy[0] = area.bottom + 14f * dp
+                centiAngle = -PI.toFloat() / 2f
+                centiSpeed = 0f
+                centiAge = 0f
+                centiState = 1
+                for (k in 0 until 18) { sx[k] = hx[0]; sy[k] = hy[0] + k * 4f * dp }
+            }
+            return
+        }
+        centiAge += dt
+        centiTimer += dt
+        if (centiState == 1 && hy[0] < area.bottom - 28f * dp) centiState = 2
+        if (centiState == 2 && centiAge > 28f) centiState = 4
+        if (centiState == 3 && centiTimer > 1.2f) centiState = 2
+        if (centiState == 2) centiAngle += (Random.nextFloat() - 0.5f) * 1.1f * dt
+        if (centiState == 3) {
+            val edge = atan2(area.centerY() - hy[0], area.centerX() - hx[0])
+            centiAngle += wrap(edge - centiAngle).coerceIn(-8f * dt, 8f * dt)
+        }
+        if (centiState == 4) centiAngle += wrap(PI.toFloat() / 2f - centiAngle).coerceIn(-2f * dt, 2f * dt)
+        val target = when (centiState) { 1 -> 38f * dp; 3 -> 110f * dp; 4 -> 38f * dp; else -> 30f * dp }
+        centiSpeed += (target - centiSpeed) * min(1f, 4f * dt)
+        hx[0] += cos(centiAngle) * centiSpeed * dt
+        hy[0] += sin(centiAngle) * centiSpeed * dt
+        val spacing = centipedeLenDp * dp / 18f
+        sx[0] = hx[0]; sy[0] = hy[0]
+        for (k in 1 until 18) {
+            val dx = sx[k - 1] - sx[k]
+            val dy = sy[k - 1] - sy[k]
+            val d = hypot(dx, dy).coerceAtLeast(0.001f)
+            val pull = (d - spacing) / d
+            sx[k] += dx * pull
+            sy[k] += dy * pull
+        }
+        for (k in 0 until 18) {
+            val next = if (k == 0) 1 else k - 1
+            sa[k] = atan2(sy[k] - sy[next], sx[k] - sx[next])
+        }
+        if (centiState == 4 && sy[17] > area.bottom + 20f * dp) {
+            centiState = 0
+            centiTimer = 8f + Random.nextFloat() * 8f
+        }
+    }
+
+    fun draw(canvas: Canvas) {
+        if (!enabled || fade <= 0.01f) return
+        val alpha = (255f * fade).toInt().coerceIn(0, 255)
+        if (centiState != 0) drawCentipede(canvas, alpha)
+        for (i in 0 until antCount) if (state[i] != 0) drawAnt(canvas, i, alpha)
+    }
+
+    private fun drawAnt(c: Canvas, i: Int, a: Int) {
+        val u = antSizeDp * dp * scale[i] / 100f
+        c.save()
+        c.translate(x[i], y[i])
+        c.rotate(angle[i] * 180f / PI.toFloat() + 90f)
+        c.scale(u, u)
+        val body = antColors[i % antColors.size]
+        val hi = antHighlights[i % antHighlights.size]
+        // 六条腿，左右交替三足步态。
+        stroke.color = alphaColor(0xFF2B211B.toInt(), a)
+        for (p in 0..2) for (side in -1..1 step 2) {
+            val phase = gait[i] * 6.28f + p * 2.1f + if (side < 0) PI.toFloat() else 0f
+            val lift = sin(phase).coerceAtLeast(0f) * 3f
+            val hipY = (p - 1) * 10f
+            val footX = side * (18f + lift)
+            val footY = hipY + cos(phase) * 7f
+            stroke.strokeWidth = 2.4f
+            c.drawLine(side * 5f, hipY, side * 12f, hipY + 5f, stroke)
+            c.drawLine(side * 12f, hipY + 5f, footX, footY, stroke)
+        }
+        fill.color = alphaColor(body, a)
+        oval.set(-8f, -15f, 8f, 15f); c.drawOval(oval, fill)
+        oval.set(-10f, 15f, 10f, 42f); c.drawOval(oval, fill)
+        fill.color = alphaColor(hi, (a * 0.55f).toInt())
+        oval.set(-5f, -11f, -1f, 6f); c.drawOval(oval, fill)
+        oval.set(-5f, 20f, -1f, 35f); c.drawOval(oval, fill)
+        fill.color = alphaColor(body, a)
+        oval.set(-9f, -35f, 9f, -17f); c.drawOval(oval, fill)
+        for (side in -1..1 step 2) {
+            fill.color = alphaColor(Color.BLACK, a)
+            c.drawCircle(side * 7f, -28f, 2f, fill)
+            fill.color = alphaColor(Color.WHITE, (a * 0.8f).toInt())
+            c.drawCircle(side * 6.5f, -28.7f, 0.7f, fill)
+            stroke.color = alphaColor(body, a)
+            stroke.strokeWidth = 1.4f
+            path.reset()
+            path.moveTo(side * 3f, -34f)
+            path.quadTo(side * 11f, -45f, side * (8f + sin(clock * 8f + seed[i]) * 2f), -49f)
+            c.drawPath(path, stroke)
+        }
+        c.restore()
+    }
+
+    private fun drawCentipede(c: Canvas, a: Int) {
+        val u = centipedeLenDp * dp / (18f * 14f)
+        for (k in 17 downTo 1) {
+            c.save()
+            c.translate(sx[k], sy[k])
+            c.rotate(sa[k] * 180f / PI.toFloat() + 90f)
+            c.scale(u, u)
+            stroke.color = alphaColor(0xFFD9A441.toInt(), a)
+            stroke.strokeWidth = 2.1f
+            for (side in -1..1 step 2) {
+                val wave = sin(clock * 8f - k * 0.65f + side) * 5f
+                path.reset()
+                path.moveTo(side * 7f, 0f)
+                path.quadTo(side * (16f + wave), 9f, side * (20f + wave), 23f)
+                c.drawPath(path, stroke)
+            }
+            fill.color = alphaColor(plates[k], a)
+            oval.set(-12f, -7f, 12f, 7f)
+            c.drawRoundRect(oval, 6f, 6f, fill)
+            stroke.color = alphaColor(0xFF492014.toInt(), a)
+            stroke.strokeWidth = 1.2f
+            c.drawRoundRect(oval, 6f, 6f, stroke)
+            fill.color = alphaColor(0x55FFFFFF, a)
+            oval.set(-7f, -5f, 5f, -1f)
+            c.drawOval(oval, fill)
+            c.restore()
+        }
+        c.save()
+        c.translate(sx[0], sy[0])
+        c.rotate(centiAngle * 180f / PI.toFloat() + 90f)
+        c.scale(u, u)
+        fill.color = alphaColor(0xFFA94A22.toInt(), a)
+        oval.set(-13f, -11f, 13f, 10f)
+        c.drawRoundRect(oval, 7f, 7f, fill)
+        stroke.color = alphaColor(0xFF3A0F08.toInt(), a)
+        stroke.strokeWidth = 1.5f
+        for (side in -1..1 step 2) {
+            c.drawCircle(side * 9f, -5f, 1.5f, stroke)
+            path.reset()
+            path.moveTo(side * 3f, -8f)
+            path.quadTo(side * 12f, -18f, side * 8f, -24f)
+            c.drawPath(path, stroke)
+        }
+        c.restore()
+    }
+
+    private fun wrap(v: Float): Float {
+        var a = v
+        while (a > PI) a -= 2f * PI.toFloat()
+        while (a < -PI) a += 2f * PI.toFloat()
+        return a
+    }
+
+    private fun alphaColor(color: Int, a: Int): Int =
+        ((Color.alpha(color) * a / 255) shl 24) or (color and 0x00FFFFFF)
+
+    private fun mixColor(a: Int, b: Int, t: Float): Int {
+        fun ch(x: Int, y: Int) = (x + (y - x) * t).toInt()
+        return Color.argb(ch(Color.alpha(a), Color.alpha(b)), ch(Color.red(a), Color.red(b)),
+            ch(Color.green(a), Color.green(b)), ch(Color.blue(a), Color.blue(b)))
+    }
+}
