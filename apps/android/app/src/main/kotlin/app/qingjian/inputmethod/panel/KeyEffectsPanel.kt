@@ -67,7 +67,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun fireflySkinModeTop() = fireflyTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun fireflyModeChipWidth(): Float = ((card.width() - ink.dp(190f) - ink.dp(8f)) / 3f).coerceAtLeast(ink.dp(38f))
     private fun fireflyModeStartX(): Float = card.right - ink.dp(12f) - fireflyModeChipWidth() * 3f - ink.dp(8f)
-    private fun stretchTop() = fireflySkinModeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun fireflyCountTop() = fireflySkinModeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private val fireflyButterflyCount get() = prefs.getInt(KEY_FIREFLY_BUTTERFLY_COUNT, 4).coerceIn(1, 12)
+    private fun stretchTop() = fireflyCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -161,6 +163,18 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 selected = fireflySkinMode == item.first,
             )
         }
+        val countY = fireflyCountTop() - offset + ink.dp(23f)
+        elements += AccessibilityElement(
+            label = "白天蝴蝶数量，${fireflyButterflyCount}只",
+            bounds = RectF(trackLeft, countY - ink.dp(16f), trackRight, countY + ink.dp(16f)),
+            rangeMin = 1f,
+            rangeMax = 12f,
+            rangeCurrent = fireflyButterflyCount.toFloat(),
+            onSetProgress = { value ->
+                prefs.edit().putInt(KEY_FIREFLY_BUTTERFLY_COUNT, value.toInt().coerceIn(1, 12)).apply()
+                notifyChanged()
+            },
+        )
         fun addColors(rowTop: Float, label: String, colors: IntArray, selected: Int) {
             val step = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / colors.size)
             val size = minOf(ink.dp(19f), step - ink.dp(2f))
@@ -252,6 +266,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, waterRippleTop(), "水滴涟漪效果", waterRipple, "落点扩散三圈水波；波前扫过每个键时依次轻压并弹回")
         drawToggle(canvas, fireflyTop(), "萤火虫键盘", firefly, "夜晚萤火虫、白天蝴蝶；随时间自动切换")
         drawFireflySkinMode(canvas, fireflySkinModeTop())
+        drawFireflyCount(canvas, fireflyCountTop())
         drawToggle(canvas, stretchTop(), "滑动拉伸键", keyStretch, "手指滑动时沿方向拉长、另一方向按面积补偿收缩，松手后弹簧回弹")
         drawToggle(canvas, neonTop(), "霓虹发光键（连击变色）", neon, "预渲染彩色光晕；连续输入升温变色，连击时迸发火花")
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
@@ -389,6 +404,24 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
     }
 
+    private fun drawFireflyCount(canvas: Canvas, rowTop: Float) {
+        val cy = rowTop + ink.dp(23f)
+        ink.textStart(canvas, "白天蝴蝶数量", 12f, palette.text,
+            card.left + ink.dp(14f), cy + ink.dp(4f), card.right - ink.dp(154f))
+        val minus = RectF(card.right - ink.dp(132f), cy - ink.dp(15f),
+            card.right - ink.dp(98f), cy + ink.dp(15f))
+        val value = RectF(card.right - ink.dp(94f), cy - ink.dp(15f),
+            card.right - ink.dp(48f), cy + ink.dp(15f))
+        val plus = RectF(card.right - ink.dp(44f), cy - ink.dp(15f),
+            card.right - ink.dp(10f), cy + ink.dp(15f))
+        ink.round(canvas, minus, 8f, palette.functionalKey)
+        ink.round(canvas, value, 8f, palette.surface)
+        ink.round(canvas, plus, 8f, palette.brand)
+        ink.text(canvas, "−", 17f, palette.text, minus.centerX(), minus.centerY() + ink.dp(5f))
+        ink.text(canvas, "${fireflyButterflyCount}只", 10f, palette.text, value.centerX(), value.centerY() + ink.dp(3f))
+        ink.text(canvas, "+", 17f, palette.onBrand, plus.centerX(), plus.centerY() + ink.dp(5f))
+    }
+
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
         val cy = rowTop + ink.dp(23f)
         ink.textStart(canvas, label, 13f, palette.text, card.left + ink.dp(14f), cy - ink.dp(5f), card.right - ink.dp(78f))
@@ -441,7 +474,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= fireflyTop() && contentY < fireflySkinModeTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY, !firefly).apply()
             notifyChanged()
-        } else if (contentY >= fireflySkinModeTop() && contentY < stretchTop()) {
+        } else if (contentY >= fireflySkinModeTop() && contentY < fireflyCountTop()) {
             val values = arrayOf("AUTO", "DAY", "NIGHT")
             val relativeX = x - fireflyModeStartX()
             val chipWidth = fireflyModeChipWidth()
@@ -449,6 +482,18 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             val index = (relativeX / step).toInt().coerceIn(0, 2)
             if (relativeX >= 0f && relativeX <= chipWidth * 3f + ink.dp(8f)) {
                 prefs.edit().putString(KEY_FIREFLY_SKIN_MODE, values[index]).apply()
+                notifyChanged()
+            }
+        } else if (contentY >= fireflyCountTop() && contentY < stretchTop()) {
+            val minusLeft = card.right - ink.dp(132f)
+            val plusLeft = card.right - ink.dp(44f)
+            val next = when {
+                x in minusLeft..(card.right - ink.dp(98f)) -> (fireflyButterflyCount - 1).coerceAtLeast(1)
+                x in plusLeft..(card.right - ink.dp(10f)) -> (fireflyButterflyCount + 1).coerceAtMost(12)
+                else -> fireflyButterflyCount
+            }
+            if (next != fireflyButterflyCount) {
+                prefs.edit().putInt(KEY_FIREFLY_BUTTERFLY_COUNT, next).apply()
                 notifyChanged()
             }
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
@@ -619,6 +664,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_WATER_RIPPLE = "keyboard_key_water_ripple"
         const val KEY_FIREFLY = "keyboard_key_firefly"
         const val KEY_FIREFLY_SKIN_MODE = "keyboard_key_firefly_skin_mode"
+        const val KEY_FIREFLY_BUTTERFLY_COUNT = "keyboard_key_firefly_butterfly_count"
         const val KEY_STRETCH = "keyboard_key_stretch"
         const val KEY_NEON = "keyboard_key_neon"
         const val KEY_SIMULATED_FLOAT = "keyboard_key_simulated_float"
