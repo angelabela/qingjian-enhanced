@@ -81,6 +81,20 @@ internal class FireflyKeyboard(
     private var inited = false
     private var butterflyCount = 4
     private var butterflyField: ButterflyField? = null
+    private var dandelionField: DandelionField? = null
+    private var fallingPetalField: FallingPetalField? = null
+
+    /** 自然粒子按需创建；关闭后停止更新，重新开启时沿用已分配资源。 */
+    fun setNatureEffects(dandelion: Boolean, petals: Boolean) {
+        if (dandelion && dandelionField == null) {
+            dandelionField = DandelionField(dp).also { it.area.set(area) }
+        }
+        if (petals && fallingPetalField == null) {
+            fallingPetalField = FallingPetalField(dp).also { it.area.set(area) }
+        }
+        dandelionField?.enabled = dandelion
+        fallingPetalField?.enabled = petals
+    }
 
     private fun obtainButterflyField(): ButterflyField {
         return butterflyField ?: ButterflyField(dp, count = butterflyCount).also {
@@ -161,6 +175,8 @@ internal class FireflyKeyboard(
             it.setKeys(list)
             it.area.set(area)
         }
+        dandelionField?.area?.set(area)
+        fallingPetalField?.area?.set(area)
         gv = FloatArray(list.size)
         gvel = FloatArray(list.size)
         gt = FloatArray(list.size)
@@ -213,6 +229,7 @@ internal class FireflyKeyboard(
     fun onDown(px: Float, py: Float) {
         if (!enabled) return
         butterflyField?.onDown(px, py)
+        dandelionField?.takeIf { it.enabled }?.onDown(px, py)
         val key = keyIndexAt(px, py)
         if (key < 0) return
         val rect = keys[key]
@@ -266,6 +283,14 @@ internal class FireflyKeyboard(
         if (!enabled || area.isEmpty || keys.isEmpty()) return false
         val dt = dtInput.coerceIn(0f, 0.032f)
         clock += dt
+        dandelionField?.let { field ->
+            field.area.set(area)
+            if (field.enabled) field.update(dt)
+        }
+        fallingPetalField?.let { field ->
+            field.area.set(area)
+            if (field.enabled) field.update(dt)
+        }
         if (skin == Skin.DAY || pendingSkin == Skin.DAY || butterflyField != null) {
             val butterflies = obtainButterflyField()
             butterflies.area.set(area)
@@ -449,6 +474,8 @@ internal class FireflyKeyboard(
     fun drawFireflies(canvas: Canvas) {
         if (!enabled || !inited) return
         if (skin == Skin.DAY) butterflyField?.draw(canvas) else drawNight(canvas)
+        dandelionField?.draw(canvas)
+        fallingPetalField?.draw(canvas)
     }
 
     /** 旧版简化蝴蝶已停用，白天统一由 ButterflyField 绘制。 */
@@ -487,5 +514,7 @@ internal class FireflyKeyboard(
         for (index in qKey.indices) qKey[index] = -1
         gv.fill(0f); gvel.fill(0f); gt.fill(0f)
         butterflyField?.clear()
+        dandelionField?.clear()
+        fallingPetalField?.clear()
     }
 }
