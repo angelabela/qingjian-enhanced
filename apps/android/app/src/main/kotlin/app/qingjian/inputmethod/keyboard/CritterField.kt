@@ -34,6 +34,14 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     private val state = IntArray(antCount)
     private val seed = FloatArray(antCount)
     private val fleeAngle = FloatArray(antCount)
+    private val targetCrumb = IntArray(antCount) { -1 }
+    private val rideSegment = IntArray(antCount) { -1 }
+    private val rideDuration = FloatArray(antCount)
+    private val crumbX = FloatArray(2)
+    private val crumbY = FloatArray(2)
+    private val crumbTimer = FloatArray(2) { 3f + it * 3f }
+    private val crumbAlive = BooleanArray(2)
+    private val crumbCarrier = IntArray(2) { -1 }
     private val hx = FloatArray(1)
     private val hy = FloatArray(1)
     private val sx = FloatArray(18)
@@ -98,6 +106,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         }
         for (i in 0 until antCount) updateAnt(i, dt)
         updateCentipede(dt)
+        updateCrumbs(dt)
         interact()
         return active || fade > 0f || state.any { it != 0 } || centiState != 0
     }
@@ -154,6 +163,44 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         if (state[i] == 2 && clock - lastTouch > 1.5f && Random.nextFloat() < dt * 0.08f) {
             state[i] = 5; timer[i] = 0f
         }
+        if (state[i] == 2 && clock - lastTouch > 1.5f && Random.nextFloat() < dt * 0.035f) {
+            val crumb = nearestCrumb(x[i], y[i], 130f * dp)
+            if (crumb >= 0) { targetCrumb[i] = crumb; state[i] = 6; timer[i] = 0f }
+        }
+        if (state[i] == 8) {
+            rideAnt(i)
+            gait[i] += dt * 1.8f
+            return
+        }
+        if (state[i] == 6) {
+            val crumb = targetCrumb[i]
+            if (crumb < 0 || !crumbAlive[crumb] || crumbCarrier[crumb] >= 0) {
+                state[i] = 2; targetCrumb[i] = -1
+            } else {
+                val dx = crumbX[crumb] - x[i]
+                val dy = crumbY[crumb] - y[i]
+                val desired = atan2(dy, dx)
+                angle[i] += wrap(desired - angle[i]).coerceIn(-5f * dt, 5f * dt)
+                if (hypot(dx, dy) < 5f * dp) {
+                    state[i] = 7; crumbCarrier[crumb] = i; timer[i] = 0f
+                }
+            }
+        }
+        if (state[i] == 7) {
+            val down = PI.toFloat() / 2f
+            angle[i] += wrap(down - angle[i]).coerceIn(-2.5f * dt, 2.5f * dt)
+            if (y[i] > area.bottom + 14f * dp) {
+                val crumb = targetCrumb[i]
+                if (crumb >= 0) {
+                    crumbAlive[crumb] = false
+                    crumbCarrier[crumb] = -1
+                    crumbTimer[crumb] = 6f + Random.nextFloat() * 6f
+                }
+                targetCrumb[i] = -1
+                state[i] = 0; timer[i] = 5f + Random.nextFloat() * 5f
+                return
+            }
+        }
         if (state[i] == 5) {
             if (timer[i] > 1.2f) { state[i] = 2; timer[i] = 0f }
             else angle[i] += sin(clock * 3f + seed[i]) * dt
@@ -170,6 +217,8 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             1 -> 34f * dp
             3 -> 90f * dp
             4 -> 38f * dp
+            6 -> 42f * dp
+            7 -> 28f * dp
             else -> 25f * dp
         }
         val elevated = onKey(x[i], y[i])
@@ -242,6 +291,47 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         }
     }
 
+    private fun nearestCrumb(px: Float, py: Float, radius: Float): Int {
+        var best = -1
+        var distance = radius
+        for (k in crumbAlive.indices) {
+            if (!crumbAlive[k] || crumbCarrier[k] >= 0) continue
+            val d = hypot(crumbX[k] - px, crumbY[k] - py)
+            if (d < distance) { distance = d; best = k }
+        }
+        return best
+    }
+
+    private fun updateCrumbs(dt: Float) {
+        for (k in crumbAlive.indices) {
+            if (!crumbAlive[k]) {
+                crumbTimer[k] -= dt
+                if (active && crumbTimer[k] <= 0f) {
+                    crumbX[k] = area.left + 22f * dp + Random.nextFloat() * (area.width() - 44f * dp).coerceAtLeast(1f)
+                    crumbY[k] = area.top + 20f * dp + Random.nextFloat() * (area.height() - 55f * dp).coerceAtLeast(1f)
+                    crumbAlive[k] = true
+                }
+            } else if (crumbCarrier[k] >= 0) {
+                val i = crumbCarrier[k]
+                crumbX[k] = x[i] + cos(angle[i]) * 7f * dp
+                crumbY[k] = y[i] - 9f * dp
+            }
+        }
+    }
+
+    private fun rideAnt(i: Int) {
+        val k = rideSegment[i].coerceIn(2, 15)
+        x[i] = sx[k] - sin(sa[k]) * 2f * dp
+        y[i] = sy[k] + cos(sa[k]) * 2f * dp
+        angle[i] = sa[k]
+        if (timer[i] >= rideDuration[i] || centiState == 0) {
+            rideSegment[i] = -1
+            fleeAngle[i] = angle[i] + (if (Random.nextBoolean()) 1f else -1f) * PI.toFloat() / 2f
+            state[i] = 3
+            timer[i] = 0f
+        }
+    }
+
     private fun interact() {
         // 蚂蚁彼此靠近时短暂停步，像在碰触角交流。
         for (i in 0 until antCount) {
@@ -266,9 +356,22 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                 if (d < nearest) { nearest = d; nearX = sx[k]; nearY = sy[k] }
             }
             if (nearest < 18f * dp) {
-                fleeAngle[i] = atan2(y[i] - nearY, x[i] - nearX)
-                state[i] = 3
-                timer[i] = 0f
+                var bestSegment = 0
+                var bestDistance = Float.MAX_VALUE
+                for (k in 0 until 18) {
+                    val d = hypot(x[i] - sx[k], y[i] - sy[k])
+                    if (d < bestDistance) { bestDistance = d; bestSegment = k }
+                }
+                if (bestSegment >= 3 && Random.nextFloat() < 0.22f) {
+                    state[i] = 8
+                    rideSegment[i] = bestSegment
+                    rideDuration[i] = 3f + Random.nextFloat() * 3f
+                    timer[i] = 0f
+                } else {
+                    fleeAngle[i] = atan2(y[i] - nearY, x[i] - nearX)
+                    state[i] = 3
+                    timer[i] = 0f
+                }
             }
         }
     }
@@ -276,6 +379,13 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     fun draw(canvas: Canvas) {
         if (!enabled || fade <= 0.01f) return
         val alpha = (255f * fade).toInt().coerceIn(0, 255)
+        for (k in crumbAlive.indices) if (crumbAlive[k] && crumbCarrier[k] < 0) {
+            fill.color = alphaColor(0xFFF3DDB0.toInt(), alpha)
+            canvas.drawCircle(crumbX[k], crumbY[k], 2.6f * dp, fill)
+            stroke.color = alphaColor(0xFFB8935A.toInt(), alpha)
+            stroke.strokeWidth = 0.8f * dp
+            canvas.drawCircle(crumbX[k], crumbY[k], 2.6f * dp, stroke)
+        }
         if (centiState != 0) drawCentipede(canvas, alpha)
         for (i in 0 until antCount) if (state[i] != 0) drawAnt(canvas, i, alpha)
     }
@@ -308,6 +418,10 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         oval.set(-5f, 20f, -1f, 35f); c.drawOval(oval, fill)
         fill.color = alphaColor(body, a)
         oval.set(-9f, -35f, 9f, -17f); c.drawOval(oval, fill)
+        if (state[i] == 7) {
+            fill.color = alphaColor(0xFFF3DDB0.toInt(), a)
+            c.drawCircle(0f, -48f, 3.2f, fill)
+        }
         for (side in -1..1 step 2) {
             fill.color = alphaColor(Color.BLACK, a)
             c.drawCircle(side * 7f, -28f, 2f, fill)
