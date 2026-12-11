@@ -658,7 +658,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             fill.color = alphaColor(0x66FFFFFF, a)
             oval.set(-7f, -5f, 5f, -1f)
             c.drawOval(oval, fill)
-            stroke.color = alphaColor(0xFF542313, (a * 0.65f).toInt())
+            stroke.color = alphaColor(0xFF542313.toInt(), (a * 0.65f).toInt())
             stroke.strokeWidth = 0.8f
             c.drawLine(0f, -5f, 0f, 5f, stroke)
             c.restore()
@@ -678,12 +678,12 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         stroke.strokeWidth = 1.5f
         c.drawRoundRect(oval, 7f, 7f, stroke)
         for (side in -1..1 step 2) {
-            fill.color = alphaColor(0xFF1B0B06, a)
+            fill.color = alphaColor(0xFF1B0B06.toInt(), a)
             c.drawCircle(side * 8.5f, -5f, 2.3f, fill)
-            fill.color = alphaColor(0xFFFFDCA0, (a * 0.9f).toInt())
+            fill.color = alphaColor(0xFFFFDCA0.toInt(), (a * 0.9f).toInt())
             c.drawCircle(side * 7.8f, -5.8f, 0.8f, fill)
 
-            stroke.color = alphaColor(0xFF32100A, a)
+            stroke.color = alphaColor(0xFF32100A.toInt(), a)
             stroke.strokeWidth = 1.5f
             path.reset()
             path.moveTo(side * 4f, -9f)
@@ -727,11 +727,11 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         val height = sqrt((upper * upper - along * along).coerceAtLeast(0f))
         val kneeX = hipX + ux * along - uy * height * bend
         val kneeY = hipY + uy * along + ux * height * bend
-        stroke.color = alphaColor(0xFF392014, alpha)
+        stroke.color = alphaColor(0xFF392014.toInt(), alpha)
         stroke.strokeWidth = width
         c.drawLine(hipX, hipY, kneeX, kneeY, stroke)
         c.drawLine(kneeX, kneeY, footX, footY, stroke)
-        fill.color = alphaColor(0xFF21130D, alpha)
+        fill.color = alphaColor(0xFF21130D.toInt(), alpha)
         c.drawCircle(kneeX, kneeY, width * 0.62f, fill)
         c.drawCircle(footX, footY, width * 0.48f, fill)
     }
