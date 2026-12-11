@@ -79,7 +79,13 @@ internal class FireflyKeyboard(
     private val ty = FloatArray(capacity)
     private val tk = IntArray(capacity) { -1 }
     private var inited = false
-    private val butterflyField = ButterflyField(dp, count = 4)
+    private val butterflyFieldDelegate = lazy(LazyThreadSafetyMode.NONE) {
+        ButterflyField(dp, count = 4).also {
+            it.area.set(area)
+            it.setKeys(keys)
+        }
+    }
+    private val butterflyField: ButterflyField by butterflyFieldDelegate
 
     private var combo = 0
     private var lastHit = -10f
@@ -133,8 +139,10 @@ internal class FireflyKeyboard(
     /** 布局改变时传入当前 KeySlot.bounds；仅在布局阶段创建快照。 */
     fun setKeys(list: List<RectF>) {
         keys = list
-        butterflyField.setKeys(list)
-        butterflyField.area.set(area)
+        if (butterflyFieldDelegate.isInitialized()) {
+            butterflyField.setKeys(list)
+            butterflyField.area.set(area)
+        }
         gv = FloatArray(list.size)
         gvel = FloatArray(list.size)
         gt = FloatArray(list.size)
@@ -186,7 +194,7 @@ internal class FireflyKeyboard(
 
     fun onDown(px: Float, py: Float) {
         if (!enabled) return
-        butterflyField.onDown(px, py)
+        if (butterflyFieldDelegate.isInitialized()) butterflyField.onDown(px, py)
         val key = keyIndexAt(px, py)
         if (key < 0) return
         val rect = keys[key]
@@ -240,10 +248,14 @@ internal class FireflyKeyboard(
         if (!enabled || area.isEmpty || keys.isEmpty()) return false
         val dt = dtInput.coerceIn(0f, 0.032f)
         clock += dt
-        butterflyField.enabled = enabled
-        butterflyField.active = skin == Skin.DAY && pendingSkin != Skin.NIGHT
-        butterflyField.alphaMul = skinFade
-        butterflyField.update(dt)
+        if (skin == Skin.DAY || pendingSkin == Skin.DAY || butterflyFieldDelegate.isInitialized()) {
+            val butterflies = butterflyField
+            butterflies.area.set(area)
+            butterflies.enabled = enabled
+            butterflies.active = skin == Skin.DAY && pendingSkin != Skin.NIGHT
+            butterflies.alphaMul = skinFade
+            butterflies.update(dt)
+        }
         if (!inited) {
             for (index in 0 until capacity) spawn(index, index < baseCount)
             inited = true
@@ -418,7 +430,7 @@ internal class FireflyKeyboard(
 
     fun drawFireflies(canvas: Canvas) {
         if (!enabled || !inited) return
-        if (skin == Skin.DAY) butterflyField.draw(canvas) else drawNight(canvas)
+        if (skin == Skin.DAY) { if (butterflyFieldDelegate.isInitialized()) butterflyField.draw(canvas) } else drawNight(canvas)
     }
 
     /** 旧版简化蝴蝶已停用，白天统一由 ButterflyField 绘制。 */
@@ -456,6 +468,6 @@ internal class FireflyKeyboard(
         lastHit = -10f
         for (index in qKey.indices) qKey[index] = -1
         gv.fill(0f); gvel.fill(0f); gt.fill(0f)
-        butterflyField.clear()
+        if (butterflyFieldDelegate.isInitialized()) butterflyField.clear()
     }
 }
