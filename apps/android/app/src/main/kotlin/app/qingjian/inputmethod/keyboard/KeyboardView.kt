@@ -1129,6 +1129,10 @@ class KeyboardView(
         }
         fireflyField.enabled = fireflyEnabled
         if (fireflyEnabled) {
+            fireflyField.setNatureEffects(
+                dandelion = keyEffectPrefs.getBoolean("keyboard_key_firefly_dandelion", false),
+                petals = keyEffectPrefs.getBoolean("keyboard_key_firefly_petals", false),
+            )
             fireflyField.setButterflyCount(keyEffectPrefs.getInt("keyboard_key_firefly_butterfly_count", 4))
             if (!fireflyWasEnabled) {
                 val mode = SkinMode.of(keyEffectPrefs.getString("keyboard_key_firefly_skin_mode", "AUTO"))
