@@ -13,6 +13,7 @@ import kotlin.random.Random
  * 只在布局变化时更新按键矩形，不参与键盘触摸命中。
  */
 internal class CritterField(private val dp: Float, private val antCount: Int = 5) {
+    private companion object { const val N_TAIL = 4 }
     var enabled = true
     var active = true
     var centipedeEnabled = true
@@ -308,7 +309,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             val edgeX = x[i] < area.left + 12f * dp || x[i] > area.right - 12f * dp
             val edgeY = y[i] < area.top + 12f * dp || y[i] > area.bottom - 12f * dp
             // 离场和搬运食物时必须允许主动越过底边，不能被边缘回避逻辑拉回键盘。
-            if (state[i] != 4 && state[i] != 7 && (edgeX || edgeY)) {
+            if (state[i] != 4 && state[i] != 7 && state[i] != 13 && (edgeX || edgeY)) {
                 val inward = atan2(area.centerY() - y[i], area.centerX() - x[i])
                 angle[i] += wrap(inward - angle[i]).coerceIn(-2.8f * dt, 2.8f * dt)
             }
@@ -729,6 +730,32 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             stroke.color = alphaColor(0xFF542313.toInt(), (a * 0.65f).toInt())
             stroke.strokeWidth = 0.8f
             c.drawLine(0f, -5f, 0f, 5f, stroke)
+            c.restore()
+        }
+
+
+        // v2：额外四节逐渐收窄的尾节，末端步足形成拖尾。
+        val tailDx = sx[17] - sx[16]
+        val tailDy = sy[17] - sy[16]
+        val tailAngle = atan2(tailDy, tailDx)
+        val tailStepPx = centipedeLenDp * dp / 17f
+        for (tailIndex in 1..N_TAIL) {
+            val tx = sx[17] + cos(tailAngle) * tailStepPx * tailIndex
+            val ty = sy[17] + sin(tailAngle) * tailStepPx * tailIndex
+            val taper = (1f - tailIndex * 0.17f).coerceAtLeast(0.32f)
+            c.save()
+            c.translate(tx, ty)
+            c.rotate(tailAngle * 180f / PI.toFloat() + 90f)
+            c.scale(u * taper, u * taper)
+            for (side in -1..1 step 2) {
+                val phase = clock * 11f - (17 + tailIndex) * 0.72f + if (side < 0) PI.toFloat() else 0f
+                val stride = sin(phase)
+                drawIkLeg(c, side * 4.5f, 0f, side * (25f + stride * 4f), cos(phase) * 9f,
+                    18f, 28f, if (side < 0) -1f else 1f, a, 2.4f * taper)
+            }
+            fill.color = alphaColor(plates[17], a)
+            oval.set(-9f * taper, -5f * taper, 9f * taper, 5f * taper)
+            c.drawRoundRect(oval, 4f * taper, 4f * taper, fill)
             c.restore()
         }
 
