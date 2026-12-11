@@ -51,7 +51,8 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     private val antHighlights = intArrayOf(0xFF80614B.toInt(), 0xFFC66A3E.toInt(), 0xFF9A7954.toInt())
     private val plates = IntArray(18) { i ->
         val t = i / 17f
-        mixColor(0xFFB5532A.toInt(), 0xFF6B3018.toInt(), t)
+        val base = mixColor(0xFFB5532A.toInt(), 0xFF6B3018.toInt(), t)
+        if (i % 2 == 0) mixColor(base, Color.BLACK, 0.12f) else base
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -421,6 +422,11 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         fill.color = alphaColor(body, a)
         oval.set(-8f, -15f, 8f, 15f); c.drawOval(oval, fill)
         oval.set(-10f, 15f, 10f, 42f); c.drawOval(oval, fill)
+        stroke.color = alphaColor(hi, (a * 0.34f).toInt())
+        stroke.strokeWidth = 0.9f
+        c.drawLine(-8f, 24f, 8f, 24f, stroke)
+        c.drawLine(-9f, 32f, 9f, 32f, stroke)
+        c.drawLine(-7f, 39f, 7f, 39f, stroke)
         fill.color = alphaColor(hi, (a * 0.55f).toInt())
         oval.set(-5f, -11f, -1f, 6f); c.drawOval(oval, fill)
         oval.set(-5f, 20f, -1f, 35f); c.drawOval(oval, fill)
@@ -456,9 +462,10 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             stroke.strokeWidth = 2.1f
             for (side in -1..1 step 2) {
                 val wave = sin(clock * 8f - k * 0.65f + side) * 5f
+                val reach = if (k == 17) 42f else 23f
                 path.reset()
                 path.moveTo(side * 7f, 0f)
-                path.quadTo(side * (16f + wave), 9f, side * (20f + wave), 23f)
+                path.quadTo(side * (16f + wave), reach * 0.42f, side * (20f + wave), reach)
                 c.drawPath(path, stroke)
             }
             fill.color = alphaColor(plates[k], a)
