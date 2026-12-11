@@ -1181,6 +1181,7 @@ class KeyboardView(
         val crittersEnabled = keyEffectPrefs.getBoolean("keyboard_key_critters", false)
         syncCritterSettings()
         critterField.active = crittersEnabled
+        extraCentipedeFields.forEach { it.active = crittersEnabled }
         val critterDt = if (critterLastFrame == 0L) 0.016f
             else ((now - critterLastFrame) / 1000f).coerceIn(0f, 0.032f)
         critterLastFrame = now
