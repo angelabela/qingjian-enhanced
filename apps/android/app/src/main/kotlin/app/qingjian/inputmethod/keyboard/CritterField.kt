@@ -141,9 +141,13 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         val fleeing = state[i] == 3
         if (state[i] == 1 && y[i] < area.bottom - 20f * dp) state[i] = 2
         if (state[i] == 2 && timer[i] > life[i]) state[i] = 4
-        if (state[i] == 4 && y[i] > area.bottom + 20f * dp) {
-            state[i] = 0; timer[i] = 4f + Random.nextFloat() * 6f
-            return
+        if (state[i] == 4) {
+            val down = PI.toFloat() / 2f
+            angle[i] += wrap(down - angle[i]).coerceIn(-2.5f * dt, 2.5f * dt)
+            if (y[i] > area.bottom + 20f * dp) {
+                state[i] = 0; timer[i] = 4f + Random.nextFloat() * 6f
+                return
+            }
         }
         if (fleeing && timer[i] > 1.5f) state[i] = 2
         if (state[i] == 2 && clock - lastTouch > 1.5f && Random.nextFloat() < dt * 0.08f) {
