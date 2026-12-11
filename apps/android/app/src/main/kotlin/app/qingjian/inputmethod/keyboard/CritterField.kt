@@ -20,9 +20,10 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         set(value) {
             field = value
             if (!value && centiState != 0 && centiState != 8) {
-                if (centiState == 9 && eatenAnt in 0 until antCount) {
-                    state[eatenAnt] = 2
-                    timer[eatenAnt] = 0f
+                val ants = antSource ?: this
+                if (centiState == 9 && eatenAnt in 0 until ants.antCount) {
+                    ants.state[eatenAnt] = 2
+                    ants.timer[eatenAnt] = 0f
                 }
                 eatenAnt = -1
                 centiTarget = -1
@@ -31,6 +32,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             }
         }
     var centipedeOnly = false
+    var antSource: CritterField? = null
     val area = RectF()
     var antSizeDp = 14f
     var centipedeLenDp = 74f
@@ -134,10 +136,11 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         }
         if (centiState == 9) {
             val victim = eatenAnt
-            if (victim in 0 until antCount) {
-                state[victim] = 3
-                fleeAngle[victim] = atan2(y[victim] - py, x[victim] - px)
-                timer[victim] = 0f
+            val ants = antSource ?: this
+            if (victim in 0 until ants.antCount) {
+                ants.state[victim] = 3
+                ants.fleeAngle[victim] = atan2(ants.y[victim] - py, ants.x[victim] - px)
+                ants.timer[victim] = 0f
             }
             eatenAnt = -1
             centiState = 3
@@ -378,11 +381,12 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     }
 
     private fun updateCentipede(dt: Float) {
+        val ants = antSource ?: this
         if (centiState == 0) {
             centiTimer -= dt
             if (active && centipedeEnabled && centiTimer <= 0f) {
-                hx[0] = area.left + area.width() * (0.2f + Random.nextFloat() * 0.6f)
-                hy[0] = area.bottom + 14f * dp
+                hants.x[0] = area.left + area.width() * (0.2f + Random.nextFloat() * 0.6f)
+                hants.y[0] = area.bottom + 14f * dp
                 centiAngle = -PI.toFloat() / 2f
                 centiSpeed = 0f
                 centiAge = 0f
@@ -392,8 +396,8 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                 trailWrite = 0
                 for (p in 0 until 256) {
                     val index = (256 - p) and 255
-                    trailX[index] = hx[0]
-                    trailY[index] = hy[0] + p * trailStep
+                    trailX[index] = hants.x[0]
+                    trailY[index] = hants.y[0] + p * trailStep
                 }
                 for (k in 0 until 18) {
                     val distance = k * (centipedeLenDp * dp / 17f) / trailStep
@@ -401,8 +405,8 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                     val fraction = distance - whole
                     val aIndex = (trailWrite - whole + 512) and 255
                     val bIndex = (aIndex - 1 + 256) and 255
-                    sx[k] = trailX[aIndex] + (trailX[bIndex] - trailX[aIndex]) * fraction
-                    sy[k] = trailY[aIndex] + (trailY[bIndex] - trailY[aIndex]) * fraction
+                    sants.x[k] = trailX[aIndex] + (trailX[bIndex] - trailX[aIndex]) * fraction
+                    sants.y[k] = trailY[aIndex] + (trailY[bIndex] - trailY[aIndex]) * fraction
                     sa[k] = centiAngle
                 }
             }
@@ -410,17 +414,17 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         }
         centiAge += dt
         centiTimer += dt
-        if (centiState == 1 && hy[0] < area.bottom - 28f * dp) {
+        if (centiState == 1 && hants.y[0] < area.bottom - 28f * dp) {
             centiState = 2
             centiTimer = 0f
         }
         if (centiState == 2 && centiAge > 28f) {
             centiState = 8
             centiTimer = 0f
-            holeX[antCount] = hx[0]
+            holeX[antCount] = hants.x[0]
             holeY[antCount] = area.bottom - 2f * dp
             holeActive[antCount] = true
-            spawnDirt(hx[0], area.bottom - 3f * dp, 10)
+            spawnDirt(hants.x[0], area.bottom - 3f * dp, 10)
         }
         if (centiState == 9 && centiTimer > centiEatDuration) { centiState = 2; centiTimer = 0f; eatenAnt = -1 }
         if (centiState == 3 && centiTimer > 1.2f) {
@@ -436,9 +440,9 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             } else if (clock - lastTouch > 1.2f && Random.nextFloat() < dt * 0.16f) {
                 var nearest = 135f * dp
                 var found = -1
-                for (i in 0 until antCount) {
-                    if (state[i] != 2 && state[i] != 5 && state[i] != 9 && state[i] != 10) continue
-                    val d = hypot(x[i] - hx[0], y[i] - hy[0])
+                for (i in 0 until ants.antCount) {
+                    if (ants.state[i] != 2 && ants.state[i] != 5 && ants.state[i] != 9 && ants.state[i] != 10) continue
+                    val d = hypot(ants.x[i] - hants.x[0], ants.y[i] - hants.y[0])
                     if (d < nearest) { nearest = d; found = i }
                 }
                 if (found >= 0) {
@@ -455,13 +459,13 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             }
         } else if (centiState == 6 || centiState == 7) {
             val targetAnt = centiTarget
-            if (targetAnt !in 0 until antCount || state[targetAnt] == 0 || state[targetAnt] == 4) {
+            if (targetAnt !in 0 until ants.antCount || ants.state[targetAnt] == 0 || ants.state[targetAnt] == 4) {
                 centiState = 2
                 centiTarget = -1
                 centiTimer = 0f
             } else {
-                val dx = x[targetAnt] - hx[0]
-                val dy = y[targetAnt] - hy[0]
+                val dx = ants.x[targetAnt] - hants.x[0]
+                val dy = ants.y[targetAnt] - hants.y[0]
                 val distance = hypot(dx, dy)
                 val desired = atan2(dy, dx)
                 centiAngle += wrap(desired - centiAngle).coerceIn(
@@ -473,13 +477,13 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                     centiTimer = 0f
                 } else if (centiState == 7 && distance < 19f * dp) {
                     if (Random.nextFloat() < eatChance.coerceIn(0f, 1f)) {
-                        state[targetAnt] = 14; timer[targetAnt] = 0f; speed[targetAnt] = 0f
-                        eatenAnt = targetAnt; spawnBlood(x[targetAnt], y[targetAnt])
+                        ants.state[targetAnt] = 14; ants.timer[targetAnt] = 0f; ants.speed[targetAnt] = 0f
+                        eatenAnt = targetAnt; spawnBlood(ants.x[targetAnt], ants.y[targetAnt])
                         centiEatDuration = 2f + Random.nextFloat() * 0.8f
                         centiState = 9; centiTimer = 0f
                     } else {
-                        fleeAngle[targetAnt] = atan2(y[targetAnt] - hy[0], x[targetAnt] - hx[0])
-                        state[targetAnt] = 3; timer[targetAnt] = 0f
+                        ants.fleeAngle[targetAnt] = atan2(ants.y[targetAnt] - hants.y[0], ants.x[targetAnt] - hants.x[0])
+                        ants.state[targetAnt] = 3; ants.timer[targetAnt] = 0f
                         centiState = 5; centiTimer = 0f; centiTarget = -1
                     }
                 } else if (centiState == 7 && centiTimer > 0.62f) {
@@ -505,16 +509,16 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             7 -> 145f * dp
             else -> 30f * dp
         }
-        val onKeyTop = onKey(hx[0], hy[0])
+        val onKeyTop = onKey(hants.x[0], hants.y[0])
         val adjustedSpeed = targetSpeed * if (onKeyTop) 0.78f else 1f
         centiSpeed += (adjustedSpeed - centiSpeed) * min(1f, 4f * dt)
-        hx[0] += cos(centiAngle) * centiSpeed * dt
-        hy[0] += sin(centiAngle) * centiSpeed * dt
+        hants.x[0] += cos(centiAngle) * centiSpeed * dt
+        hants.y[0] += sin(centiAngle) * centiSpeed * dt
         updateCentipedeTrail()
-        if ((centiState == 4 || centiState == 8) && sy[17] > area.bottom + 20f * dp) {
+        if ((centiState == 4 || centiState == 8) && sants.y[17] > area.bottom + 20f * dp) {
             centiState = 0
             holeActive[antCount] = false
-            spawnDirt(hx[0], area.bottom - 2f * dp, 10, 60f)
+            spawnDirt(hants.x[0], area.bottom - 2f * dp, 10, 60f)
             centiTimer = 8f + Random.nextFloat() * 8f
         }
     }
@@ -589,60 +593,64 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     }
 
     private fun rideAnt(i: Int) {
+        val ants = antSource ?: this
         val k = rideSegment[i].coerceIn(2, 15)
-        x[i] = sx[k] - sin(sa[k]) * 2f * dp
-        y[i] = sy[k] + cos(sa[k]) * 2f * dp
-        angle[i] = sa[k]
-        if (timer[i] >= rideDuration[i] || centiState == 0) {
+        ants.x[i] = sx[k] - sin(sa[k]) * 2f * dp
+        ants.y[i] = sy[k] + cos(sa[k]) * 2f * dp
+        ants.angle[i] = sa[k]
+        if (ants.timer[i] >= rideDuration[i] || centiState == 0) {
             rideSegment[i] = -1
-            fleeAngle[i] = angle[i] + (if (Random.nextBoolean()) 1f else -1f) * PI.toFloat() / 2f
-            state[i] = 3
-            timer[i] = 0f
+            ants.fleeAngle[i] = ants.angle[i] + (if (Random.nextBoolean()) 1f else -1f) * PI.toFloat() / 2f
+            ants.state[i] = 3
+            ants.timer[i] = 0f
         }
     }
 
     private fun interact() {
         // 蚂蚁彼此靠近时短暂停步，像在碰触角交流。
-        for (i in 0 until antCount) {
-            if (state[i] != 2) continue
-            for (j in i + 1 until antCount) {
-                if (state[j] == 2 && hypot(x[i] - x[j], y[i] - y[j]) < 15f * dp) {
-                    state[i] = 11; state[j] = 11
-                    meetPartner[i] = j
-                    meetPartner[j] = i
-                    timer[i] = 0f; timer[j] = 0f
-                    break
+        if (antSource == null) {
+            for (i in 0 until antCount) {
+                if (state[i] != 2) continue
+                for (j in i + 1 until antCount) {
+                    if (state[j] == 2 && hypot(x[i] - x[j], y[i] - y[j]) < 15f * dp) {
+                        state[i] = 11; state[j] = 11
+                        meetPartner[i] = j
+                        meetPartner[j] = i
+                        timer[i] = 0f; timer[j] = 0f
+                        break
+                    }
                 }
             }
         }
         if (centiState == 0) return
+        val ants = antSource ?: this
         // 蜈蚣头部或身体靠近蚂蚁时，蚂蚁总能及时闪避。
-        for (i in 0 until antCount) {
-            if (state[i] != 2 && state[i] != 5 && state[i] != 9 && state[i] != 10) continue
+        for (i in 0 until ants.antCount) {
+            if (ants.state[i] != 2 && ants.state[i] != 5 && ants.state[i] != 9 && ants.state[i] != 10) continue
             var nearX = sx[0]
             var nearY = sy[0]
-            var nearest = hypot(x[i] - nearX, y[i] - nearY)
+            var nearest = hypot(ants.x[i] - nearX, ants.y[i] - nearY)
             for (k in 1 until 18) {
-                val d = hypot(x[i] - sx[k], y[i] - sy[k])
+                val d = hypot(ants.x[i] - sx[k], ants.y[i] - sy[k])
                 if (d < nearest) { nearest = d; nearX = sx[k]; nearY = sy[k] }
             }
             if (nearest < 18f * dp) {
                 var bestSegment = 0
                 var bestDistance = Float.MAX_VALUE
                 for (k in 0 until 18) {
-                    val d = hypot(x[i] - sx[k], y[i] - sy[k])
+                    val d = hypot(ants.x[i] - sx[k], ants.y[i] - sy[k])
                     if (d < bestDistance) { bestDistance = d; bestSegment = k }
                 }
                 dropCrumb(i)
                 if (bestSegment >= 3 && Random.nextFloat() < 0.22f) {
-                    state[i] = 8
+                    ants.state[i] = 8
                     rideSegment[i] = bestSegment
                     rideDuration[i] = 3f + Random.nextFloat() * 3f
-                    timer[i] = 0f
+                    ants.timer[i] = 0f
                 } else {
-                    fleeAngle[i] = atan2(y[i] - nearY, x[i] - nearX)
-                    state[i] = 3
-                    timer[i] = 0f
+                    ants.fleeAngle[i] = atan2(ants.y[i] - nearY, ants.x[i] - nearX)
+                    ants.state[i] = 3
+                    ants.timer[i] = 0f
                 }
             }
         }
