@@ -287,15 +287,16 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                 centiTarget = -1
                 trailWrite = 0
                 for (p in 0 until 256) {
-                    trailX[p] = hx[0]
-                    trailY[p] = hy[0] + p * trailStep
+                    val index = (256 - p) and 255
+                    trailX[index] = hx[0]
+                    trailY[index] = hy[0] + p * trailStep
                 }
                 for (k in 0 until 18) {
                     val distance = k * (centipedeLenDp * dp / 17f) / trailStep
                     val whole = distance.toInt()
                     val fraction = distance - whole
-                    val aIndex = (trailWrite + whole) and 255
-                    val bIndex = (aIndex + 1) and 255
+                    val aIndex = (trailWrite - whole + 512) and 255
+                    val bIndex = (aIndex - 1 + 256) and 255
                     sx[k] = trailX[aIndex] + (trailX[bIndex] - trailX[aIndex]) * fraction
                     sy[k] = trailY[aIndex] + (trailY[bIndex] - trailY[aIndex]) * fraction
                     sa[k] = centiAngle
@@ -595,6 +596,11 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             path.moveTo(side * 3f, -27f)
             path.quadTo(side * 10f, -39f, side * (8f + sin(clock * 7f + seed[i]) * 2f), -45f)
             c.drawPath(path, stroke)
+            if (state[i] == 11 && meetPartner[i] in 0 until antCount) {
+                stroke.color = alphaColor(hi, (a * 0.8f).toInt())
+                stroke.strokeWidth = 1.1f
+                c.drawLine(side * 8f, -45f, side * 2f, -49f, stroke)
+            }
             path.reset()
             path.moveTo(side * 3f, -13f)
             path.quadTo(side * 8f, -10f, side * 5f, -7f)
@@ -686,7 +692,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             // 毒颚向前弯钩，头部受惊时张开幅度更大。
             path.reset()
             path.moveTo(side * 4f, 5f)
-            path.quadTo(side * (12f + if (centiState == 3) 5f else 0f), 12f,
+            path.quadTo(side * (12f + if (centiState == 3 || centiState == 7) 5f else 0f), 12f,
                 side * 7f, 19f)
             path.quadTo(side * 4f, 21f, side * 3f, 16f)
             c.drawPath(path, stroke)
