@@ -147,6 +147,11 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             initialized = false
             for (i in 0 until antCount) state[i] = 0
             centiState = 0
+            for (i in holeActive.indices) holeActive[i] = false
+            for (i in dirtLife.indices) dirtLife[i] = 0f
+            for (i in bloodLife.indices) bloodLife[i] = 0f
+            for (i in stainLife.indices) stainLife[i] = 0f
+            eatenAnt = -1
             return false
         }
         if (active && !initialized) {
@@ -171,6 +176,11 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         }
         centiState = 0
         centiTimer = 3f
+        eatenAnt = -1
+        for (i in holeActive.indices) holeActive[i] = false
+        for (i in dirtLife.indices) dirtLife[i] = 0f
+        for (i in bloodLife.indices) bloodLife[i] = 0f
+        for (i in stainLife.indices) stainLife[i] = 0f
         initialized = true
     }
 
@@ -320,6 +330,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
             4 -> 38f * dp
             6 -> 42f * dp
             7 -> 28f * dp
+            13 -> 42f * dp
             5, 9, 10, 11, 14 -> 0f
             else -> 25f * dp
         }
@@ -371,6 +382,10 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         if (centiState == 2 && centiAge > 28f) {
             centiState = 8
             centiTimer = 0f
+            holeX[1] = hx[0]
+            holeY[1] = area.bottom - 2f * dp
+            holeActive[1] = true
+            spawnDirt(hx[0], area.bottom - 3f * dp, 10)
         }
         if (centiState == 9 && centiTimer > 1.05f) { centiState = 2; centiTimer = 0f; eatenAnt = -1 }
         if (centiState == 3 && centiTimer > 1.2f) {
@@ -462,6 +477,8 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         updateCentipedeTrail()
         if ((centiState == 4 || centiState == 8) && sy[17] > area.bottom + 20f * dp) {
             centiState = 0
+            holeActive[1] = false
+            spawnDirt(hx[0], area.bottom - 2f * dp, 10)
             centiTimer = 8f + Random.nextFloat() * 8f
         }
     }
