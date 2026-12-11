@@ -172,7 +172,10 @@ class KeyboardView(
     // 萤火虫是独立粒子层，不读取其他键帽效果状态。
     private val fireflyField = FireflyKeyboard(resources.displayMetrics.density)
     // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
-    private val critterField = CritterField(resources.displayMetrics.density)
+    private val critterDp = resources.displayMetrics.density
+    private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
+    private var critterField = CritterField(critterDp, critterAntCountApplied)
+    private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0).apply { centipedeOnly = true } }
     private var critterLastFrame = 0L
     private var fireflyLastFrame = 0L
     private var fireflyWasEnabled = false
@@ -810,8 +813,29 @@ class KeyboardView(
             fireflyField.setKeys(slots.map { it.bounds })
         }
         // 虫子绘制在键盘自身 Canvas，始终使用键盘局部坐标，不跟随萤火虫全屏覆盖层偏移。
+        val localKeys = slots.map { android.graphics.RectF(it.bounds) }
         critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
-        critterField.setKeys(slots.map { android.graphics.RectF(it.bounds) })
+        critterField.setKeys(localKeys)
+        extraCentipedeFields.forEach { field ->
+            field.area.set(0f, 0f, width.toFloat(), height.toFloat())
+            field.setKeys(localKeys)
+        }
+    }
+
+    private fun syncCritterSettings() {
+        val requestedAnts = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
+        if (requestedAnts != critterAntCountApplied) {
+            critterAntCountApplied = requestedAnts
+            critterField = CritterField(critterDp, requestedAnts)
+            critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
+            critterField.setKeys(slots.map { android.graphics.RectF(it.bounds) })
+        }
+        val requestedCentipedes = keyEffectPrefs.getInt("keyboard_key_critter_centipede_count", 1).coerceIn(0, 3)
+        critterField.centipedeEnabled = requestedCentipedes > 0
+        extraCentipedeFields.forEachIndexed { index, field ->
+            field.centipedeEnabled = index + 1 < requestedCentipedes
+            field.active = critterField.active
+        }
     }
 
     /** 由覆盖整个输入面板的透明 View 绘制；粒子与键帽共享 Stack 坐标。 */
@@ -1155,11 +1179,13 @@ class KeyboardView(
             fireflyWasEnabled = false
         }
         val crittersEnabled = keyEffectPrefs.getBoolean("keyboard_key_critters", false)
+        syncCritterSettings()
         critterField.active = crittersEnabled
         val critterDt = if (critterLastFrame == 0L) 0.016f
             else ((now - critterLastFrame) / 1000f).coerceIn(0f, 0.032f)
         critterLastFrame = now
-        val crittersMoving = critterField.update(critterDt)
+        var crittersMoving = critterField.update(critterDt)
+        for (field in extraCentipedeFields) crittersMoving = field.update(critterDt) || crittersMoving
         val iterator = pressGlowStates.entries.iterator()
         while (iterator.hasNext()) {
             val state = iterator.next().value
@@ -1306,7 +1332,8 @@ class KeyboardView(
                 } ?: 0
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
-            val burrowLift = critterField.keyLiftFor(slot.bounds)
+            var burrowLift = critterField.keyLiftFor(slot.bounds)
+            for (field in extraCentipedeFields) burrowLift = maxOf(burrowLift, field.keyLiftFor(slot.bounds))
             if (burrowLift > 0.05f) canvas.translate(0f, -burrowLift)
             val jellyMotion = if (jellyEnabled) jellyKeyMotions.getOrPut(slot) {
                 JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
@@ -1400,6 +1427,7 @@ class KeyboardView(
         }
         if (crittersMoving || crittersEnabled) {
             critterField.draw(canvas)
+            for (field in extraCentipedeFields) field.draw(canvas)
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
@@ -1638,7 +1666,9 @@ class KeyboardView(
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
                     keyEffectPrefs.getBoolean("keyboard_key_critters", false)
                 ) {
+                    syncCritterSettings()
                     critterField.onDown(event.getX(index), event.getY(index))
+                    extraCentipedeFields.forEach { it.onDown(event.getX(index), event.getY(index)) }
                     postInvalidateOnAnimation()
                 }
                 if (keyEffectPrefs.getBoolean("keyboard_key_stretch", false) &&
