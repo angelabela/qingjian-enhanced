@@ -809,10 +809,10 @@ class KeyboardView(
             fireflyField.area.set(0f, 0f, width.toFloat(), height.toFloat())
             fireflyField.setKeys(slots.map { it.bounds })
         }
-    }
         // 虫子绘制在键盘自身 Canvas，始终使用键盘局部坐标，不跟随萤火虫全屏覆盖层偏移。
         critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
         critterField.setKeys(slots.map { android.graphics.RectF(it.bounds) })
+    }
 
     /** 由覆盖整个输入面板的透明 View 绘制；粒子与键帽共享 Stack 坐标。 */
     fun drawFireflyOverlay(canvas: Canvas) {
