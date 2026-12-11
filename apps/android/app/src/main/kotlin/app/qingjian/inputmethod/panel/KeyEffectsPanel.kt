@@ -75,7 +75,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun dandelionTop() = fireflyCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun fallingPetalsTop() = dandelionTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun crittersTop() = fallingPetalsTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun stretchTop() = crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterAntCountTop() = crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterCentipedeCountTop() = critterAntCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 12)
+    private val critterCentipedeCount get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_COUNT, 1).coerceIn(0, 3)
+    private fun stretchTop() = critterCentipedeCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -184,6 +188,23 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 notifyChanged()
             },
         )
+        listOf(
+            Triple(critterAntCountTop(), "蚂蚁数量", critterAntCount, 1, 12),
+            Triple(critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount, 0, 3),
+        ).forEach { (rowTop, label, value, minValue, maxValue) ->
+            val cy = rowTop - offset + ink.dp(23f)
+            elements += AccessibilityElement(
+                label = "$label，$value只",
+                bounds = RectF(trackLeft, cy - ink.dp(16f), trackRight, cy + ink.dp(16f)),
+                rangeMin = minValue.toFloat(), rangeMax = maxValue.toFloat(),
+                rangeCurrent = value.toFloat(),
+                onSetProgress = { progress ->
+                    val key = if (label == "蚂蚁数量") KEY_CRITTER_ANT_COUNT else KEY_CRITTER_CENTIPEDE_COUNT
+                    prefs.edit().putInt(key, progress.toInt().coerceIn(minValue, maxValue)).apply()
+                    notifyChanged()
+                },
+            )
+        }
         fun addColors(rowTop: Float, label: String, colors: IntArray, selected: Int) {
             val step = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / colors.size)
             val size = minOf(ink.dp(19f), step - ink.dp(2f))
@@ -279,6 +300,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, dandelionTop(), "蒲公英种子", dandelion, "少量带冠毛的种子随风飘过，阵风时轻轻上扬")
         drawToggle(canvas, fallingPetalsTop(), "飘落花瓣", fallingPetals, "花瓣缓慢旋转、左右轻摆并自然飘落")
         drawToggle(canvas, crittersTop(), "蚂蚁与蜈蚣", critters, "蚂蚁在键面漫步、梳理触角；蜈蚣蛇形爬行，受触摸惊逃")
+        drawCritterCount(canvas, critterAntCountTop(), "蚂蚁数量", critterAntCount)
+        drawCritterCount(canvas, critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount)
         drawToggle(canvas, stretchTop(), "滑动拉伸键", keyStretch, "手指滑动时沿方向拉长、另一方向按面积补偿收缩，松手后弹簧回弹")
         drawToggle(canvas, neonTop(), "霓虹发光键（连击变色）", neon, "预渲染彩色光晕；连续输入升温变色，连击时迸发火花")
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
@@ -434,6 +457,20 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.text(canvas, "+", 17f, palette.onBrand, plus.centerX(), plus.centerY() + ink.dp(5f))
     }
 
+    private fun drawCritterCount(canvas: Canvas, rowTop: Float, label: String, value: Int) {
+        val cy = rowTop + ink.dp(23f)
+        ink.textStart(canvas, label, 12f, palette.text, card.left + ink.dp(14f), cy + ink.dp(4f), card.right - ink.dp(154f))
+        val minus = RectF(card.right - ink.dp(132f), cy - ink.dp(15f), card.right - ink.dp(98f), cy + ink.dp(15f))
+        val valueBounds = RectF(card.right - ink.dp(94f), cy - ink.dp(15f), card.right - ink.dp(48f), cy + ink.dp(15f))
+        val plus = RectF(card.right - ink.dp(44f), cy - ink.dp(15f), card.right - ink.dp(10f), cy + ink.dp(15f))
+        ink.round(canvas, minus, 8f, palette.functionalKey)
+        ink.round(canvas, valueBounds, 8f, palette.surface)
+        ink.round(canvas, plus, 8f, palette.brand)
+        ink.text(canvas, "−", 17f, palette.text, minus.centerX(), minus.centerY() + ink.dp(5f))
+        ink.text(canvas, "${value}只", 10f, palette.text, valueBounds.centerX(), valueBounds.centerY() + ink.dp(3f))
+        ink.text(canvas, "+", 17f, palette.onBrand, plus.centerX(), plus.centerY() + ink.dp(5f))
+    }
+
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
         val cy = rowTop + ink.dp(23f)
         ink.textStart(canvas, label, 13f, palette.text, card.left + ink.dp(14f), cy - ink.dp(5f), card.right - ink.dp(78f))
@@ -443,6 +480,18 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.round(canvas, bounds, 12f, if (enabled) palette.brand else palette.functionalKey)
         ink.fill.color = palette.surface
         canvas.drawCircle(if (enabled) cx + ink.dp(8f) else cx - ink.dp(8f), cy, ink.dp(9f), ink.fill)
+    }
+
+    private fun adjustCritterCount(x: Float, key: String, current: Int, min: Int, max: Int) {
+        val next = when {
+            x in (card.right - ink.dp(132f))..(card.right - ink.dp(98f)) -> (current - 1).coerceAtLeast(min)
+            x in (card.right - ink.dp(44f))..(card.right - ink.dp(10f)) -> (current + 1).coerceAtMost(max)
+            else -> current
+        }
+        if (next != current) {
+            prefs.edit().putInt(key, next).apply()
+            notifyChanged()
+        }
     }
 
     override fun onTap(x: Float, y: Float) {
@@ -514,9 +563,13 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= fallingPetalsTop() && contentY < crittersTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY_PETALS, !fallingPetals).apply()
             notifyChanged()
-        } else if (contentY >= crittersTop() && contentY < stretchTop()) {
+        } else if (contentY >= crittersTop() && contentY < critterAntCountTop()) {
             prefs.edit().putBoolean(KEY_CRITTERS, !critters).apply()
             notifyChanged()
+        } else if (contentY >= critterAntCountTop() && contentY < critterCentipedeCountTop()) {
+            adjustCritterCount(x, KEY_CRITTER_ANT_COUNT, critterAntCount, 1, 12)
+        } else if (contentY >= critterCentipedeCountTop() && contentY < stretchTop()) {
+            adjustCritterCount(x, KEY_CRITTER_CENTIPEDE_COUNT, critterCentipedeCount, 0, 3)
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
             notifyChanged()
@@ -689,6 +742,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_FIREFLY_DANDELION = "keyboard_key_firefly_dandelion"
         const val KEY_FIREFLY_PETALS = "keyboard_key_firefly_petals"
         const val KEY_CRITTERS = "keyboard_key_critters"
+        const val KEY_CRITTER_ANT_COUNT = "keyboard_key_critter_ant_count"
+        const val KEY_CRITTER_CENTIPEDE_COUNT = "keyboard_key_critter_centipede_count"
         const val KEY_STRETCH = "keyboard_key_stretch"
         const val KEY_NEON = "keyboard_key_neon"
         const val KEY_SIMULATED_FLOAT = "keyboard_key_simulated_float"
