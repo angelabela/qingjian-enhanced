@@ -902,10 +902,11 @@ class CandidateStrip(
                     }
                     val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
                     val originalGlossSize = glossPaint.textSize
-                    val widthLimit = minOf(
-                        (glossRect.width() - 2f * density).coerceAtLeast(1f),
-                        maxTextWidth?.takeIf { it > 0f } ?: Float.MAX_VALUE,
-                    )
+                    // 释义绘制不使用候选正文的 1/3 宽度上限；它按自己的 hit 区域完整缩放。
+                    // 选中框必须采用同一宽度规则，否则英文长释义会显示出来却落在框外。
+                    // 与 draw() 中 GLOSS 的真实约束保持一致：释义使用完整 hit 宽度，
+                    // 不套用正文候选的 maxTextWidth，否则长英文释义会超出选中框。
+                    val widthLimit = (glossRect.width() - 2f * density).coerceAtLeast(1f)
                     val heightLimit = (glossRect.height() - 2f * density).coerceAtLeast(1f)
                     val textWidth = glossPaint.measureText(gloss).coerceAtLeast(1f)
                     val textHeight = (glossPaint.descent() - glossPaint.ascent()).coerceAtLeast(1f)
