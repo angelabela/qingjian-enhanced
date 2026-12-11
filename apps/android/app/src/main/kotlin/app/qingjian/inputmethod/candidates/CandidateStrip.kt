@@ -894,6 +894,8 @@ class CandidateStrip(
                 if (extraSlot >= 0 && fullRect != null && sense != null) {
                     val wordBottom = fullRect.top + fullRect.height() * 0.62f
                     val glossRect = RectF(fullRect.left, wordBottom, fullRect.right, fullRect.bottom)
+                    // 选中框必须覆盖完整的释义行区域；只按字形测量会在字体缩放、描边和英文长释义时显得过窄。
+                    result.union(glossRect)
                     val gloss = buildString {
                         sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
                         append(sense.text)
@@ -952,6 +954,8 @@ class CandidateStrip(
                         top = maxOf(top - 2.5f * density, rawWordBottom + density)
                         if (bottom <= top) bottom = top + glossLineHeight
                     }
+                    // 与 Canvas 释义绘制使用同一个 hit 区域，先把整行纳入选中框，再补足字形外沿。
+                    result.union(glossRect)
                     val originalGlossSize = glossPaint.textSize
                     val widthLimit = (glossRect.width() - 2f * density).coerceAtLeast(1f)
                     val heightLimit = (glossRect.height() - 2f * density).coerceAtLeast(1f)
