@@ -356,6 +356,18 @@ class CritterField(
     fun keyTilt(i: Int): Float =
         if (i in lift.indices) lift[i] * (if (liftBack[i]) -1f else 1f) else 0f
 
+    /** 兼容 KeyboardView 的按键绘制接口：返回按键上抬的像素量。 */
+    fun keyLiftFor(bounds: RectF): Float {
+        val i = keys.indexOfFirst { it == bounds }
+        return if (i >= 0) keyLift(i) * 2f * dp else 0f
+    }
+
+    /** 正值表示底部翘起，负值表示背面（上边缘）翘起。 */
+    fun keyTiltFor(bounds: RectF): Float {
+        val i = keys.indexOfFirst { it == bounds }
+        return if (i >= 0) keyTilt(i) else 0f
+    }
+
     /** 手指按下：附近蚂蚁疾跑，蜈蚣窜逃；正在被吃的蚂蚁获救 */
     fun onDown(px: Float, py: Float) {
         lastTouch = clock
