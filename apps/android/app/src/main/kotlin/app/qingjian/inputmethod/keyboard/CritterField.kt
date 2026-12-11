@@ -17,6 +17,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     var enabled = true
     var active = true
     var centipedeEnabled = true
+    var centipedeOnly = false
     val area = RectF()
     var antSizeDp = 14f
     var centipedeLenDp = 74f
@@ -557,6 +558,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     }
 
     private fun updateCrumbs(dt: Float) {
+        if (centipedeOnly) return
         for (k in crumbAlive.indices) {
             if (!crumbAlive[k]) {
                 crumbTimer[k] -= dt
@@ -636,7 +638,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     fun draw(canvas: Canvas) {
         if (!enabled || fade <= 0.01f) return
         val alpha = (255f * fade).toInt().coerceIn(0, 255)
-        for (k in crumbAlive.indices) if (crumbAlive[k] && crumbCarrier[k] < 0) {
+        if (!centipedeOnly) for (k in crumbAlive.indices) if (crumbAlive[k] && crumbCarrier[k] < 0) {
             fill.color = alphaColor(0xFFF3DDB0.toInt(), alpha)
             canvas.drawCircle(crumbX[k], crumbY[k], 2.6f * dp, fill)
             stroke.color = alphaColor(0xFFB8935A.toInt(), alpha)
