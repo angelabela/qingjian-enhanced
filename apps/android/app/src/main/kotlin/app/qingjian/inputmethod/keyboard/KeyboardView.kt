@@ -833,6 +833,7 @@ class KeyboardView(
         val requestedCentipedes = keyEffectPrefs.getInt("keyboard_key_critter_centipede_count", 1).coerceIn(0, 3)
         critterField.centipedeEnabled = requestedCentipedes > 0
         extraCentipedeFields.forEachIndexed { index, field ->
+            field.antSource = critterField
             field.centipedeEnabled = index + 1 < requestedCentipedes
             field.active = critterField.active
         }
