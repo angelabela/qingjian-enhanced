@@ -98,6 +98,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         }
         for (i in 0 until antCount) updateAnt(i, dt)
         updateCentipede(dt)
+        interact()
         return active || fade > 0f || state.any { it != 0 } || centiState != 0
     }
 
@@ -198,7 +199,20 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         if (centiState == 1 && hy[0] < area.bottom - 28f * dp) centiState = 2
         if (centiState == 2 && centiAge > 28f) centiState = 4
         if (centiState == 3 && centiTimer > 1.2f) centiState = 2
-        if (centiState == 2) centiAngle += (Random.nextFloat() - 0.5f) * 1.1f * dt
+        if (centiState == 2) {
+            centiAngle += (Random.nextFloat() - 0.5f) * 1.1f * dt
+            // 偶尔锁定附近蚂蚁追近；真正接近时由 interact() 触发蚂蚁闪避。
+            var target = -1
+            var best = 100f * dp
+            for (i in 0 until antCount) if (state[i] == 2 || state[i] == 5) {
+                val d = hypot(x[i] - hx[0], y[i] - hy[0])
+                if (d < best) { best = d; target = i }
+            }
+            if (target >= 0 && clock - lastTouch > 1f && Random.nextFloat() < 0.22f * dt) {
+                val desired = atan2(y[target] - hy[0], x[target] - hx[0])
+                centiAngle += wrap(desired - centiAngle).coerceIn(-4f * dt, 4f * dt)
+            }
+        }
         if (centiState == 3) {
             val edge = atan2(area.centerY() - hy[0], area.centerX() - hx[0])
             centiAngle += wrap(edge - centiAngle).coerceIn(-8f * dt, 8f * dt)
@@ -225,6 +239,37 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         if (centiState == 4 && sy[17] > area.bottom + 20f * dp) {
             centiState = 0
             centiTimer = 8f + Random.nextFloat() * 8f
+        }
+    }
+
+    private fun interact() {
+        // 蚂蚁彼此靠近时短暂停步，像在碰触角交流。
+        for (i in 0 until antCount) {
+            if (state[i] != 2) continue
+            for (j in i + 1 until antCount) {
+                if (state[j] == 2 && hypot(x[i] - x[j], y[i] - y[j]) < 15f * dp) {
+                    state[i] = 5; state[j] = 5
+                    timer[i] = 0f; timer[j] = 0f
+                    break
+                }
+            }
+        }
+        if (centiState == 0) return
+        // 蜈蚣头部或身体靠近蚂蚁时，蚂蚁总能及时闪避。
+        for (i in 0 until antCount) {
+            if (state[i] != 2 && state[i] != 5) continue
+            var nearX = sx[0]
+            var nearY = sy[0]
+            var nearest = hypot(x[i] - nearX, y[i] - nearY)
+            for (k in 1 until 18) {
+                val d = hypot(x[i] - sx[k], y[i] - sy[k])
+                if (d < nearest) { nearest = d; nearX = sx[k]; nearY = sy[k] }
+            }
+            if (nearest < 18f * dp) {
+                fleeAngle[i] = atan2(y[i] - nearY, x[i] - nearX)
+                state[i] = 3
+                timer[i] = 0f
+            }
         }
     }
 
