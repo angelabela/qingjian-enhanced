@@ -189,12 +189,13 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             },
         )
         listOf(
-            Triple(critterAntCountTop(), "蚂蚁数量", critterAntCount, 1, 12),
-            Triple(critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount, 0, 3),
-        ).forEach { (rowTop, label, value, minValue, maxValue) ->
+            Triple(critterAntCountTop(), "蚂蚁数量", Triple(critterAntCount, 1, 12)),
+            Triple(critterCentipedeCountTop(), "蜈蚣数量", Triple(critterCentipedeCount, 0, 3)),
+        ).forEach { (rowTop, label, countRange) ->
+            val (value, minValue, maxValue) = countRange
             val cy = rowTop - offset + ink.dp(23f)
             elements += AccessibilityElement(
-                label = "$label，$value只",
+                label = "$label，${value}只",
                 bounds = RectF(trackLeft, cy - ink.dp(16f), trackRight, cy + ink.dp(16f)),
                 rangeMin = minValue.toFloat(), rangeMax = maxValue.toFloat(),
                 rangeCurrent = value.toFloat(),
