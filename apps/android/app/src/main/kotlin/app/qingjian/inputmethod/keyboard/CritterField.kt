@@ -77,6 +77,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         for (i in 0 until antCount) {
             if (state[i] == 0 || state[i] == 4) continue
             if (hypot(x[i] - px, y[i] - py) < 70f * dp) {
+                dropCrumb(i)
                 fleeAngle[i] = atan2(y[i] - py, x[i] - px)
                 state[i] = 3
                 timer[i] = 0f
@@ -291,6 +292,12 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
         }
     }
 
+    private fun dropCrumb(i: Int) {
+        val crumb = targetCrumb[i]
+        if (crumb >= 0) crumbCarrier[crumb] = -1
+        targetCrumb[i] = -1
+    }
+
     private fun nearestCrumb(px: Float, py: Float, radius: Float): Int {
         var best = -1
         var distance = radius
@@ -362,6 +369,7 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
                     val d = hypot(x[i] - sx[k], y[i] - sy[k])
                     if (d < bestDistance) { bestDistance = d; bestSegment = k }
                 }
+                dropCrumb(i)
                 if (bestSegment >= 3 && Random.nextFloat() < 0.22f) {
                     state[i] = 8
                     rideSegment[i] = bestSegment
