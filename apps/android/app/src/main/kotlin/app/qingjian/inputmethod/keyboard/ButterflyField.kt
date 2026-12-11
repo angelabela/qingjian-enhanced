@@ -37,6 +37,7 @@ internal class ButterflyField(
         const val TAKEOFF = 4
         const val PI_F = 3.1415927f
         const val TWO_PI = 6.2831855f
+        val SIDES = intArrayOf(-1, 1)
     }
 
     private val x = FloatArray(count)
@@ -96,7 +97,33 @@ internal class ButterflyField(
     private val render = 0.4f * dp
     private val bmpW = (120f * render).toInt().coerceAtLeast(2) + 2
     private val bmpH = (220f * render).toInt().coerceAtLeast(2) + 2
-    private val arts = specs.map { Art(renderWing(it, true), renderWing(it, false)) }
+    private var arts: List<Art>? = null
+    private var artFailed = false
+
+    private fun ensureArts(): Boolean {
+        if (arts != null) return true
+        if (artFailed) return false
+        val created = ArrayList<Art>(specs.size)
+        return try {
+            for (spec in specs) created.add(Art(renderWing(spec, true), renderWing(spec, false)))
+            arts = created
+            true
+        } catch (_: OutOfMemoryError) {
+            for (art in created) {
+                if (!art.fore.isRecycled) art.fore.recycle()
+                if (!art.hind.isRecycled) art.hind.recycle()
+            }
+            artFailed = true
+            false
+        } catch (_: RuntimeException) {
+            for (art in created) {
+                if (!art.fore.isRecycled) art.fore.recycle()
+                if (!art.hind.isRecycled) art.hind.recycle()
+            }
+            artFailed = true
+            false
+        }
+    }
     private val wingPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2B1A12.toInt() }
     private val thoraxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4A2E20.toInt() }
@@ -115,6 +142,7 @@ internal class ButterflyField(
     }
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val dst = RectF()
+    private val wingDst = RectF(0f, -110f, bmpW / render, -110f + bmpH / render)
     private val antennaPath = Path()
     private val bodyPath = Path().apply {
         moveTo(-5f, -7f)
@@ -265,7 +293,7 @@ internal class ButterflyField(
         speed[i] = (30f + Random.nextFloat() * 14f) * dp
         flapBase[i] = 16f + Random.nextFloat() * 6f
         landCd[i] = 1.5f + Random.nextFloat() * 3f
-        kind[i] = i % arts.size
+        kind[i] = i % specs.size
         state[i] = FLY
         spot[i] = -1
     }
@@ -502,7 +530,7 @@ internal class ButterflyField(
     }
 
     fun draw(canvas: Canvas) {
-        if (!enabled || !inited || mix <= 0.01f) return
+        if (!enabled || !inited || mix <= 0.01f || !ensureArts()) return
         for (pass in 0..1) {
             for (i in 0 until count) {
                 val resting = state[i] == LAND || state[i] == REST
@@ -514,6 +542,7 @@ internal class ButterflyField(
     private fun drawOne(canvas: Canvas, i: Int) {
         val opacity = fade[i] * mix * alphaMul
         if (opacity <= 0.01f) return
+        val artSet = arts ?: return
         val alpha = (255f * opacity).toInt().coerceIn(0, 255)
         val unit = sizeDp * dp * scale[i] / 100f
         val foreOpen = wingOpen(i, false)
@@ -524,69 +553,86 @@ internal class ButterflyField(
         if (shadowA[i] > 0.02f) {
             shadowPaint.alpha = (0x38 * shadowA[i] * opacity).toInt().coerceIn(0, 255)
             val shadowWidth = 95f * unit * (0.25f + 0.75f * foreOpen)
-            dst.set(x[i] - shadowWidth + 2f * dp, y[i] - 12f * unit + 4f * dp,
-                x[i] + shadowWidth + 2f * dp, y[i] + 52f * unit + 4f * dp)
+            dst.set(
+                x[i] - shadowWidth + 2f * dp,
+                y[i] - 12f * unit + 4f * dp,
+                x[i] + shadowWidth + 2f * dp,
+                y[i] + 52f * unit + 4f * dp
+            )
             canvas.drawOval(dst, shadowPaint)
         }
 
         canvas.save()
         canvas.translate(x[i], y[i] + bob)
         canvas.rotate(Math.toDegrees(heading[i].toDouble()).toFloat())
-        val art = arts[kind[i]]
+        canvas.scale(unit, unit)
+
+        val art = artSet[kind[i]]
         wingPaint.alpha = alpha
-        val foreWidth = 108f * unit
-        val hindWidth = 88f * unit
-        val foreHeight = 190f * unit
-        val hindHeight = 180f * unit
 
-        // 后翅略滞后，位于前翅下层。
-        canvas.save()
-        canvas.scale(1f, 1f)
-        dst.set(-hindWidth * hindOpen, -14f * unit - hindHeight * 0.5f,
-            0f, -14f * unit + hindHeight * 0.5f)
-        canvas.drawBitmap(art.hind, null, dst, wingPaint)
-        canvas.scale(-1f, 1f)
-        dst.set(-hindWidth * hindOpen, -14f * unit - hindHeight * 0.5f,
-            0f, -14f * unit + hindHeight * 0.5f)
-        canvas.drawBitmap(art.hind, null, dst, wingPaint)
+        // 后翅在下层，左右独立镜像开合。
+        for (side in SIDES) {
+            canvas.save()
+            canvas.scale(side * hindOpen, 0.9f + 0.1f * hindOpen)
+            canvas.drawBitmap(art.hind, null, wingDst, wingPaint)
+            canvas.restore()
+        }
+
+        // 前翅在上层，后翅相位略微滞后。
+        for (side in SIDES) {
+            canvas.save()
+            canvas.scale(side * foreOpen, 0.9f + 0.1f * foreOpen)
+            canvas.drawBitmap(art.fore, null, wingDst, wingPaint)
+            canvas.restore()
+        }
+
+        drawBody(canvas, i, alpha)
         canvas.restore()
+    }
 
-        // 前翅左右镜像，围绕胸部开合。
-        canvas.save()
-        dst.set(0f, -foreHeight * 0.62f, foreWidth * foreOpen, foreHeight * 0.38f)
-        canvas.drawBitmap(art.fore, null, dst, wingPaint)
-        canvas.scale(-1f, 1f)
-        dst.set(0f, -foreHeight * 0.62f, foreWidth * foreOpen, foreHeight * 0.38f)
-        canvas.drawBitmap(art.fore, null, dst, wingPaint)
-        canvas.restore()
-
+    /** 躯干与触角：头朝上，胸部位于原点上方。 */
+    private fun drawBody(canvas: Canvas, i: Int, alpha: Int) {
         bodyPaint.alpha = alpha
         thoraxPaint.alpha = alpha
         eyePaint.alpha = alpha
-        glintPaint.alpha = alpha
-        segmentPaint.alpha = alpha
         antennaPaint.alpha = alpha
-        canvas.drawPath(bodyPath, bodyPaint)
-        canvas.drawRoundRect(thoraxRect, 7f, 7f, thoraxPaint)
-        canvas.drawCircle(-3.5f, -39f, 4.8f, bodyPaint)
-        canvas.drawCircle(3.5f, -39f, 4.8f, bodyPaint)
-        canvas.drawCircle(-4.4f, -40f, 1.4f, eyePaint)
-        canvas.drawCircle(2.6f, -40f, 1.4f, eyePaint)
-        canvas.drawCircle(-4.8f, -40.6f, 0.55f, glintPaint)
-        canvas.drawCircle(2.2f, -40.6f, 0.55f, glintPaint)
-        canvas.drawLine(-4f, 8f, 4f, 8f, segmentPaint)
-        canvas.drawLine(-4.5f, 22f, 4.5f, 22f, segmentPaint)
-        canvas.drawLine(-3.8f, 36f, 3.8f, 36f, segmentPaint)
-        canvas.drawLine(-2.8f, 49f, 2.8f, 49f, segmentPaint)
+        segmentPaint.alpha = (alpha * 0.6f).toInt()
+        glintPaint.alpha = alpha
 
-        val antennaWiggle = sin(clock * 4f + seed[i]) * 3f
-        antennaPath.rewind()
-        antennaPath.moveTo(-2f, -42f)
-        antennaPath.quadTo(-10f + antennaWiggle, -58f, -16f + antennaWiggle, -62f)
-        antennaPath.moveTo(2f, -42f)
-        antennaPath.quadTo(10f - antennaWiggle, -58f, 16f - antennaWiggle, -62f)
-        canvas.drawPath(antennaPath, antennaPaint)
-        canvas.restore()
+        val sway = sin(clock * 2.6f + seed[i]) * 2.4f +
+            (if (state[i] == REST) sin(clock * 0.9f + seed[i] * 2f) * 3.5f else 0f)
+
+        for (side in SIDES) {
+            antennaPath.rewind()
+            antennaPath.moveTo(side * 2.6f, -46f)
+            antennaPath.quadTo(side * 9f + sway * 0.4f, -76f, side * 22f + sway, -98f)
+            canvas.drawPath(antennaPath, antennaPaint)
+            canvas.drawCircle(side * 22f + sway, -98f, 2.8f, bodyPaint)
+        }
+
+        canvas.drawPath(bodyPath, bodyPaint)
+        var yLine = 6f
+        while (yLine < 60f) {
+            canvas.drawLine(-5f, yLine, 5f, yLine, segmentPaint)
+            yLine += 8f
+        }
+        canvas.drawOval(thoraxRect, thoraxPaint)
+        canvas.drawCircle(0f, -43f, 6.6f, bodyPaint)
+        for (side in SIDES) {
+            canvas.drawCircle(side * 3.6f, -45f, 2.2f, eyePaint)
+            canvas.drawCircle(side * 3.1f, -46f, 0.8f, glintPaint)
+        }
+    }
+
+    /** 仅在该键盘效果对象永久销毁时调用；可重复调用。 */
+    fun release() {
+        enabled = false
+        arts?.forEach { art ->
+            if (!art.fore.isRecycled) art.fore.recycle()
+            if (!art.hind.isRecycled) art.hind.recycle()
+        }
+        arts = null
+        artFailed = true
     }
 
     fun clear() {
