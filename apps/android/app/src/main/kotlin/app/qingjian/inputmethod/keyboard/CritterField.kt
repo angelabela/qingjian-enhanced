@@ -227,7 +227,9 @@ class CritterField(
     private fun rnd(a: Float, b: Float) = a + Random.nextFloat() * (b - a)
     private fun antU(i: Int) = antSizeDp * dp * aScale[i] / 100f
     // 每吃掉一只蚂蚁就增长；限制最大体型，避免身体超出键盘活动区域。
+    // cGrowth 是当前绘制体型，cGrowthTarget 是进食后要达到的体型；两者分离以便平滑成长。
     private var cGrowth = 1f
+    private var cGrowthTarget = 1f
     private fun cenU() = centipedeLenDp * dp * cGrowth / (N_SEG * SEG_U)
     private fun randomAntScale(): Float {
         val r = Random.nextFloat()
@@ -420,6 +422,7 @@ class CritterField(
         for (k in 0 until S_N) sAge[k] = 99f
         bloodFx.clear()
         cGrowth = 1f
+        cGrowthTarget = 1f
         cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1
     }
 
@@ -933,8 +936,9 @@ class CritterField(
             ants.aEat[v] = 0f; ants.aClip[v] = false
         }
         if (bloodEnabled) addStain(heldX(), heldY(), 9f * dp)
-        // 成功吃掉蚂蚁后，蜈蚣整体变长、变粗；成长跨越下一次钻出继续保留。
-        cGrowth = (cGrowth + 0.12f).coerceAtMost(2.4f)
+        // 成功进食只更新目标体型；updateCentipede 会用缓动把身体宽度和节间距
+        // 同步过渡到新尺寸，避免吃完的一帧突然变长、变粗。
+        cGrowthTarget = (cGrowthTarget + 0.12f).coerceAtMost(2.4f)
         cVictim = -1
         cState = C_PAUSE; cTimer = 0f; cDur = 1.2f; cCd = 8f
     }
@@ -953,6 +957,10 @@ class CritterField(
 
     private fun updateCentipede(dt: Float) {
         val ants = antSource ?: this
+        // 约 0.8 秒完成一次成长，指数缓出；dt 已在外层限幅，动画不会因掉帧跳变。
+        val growthBlend = (1f - exp(-dt * 3.8f)).coerceIn(0f, 1f)
+        cGrowth += (cGrowthTarget - cGrowth) * growthBlend
+        if (abs(cGrowthTarget - cGrowth) < 0.001f) cGrowth = cGrowthTarget
         if (cState == C_WAIT) {
             cTimer += dt
             if (centipedeEnabled && active && cTimer >= cDur) spawnCentipede()
