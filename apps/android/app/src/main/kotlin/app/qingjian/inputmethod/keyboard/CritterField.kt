@@ -31,6 +31,14 @@ class CritterField(
     var antSizeDp = 14f
     var centipedeLenDp = 74f
     var centipedeEnabled = true
+        set(value) {
+            field = value
+            if (!value && cState != C_WAIT && cState != C_BURROW && cState != C_LEAVE) {
+                pickCHole(hx)
+                cState = C_LEAVE
+                cTimer = 0f
+            }
+        }
     var maxCrumbs = 2
     var eatChance = 0.35f                // 蜈蚣抓到蚂蚁后吃掉的概率，0 = 永远抓不到
     var bloodEnabled = true              // 鲜血喷溅；false 则只吃不流血
