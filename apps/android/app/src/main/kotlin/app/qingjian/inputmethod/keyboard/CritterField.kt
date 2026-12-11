@@ -17,6 +17,19 @@ internal class CritterField(private val dp: Float, private val antCount: Int = 5
     var enabled = true
     var active = true
     var centipedeEnabled = true
+        set(value) {
+            field = value
+            if (!value && centiState != 0 && centiState != 8) {
+                if (centiState == 9 && eatenAnt in 0 until antCount) {
+                    state[eatenAnt] = 2
+                    timer[eatenAnt] = 0f
+                }
+                eatenAnt = -1
+                centiTarget = -1
+                centiState = 8
+                centiTimer = 0f
+            }
+        }
     var centipedeOnly = false
     val area = RectF()
     var antSizeDp = 14f
