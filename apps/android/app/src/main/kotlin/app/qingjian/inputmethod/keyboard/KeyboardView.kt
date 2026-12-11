@@ -1384,9 +1384,6 @@ class KeyboardView(
         if (waterRippleEnabled) rippleField.draw(canvas, rippleTimeSec)
         if (fireflyEnabled) {
             val overlayInvalidate = fireflyOverlayInvalidate
-        if (crittersMoving || crittersEnabled) {
-            critterField.draw(canvas)
-        }
             if (overlayInvalidate != null) {
                 // 粒子由 Stack 级全屏覆盖层绘制，坐标覆盖候选栏、键盘与底部操作区域。
                 overlayInvalidate.invoke()
@@ -1398,6 +1395,9 @@ class KeyboardView(
             }
         } else {
             fireflyOverlayInvalidate?.invoke()
+        }
+        if (crittersMoving || crittersEnabled) {
+            critterField.draw(canvas)
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
