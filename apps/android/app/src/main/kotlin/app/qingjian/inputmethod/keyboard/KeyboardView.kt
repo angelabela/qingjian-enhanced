@@ -1306,6 +1306,8 @@ class KeyboardView(
                 } ?: 0
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
+            val burrowLift = critterField.keyLiftFor(slot.bounds)
+            if (burrowLift > 0.05f) canvas.translate(0f, -burrowLift)
             val jellyMotion = if (jellyEnabled) jellyKeyMotions.getOrPut(slot) {
                 JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
             } else null
