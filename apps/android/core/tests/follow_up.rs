@@ -81,6 +81,16 @@ fn real_bigram_model_suggests_complete_words_after_single_character_and_prefix()
 }
 
 #[test]
+fn selecting_full_word_prefix_follow_up_replaces_the_committed_character() {
+    let mut session = session();
+    let frame = commit_exact(&mut session, "ming", "明");
+    assert_eq!(texts(&frame).first().copied(), Some("明天"));
+    let selected = session.select(0);
+    assert_eq!(selected.commit, "明天");
+    assert_eq!(selected.replace, 1);
+}
+
+#[test]
 fn follow_ups_go_away_when_the_word_is_no_longer_before_the_cursor() {
     let mut session = session();
     commit_women(&mut session);
