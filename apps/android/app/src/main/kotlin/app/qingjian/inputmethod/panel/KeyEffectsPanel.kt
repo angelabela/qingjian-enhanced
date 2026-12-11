@@ -492,7 +492,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 prefs.edit().putString(KEY_FIREFLY_SKIN_MODE, values[index]).apply()
                 notifyChanged()
             }
-        } else if (contentY >= fireflyCountTop() && contentY < stretchTop()) {
+        } else if (contentY >= fireflyCountTop() && contentY < dandelionTop()) {
             val minusLeft = card.right - ink.dp(132f)
             val plusLeft = card.right - ink.dp(44f)
             val next = when {
