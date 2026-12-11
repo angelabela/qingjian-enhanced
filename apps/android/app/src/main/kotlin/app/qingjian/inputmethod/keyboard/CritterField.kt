@@ -139,6 +139,9 @@ class CritterField(
     private var cGait = 0f
     private var cRest = 1f
     private var cTurn = 0f
+    // 头部靠近后半段身体时短暂脱离，避免头尾闭环后持续绕圈。
+    private var cLoopEscape = 0f
+    private var cLoopEscapeAng = 0f
     private var cYaw = 0f
     private var cJaw = 0f
     private var cTarget = -1
@@ -424,6 +427,7 @@ class CritterField(
         cGrowth = 1f
         cGrowthTarget = 1f
         cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1
+        cLoopEscape = 0f; cLoopEscapeAng = 0f
     }
 
     /** 选一个按键边缘作洞口：返回 key*2 + (1=背面/上边缘，0=底部/下边缘)；没有可用按键返回 -1 */
@@ -836,12 +840,41 @@ class CritterField(
     }
 
     private fun crawlSteer(dt: Float) {
-        // 使用均值回归的转向噪声，避免随机角速度长期累积成固定圆周运动。
-        // 限制最大曲率，同时保留轻微左右摆动，让蜈蚣仍然自然探索。
-        cTurn += ((Random.nextFloat() - 0.5f) * 5.2f - cTurn * 3.4f) * dt
-        cTurn = cTurn.coerceIn(-1.15f, 1.15f)
-        val und = 0.55f * sin(clock * 2.3f) * (cSpd / (36f * dp)).coerceIn(0f, 1.15f)
-        cAng += (cTurn + und) * dt
+        // 头部若贴近身体中后段，说明轨迹正在折回自身（常见表现是头尾围成圈）。
+        // 暂时朝远离最近身体节的方向脱离；只跳过头部附近的自然相邻节，避免误触发。
+        if (cLoopEscape > 0f) {
+            cLoopEscape = max(0f, cLoopEscape - dt)
+            cAng = turnToward(cAng, cLoopEscapeAng, 6.2f, dt)
+            cTurn *= 0.35f
+        } else {
+            var nearestBody = Float.MAX_VALUE
+            var nearestIndex = -1
+            for (k in 6 until N_SEG) {
+                val d = hypot(hx - segX[k], hy - segY[k])
+                if (d < nearestBody) {
+                    nearestBody = d
+                    nearestIndex = k
+                }
+            }
+            val selfClearance = max(17f * dp, cenU() * 2.25f)
+            if (nearestIndex >= 0 && nearestBody < selfClearance && cSpd > 8f * dp) {
+                val dx = hx - segX[nearestIndex]
+                val dy = hy - segY[nearestIndex]
+                // 从身体节向外脱离，并略微偏转，避免只沿着闭环切线继续转。
+                val outward = atan2(dy, dx)
+                cLoopEscapeAng = outward + (if (Random.nextBoolean()) 1f else -1f) * 0.28f
+                cLoopEscape = 1.05f
+                cTurn = 0f
+                cAng = turnToward(cAng, cLoopEscapeAng, 6.2f, dt)
+            } else {
+                // 使用均值回归的转向噪声，避免随机角速度长期累积成固定圆周运动。
+                // 限制最大曲率，同时保留轻微左右摆动，让蜈蚣仍然自然探索。
+                cTurn += ((Random.nextFloat() - 0.5f) * 5.2f - cTurn * 3.4f) * dt
+                cTurn = cTurn.coerceIn(-1.15f, 1.15f)
+                val und = 0.55f * sin(clock * 2.3f) * (cSpd / (36f * dp)).coerceIn(0f, 1.15f)
+                cAng += (cTurn + und) * dt
+            }
+        }
 
         // 提前避让边缘；越接近边界转向越强，避免贴边绕圈。
         val margin = 42f * dp
