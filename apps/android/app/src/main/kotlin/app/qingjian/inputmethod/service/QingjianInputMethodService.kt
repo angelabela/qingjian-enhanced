@@ -952,6 +952,9 @@ class QingjianInputMethodService :
         val editingInternalEditor = editingOwnScanPrefix || editingClipboardSearch
         val targetChanged = previousEditorPackage != null &&
             (previousEditorPackage != nextEditorPackage || (previousFieldId != null && previousFieldId != nextFieldId))
+        if (targetChanged || attribute.wantsPrivacy() || attribute.wantsPasswordSuggestions()) {
+            panel?.clearFloatingCandidates()
+        }
         if (!restarting && !editingInternalEditor && targetChanged && ScanPreferences.isFloating(this)) {
             AppLog.info("[SCAN_DIAG] stop floating scanner: input target changed $previousEditorPackage/$previousFieldId -> $nextEditorPackage/$nextFieldId")
             // 直接停止已运行的前台悬浮服务；不要为了发送 ACTION_STOP 再 startService，
