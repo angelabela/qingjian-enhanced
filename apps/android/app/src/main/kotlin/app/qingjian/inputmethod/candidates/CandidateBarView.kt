@@ -312,7 +312,7 @@ class CandidateBarView(
     }
     private var adaptiveVideoTextColor: Int? = null
     // 给候选字、拼音与译文留出更充足的垂直空间；大字档按比例继续增高，避免内容被候选栏裁切。
-    val barHeight = (if (compactFloating) 54f else 66f) * density * maxOf(1f, textScale * fontScale)
+    val barHeight = (if (compactFloating) 48f else 66f) * density * maxOf(1f, textScale * fontScale)
     private val strip = CandidateStrip(
         context, this,
         density, barHeight, textScale, palette.gloss, fontWeight, transparentBackground,
@@ -1373,6 +1373,10 @@ class CandidateBarView(
             val action = notice!!.second
             clearNotice()
             action()
+            return
+        }
+        if (compactFloating && !lastShownPreedit.isNullOrEmpty() && x >= stripWidth) {
+            listener.hideKeyboard()
             return
         }
         if (expandable && x >= stripWidth) {
