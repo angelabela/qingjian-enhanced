@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.view.inputmethod.CursorAnchorInfo
@@ -99,8 +100,10 @@ internal class FloatingCandidateWindow(
         decorView.background = windowBackground
         decorView.clipToOutline = true
         decorView.outlineProvider = ViewOutlineProvider.BACKGROUND
-        decorView.clipChildren = true
-        decorView.clipToPadding = true
+        (decorView as? ViewGroup)?.apply {
+            clipChildren = true
+            clipToPadding = true
+        }
     }
     private val params = (overlayWindow.attributes as WindowManager.LayoutParams).apply {
         width = windowWidth
@@ -116,8 +119,10 @@ internal class FloatingCandidateWindow(
         overlayWindow.decorView.background = windowBackground
         overlayWindow.decorView.clipToOutline = true
         overlayWindow.decorView.outlineProvider = ViewOutlineProvider.BACKGROUND
-        overlayWindow.decorView.clipChildren = true
-        overlayWindow.decorView.clipToPadding = true
+        (overlayWindow.decorView as? ViewGroup)?.apply {
+            clipChildren = true
+            clipToPadding = true
+        }
         overlayWindow.setDimAmount(0f)
         if (Build.VERSION.SDK_INT >= 31) {
             overlayWindow.setBackgroundBlurRadius(dp(settings.floatingCandidateBlurRadius.toFloat()))
