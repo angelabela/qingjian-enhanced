@@ -119,6 +119,8 @@ class ClipboardPanel(
     private val collapsedDateKeys = LinkedHashSet<String>()
     private val dateCollapseProgress = HashMap<String, Float>()
     private val dateCollapseAnimators = HashMap<String, ValueAnimator>()
+    private var dateItemRanks = IntArray(0)
+    private var dateGroupSizes: Map<String, Int> = emptyMap()
 
     private fun rebuildTimelineIndices() {
         val grouped = visibleClipIndices.groupBy { sourceIndex ->
@@ -133,6 +135,14 @@ class ClipboardPanel(
             clips.getOrNull(sourceIndex)?.let(::dateKeyOfItem) ?: "未知日期"
         }
         timelineDateCounts = timelineDateKeys.groupingBy { it }.eachCount()
+        val seen = HashMap<String, Int>()
+        dateItemRanks = IntArray(timelineDateKeys.size) { index ->
+            val key = timelineDateKeys[index]
+            val rank = seen[key] ?: 0
+            seen[key] = rank + 1
+            rank
+        }
+        dateGroupSizes = timelineDateCounts
         collapsedDateKeys.retainAll(grouped.keys)
         dateCollapseProgress.keys.retainAll(grouped.keys)
     }
@@ -140,11 +150,11 @@ class ClipboardPanel(
     /** 日期组错峰展开：中间条目先长出，收缩时两端先向中间消失。 */
     private fun dateItemProgress(key: String, index: Int): Float {
         val base = dateCollapseProgress[key] ?: if (key in collapsedDateKeys) 0f else 1f
-        val indices = timelineDateKeys.indices.filter { timelineDateKeys[it] == key }
-        val rank = indices.indexOf(index)
-        if (rank < 0 || indices.size <= 1) return base.coerceIn(0f, 1f)
-        val center = (indices.size - 1) / 2f
-        val maxDistance = indices.indices.maxOf { kotlin.math.abs(it - center) }.coerceAtLeast(1f)
+        val size = dateGroupSizes[key] ?: 0
+        val rank = dateItemRanks.getOrNull(index) ?: -1
+        if (rank < 0 || size <= 1) return base.coerceIn(0f, 1f)
+        val center = (size - 1) / 2f
+        val maxDistance = center.coerceAtLeast(1f)
         val delay = (kotlin.math.abs(rank - center) / maxDistance) * 0.42f
         return ((base - delay) / (1f - delay)).coerceIn(0f, 1f)
     }
@@ -1144,7 +1154,7 @@ class ClipboardPanel(
                 val revealLayer = if (layerAlpha < 255) canvas.saveLayerAlpha(cardBounds, layerAlpha) else -1
                 if (revealProgress > 0f) {
                     val centerY = (top + bottom) / 2f
-                    canvas.scale(1f, 0.72f + 0.28f * revealProgress, cardBounds.centerX(), centerY)
+                    canvas.scale(0.72f + 0.28f * revealProgress, 0.72f + 0.28f * revealProgress, cardBounds.centerX(), centerY)
                     drawCard(canvas, i, top, bottom)
                 }
                 if (revealLayer >= 0) canvas.restoreToCount(revealLayer)
