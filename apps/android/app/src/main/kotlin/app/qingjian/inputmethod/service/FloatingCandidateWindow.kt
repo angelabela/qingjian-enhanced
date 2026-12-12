@@ -112,7 +112,10 @@ internal class FloatingCandidateWindow(
     val isShowing: Boolean get() = windowContent.isAttachedToWindow
 
     fun show(preedit: String, candidates: List<Candidate>, animate: Boolean = true) {
-        refreshAppearance(Settings.load(context))
+        val latestSettings = Settings.load(context)
+        if (latestSettings.floatingCandidateBlurRadius != visualSettings.floatingCandidateBlurRadius ||
+            latestSettings.floatingCandidateOpacity != visualSettings.floatingCandidateOpacity
+        ) refreshAppearance(latestSettings)
         lastPreedit = preedit
         lastCandidates = candidates.toList()
         if (lastCandidates.isEmpty() || !canDisplay) {
