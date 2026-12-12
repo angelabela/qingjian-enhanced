@@ -113,7 +113,10 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     private var activeEffect: Int = EFFECT_BLUR_FADE
 
     fun setEffect(effect: Int) {
-        activeEffect = effect
+        val next = effect.coerceIn(EFFECT_BLUR_FADE, EFFECT_SHARED_ELEMENT)
+        // CandidateStrip.paint 可能因重绘重复设置同一个效果；相同配置不能清空正在播放的轨迹。
+        if (activeEffect == next) return
+        activeEffect = next
         tracks.clear()
     }
 
