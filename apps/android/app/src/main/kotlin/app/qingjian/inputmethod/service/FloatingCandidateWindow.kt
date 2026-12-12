@@ -61,15 +61,16 @@ internal class FloatingCandidateWindow(
     private val screenHeight = context.resources.displayMetrics.heightPixels
     private val windowWidth = minOf(dp(320f), (screenWidth - dp(24f)).coerceAtLeast(dp(180f)))
     private val windowHeight = candidateView.barHeight.roundToInt().coerceAtLeast(dp(52f))
+    @Suppress("DEPRECATION")
+    private val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    } else {
+        WindowManager.LayoutParams.TYPE_PHONE
+    }
     private val params = WindowManager.LayoutParams(
         windowWidth,
         windowHeight,
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        },
+        windowType,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
