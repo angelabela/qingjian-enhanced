@@ -30,7 +30,8 @@ internal class CandidateSteadicamAnimator(private val density: Float) {
         texts.forEach { (index, text) ->
             val track = tracks[index]
             if (track == null) {
-                tracks[index] = Track(text, null, now - DURATION_MS)
+                // 首次出现的连续联想候选也要真正入场，不能用已完成的时间戳直接显示。
+                tracks[index] = Track(text, null, now)
             } else if (track.current != text) {
                 track.previous = track.current
                 track.current = text
