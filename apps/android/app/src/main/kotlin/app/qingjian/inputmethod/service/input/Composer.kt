@@ -604,8 +604,8 @@ class Composer(private val engine: Engine, private val host: Host) {
         return committed
     }
 
-    /** 外部粘贴不是用户逐词输入：取消在途结果，并暂停候选补全直到用户重新敲字。 */
-    fun suppressCompletionsAfterExternalPaste() {
+    /** 暂时收起当前连续联想/补全；只有用户重新敲入文字才恢复。 */
+    fun dismissCurrentCompletionsUntilTyping() {
         suppressCompletionsUntilTyping = true
         predictionRequest++
         predictionCompletions = emptyList()
