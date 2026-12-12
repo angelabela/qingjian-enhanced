@@ -1446,7 +1446,10 @@ class CritterField(
     private fun drawCentipede(c: Canvas, a: Int) {
         val u = cenU()
         c.save()
-        if (cClip) clipOut(c, cHole)                            // 还在按键底下的部分被遮住
+        // 虫子在按键绘制之后绘制，因此必须扣除每个键帽的真实轮廓，才能保持在键帽背后。
+        // 不再用整条列状 cHole 裁剪整只蜈蚣；成长后身体变长/变宽时，这种大块裁剪会造成闪现。
+        // 只隐藏落在键帽内部的部分，键帽间隙和键盘空白区域仍可正常显示。
+        for (keyRect in keys) clipOut(c, keyRect)
 
         for (k in N_SEG - 1 downTo 0) {
             val so = (1.2f + 2.4f * segE[k]) * dp
