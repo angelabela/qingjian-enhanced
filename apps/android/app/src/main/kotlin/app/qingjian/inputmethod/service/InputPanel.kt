@@ -826,6 +826,14 @@ class InputPanel(
             },
         )
     }
+    private val floatingCandidateWindow = if (settings.floatingCandidateWindow && !floating) {
+        FloatingCandidateWindow(
+            context, palette, settings, stripSource, barListener,
+            candidateTextStyleConfig, candidateEntryEffect,
+        )
+    } else null
+    private var lastFloatingPreedit = ""
+    private var lastFloatingCandidates: List<Candidate> = emptyList()
     private val cloudSuggestions = CloudSuggestionsView(context, palette, onCloudSelect)
     /** Tips 行只占位、不绘制背景；玻璃效果由 Tips 自身的独立窗口提供。 */
     private val cloudTipsSlot = FrameLayout(context).apply {
@@ -1218,6 +1226,7 @@ class InputPanel(
             }
             return
         }
+        floatingCandidateWindow?.hide()
         // Repeated taps on the already-open tool must not reconstruct its view or
         // reset its internal state. A different tool replaces the current one.
         if (openPanel == kind && panelView != null) {
@@ -1686,6 +1695,7 @@ class InputPanel(
         keyboard.refreshTextEffects(next)
         bar.setAdaptiveToolbarKeyTextColor(keyboard.toolbarKeyTextColor())
         bar.refreshTextEffects(next)
+        floatingCandidateWindow?.refreshTextEffects(next)
         // 文字效果页由触发控件自行更新选中态；这里仅更新键盘与候选栏绘制器，
         // 不再回调整个设置面板的 refreshState，避免滑块/选项点击时重置焦点与滚动状态。
     }
@@ -1696,6 +1706,55 @@ class InputPanel(
         bar.setAdaptiveToolbarKeyTextColor(keyboard.toolbarKeyTextColor())
         // 颜色设置变更后立即按每个图标所在键帽重新采样，避免旧的整排统一色覆盖采样结果。
         bar.setAdaptiveToolbarColors(keyboard.toolbarIconBackgroundColors(bar.adaptiveToolbarSampleXs(), bar.width))
+    }
+
+    /** 按当前模式把候选帧送到候选栏或光标旁浮动框；工具栏始终留在原位置。 */
+    fun showCompositionCandidates(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
+        lastFloatingPreedit = preedit
+        lastFloatingCandidates = candidates.toList()
+        val useFloating = settings.floatingCandidateWindow && !floating &&
+            floatingCandidateWindow?.canDisplay == true
+        if (useFloating) {
+            bar.show("", emptyList(), false)
+            if (openPanel == null && candidates.isNotEmpty()) {
+                floatingCandidateWindow?.show(preedit, candidates, animateCandidates)
+            } else {
+                floatingCandidateWindow?.hide()
+            }
+        } else {
+            floatingCandidateWindow?.hide()
+            bar.show(preedit, candidates, animateCandidates)
+        }
+    }
+
+    fun updateFloatingCandidateAnchor(info: android.view.inputmethod.CursorAnchorInfo, allowed: Boolean = true) {
+        if (allowed && settings.floatingCandidateWindow && !floating) {
+            floatingCandidateWindow?.updateCursor(info)
+        } else {
+            floatingCandidateWindow?.hide()
+        }
+    }
+
+    fun hideFloatingCandidateWindow() = floatingCandidateWindow?.hide()
+
+    fun destroyFloatingCandidateWindow() = floatingCandidateWindow?.destroy()
+
+    fun animateCandidateCommit(index: Int) {
+        if (settings.floatingCandidateWindow && !floating && floatingCandidateWindow?.canDisplay == true) {
+            floatingCandidateWindow?.animateCandidateCommit(index)
+        } else {
+            bar.animateCandidateCommit(index)
+        }
+    }
+
+    private fun refreshFloatingCandidateWindow() {
+        if (settings.floatingCandidateWindow && !floating && openPanel == null &&
+            lastFloatingCandidates.isNotEmpty() && floatingCandidateWindow?.canDisplay == true
+        ) {
+            floatingCandidateWindow?.show(lastFloatingPreedit, lastFloatingCandidates, false)
+        } else {
+            floatingCandidateWindow?.hide()
+        }
     }
 
     /** 候选展开开着时换上这一帧的拼音与候选。 */
@@ -1840,6 +1899,7 @@ class InputPanel(
         chatPanel = null
         expressionPanel = null
         openPanel = null
+        refreshFloatingCandidateWindow()
     }
 
     /** 先量键盘那一块，面板一律量成同样高；MATCH_PARENT 在输入法窗口里会撑满整屏。 */
