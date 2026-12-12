@@ -1935,7 +1935,9 @@ class ClipboardPanel(
         if (sourceIndex !in clips.indices) return
         val oldTop = tops.getOrNull(index) ?: 0f
         val oldBottom = bottoms.getOrNull(index) ?: oldTop
-        val removedHeight = (oldBottom - oldTop + ink.dp(CARD_GAP_DP)).coerceAtLeast(ink.dp(12f))
+        val removesDateHeader = !showingPhrases && dateKeyOf(index)?.let { (timelineDateCounts[it] ?: 0) == 1 } == true
+        val removedHeight = (oldBottom - oldTop + ink.dp(CARD_GAP_DP) +
+            if (removesDateHeader) ink.dp(DATE_HEADER_HEIGHT_DP) else 0f).coerceAtLeast(ink.dp(12f))
         clearAccessibilityElementFocusForContentReplacement()
         ClipboardStore.remove(context, sourceIndex, actions.clipboardLimit)
         clips = ClipboardStore.list(context, actions.clipboardLimit)
