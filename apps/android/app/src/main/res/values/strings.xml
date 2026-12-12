@@ -7,6 +7,10 @@
     <string name="section_candidate_selection">候选选择方式</string>
     <string name="floating_candidate_title">光标旁浮动候选框</string>
     <string name="floating_candidate_note">开启后，候选字词显示在输入光标左侧或右侧，并沿用候选栏动画与选中框。需要允许青简显示在其他应用上层；未授权时自动使用原候选栏。</string>
+    <string name="floating_candidate_blur_title">浮窗磨砂模糊强度</string>
+    <string name="floating_candidate_blur_note">只模糊候选浮窗范围内的背景；0 为关闭模糊。</string>
+    <string name="floating_candidate_opacity_title">浮窗背景透明度</string>
+    <string name="floating_candidate_opacity_note">调节候选浮窗底色的不透明程度，数值越低越透明。</string>
 
     <string name="setup_enable">先在系统设置里启用简墨输入法</string>
     <string name="setup_enable_note">启用后回到这里，再切换成青简</string>
