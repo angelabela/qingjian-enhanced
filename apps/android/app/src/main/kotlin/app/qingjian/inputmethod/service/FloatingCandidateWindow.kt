@@ -1,5 +1,6 @@
 package app.qingjian.inputmethod.service
 
+import android.app.Dialog
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -36,7 +37,6 @@ internal class FloatingCandidateWindow(
     // 保留构造时传入的主题底色，供浮窗设置变更时重绘背景使用。
     private val surfaceColor = palette.surface
     private fun dp(value: Float): Int = (value * density).roundToInt()
-    private val windowManager = context.getSystemService(WindowManager::class.java)
     private val candidateView = CandidateBarView(
         context,
         palette,
@@ -65,7 +65,7 @@ internal class FloatingCandidateWindow(
     }
     // 外框独立于候选绘制层，模糊与半透明背景只属于这个小窗口。
     private val windowContent = FrameLayout(context).apply {
-        background = windowBackground
+        background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
         elevation = dp(12f).toFloat()
         clipToOutline = false
         addView(candidateView, FrameLayout.LayoutParams(
@@ -85,21 +85,30 @@ internal class FloatingCandidateWindow(
     } else {
         WindowManager.LayoutParams.TYPE_PHONE
     }
-    private val params = WindowManager.LayoutParams(
-        windowWidth,
-        windowHeight,
-        windowType,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-        PixelFormat.TRANSLUCENT,
-    ).apply {
+    // 用真正的浮动 Window 承载内容，才能调用 Window.setBackgroundBlurRadius；
+    // 该 API 只模糊窗口边界内的背景，不会像 LayoutParams.setBlurBehindRadius 那样模糊整屏。
+    private val dialog = Dialog(context, android.R.style.Theme_Translucent_NoTitleBar).apply {
+        setContentView(windowContent)
+        setCancelable(false)
+        setCanceledOnTouchOutside(false)
+    }
+    private val overlayWindow = requireNotNull(dialog.window)
+    private val params = (overlayWindow.attributes as WindowManager.LayoutParams).apply {
+        width = windowWidth
+        height = windowHeight
+        type = windowType
+        flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        format = PixelFormat.TRANSLUCENT
         gravity = Gravity.TOP or Gravity.START
         title = "QingjianFloatingCandidates"
-        // 窗口背景模糊只作用于本浮窗矩形区域；不要使用 BLUR_BEHIND，
-        // 后者会把浮窗后方整片屏幕一起模糊。
+    }.also {
+        overlayWindow.setBackgroundDrawable(windowBackground)
+        overlayWindow.setDimAmount(0f)
         if (Build.VERSION.SDK_INT >= 31) {
-            setBackgroundBlurRadius(dp(settings.floatingCandidateBlurRadius.toFloat()))
+            overlayWindow.setBackgroundBlurRadius(dp(settings.floatingCandidateBlurRadius.toFloat()))
         }
+        overlayWindow.attributes = it
     }
 
     private var cursorKnown = false
@@ -114,7 +123,7 @@ internal class FloatingCandidateWindow(
         get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             android.provider.Settings.canDrawOverlays(context)
     val hasCursor: Boolean get() = cursorKnown
-    val isShowing: Boolean get() = windowContent.isAttachedToWindow
+    val isShowing: Boolean get() = dialog.isShowing
 
     fun show(preedit: String, candidates: List<Candidate>, animate: Boolean = true) {
         val latestSettings = Settings.load(context)
@@ -208,8 +217,8 @@ internal class FloatingCandidateWindow(
             }
         }
         runCatching {
-            if (windowContent.isAttachedToWindow) windowManager.updateViewLayout(windowContent, params)
-            else windowManager.addView(windowContent, params)
+            if (!dialog.isShowing) dialog.show()
+            overlayWindow.attributes = params
         }
     }
 
@@ -225,10 +234,10 @@ internal class FloatingCandidateWindow(
         windowBackground.setColor((surfaceColor and 0x00FFFFFF) or (alpha shl 24))
         if (Build.VERSION.SDK_INT >= 31) {
             // 只模糊浮窗矩形范围内透出的背景，不对窗口后方整屏启用模糊。
-            params.setBackgroundBlurRadius(dp(next.floatingCandidateBlurRadius.toFloat()))
+            overlayWindow.setBackgroundBlurRadius(dp(next.floatingCandidateBlurRadius.toFloat()))
         }
         windowContent.invalidate()
-        if (windowContent.isAttachedToWindow) runCatching { windowManager.updateViewLayout(windowContent, params) }
+        if (dialog.isShowing) runCatching { overlayWindow.attributes = params }
     }
 
     fun beginCandidateBrowsing() = candidateView.beginCandidateBrowsing()
@@ -239,7 +248,7 @@ internal class FloatingCandidateWindow(
 
     private fun removeView() {
         runCatching {
-            if (windowContent.isAttachedToWindow) windowManager.removeView(windowContent)
+            if (dialog.isShowing) dialog.dismiss()
         }
     }
 
