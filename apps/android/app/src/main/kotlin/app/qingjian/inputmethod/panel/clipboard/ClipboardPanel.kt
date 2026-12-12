@@ -141,8 +141,9 @@ class ClipboardPanel(
         val query = raw.lowercase().filterNot(Char::isWhitespace)
         val generation = ++searchGeneration
         pendingSearch?.cancel(true)
+        val category = activeClipCategory
         if (query.isEmpty()) {
-            visibleClipIndices = clips.indices.toList()
+            visibleClipIndices = clips.indices.filter { category == null || category in categoriesForText(clips[it].text) }
             layouts.clear()
             arrange()
             invalidate()
@@ -157,6 +158,7 @@ class ClipboardPanel(
             val rest = ArrayList<Int>()
             for (entry in base) {
                 if (Thread.currentThread().isInterrupted) return@submit
+                if (category != null && category !in categoriesForText(entry.text)) continue
                 val position = entry.find(query)
                 if (position == 0) head += entry.sourceIndex
                 else if (position > 0) rest += entry.sourceIndex
@@ -181,6 +183,42 @@ class ClipboardPanel(
     private fun clipSourceIndex(index: Int): Int = visibleClipIndices.getOrNull(index) ?: -1
     private fun clipAt(index: Int): ClipItem? = clips.getOrNull(clipSourceIndex(index))
     private var searchEditing = false
+    private var searchWidthProgress = 0f
+    private var searchWidthAnimator: ValueAnimator? = null
+    private var categoryExpanded = false
+    private var activeClipCategory: String? = null
+    private val categoryRect = RectF()
+    private val categoryChipRects = ArrayList<Pair<String, RectF>>()
+    private val clipCategories = linkedMapOf("phone" to "电话号码", "address" to "地址", "url" to "网址", "code" to "代码", "serial" to "设备串号")
+
+    private fun categoriesForText(value: String): Set<String> {
+        val text = value.trim()
+        if (text.isEmpty()) return emptySet()
+        val found = linkedSetOf<String>()
+        if (Regex("""(?<!\d)(?:\+?\d[\d\s().-]{5,}\d)(?!\d)""").containsMatchIn(text)) found += "phone"
+        if (Regex("""https?://|www\.|\b[a-z0-9.-]+\.(?:com|net|org|cn|jp|io|dev|app)(?:/|\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text)) found += "url"
+        if (Regex("""(省|市|区|县|路|街|巷|号|栋|单元|室|邮编|地址)""").containsMatchIn(text) ||
+            (Regex("""\b\d{6}\b""").containsMatchIn(text) && text.length < 100)) found += "address"
+        if (Regex("""(\bclass\b|\bfun\b|\bimport\b|\bSELECT\b|\bINSERT\b|\bfunction\b|\bconst\b|\bvar\b|\breturn\b|=>|;|\b0x[0-9a-f]+\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
+            (text.count { it in "{}[]();=<>_/" } >= 3 && text.length >= 12)) found += "code"
+        if (Regex("""(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9-]{8,32}""").containsMatchIn(text) && "url" !in found && "code" !in found) found += "serial"
+        return found
+    }
+
+    private fun availableClipCategories(): List<Pair<String, String>> {
+        val present = clips.asSequence().flatMap { categoriesForText(it.text).asSequence() }.toSet()
+        return clipCategories.entries.filter { it.key in present }.map { it.key to it.value }
+    }
+
+    private fun animateSearchWidth(expanded: Boolean) {
+        searchWidthAnimator?.cancel()
+        searchWidthAnimator = ValueAnimator.ofFloat(searchWidthProgress, if (expanded) 1f else 0f).apply {
+            duration = 190L
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { searchWidthProgress = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
 
     init { activeInstance = WeakReference(this) }
     private val searchRect = RectF()
@@ -360,6 +398,7 @@ class ClipboardPanel(
     private fun openSearchEditor() {
         searchPopup?.dismiss()
         searchEditing = true
+        animateSearchWidth(true)
         removeCallbacks(searchCursorBlink)
         searchCursorVisible = true
         postDelayed(searchCursorBlink, 520L)
@@ -434,7 +473,7 @@ class ClipboardPanel(
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                 super.onSizeChanged(w, h, oldw, oldh)
                 keys.clear()
-                deleteRect.set((w - ink.dp(78f)).toFloat(), ink.dp(5f).toFloat(), (w - ink.dp(7f)).toFloat(), (headerHeight - ink.dp(5f)).toFloat())
+                deleteRect.set((w - ink.dp(48f)).toFloat(), ink.dp(5f).toFloat(), (w - ink.dp(7f)).toFloat(), (headerHeight - ink.dp(5f)).toFloat())
                 closeRect.set(ink.dp(7f).toFloat(), ink.dp(5f).toFloat(), ink.dp(48f).toFloat(), (headerHeight - ink.dp(5f)).toFloat())
                 rows.forEachIndexed { row, letters ->
                     val usable = w - ink.dp(20f)
@@ -632,6 +671,7 @@ class ClipboardPanel(
             setOnDismissListener {
                 if (searchPopup === this) searchPopup = null
                 searchEditing = false
+                animateSearchWidth(false)
                 removeCallbacks(searchCursorBlink)
                 searchCursorVisible = false
                 context.getSharedPreferences(SEARCH_STATE_PREFS, Context.MODE_PRIVATE)
@@ -642,8 +682,8 @@ class ClipboardPanel(
         getLocationOnScreen(location)
         val screen = resources.displayMetrics
         val initialX = ((screen.widthPixels - popupWidth) / 2).coerceIn(0, (screen.widthPixels - popupWidth).coerceAtLeast(0))
-        // 搜索键盘浮窗从底部搜索胶囊上方向上展开，避免超出输入法面板与屏幕边界。
-        val initialY = (location[1] + searchRect.top - popupHeight - ink.dp(6f)).toInt()
+        // 键盘首次弹出时位于剪贴板面板中央。
+        val initialY = (location[1] + (height - popupHeight) / 2f).toInt()
             .coerceIn(0, (screen.heightPixels - popupHeight).coerceAtLeast(0))
         popupCurrentX = initialX
         popupCurrentY = initialY
@@ -670,6 +710,7 @@ class ClipboardPanel(
             Key.Backspace -> {
                 if (searchQuery.isEmpty()) {
                     searchEditing = false
+                    animateSearchWidth(false)
                     removeCallbacks(searchCursorBlink)
                     searchPopup?.dismiss()
                     searchPopup = null
@@ -706,6 +747,7 @@ class ClipboardPanel(
         searchPopup?.dismiss()
         searchPopup = null
         searchEditing = false
+        animateSearchWidth(false)
         removeCallbacks(searchCursorBlink)
         searchCursorVisible = false
         context.getSharedPreferences(SEARCH_STATE_PREFS, Context.MODE_PRIVATE)
@@ -812,14 +854,19 @@ class ClipboardPanel(
         val searchTop = actionRowTop()
         if (!showingPhrases) {
             // 控件悬浮在列表上方，不再为搜索栏预留独立行高。
-            searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + width * 0.27f,
+            val collapsedWidth = ink.dp(36f)
+            val expandedWidth = minOf(width * 0.34f, ink.dp(220f))
+            searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + collapsedWidth + (expandedWidth - collapsedWidth) * searchWidthProgress,
                 searchTop + ink.dp(34f))
+            categoryRect.set(ink.dp(8f), searchTop + ink.dp(40f), ink.dp(44f), searchTop + ink.dp(76f))
             deleteBackwardRect.set(deleteBackwardBounds())
             pasteToggleRect.set(pasteToggleBounds())
             pasteNextCellRect.set(pasteNextCellBounds())
             // 控件矩形先计算；绘制延后到列表之后，确保浮层始终位于卡片上方。
         } else {
             searchRect.setEmpty()
+            categoryRect.setEmpty()
+            categoryChipRects.clear()
             deleteBackwardRect.setEmpty()
             pasteToggleRect.setEmpty()
             pasteNextCellRect.setEmpty()
@@ -918,18 +965,18 @@ class ClipboardPanel(
         if (searchRect.isEmpty) return
         drawFloatingControl(canvas, searchRect)
         ink.icon(canvas, Icon.SEARCH, searchRect.left + ink.dp(14f), searchRect.centerY(), 15f, palette.gloss)
-        val queryLabel = searchQuery.ifEmpty { if (searchEditing) "" else if (clearArmed) "确认清空" else "搜索" }
-        ink.textStart(canvas, queryLabel, 11.5f,
-            if (searchQuery.isEmpty()) palette.gloss else palette.text,
-            searchRect.left + ink.dp(26f), searchRect.centerY() + ink.dp(1f),
-            searchRect.right - ink.dp(30f))
+        if (searchWidthProgress > 0.05f) {
+            val queryLabel = searchQuery.ifEmpty { "搜索剪贴板" }
+            ink.textStart(canvas, queryLabel, 11.5f, if (searchQuery.isEmpty()) palette.gloss else palette.text,
+                searchRect.left + ink.dp(26f), searchRect.centerY() + ink.dp(1f), searchRect.right - ink.dp(30f))
+        }
         if (searchEditing && searchCursorVisible) {
             val cursorX = (searchRect.left + ink.dp(26f) + ink.measure(searchQuery, 11.5f))
                 .coerceAtMost(searchRect.right - ink.dp(29f))
             canvas.drawLine(cursorX, searchRect.centerY() - ink.dp(8f),
                 cursorX, searchRect.centerY() + ink.dp(8f), searchCursorPaint)
         }
-        if (searchQuery.isNotEmpty()) ink.icon(canvas, Icon.CLOSE, searchRect.right - ink.dp(11f), searchRect.centerY(), 13f, palette.gloss)
+        if (searchWidthProgress > 0.7f && searchQuery.isNotEmpty()) ink.icon(canvas, Icon.CLOSE, searchRect.right - ink.dp(11f), searchRect.centerY(), 13f, palette.gloss)
         val resultCount = if (searchQuery.isBlank()) 0 else visibleClipIndices.size.coerceIn(0, clips.size)
         val resultLabel = "$resultCount/${clips.size}"
         val counterWidth = ink.measure(resultLabel, 10.5f) + ink.dp(10f)
@@ -944,10 +991,38 @@ class ClipboardPanel(
         }
         drawFloatingControl(canvas, deleteBackwardRect)
         ink.icon(canvas, Icon.BACKSPACE, deleteBackwardRect.centerX(), deleteBackwardRect.centerY(), 18f, palette.text)
+        drawClipboardCategoryControls(canvas)
         drawFloatingControl(canvas, pasteToggleRect, active = pasteEnter)
         ink.icon(canvas, Icon.ENTER, pasteToggleRect.centerX(), pasteToggleRect.centerY(), 18f, if (pasteEnter) palette.onBrand else palette.text)
         drawFloatingControl(canvas, pasteNextCellRect, active = pasteNextCell)
         ink.icon(canvas, Icon.NEXT_CELL, pasteNextCellRect.centerX(), pasteNextCellRect.centerY(), 18f, if (pasteNextCell) palette.onBrand else palette.text)
+    }
+
+    private fun drawClipboardCategoryControls(canvas: Canvas) {
+        if (categoryRect.isEmpty) return
+        drawFloatingControl(canvas, categoryRect, active = categoryExpanded || activeClipCategory != null)
+        val cx = categoryRect.centerX(); val cy = categoryRect.centerY()
+        val p = floatingControlPaint.apply { color = if (categoryExpanded || activeClipCategory != null) palette.onBrand else palette.text; strokeWidth = ink.dp(1.5f); strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
+        for (i in 0..2) {
+            val yy = cy + (i - 1) * ink.dp(6f)
+            canvas.drawLine(cx - ink.dp(9f), yy, cx + ink.dp(9f), yy, p)
+            canvas.drawCircle(cx + (if (i == 1) ink.dp(3f) else -ink.dp(3f)), yy, ink.dp(2.1f), p)
+        }
+        p.style = Paint.Style.FILL
+        categoryChipRects.clear()
+        if (!categoryExpanded) return
+        var x = categoryRect.right + ink.dp(6f)
+        val rightLimit = deleteBackwardBounds().left - ink.dp(6f)
+        availableClipCategories().forEach { (id, label) ->
+            val chipWidth = ink.measure(label, 10.5f) + ink.dp(18f)
+            if (x + chipWidth > rightLimit) return@forEach
+            val rect = RectF(x, categoryRect.top + ink.dp(3f), x + chipWidth, categoryRect.bottom - ink.dp(3f))
+            categoryChipRects += id to rect
+            drawFloatingControl(canvas, rect, active = activeClipCategory == id)
+            ink.text(canvas, label, 10.5f, if (activeClipCategory == id) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(1f))
+            x += chipWidth + ink.dp(5f)
+        }
+        if (categoryChipRects.isEmpty()) ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss, categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
     }
 
     /** 长按图片的大图：盖住整个面板，图按比例放到最大，底下 关闭 / 发送。 */
@@ -1576,8 +1651,18 @@ class ClipboardPanel(
                 lastGroup = visiblePhraseGroups[index]
                 collapse()
             }
+            !showingPhrases && categoryChipRects.firstOrNull { it.second.contains(x, y) } != null -> {
+                val id = categoryChipRects.first { it.second.contains(x, y) }.first
+                activeClipCategory = if (activeClipCategory == id) null else id
+                scheduleClipSearch(searchQuery); Haptics.tap(context); invalidate()
+            }
+            !showingPhrases && categoryRect.contains(x, y) -> {
+                categoryExpanded = !categoryExpanded
+                if (!categoryExpanded) activeClipCategory = null
+                scheduleClipSearch(searchQuery); Haptics.tap(context); invalidate()
+            }
             !showingPhrases && searchRect.contains(x, y) -> {
-                if (x > searchRect.right - ink.dp(26f) && searchQuery.isNotEmpty()) updateSearchQuery("")
+                if (searchWidthProgress > 0.7f && x > searchRect.right - ink.dp(26f) && searchQuery.isNotEmpty()) updateSearchQuery("")
                 else openSearchEditor()
             }
             list.contains(x, y) -> tapList(x, y - list.top + listScroll.offset)
