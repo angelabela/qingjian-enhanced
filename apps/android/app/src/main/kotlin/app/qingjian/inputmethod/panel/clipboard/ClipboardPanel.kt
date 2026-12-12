@@ -2137,9 +2137,11 @@ class ClipboardPanel(
         deleteStartOffsetX = startOffsetX
         val oldTop = tops.getOrNull(index) ?: 0f
         val oldBottom = bottoms.getOrNull(index) ?: oldTop
-        val removesDateHeader = dateKeyOf(index)?.let { (timelineDateCounts[it] ?: 0) == 1 } == true
+        val deletingDateKey = dateKeyOf(index)
+        val removesDateHeader = deletingDateKey?.let { (timelineDateCounts[it] ?: 0) == 1 } == true
+        val rowProgress = deletingDateKey?.let { dateItemProgress(it, index) } ?: 1f
         deleteShiftStartTop = oldTop
-        deleteShiftDistance = (oldBottom - oldTop + ink.dp(CARD_GAP_DP) +
+        deleteShiftDistance = (oldBottom - oldTop + ink.dp(CARD_GAP_DP) * rowProgress +
             if (removesDateHeader) ink.dp(DATE_HEADER_HEIGHT_DP) else 0f).coerceAtLeast(ink.dp(12f))
         swipeTracking = false
         swipeLongPressed = false
