@@ -781,6 +781,7 @@ class QingjianInputMethodService :
 
     override fun onDestroy() {
         AppLog.info("ime destroy")
+        panel?.destroyFloatingCandidateWindow()
         ngramPredictionSequence++
         clipboardWatcher.stop()
         getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipboardPhoneListener)
@@ -1145,6 +1146,7 @@ class QingjianInputMethodService :
         super.onWindowHidden()
         AppLog.info("[NUMERIC_LIFECYCLE] windowHidden page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         panel?.cancelVisibilityAnimation()
+        panel?.hideFloatingCandidateWindow()
         cursorGlowOverlay?.hide()
         AppLog.info("window hidden")
         // 提示只展示一个输入法会话；隐藏窗口时清掉 UI，已显示指纹仍保留在设置中。
@@ -1162,6 +1164,7 @@ class QingjianInputMethodService :
         AppLog.info("finish input view: finishingInput=$finishingInput, editor=${currentInputEditorInfo?.packageName}, panel=${panel?.openPanel}, clipboardOwner=$clipboardPanelEditorPackage")
         android.util.Log.w("QingjianScanDiag", "finishInputView finishing=$finishingInput editor=${currentInputEditorInfo?.packageName} field=${currentInputEditorInfo?.fieldId}")
         super.onFinishInputView(finishingInput)
+        panel?.hideFloatingCandidateWindow()
         cursorGlowOverlay?.hide()
         voice.cancel()
         closeEditor()
@@ -1210,6 +1213,7 @@ class QingjianInputMethodService :
         val enabled = getSharedPreferences(app.qingjian.inputmethod.mascot.MascotAssistActivity.PREFS, MODE_PRIVATE)
             .getBoolean("cursor_glow_enabled", false)
         val privateField = !::composer.isInitialized || composer.privateInput || currentInputEditorInfo?.wantsPrivacy() == true
+        panel?.updateFloatingCandidateAnchor(cursorAnchorInfo, allowed = !privateField)
         if (enabled && !privateField && android.provider.Settings.canDrawOverlays(this)) {
             if (cursorGlowOverlay == null) cursorGlowOverlay = CursorGlowOverlay(this)
             cursorGlowOverlay?.update(cursorAnchorInfo)
@@ -1380,7 +1384,7 @@ class QingjianInputMethodService :
     override fun showComposition(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean) {
         // 所有候选确认路径（四码直上屏、空格、点击、手势）在候选清空前捕获当前候选并统一飞出。
         if (preedit.isEmpty() && candidates.isEmpty() && shownCandidates.isNotEmpty()) {
-            panel?.bar?.animateCandidateCommit(pendingCandidateCommitIndex.takeIf { it >= 0 } ?: 0)
+            panel?.animateCandidateCommit(pendingCandidateCommitIndex.takeIf { it >= 0 } ?: 0)
             pendingCandidateCommitIndex = -1
         }
         // 引擎在同一轮输入中可能重复发出完全相同的快照；不重复 render/JNI 绘制，
@@ -1410,7 +1414,7 @@ class QingjianInputMethodService :
 
     /** 只重画显示层；candidateIndexMap 保证视觉重排不会改变引擎原始候选的选择下标。 */
     private fun renderShownComposition(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
-        panel?.bar?.show(preedit, candidates, animateCandidates)
+        panel?.showCompositionCandidates(preedit, candidates, animateCandidates)
         panel?.showCloudSuggestions(candidates.mapIndexedNotNull { index, candidate ->
             if (candidate.cloud) index to candidate.text else null
         })
