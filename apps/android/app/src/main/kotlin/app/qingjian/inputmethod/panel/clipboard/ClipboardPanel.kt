@@ -1161,7 +1161,7 @@ class ClipboardPanel(
             )
             if (bottom <= top) continue
             val save = canvas.save()
-            val isDeleting = !showingPhrases && i == deletingTimelineIndex && deleteProgress > 0f
+            val isDeleting = !showingPhrases && i == deletingTimelineIndex
             if (isDeleting) {
                 canvas.saveLayerAlpha(0f, top, width.toFloat(), bottom, (255f * (1f - deleteProgress)).toInt().coerceIn(0, 255))
                 val inheritedOffset = deleteStartOffsetX * (1f - deleteProgress)
