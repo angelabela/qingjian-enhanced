@@ -1008,6 +1008,9 @@ class QingjianInputMethodService :
             composer.page == Composer.Page.NUMBERS
         if (!(restarting && composer.resume())) composer.abandon(preservePage = preserveNumberPage)
         if (attribute.wantsNumbers()) {
+            // 数字/电话输入框不显示任何下一词或 AI 联想，并使旧输入框的迟到结果失效。
+            localAiSuggestionSequence++
+            panel?.showSmartSuggestions(emptyList()) {}
             composer.showNumbers()
             numberPageOwnerPackage = nextEditorPackage
         } else if (previousEditorPackage != nextEditorPackage) {
@@ -1272,6 +1275,11 @@ class QingjianInputMethodService :
     private fun refreshSmartInfoSuggestions() {
         if (suppressLocalAiUntilTyping) return
         val currentPanel = panel ?: return
+        if (composer.page == Composer.Page.NUMBERS) {
+            localAiSuggestionSequence++
+            currentPanel.showSmartSuggestions(emptyList()) {}
+            return
+        }
         if (editor != null || currentPanel.openPanel != null || shownPreedit.isNotEmpty()) return
         val before = currentInputConnection?.getTextBeforeCursor(160, 0)?.toString().orEmpty()
         if (SmartInfoProvider.TRIGGERS.any { before.endsWith(it) }) {
@@ -1290,7 +1298,7 @@ class QingjianInputMethodService :
         // 只检查光标前连续的 ASCII 字母/数字串；汉字也属于 isLetterOrDigit，不能把中英混合尾部误判为中文词。
         val latinOrNumericTail = before.takeLastWhile { it.code < 128 && it.isLetterOrDigit() }.isNotEmpty()
         // 本地 AI 续写只服务中文输入；英文模式或光标前是英文/数字串时不生成汉字联想。
-        if (!composer.chinese || !composer.options.followUps || composer.suggestionsDisabled || latinOrNumericTail ||
+        if (composer.page == Composer.Page.NUMBERS || !composer.chinese || !composer.options.followUps || composer.suggestionsDisabled || latinOrNumericTail ||
             before.length < 3 || !hasWordImmediatelyBeforeCursor(before) ||
             endsWithSymbolOrPunctuation(before) || isNgramPredictionDisabled()
         ) {
@@ -1299,7 +1307,8 @@ class QingjianInputMethodService :
         }
         candidateRerankHandler.postDelayed({
             if (request != localAiSuggestionSequence || panel !== currentPanel ||
-                editor != null || currentPanel.openPanel != null || shownPreedit.isNotEmpty()
+                editor != null || currentPanel.openPanel != null || shownPreedit.isNotEmpty() ||
+                composer.page == Composer.Page.NUMBERS
             ) return@postDelayed
             val liveConnection = currentInputConnection ?: return@postDelayed
             val liveBefore = runCatching {
@@ -1314,7 +1323,8 @@ class QingjianInputMethodService :
             val deliver: (List<String>) -> Unit = { suggestions ->
                 if (request == localAiSuggestionSequence && panel === currentPanel &&
                     currentInputConnection === liveConnection && editor == null &&
-                    currentPanel.openPanel == null && shownPreedit.isEmpty()
+                    currentPanel.openPanel == null && shownPreedit.isEmpty() &&
+                    composer.page != Composer.Page.NUMBERS
                 ) {
                     val latest = runCatching {
                         currentInputConnection?.getTextBeforeCursor(160, 0)?.toString().orEmpty()
