@@ -26,6 +26,7 @@ import android.view.View
 import android.widget.PopupWindow
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 import net.sourceforge.pinyin4j.PinyinHelper
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -166,7 +167,7 @@ class ClipboardPanel(
         dateCollapseAnimators.remove(key)?.cancel()
         if (collapsed) collapsedDateKeys.remove(key) else collapsedDateKeys.add(key)
         dateCollapseAnimators[key] = ValueAnimator.ofFloat(start, end).apply {
-            duration = 520L
+            duration = 700L
             interpolator = android.view.animation.DecelerateInterpolator(1.15f)
             addUpdateListener {
                 dateCollapseProgress[key] = it.animatedValue as Float
@@ -273,6 +274,20 @@ class ClipboardPanel(
     private val categoryRect = RectF()
     private val categoryChipRects = ArrayList<Pair<String, RectF>>()
     private val dateHeaderRects = ArrayList<Pair<String, RectF>>()
+    private var dateHeaderTouchKey: String? = null
+    private var dateHeaderTouchX = 0f
+    private var dateHeaderTouchY = 0f
+    private var dateHeaderTouchRect = RectF()
+    private var dateHeaderLongPressed = false
+    private var datePickerPopup: PopupWindow? = null
+    private var datePickerAnimator: ValueAnimator? = null
+    private var dateScrollAnimator: ValueAnimator? = null
+    private val dateHeaderLongPressRunnable = Runnable {
+        val key = dateHeaderTouchKey ?: return@Runnable
+        dateHeaderLongPressed = true
+        showDatePicker(key)
+        Haptics.tap(context)
+    }
     private val clipCategories = linkedMapOf("code" to "代码", "phone" to "电话号码", "address" to "地址", "url" to "网址", "serial" to "设备串号", "otp" to "验证码")
     private var clipCategoryByIndex: List<Set<String>> = clips.map { categoriesForText(it.text) }
 
@@ -304,7 +319,7 @@ class ClipboardPanel(
     private fun animateCategoryExpansion(expanded: Boolean) {
         categoryExpandAnimator?.cancel()
         categoryExpandAnimator = ValueAnimator.ofFloat(categoryExpandProgress, if (expanded) 1f else 0f).apply {
-            duration = 460L
+            duration = 620L
             interpolator = android.view.animation.DecelerateInterpolator(1.15f)
             addUpdateListener { categoryExpandProgress = it.animatedValue as Float; invalidate() }
             start()
@@ -386,7 +401,7 @@ class ClipboardPanel(
     private fun animateSearchWidth(expanded: Boolean) {
         searchWidthAnimator?.cancel()
         searchWidthAnimator = ValueAnimator.ofFloat(searchWidthProgress, if (expanded) 1f else 0f).apply {
-            duration = 190L
+            duration = 300L
             interpolator = android.view.animation.DecelerateInterpolator()
             addUpdateListener { searchWidthProgress = it.animatedValue as Float; invalidate() }
             start()
@@ -453,7 +468,7 @@ class ClipboardPanel(
         val start = expansionProgress
         val end = if (expand) 1f else 0f
         expansionAnimator = ValueAnimator.ofFloat(start, end).apply {
-            duration = 480L
+            duration = 620L
             interpolator = android.view.animation.DecelerateInterpolator(1.15f)
             addUpdateListener {
                 expansionProgress = it.animatedValue as Float
@@ -558,6 +573,8 @@ class ClipboardPanel(
     private var deletingTimelineIndex = -1
     private var deleteProgress = 0f
     private var deleteDirection = 1f
+    /** 松手时保留卡片原始横向位置，避免 resetSwipeTracking 后先闪回原位。 */
+    private var deleteStartOffsetX = 0f
     private var deleteAnimator: ValueAnimator? = null
     private var springShiftStartY = Float.POSITIVE_INFINITY
     private var springShiftDistance = 0f
@@ -1140,7 +1157,9 @@ class ClipboardPanel(
             val isDeleting = !showingPhrases && i == deletingTimelineIndex && deleteProgress > 0f
             if (isDeleting) {
                 canvas.saveLayerAlpha(0f, top, width.toFloat(), bottom, (255f * (1f - deleteProgress)).toInt().coerceIn(0, 255))
-                canvas.translate(deleteDirection * width * 0.92f * deleteProgress, 0f)
+                val inheritedOffset = deleteStartOffsetX * (1f - deleteProgress)
+                val exitOffset = deleteDirection * width * 0.92f * deleteProgress
+                canvas.translate(inheritedOffset + exitOffset, 0f)
                 drawCard(canvas, i, top, bottom)
                 canvas.restore()
             } else {
@@ -1844,6 +1863,62 @@ class ClipboardPanel(
             return true
         }
 
+        // 日期标签独立接管轻点/长按：长按弹出当前剪贴板日期目录，不影响卡片滑动删除。
+        if (dateHeaderTouchKey != null) {
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                    if (kotlin.math.hypot(
+                            (event.x - dateHeaderTouchX).toDouble(),
+                            (event.y - dateHeaderTouchY).toDouble(),
+                        ) > slop || !dateHeaderTouchRect.contains(event.x, event.y)
+                    ) {
+                        removeCallbacks(dateHeaderLongPressRunnable)
+                    }
+                    return true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    removeCallbacks(dateHeaderLongPressRunnable)
+                    val key = dateHeaderTouchKey
+                    val wasLongPressed = dateHeaderLongPressed
+                    dateHeaderTouchKey = null
+                    dateHeaderLongPressed = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    if (!wasLongPressed && key != null) {
+                        expanded = -1
+                        expansionAnimator?.cancel()
+                        expansionProgress = 0f
+                        toggleDateGroup(key)
+                        Haptics.tap(context)
+                    }
+                    return true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(dateHeaderLongPressRunnable)
+                    dateHeaderTouchKey = null
+                    dateHeaderLongPressed = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+            }
+        }
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
+            !showingPhrases && preview == null && qrPreview == null
+        ) {
+            val header = dateHeaderRects.firstOrNull { it.second.contains(event.x, event.y) }
+            if (header != null) {
+                dateHeaderTouchKey = header.first
+                dateHeaderTouchX = event.x
+                dateHeaderTouchY = event.y
+                dateHeaderTouchRect.set(header.second)
+                dateHeaderLongPressed = false
+                parent?.requestDisallowInterceptTouchEvent(true)
+                postDelayed(dateHeaderLongPressRunnable,
+                    android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                return true
+            }
+        }
+
         if (swipeTracking) {
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_MOVE -> {
@@ -1870,10 +1945,11 @@ class ClipboardPanel(
                         val shouldDelete = kotlin.math.abs(swipeOffsetX) >= ink.dp(SWIPE_DELETE_DP)
                         val deleteDirectionOnRelease = if (swipeOffsetX < 0f) -1f else 1f
                         val image = clipAt(index)?.image
+                        val releaseOffsetX = swipeOffsetX
                         resetSwipeTracking()
                         parent?.requestDisallowInterceptTouchEvent(false)
                         if (shouldDelete) {
-                            animateSwipeDelete(index, deleteDirectionOnRelease)
+                            animateSwipeDelete(index, deleteDirectionOnRelease, releaseOffsetX)
                             Haptics.tap(context)
                         } else if (image != null) {
                             preview = image
@@ -1927,17 +2003,18 @@ class ClipboardPanel(
         swipeClipIndex = -1
     }
 
-    private fun animateSwipeDelete(index: Int, direction: Float) {
+    private fun animateSwipeDelete(index: Int, direction: Float, startOffsetX: Float) {
         if (index !in 0 until count || deletingTimelineIndex >= 0) return
         if (clipSourceIndex(index) !in clips.indices) return
         deleteAnimator?.cancel()
         deletingTimelineIndex = index
         deleteProgress = 0f
         deleteDirection = direction
+        deleteStartOffsetX = startOffsetX
         swipeTracking = false
         swipeLongPressed = false
         deleteAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 340L
+            duration = 700L
             interpolator = android.view.animation.DecelerateInterpolator(1.15f)
             addUpdateListener { deleteProgress = it.animatedValue as Float; invalidate() }
             addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -1947,8 +2024,125 @@ class ClipboardPanel(
                     deleteProgress = 0f
                     deleteAnimator = null
                     swipeOffsetX = 0f
+                    deleteStartOffsetX = 0f
                     if (target >= 0) deleteClipAt(target)
                     invalidate()
+                }
+            })
+            start()
+        }
+    }
+
+    /** 长按日期标签弹出可见剪贴板日期目录。 */
+    private fun showDatePicker(anchorKey: String) {
+        datePickerPopup?.dismiss()
+        val dates = dateHeaderLayouts.map { it.key to it.count }
+        if (dates.isEmpty()) return
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                setColor(palette.surface)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), palette.faint)
+            }
+            elevation = dp(16).toFloat()
+        }
+        content.addView(TextView(context).apply {
+            text = "选择剪贴板日期"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(palette.text)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(5), dp(10), dp(9))
+        }, LinearLayout.LayoutParams(-1, -2))
+        val scroll = ScrollView(context).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        dates.forEach { (key, amount) ->
+            rows.addView(TextView(context).apply {
+                text = "$key    $amount 条"
+                textSize = 13.5f
+                setTextColor(if (key == anchorKey) palette.brand else palette.text)
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = dp(44)
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (key == anchorKey) (palette.brand and 0x18FFFFFF) else Color.TRANSPARENT)
+                }
+                setOnClickListener {
+                    datePickerPopup?.dismiss()
+                    datePickerPopup = null
+                    animateScrollToDate(key)
+                    Haptics.tap(context)
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        scroll.addView(rows)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, dp(292)))
+        val popupWidth = minOf(dp(252), (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(200)))
+        val popup = PopupWindow(content, popupWidth, WindowManager.LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(16).toFloat()
+        }
+        datePickerPopup = popup
+        popup.setOnDismissListener {
+            if (datePickerPopup === popup) datePickerPopup = null
+            datePickerAnimator?.cancel()
+            datePickerAnimator = null
+        }
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        val anchor = dateHeaderRects.firstOrNull { it.first == anchorKey }?.second
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val x = (location[0] + (anchor?.left ?: width * 0.5f).toInt())
+            .coerceIn(dp(8), (screenWidth - popupWidth - dp(8)).coerceAtLeast(dp(8)))
+        val y = (location[1] + (anchor?.bottom ?: height * 0.25f).toInt())
+            .coerceIn(dp(24), (screenHeight - dp(340)).coerceAtLeast(dp(24)))
+        popup.showAtLocation(this, Gravity.TOP or Gravity.START, x, y)
+        content.alpha = 0f
+        content.scaleX = 0.94f
+        content.scaleY = 0.94f
+        datePickerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 520L
+            interpolator = android.view.animation.DecelerateInterpolator(1.15f)
+            addUpdateListener {
+                val p = it.animatedValue as Float
+                content.alpha = p
+                content.scaleX = 0.94f + 0.06f * p
+                content.scaleY = 0.94f + 0.06f * p
+            }
+            start()
+        }
+    }
+
+    /** 平滑滚动到选中的日期标题，滚动位置由共享 ScrollState 继续管理。 */
+    private fun animateScrollToDate(key: String) {
+        val header = dateHeaderLayouts.firstOrNull { it.key == key } ?: return
+        dateScrollAnimator?.cancel()
+        listScroll.stop()
+        val start = listScroll.offset
+        val end = (header.top - ink.dp(6f)).coerceIn(0f, listScroll.max)
+        var previous = start
+        dateScrollAnimator = ValueAnimator.ofFloat(start, end).apply {
+            duration = 900L
+            interpolator = android.view.animation.DecelerateInterpolator(1.05f)
+            addUpdateListener {
+                val value = it.animatedValue as Float
+                listScroll.drag(value - previous)
+                previous = value
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    dateScrollAnimator = null
                 }
             })
             start()
