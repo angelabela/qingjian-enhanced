@@ -2084,6 +2084,8 @@ class QingjianInputMethodService :
                     ?.toString()
             }.getOrNull()
             if (connection != null && !clipText.isNullOrEmpty()) {
+                // 剪贴板是外部整段文本，不把它误当成用户逐词输入的联想上下文。
+                composer.suppressCompletionsAfterExternalPaste()
                 val pasted = runCatching { connection.commitText(clipText, 1) }.getOrDefault(false)
                 if (pasted) {
                     composer.invalidateEditHistory()
@@ -2119,6 +2121,10 @@ class QingjianInputMethodService :
             KeyboardView.EditShortcut.CUT -> android.R.id.cut
             KeyboardView.EditShortcut.COPY -> android.R.id.copy
             KeyboardView.EditShortcut.PASTE -> android.R.id.paste
+        }
+        if (action == KeyboardView.EditShortcut.PASTE) {
+            // 系统上下文菜单粘贴也可能只触发 selection 更新；先设置保护，阻止其触发下一词联想。
+            composer.suppressCompletionsAfterExternalPaste()
         }
         if (currentInputConnection?.performContextMenuAction(actionId) != true) {
             toast("当前输入框暂不支持此操作")
@@ -2609,6 +2615,7 @@ class QingjianInputMethodService :
         AppLog.info("clipboard commit: editor=${currentInputEditorInfo?.packageName}, enter=${prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_ENTER, false)}, nextCell=${prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_NEXT_CELL, false)}, panel=${panel?.openPanel}")
         // 点击项目只执行粘贴与可选的 Enter/Tab；绝不主动关闭剪贴板面板。
         // 剪贴板面板保持当前状态，用户只有点击面板返回键才会回到键盘。
+        composer.suppressCompletionsAfterExternalPaste()
         composer.commitPanelText(text, learn = false)
         if (connection != null) {
             when {
