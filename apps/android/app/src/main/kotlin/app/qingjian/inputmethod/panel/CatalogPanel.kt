@@ -102,7 +102,6 @@ class CatalogPanel(
     private var categoryBarTracking = false
     private var categoryBarMoved = false
     private var categoryBarLastX = 0f
-    private var networkCategoryPending = false
     private var categoryAnimator: ValueAnimator? = null
     private var categoryFadeAnimator: ValueAnimator? = null
     private var animatedContentCategory = -1
@@ -1306,7 +1305,6 @@ class CatalogPanel(
                     categoryAnimator = null
                     categoryBarTracking = true
                     categoryBarMoved = false
-                    networkCategoryPending = false
                     categoryBarLastX = event.x
                     downX = event.x
                     downY = event.y
@@ -1327,26 +1325,8 @@ class CatalogPanel(
                         val widths = categories.labels.map {
                             ink.measure(it, 14f, bold = true) + ink.dp(26f)
                         }
-                        val contentX = event.x - emojiFloatingTabs.left + emojiCategoryScroll.offset - ink.dp(10f)
-                        var cursor = 0f
-                        val index = widths.indexOfFirst { width ->
-                            val hit = contentX >= cursor && contentX < cursor + width
-                            cursor += width
-                            hit
-                        }
-                        val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
-                        if (index == networkIndex) {
-                            networkCategoryPending = true
-                        } else {
-                            networkCategoryPending = false
-                            if (index in categories.labels.indices && index != categories.selected) {
-                                val currentContent = animatedContentCategory.takeIf { it >= 0 } ?: categories.selected
-                                animateEmojiContent(index, currentContent)
-                                categories.selected = index
-                                emojiSection = index
-                                emojiSectionName = categories.labels.getOrNull(index)
-                            }
-                        }
+                        // 横向拖动只负责滚动分类条，不在手指经过的标签上触发切页；
+                        // 只有抬手前没有越过触摸阈值时，才按点击命中分类。
                         val selectedLeft = ink.dp(10f) + widths.take(categories.selected).sum()
                         categoryIndicatorX = emojiFloatingTabs.left + selectedLeft - emojiCategoryScroll.offset
                         invalidate()
@@ -1366,10 +1346,6 @@ class CatalogPanel(
                             hit
                         }
                         if (index in categories.labels.indices) selectEmojiCategory(index)
-                    } else if (networkCategoryPending) {
-                        val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
-                        networkCategoryPending = false
-                        if (networkIndex >= 0) selectEmojiCategory(networkIndex)
                     } else {
                         val widths = categories.labels.map {
                             ink.measure(it, 14f, bold = true) + ink.dp(26f)
