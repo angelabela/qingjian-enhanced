@@ -90,13 +90,16 @@ internal class FloatingCandidateWindow(
         windowHeight,
         windowType,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            (if (Build.VERSION.SDK_INT >= 31 && settings.floatingCandidateBlurRadius > 0) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0),
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         title = "QingjianFloatingCandidates"
-        if (Build.VERSION.SDK_INT >= 31) blurBehindRadius = dp(settings.floatingCandidateBlurRadius.toFloat())
+        // 窗口背景模糊只作用于本浮窗矩形区域；不要使用 BLUR_BEHIND，
+        // 后者会把浮窗后方整片屏幕一起模糊。
+        if (Build.VERSION.SDK_INT >= 31) {
+            setBackgroundBlurRadius(dp(settings.floatingCandidateBlurRadius.toFloat()))
+        }
     }
 
     private var cursorKnown = false
@@ -221,11 +224,8 @@ internal class FloatingCandidateWindow(
         val alpha = (next.floatingCandidateOpacity.coerceIn(20, 95) * 255 / 100).coerceIn(1, 255)
         windowBackground.setColor((surfaceColor and 0x00FFFFFF) or (alpha shl 24))
         if (Build.VERSION.SDK_INT >= 31) {
-            val blurEnabled = next.floatingCandidateBlurRadius > 0
-            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                (if (blurEnabled) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0)
-            params.blurBehindRadius = dp(next.floatingCandidateBlurRadius.toFloat())
+            // 只模糊浮窗矩形范围内透出的背景，不对窗口后方整屏启用模糊。
+            params.setBackgroundBlurRadius(dp(next.floatingCandidateBlurRadius.toFloat()))
         }
         windowContent.invalidate()
         if (windowContent.isAttachedToWindow) runCatching { windowManager.updateViewLayout(windowContent, params) }
