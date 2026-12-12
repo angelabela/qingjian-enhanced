@@ -27,7 +27,8 @@ class CandidateStrip(
     private val fallbackBackgroundColor: Int = markColor,
     private val scaledDensity: Float = density,
     /** 候选文字入场效果：0–7 为既有动画，8 模糊渐变、9 逐字翻转、10 共享元素过渡。 */
-    private var entryEffect: Int = 0) {
+    private var entryEffect: Int = 0,
+    private val compactInsets: Boolean = false) {
     private val emojiAnimations = NotoEmojiAnimations(context, animationCallback)
     private val themeCandidateTextColor = candidateTextColor
     // Mutable: the user can change the custom color while this CandidateStrip stays alive.
@@ -895,7 +896,6 @@ class CandidateStrip(
                     val wordBottom = fullRect.top + fullRect.height() * 0.62f
                     val glossRect = RectF(fullRect.left, wordBottom, fullRect.right, fullRect.bottom)
                     // 选中框必须覆盖完整的释义行区域；只按字形测量会在字体缩放、描边和英文长释义时显得过窄。
-                    result.union(glossRect)
                     val gloss = buildString {
                         sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
                         append(sense.text)
@@ -956,7 +956,6 @@ class CandidateStrip(
                         if (bottom <= top) bottom = top + glossLineHeight
                     }
                     // 与 Canvas 释义绘制使用同一个 hit 区域，先把整行纳入选中框，再补足字形外沿。
-                    result.union(glossRect)
                     val originalGlossSize = glossPaint.textSize
                     val widthLimit = (glossRect.width() - 2f * density).coerceAtLeast(1f)
                     val heightLimit = (glossRect.height() - 2f * density).coerceAtLeast(1f)
@@ -1009,7 +1008,7 @@ class CandidateStrip(
 
     /** 左侧内边距与触摸命中共用，避免视觉位置和点击位置产生偏差。 */
     // 左侧保留明显的安全留白，滚动候选在进入可视区时先渐显，避免贴边或露出半个字。
-    fun leftInsetPx(viewWidth: Int): Float = maxOf(16f * density, viewWidth * 0.045f)
+    fun leftInsetPx(viewWidth: Int): Float = if (compactInsets) maxOf(5f * density, viewWidth * 0.015f) else maxOf(16f * density, viewWidth * 0.045f)
 
     /** [scrollX] 是视图已经滚过去的距离，画布已经按它平移过。 */
     fun draw(canvas: Canvas, scrollX: Int, viewWidth: Int, selectedIndex: Int = -1) {
