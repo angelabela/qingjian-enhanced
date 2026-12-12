@@ -988,6 +988,8 @@ class QingjianInputMethodService :
         val passwordSuggestions = attribute.wantsPasswordSuggestions()
         // 密码框保留本地拼音组句/候选，但绝不学习或上传；邮箱等其他直输框行为不变。
         composer.directInput = attribute.wantsDirectInput() && !passwordSuggestions
+        composer.suggestionsDisabled =
+            attribute.inputType and android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
         composer.plainPunctuation = attribute.wantsPlainPunctuation()
         composer.privateInput = attribute.wantsPrivacy() || passwordSuggestions
         enterLabel = attribute.enterLabel()
@@ -1274,7 +1276,7 @@ class QingjianInputMethodService :
         // 只检查光标前连续的 ASCII 字母/数字串；汉字也属于 isLetterOrDigit，不能把中英混合尾部误判为中文词。
         val latinOrNumericTail = before.takeLastWhile { it.code < 128 && it.isLetterOrDigit() }.isNotEmpty()
         // 本地 AI 续写只服务中文输入；英文模式或光标前是英文/数字串时不生成汉字联想。
-        if (!composer.chinese || latinOrNumericTail ||
+        if (!composer.chinese || !composer.options.followUps || composer.suggestionsDisabled || latinOrNumericTail ||
             before.length < 3 || !hasWordImmediatelyBeforeCursor(before) ||
             endsWithSymbolOrPunctuation(before) || isNgramPredictionDisabled()
         ) {
