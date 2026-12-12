@@ -887,7 +887,9 @@ class ClipboardPanel(
             val expandedWidth = minOf(width * 0.34f, ink.dp(220f))
             searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + collapsedWidth + (expandedWidth - collapsedWidth) * searchWidthProgress,
                 searchTop + ink.dp(34f))
-            val categoryLeft = searchRect.right + ink.dp(6f)
+            val resultLabel = "${if (searchQuery.isBlank()) 0 else visibleClipIndices.size}/${clips.size}"
+            val counterWidth = ink.measure(resultLabel, 10.5f) + ink.dp(10f)
+            val categoryLeft = searchRect.right + counterWidth + ink.dp(12f)
             categoryRect.set(categoryLeft, searchTop, categoryLeft + ink.dp(36f), searchTop + ink.dp(34f))
             dateHeaderRects.clear()
             deleteBackwardRect.set(deleteBackwardBounds())
