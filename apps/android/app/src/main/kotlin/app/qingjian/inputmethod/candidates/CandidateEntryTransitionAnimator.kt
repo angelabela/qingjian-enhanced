@@ -60,7 +60,20 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         val duration = if (gap < FAST_INPUT_SKIP_MS) FAST_INPUT_DURATION_MS else DURATION_MS
         val runningTracks = tracks.toMap()
         tracks.clear()
-        if (previousItems.isNotEmpty()) {
+        if (previousItems.isEmpty() && items.isNotEmpty()) {
+            // 第一帧候选可能来自无拼音的连续联想；没有旧布局时仍让新词从轻微位移/透明状态进入。
+            items.forEach { item ->
+                val from = RectF(item.rect).apply { offset(0f, 5f * density) }
+                tracks[item.index] = Track(
+                    previousText = null,
+                    fromRect = from,
+                    toRect = RectF(item.rect),
+                    startedAt = 0L,
+                    duration = duration,
+                    matchedElement = false,
+                )
+            }
+        } else if (previousItems.isNotEmpty()) {
             items.forEach { item ->
                 val atIndex = previousItems.firstOrNull { it.index == item.index }
                 val matched = previousItems.asSequence()
