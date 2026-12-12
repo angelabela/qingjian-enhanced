@@ -52,6 +52,22 @@ class InputSettingsActivity : PageActivity() {
                         prefs.edit().putBoolean(Settings.KEY_FLOATING_CANDIDATES, it).apply()
                         rebuild()
                     },
+                    ui.slider(
+                        R.string.floating_candidate_blur_title,
+                        R.string.floating_candidate_blur_note,
+                        0, 40, settings.floatingCandidateBlurRadius, 2,
+                        { "$it dp" },
+                    ) {
+                        prefs.edit().putInt(Settings.KEY_FLOATING_CANDIDATE_BLUR, it).apply()
+                    },
+                    ui.slider(
+                        R.string.floating_candidate_opacity_title,
+                        R.string.floating_candidate_opacity_note,
+                        20, 95, settings.floatingCandidateOpacity, 5,
+                        { "$it%" },
+                    ) {
+                        prefs.edit().putInt(Settings.KEY_FLOATING_CANDIDATE_OPACITY, it).apply()
+                    },
                 ),
             ),
             ui.group(
