@@ -1758,20 +1758,15 @@ class InputPanel(
             } else {
                 bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
             }
+        } else if (!allowed) {
+            // 私密输入时不保留上一个编辑器的候选快照或光标坐标。
+            lastFloatingPreedit = ""
+            lastFloatingCandidates = emptyList()
+            floatingCandidateWindow?.clear()
+            bar.show("", emptyList(), false)
         } else {
-            if (!allowed) {
-                lastFloatingPreedit = ""
-                lastFloatingCandidates = emptyList()
-                floatingCandidateWindow?.clear()
-                bar.show("", emptyList(), false)
-            } else {
-                floatingCandidateWindow?.hide()
-            }
-            if (!allowed) {
-                // 私密输入时不能保留上一个编辑器的光标坐标或候选快照。
-            } else if (openPanel == null) {
-                bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
-            }
+            floatingCandidateWindow?.hide()
+            if (openPanel == null) bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
         }
     }
 
