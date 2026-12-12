@@ -875,6 +875,16 @@ class ClipboardPanel(
                 elements += AccessibilityElement("新增常用语", RectF(pageAddHit), virtualId = 2005)
             }
         }
+        if (!showingPhrases) {
+            dateHeaderRects.forEachIndexed { index, entry ->
+                elements += AccessibilityElement(
+                    "日期分组，${entry.first}，${dateCount(entry.first)} 条，点击展开或收起",
+                    RectF(entry.second),
+                    selected = entry.first !in collapsedDateKeys,
+                    virtualId = 40000 + index,
+                )
+            }
+        }
         for (i in 0 until count) {
     if (i !in tops.indices || i !in bottoms.indices) continue
     val top = list.top + tops[i] - listScroll.offset
@@ -996,10 +1006,10 @@ class ClipboardPanel(
             )
             if (bottom <= top) continue
             val save = canvas.save()
-            canvas.clipRect(cardBounds)
             if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) {
                 canvas.translate(swipeOffsetX, 0f)
             }
+            canvas.clipRect(cardBounds)
             drawCard(canvas, i, top, bottom)
             canvas.restoreToCount(save)
         }
@@ -1810,12 +1820,18 @@ class ClipboardPanel(
             !showingPhrases && categoryChipRects.firstOrNull { it.second.contains(x, y) } != null -> {
                 val id = categoryChipRects.first { it.second.contains(x, y) }.first
                 activeClipCategory = if (activeClipCategory == id) null else id
+                expanded = -1
+                expansionAnimator?.cancel()
+                expansionProgress = 0f
                 lastCompletedSearchQuery = ""
                 lastCompletedSearchResults = clipSearchEntries
                 scheduleClipSearch(searchQuery); Haptics.tap(context); invalidate()
             }
             !showingPhrases && categoryRect.contains(x, y) -> {
                 categoryExpanded = !categoryExpanded
+                expanded = -1
+                expansionAnimator?.cancel()
+                expansionProgress = 0f
                 animateCategoryExpansion(categoryExpanded)
                 if (!categoryExpanded) activeClipCategory = null
                 lastCompletedSearchQuery = ""
