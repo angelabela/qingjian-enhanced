@@ -1315,7 +1315,7 @@ class CatalogPanel(
                     if (!categoryBarTracking) return true
                     val totalX = event.x - downX
                     val totalY = event.y - downY
-                    if (kotlin.math.hypot(totalX.toDouble(), totalY.toDouble()) > ink.dp(SLOP_DP).toDouble()) {
+                    if (kotlin.math.hypot(totalX.toDouble(), totalY.toDouble()) > ink.dp(CATEGORY_SLOP_DP).toDouble()) {
                         categoryBarMoved = true
                     }
                     if (categoryBarMoved && kotlin.math.abs(totalX) > kotlin.math.abs(totalY)) {
@@ -1496,8 +1496,11 @@ class CatalogPanel(
         const val EMOJI_BOTTOM_DP = 58f
         const val BOTTOM_KEY_DP = 60f
 
+        /** 分类条专用阈值：超过后只滚动分类，不再触发标签点击。 */
+        const val CATEGORY_SLOP_DP = 16f
+
         /** 手指移出这么远就算拖动，收起放大的格子。 */
-        const val SLOP_DP = 16f
+        const val SLOP_DP = 10f
 
         /** 符号面板右边功能列（左手布局另有左边分类列）占整宽的几分之一。 */
         const val SIDE_FRACTION = 5.5f
