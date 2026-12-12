@@ -1580,7 +1580,11 @@ class ClipboardPanel(
                 }
             }
         } else if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
-            !showingPhrases && preview == null && qrPreview == null && list.contains(event.x, event.y)) {
+            !showingPhrases && preview == null && qrPreview == null && list.contains(event.x, event.y) &&
+            !searchRect.contains(event.x, event.y) && !categoryRect.contains(event.x, event.y) &&
+            categoryChipRects.none { it.second.contains(event.x, event.y) } &&
+            !deleteBackwardRect.contains(event.x, event.y) && !pasteToggleRect.contains(event.x, event.y) &&
+            !pasteNextCellRect.contains(event.x, event.y)) {
             val contentY = event.y - list.top + listScroll.offset
             val index = (0 until count).firstOrNull {
                 contentY >= tops.getOrElse(it) { Float.MAX_VALUE } &&
