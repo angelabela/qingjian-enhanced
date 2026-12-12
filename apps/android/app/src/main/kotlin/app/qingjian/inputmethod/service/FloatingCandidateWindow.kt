@@ -16,6 +16,7 @@ import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.settings.ToolbarTool
 import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.roundToInt
+import kotlin.math.max
 
 /**
  * 光标旁的候选浮窗。内容直接复用 CandidateBarView，因此候选入场、文字样式、
@@ -139,10 +140,11 @@ internal class FloatingCandidateWindow(
         val margin = dp(8f)
         val rightSpace = screenWidth - cursorX - gap - margin
         val leftSpace = cursorX - gap - margin
-        val placeRight = rightSpace >= windowWidth || rightSpace >= leftSpace
-        val desiredX = if (placeRight) cursorX + gap else cursorX - windowWidth - gap
+        val placeRight = rightSpace >= leftSpace
+        params.width = minOf(windowWidth, max(leftSpace, rightSpace).coerceAtLeast(dp(180f)))
+        val desiredX = if (placeRight) cursorX + gap else cursorX - params.width - gap
         val desiredY = ((cursorTop + cursorBottom) / 2) - windowHeight / 2
-        params.x = desiredX.coerceIn(margin, (screenWidth - windowWidth - margin).coerceAtLeast(margin))
+        params.x = desiredX.coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
         params.y = desiredY.coerceIn(margin, (screenHeight - windowHeight - margin).coerceAtLeast(margin))
         runCatching {
             if (candidateView.isAttachedToWindow) {
