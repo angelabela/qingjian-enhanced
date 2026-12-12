@@ -1373,7 +1373,10 @@ class ClipboardPanel(
         // 剪贴板卡片的长按由本面板负责：文字条目进入拖动删除，图片静止长按仍可预览。
         if (swipeLongPressed || showingPhrases || preview != null || !list.contains(x, y)) return
         val contentY = y - list.top + listScroll.offset
-        val i = (0 until count).firstOrNull { contentY >= tops[it] && contentY < bottoms[it] } ?: return
+        val i = (0 until count).firstOrNull {
+            val shift = if (tops[it] >= springShiftStartY) springShiftDistance * (1f - springShiftProgress) else 0f
+            contentY >= tops[it] + shift && contentY < bottoms[it] + shift
+        } ?: return
         preview = clipAt(i)?.image ?: return
         Haptics.tap(context)
         invalidate()
@@ -1746,6 +1749,8 @@ class ClipboardPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        // 删除淡出期间锁住本面板的新触摸，避免搜索/筛选改变待删除条目的索引。
+        if (deletingTimelineIndex >= 0) return true
         // 底部悬浮操作行由本面板独占处理，避免父容器抢走按钮触摸序列。
         if (pasteSummaryTracking || (event.actionMasked == android.view.MotionEvent.ACTION_DOWN &&
                 isPasteSummaryTouch(event.x, event.y))) {
@@ -1871,8 +1876,10 @@ class ClipboardPanel(
             !pasteNextCellRect.contains(event.x, event.y)) {
             val contentY = event.y - list.top + listScroll.offset
             val index = (0 until count).firstOrNull {
-                contentY >= tops.getOrElse(it) { Float.MAX_VALUE } &&
-                    contentY < bottoms.getOrElse(it) { Float.MIN_VALUE }
+                val rowTop = tops.getOrElse(it) { Float.MAX_VALUE }
+                val rowBottom = bottoms.getOrElse(it) { Float.MIN_VALUE }
+                val shift = if (rowTop >= springShiftStartY) springShiftDistance * (1f - springShiftProgress) else 0f
+                contentY >= rowTop + shift && contentY < rowBottom + shift
             } ?: -1
             if (index >= 0) {
                 swipeTracking = true
@@ -2102,9 +2109,13 @@ class ClipboardPanel(
 
     /** [y] 是列表内容里的位置（已加滚动）。 */
     private fun tapList(x: Float, y: Float) {
-        val i = (0 until count).firstOrNull { y >= tops[it] && y < bottoms[it] } ?: return
-        val chevron = x > width - ink.dp(CARD_MARGIN_DP + CHEVRON_DP + 8f) && y < tops[i] + ink.dp(CARD_PADDING_DP + 30f)
-        val inActions = i == expanded && actionLabels().isNotEmpty() && y > bottoms[i] - ink.dp(ACTIONS_DP)
+        val i = (0 until count).firstOrNull {
+            val shift = if (tops[it] >= springShiftStartY) springShiftDistance * (1f - springShiftProgress) else 0f
+            y >= tops[it] + shift && y < bottoms[it] + shift
+        } ?: return
+        val rowShift = if (tops[i] >= springShiftStartY) springShiftDistance * (1f - springShiftProgress) else 0f
+        val chevron = x > width - ink.dp(CARD_MARGIN_DP + CHEVRON_DP + 8f) && y < tops[i] + rowShift + ink.dp(CARD_PADDING_DP + 30f)
+        val inActions = i == expanded && actionLabels().isNotEmpty() && y > bottoms[i] + rowShift - ink.dp(ACTIONS_DP)
         when {
             chevron -> {
                 val wasExpanded = expanded == i
