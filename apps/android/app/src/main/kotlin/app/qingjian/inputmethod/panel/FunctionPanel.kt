@@ -219,6 +219,7 @@ class FunctionPanel(
 
     private val toggles
         get() = listOf(
+            Toggle(Settings.KEY_FLOATING_CANDIDATES, "光标旁浮动候选框", "将候选选择框显示在输入光标旁；需要允许青简显示在其他应用上层", settings.floatingCandidateWindow),
             Toggle(Settings.KEY_HAPTIC, "按键震动", "", settings.haptic),
             Toggle(Settings.KEY_POPUP, "功能键气泡", "控制非字母按键的放大提示", settings.keyPopup),
             Toggle(Settings.KEY_LETTER_KEY_TIP, "字母按键短按弹出 Tips", "关闭后仅隐藏短按提示，长按和滑动不受影响", settings.letterKeyTip),
@@ -1729,8 +1730,10 @@ class FunctionPanel(
 
             else -> toggles.getOrNull(((y - card.top + toggleScroll.offset) / rowHeight()).toInt())?.let {
                 actions.setToggle(it.key, !it.on)
-                // Settings 是键盘创建时的快照；立即重建输入视图，确保开关状态与实际绘制同步。
-                actions.refreshTextEffects()
+                // 浮动候选框开关会改变悬浮窗创建/销毁状态；重建并恢复当前功能面板。
+                // 其他既有开关沿用原来的原位刷新路径。
+                if (it.key == Settings.KEY_FLOATING_CANDIDATES) actions.refreshKeyboardSettings()
+                else actions.refreshTextEffects()
             }
         }
     }
