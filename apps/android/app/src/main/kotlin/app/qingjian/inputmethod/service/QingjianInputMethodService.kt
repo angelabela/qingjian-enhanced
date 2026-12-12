@@ -166,6 +166,8 @@ class QingjianInputMethodService :
     /** 候选条上最新的拼音与候选，展开候选时交给 [CandidateGrid][app.qingjian.inputmethod.candidates.CandidateGrid]。 */
     private var shownPreedit = ""
     private var shownCandidates: List<Candidate> = emptyList()
+    /** 退格删除已上屏文字后，下一组联想候选强制播放候选组过渡。 */
+    private var animateNextCompletionGroupChange = false
     private var pendingCandidateCommitIndex = -1
     private var pendingNetworkEmojiQuery: String? = null
 
@@ -1389,7 +1391,13 @@ class QingjianInputMethodService :
         return true
     }
 
+    override fun onCompletionsInvalidatedByDeletion() {
+        animateNextCompletionGroupChange = true
+    }
+
     override fun showComposition(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean) {
+        val animateDeletedCompletionGroup = animateNextCompletionGroupChange
+        animateNextCompletionGroupChange = false
         // 所有候选确认路径（四码直上屏、空格、点击、手势）在候选清空前捕获当前候选并统一飞出。
         if (preedit.isEmpty() && candidates.isEmpty() && shownCandidates.isNotEmpty()) {
             panel?.animateCandidateCommit(pendingCandidateCommitIndex.takeIf { it >= 0 } ?: 0)
@@ -1407,7 +1415,7 @@ class QingjianInputMethodService :
         shownPreedit = preedit
         shownCandidates = candidates
         candidateIndexMap = candidates.indices.toList()
-        renderShownComposition(preedit, candidates, animateCandidates)
+        renderShownComposition(preedit, candidates, animateCandidates || animateDeletedCompletionGroup)
         // 组合输入期间若收到复制/验证码事件，等输入结束后再显示系统当前剪贴板。
         if (preedit.isEmpty() && clipboardNoticePending) {
             clipboardNoticePending = false
