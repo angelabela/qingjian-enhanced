@@ -1715,9 +1715,19 @@ class InputPanel(
     }
 
     /** 按当前模式把候选帧送到候选栏或光标旁浮动框；工具栏始终留在原位置。 */
-    fun showCompositionCandidates(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
+    fun showCompositionCandidates(
+        preedit: String,
+        candidates: List<Candidate>,
+        animateCandidates: Boolean = true,
+        allowed: Boolean = true,
+    ) {
         lastFloatingPreedit = preedit
         lastFloatingCandidates = candidates.toList()
+        if (!allowed) {
+            floatingCandidateWindow?.hide()
+            bar.show("", emptyList(), false)
+            return
+        }
         val canUseFloating = settings.floatingCandidateWindow && !floating &&
             floatingCandidateWindow?.canDisplay == true
         if (canUseFloating) {
