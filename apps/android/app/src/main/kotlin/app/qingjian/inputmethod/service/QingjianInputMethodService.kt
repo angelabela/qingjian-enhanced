@@ -1248,8 +1248,8 @@ class QingjianInputMethodService :
 
 
     /** 保留本地 AI 联想；设备信息关键词不再生成任何浮窗或候选 Tips。 */
-    private fun suppressSuggestionsAfterExternalPaste() {
-        composer.suppressCompletionsAfterExternalPaste()
+    private fun suppressSuggestionsUntilTyping() {
+        composer.dismissCurrentCompletionsUntilTyping()
         suppressLocalAiUntilTyping = true
         localAiSuggestionSequence++
         panel?.showSmartSuggestions(emptyList()) {}
@@ -1494,6 +1494,11 @@ class QingjianInputMethodService :
     override fun onExpand() {
         openPanel(PanelKind.CANDIDATES)
         panel?.showCandidates(shownPreedit, shownCandidates, composer.singleChars)
+    }
+
+    override fun onClearCandidates() {
+        cancelPendingCandidateRerank()
+        suppressSuggestionsUntilTyping()
     }
 
     override fun onNetworkEmojiSearch(query: String) {
@@ -2106,7 +2111,7 @@ class QingjianInputMethodService :
             }.getOrNull()
             if (connection != null && !clipText.isNullOrEmpty()) {
                 // 剪贴板是外部整段文本，不把它误当成用户逐词输入的联想上下文。
-                suppressSuggestionsAfterExternalPaste()
+                suppressSuggestionsUntilTyping()
                 val pasted = runCatching { connection.commitText(clipText, 1) }.getOrDefault(false)
                 if (pasted) {
                     composer.invalidateEditHistory()
@@ -2145,7 +2150,7 @@ class QingjianInputMethodService :
         }
         if (action == KeyboardView.EditShortcut.PASTE) {
             // 系统上下文菜单粘贴也可能只触发 selection 更新；先设置保护，阻止其触发下一词联想。
-            suppressSuggestionsAfterExternalPaste()
+            suppressSuggestionsUntilTyping()
         }
         if (currentInputConnection?.performContextMenuAction(actionId) != true) {
             toast("当前输入框暂不支持此操作")
@@ -2636,7 +2641,7 @@ class QingjianInputMethodService :
         AppLog.info("clipboard commit: editor=${currentInputEditorInfo?.packageName}, enter=${prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_ENTER, false)}, nextCell=${prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_NEXT_CELL, false)}, panel=${panel?.openPanel}")
         // 点击项目只执行粘贴与可选的 Enter/Tab；绝不主动关闭剪贴板面板。
         // 剪贴板面板保持当前状态，用户只有点击面板返回键才会回到键盘。
-        suppressSuggestionsAfterExternalPaste()
+        suppressSuggestionsUntilTyping()
         composer.commitPanelText(text, learn = false)
         if (connection != null) {
             when {
