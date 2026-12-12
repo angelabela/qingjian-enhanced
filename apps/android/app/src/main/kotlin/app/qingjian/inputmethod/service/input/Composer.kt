@@ -803,6 +803,22 @@ class Composer(private val engine: Engine, private val host: Host) {
      */
     fun refreshCompletions() {
         if (composing) return
+        // 英文候选关闭时，英文内容必须保持纯文本；退格、光标移动或提交后的
+        // 通用补全刷新不能再次调用 Core.complete / 下一词预测来生成候选。
+        if (english && !englishCandidates) {
+            predictionRequest++
+            predictionCompletions = emptyList()
+            visiblePredictionCompletions = emptyList()
+            predictionStart = Int.MAX_VALUE
+            localCompletions = emptyList()
+            localCompletionStart = Int.MAX_VALUE
+            structuredCompletions = emptyList()
+            structuredCompletionStart = Int.MAX_VALUE
+            completing = false
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
+            return
+        }
         if (page == Page.NUMBERS) {
             predictionRequest++
             predictionCompletions = emptyList()
