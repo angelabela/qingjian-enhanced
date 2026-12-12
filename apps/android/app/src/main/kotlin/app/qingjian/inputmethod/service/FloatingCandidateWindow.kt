@@ -46,6 +46,7 @@ internal class FloatingCandidateWindow(
         true,
         textStyles,
         entryEffect,
+        compactFloating = true,
     ).apply {
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         isClickable = true
@@ -65,13 +66,13 @@ internal class FloatingCandidateWindow(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER,
-        ).apply { setMargins(dp(3f), dp(3f), dp(3f), dp(3f)) })
+        ).apply { setMargins(dp(1f), dp(1f), dp(1f), dp(1f)) })
     }
 
     private val screenWidth = context.resources.displayMetrics.widthPixels
     private val screenHeight = context.resources.displayMetrics.heightPixels
     private val windowWidth = minOf(dp(320f), (screenWidth - dp(16f)).coerceAtLeast(dp(160f)))
-    private val windowHeight = candidateView.barHeight.roundToInt() + dp(6f)
+    private val windowHeight = candidateView.barHeight.roundToInt() + dp(2f)
     @Suppress("DEPRECATION")
     private val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
