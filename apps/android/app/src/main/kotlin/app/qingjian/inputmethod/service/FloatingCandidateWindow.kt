@@ -7,6 +7,7 @@ import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.view.inputmethod.CursorAnchorInfo
 import app.qingjian.inputmethod.candidates.CandidateBarView
 import app.qingjian.inputmethod.candidates.CandidateTextStyleEngine
@@ -39,28 +40,38 @@ internal class FloatingCandidateWindow(
         palette,
         settings.candidateFontSize / 20f,
         source,
-        settings.toolbar,
+        emptyList(),
         listener,
         settings.candidateFontWeight,
-        false,
+        true,
         textStyles,
         entryEffect,
     ).apply {
-        background = GradientDrawable().apply {
-            setColor(palette.surface)
-            cornerRadius = dp(18f).toFloat()
-            setStroke(dp(1f), palette.brand and 0x55FFFFFF)
-        }
-        elevation = dp(12f).toFloat()
-        clipToOutline = true
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
         isClickable = true
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
+    // 外框独立于候选绘制层，选中框与文字不会覆盖外边框。
+    private val windowContent = FrameLayout(context).apply {
+        background = GradientDrawable().apply {
+            setColor(palette.surface)
+            cornerRadius = dp(18f).toFloat()
+            setStroke(dp(1f), palette.brand and 0x88FFFFFF.toInt())
+        }
+        elevation = dp(12f).toFloat()
+        clipToOutline = false
+        addView(candidateView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER,
+        ).apply { setMargins(dp(3f), dp(3f), dp(3f), dp(3f)) })
+    }
+
     private val screenWidth = context.resources.displayMetrics.widthPixels
     private val screenHeight = context.resources.displayMetrics.heightPixels
-    private val windowWidth = minOf(dp(320f), (screenWidth - dp(24f)).coerceAtLeast(dp(180f)))
-    private val windowHeight = candidateView.barHeight.roundToInt().coerceAtLeast(dp(52f))
+    private val windowWidth = minOf(dp(320f), (screenWidth - dp(16f)).coerceAtLeast(dp(160f)))
+    private val windowHeight = candidateView.barHeight.roundToInt() + dp(6f)
     @Suppress("DEPRECATION")
     private val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -92,7 +103,7 @@ internal class FloatingCandidateWindow(
         get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             android.provider.Settings.canDrawOverlays(context)
     val hasCursor: Boolean get() = cursorKnown
-    val isShowing: Boolean get() = candidateView.isAttachedToWindow
+    val isShowing: Boolean get() = windowContent.isAttachedToWindow
 
     fun show(preedit: String, candidates: List<Candidate>, animate: Boolean = true) {
         lastPreedit = preedit
@@ -102,7 +113,7 @@ internal class FloatingCandidateWindow(
             return
         }
         requestedVisible = true
-        candidateView.show(lastPreedit, lastCandidates, animate)
+        candidateView.show("", lastCandidates, animate)
         if (cursorKnown) attachOrUpdate()
     }
 
@@ -140,20 +151,50 @@ internal class FloatingCandidateWindow(
         }
         val gap = dp(8f)
         val margin = dp(8f)
-        val rightSpace = screenWidth - cursorX - gap - margin
-        val leftSpace = cursorX - gap - margin
-        val placeRight = rightSpace >= leftSpace
-        params.width = minOf(windowWidth, max(leftSpace, rightSpace).coerceAtLeast(dp(180f)))
-        val desiredX = if (placeRight) cursorX + gap else cursorX - params.width - gap
-        val desiredY = ((cursorTop + cursorBottom) / 2) - windowHeight / 2
-        params.x = desiredX.coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
-        params.y = desiredY.coerceIn(margin, (screenHeight - windowHeight - margin).coerceAtLeast(margin))
-        runCatching {
-            if (candidateView.isAttachedToWindow) {
-                windowManager.updateViewLayout(candidateView, params)
-            } else {
-                windowManager.addView(candidateView, params)
+        val rightSpace = (screenWidth - cursorX - gap - margin).coerceAtLeast(0)
+        val leftSpace = (cursorX - gap - margin).coerceAtLeast(0)
+        val belowSpace = (screenHeight - cursorBottom - gap - margin).coerceAtLeast(0)
+        val aboveSpace = (cursorTop - gap - margin).coerceAtLeast(0)
+        val side = when {
+            rightSpace >= dp(150f) -> "right"
+            leftSpace >= dp(150f) -> "left"
+            belowSpace >= windowHeight -> "below"
+            aboveSpace >= windowHeight -> "above"
+            maxOf(rightSpace, leftSpace) >= maxOf(belowSpace, aboveSpace) ->
+                if (rightSpace >= leftSpace) "right" else "left"
+            else -> if (belowSpace >= aboveSpace) "below" else "above"
+        }
+        when (side) {
+            "right" -> {
+                params.width = minOf(windowWidth, rightSpace.coerceAtLeast(dp(96f)))
+                params.height = windowHeight
+                params.x = (cursorX + gap).coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+                params.y = (((cursorTop + cursorBottom) / 2) - params.height / 2)
+                    .coerceIn(margin, (screenHeight - params.height - margin).coerceAtLeast(margin))
             }
+            "left" -> {
+                params.width = minOf(windowWidth, leftSpace.coerceAtLeast(dp(96f)))
+                params.height = windowHeight
+                params.x = (cursorX - params.width - gap).coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+                params.y = (((cursorTop + cursorBottom) / 2) - params.height / 2)
+                    .coerceIn(margin, (screenHeight - params.height - margin).coerceAtLeast(margin))
+            }
+            "below" -> {
+                params.width = windowWidth
+                params.height = minOf(windowHeight, belowSpace.coerceAtLeast(dp(44f)))
+                params.x = (cursorX - params.width / 2).coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+                params.y = (cursorBottom + gap).coerceIn(margin, (screenHeight - params.height - margin).coerceAtLeast(margin))
+            }
+            else -> {
+                params.width = windowWidth
+                params.height = minOf(windowHeight, aboveSpace.coerceAtLeast(dp(44f)))
+                params.x = (cursorX - params.width / 2).coerceIn(margin, (screenWidth - params.width - margin).coerceAtLeast(margin))
+                params.y = (cursorTop - params.height - gap).coerceIn(margin, (screenHeight - params.height - margin).coerceAtLeast(margin))
+            }
+        }
+        runCatching {
+            if (windowContent.isAttachedToWindow) windowManager.updateViewLayout(windowContent, params)
+            else windowManager.addView(windowContent, params)
         }
     }
 
@@ -161,13 +202,15 @@ internal class FloatingCandidateWindow(
         candidateView.refreshTextEffects(settings)
     }
 
-    fun animateCandidateCommit(index: Int) {
-        candidateView.animateCandidateCommit(index)
-    }
+    fun beginCandidateBrowsing() = candidateView.beginCandidateBrowsing()
+
+    fun setGestureSelection(index: Int) = candidateView.setGestureSelection(index)
+
+    fun animateCandidateCommit(index: Int) = candidateView.animateCandidateCommit(index)
 
     private fun removeView() {
         runCatching {
-            if (candidateView.isAttachedToWindow) windowManager.removeView(candidateView)
+            if (windowContent.isAttachedToWindow) windowManager.removeView(windowContent)
         }
     }
 
