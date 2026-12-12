@@ -132,6 +132,7 @@ class ClipboardPanel(
 
     private fun rebuildClipSearchIndex() {
         clipSearchEntries = buildClipSearchEntries(clips)
+        clipCategoryByIndex = clips.map { categoriesForText(it.text) }
         lastCompletedSearchQuery = ""
         lastCompletedSearchResults = clipSearchEntries
         scheduleClipSearch(searchQuery)
@@ -143,7 +144,7 @@ class ClipboardPanel(
         pendingSearch?.cancel(true)
         val category = activeClipCategory
         if (query.isEmpty()) {
-            visibleClipIndices = clips.indices.filter { category == null || category in categoriesForText(clips[it].text) }
+            visibleClipIndices = clips.indices.filter { category == null || category in clipCategoryByIndex.getOrNull(it).orEmpty() }
             layouts.clear()
             arrange()
             invalidate()
@@ -158,7 +159,7 @@ class ClipboardPanel(
             val rest = ArrayList<Int>()
             for (entry in base) {
                 if (Thread.currentThread().isInterrupted) return@submit
-                if (category != null && category !in categoriesForText(entry.text)) continue
+                if (category != null && category !in clipCategoryByIndex.getOrNull(entry.sourceIndex).orEmpty()) continue
                 val position = entry.find(query)
                 if (position == 0) head += entry.sourceIndex
                 else if (position > 0) rest += entry.sourceIndex
@@ -190,6 +191,7 @@ class ClipboardPanel(
     private val categoryRect = RectF()
     private val categoryChipRects = ArrayList<Pair<String, RectF>>()
     private val clipCategories = linkedMapOf("phone" to "电话号码", "address" to "地址", "url" to "网址", "code" to "代码", "serial" to "设备串号")
+    private var clipCategoryByIndex: List<Set<String>> = clips.map { categoriesForText(it.text) }
 
     private fun categoriesForText(value: String): Set<String> {
         val text = value.trim()
@@ -206,7 +208,7 @@ class ClipboardPanel(
     }
 
     private fun availableClipCategories(): List<Pair<String, String>> {
-        val present = clips.asSequence().flatMap { categoriesForText(it.text).asSequence() }.toSet()
+        val present = clipCategoryByIndex.asSequence().flatten().toSet()
         return clipCategories.entries.filter { it.key in present }.map { it.key to it.value }
     }
 
@@ -254,7 +256,8 @@ class ClipboardPanel(
     // 剪贴板与常用语共用此状态，切换输入框/单元格时保留原有偏移。
     private val listScroll = scrollable(false, friction = 0.011f, elastic = true, toolbarMotion = true) { x, y ->
         list.contains(x, y) && (showingPhrases ||
-            (!searchRect.contains(x, y) && !deleteBackwardRect.contains(x, y) &&
+            (!searchRect.contains(x, y) && !categoryRect.contains(x, y) &&
+                categoryChipRects.none { it.second.contains(x, y) } && !deleteBackwardRect.contains(x, y) &&
                 !pasteToggleRect.contains(x, y) && !pasteNextCellRect.contains(x, y)))
     }
     private var restoreClipScrollPending = !phrasesFirst
