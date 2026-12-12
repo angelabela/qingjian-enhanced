@@ -142,6 +142,13 @@ class CritterField(
     // 头部靠近后半段身体时短暂脱离，避免头尾闭环后持续绕圈。
     private var cLoopEscape = 0f
     private var cLoopEscapeAng = 0f
+    // 额外检测持续绕圈：累计转角 + 固定观察窗内位移，避免只靠头部碰到身体才逃逸。
+    private var cLoopWatchTime = 0f
+    private var cLoopTurn = 0f
+    private var cLoopStartX = 0f
+    private var cLoopStartY = 0f
+    private var cLoopPrevAng = 0f
+    private var cLoopCooldown = 0f
     private var cYaw = 0f
     private var cJaw = 0f
     private var cTarget = -1
@@ -531,6 +538,11 @@ class CritterField(
         }
         tNew = TRAIL_N - 1; tLastX = hx; tLastY = hy
         cSpd = 0f; cJaw = 0f; cTurn = 0f; cYaw = 0f; cRest = 1f
+        cLoopEscape = 0f; cLoopEscapeAng = 0f
+        cLoopWatchTime = 0f; cLoopTurn = 0f; cLoopStartX = hx; cLoopStartY = hy
+        cLoopPrevAng = cAng; cLoopCooldown = 0f
+        cLoopWatchTime = 0f; cLoopTurn = 0f; cLoopStartX = hx; cLoopStartY = hy
+        cLoopPrevAng = cAng; cLoopCooldown = 0f
         cState = C_ENTER; cTimer = 0f; cAge = 0f; cLife = rnd(26f, 42f); cCd = 3f
         cTarget = -1; cVictim = -1; cClip = true; cEmitT = 0f
         layoutBody()
@@ -840,6 +852,28 @@ class CritterField(
     }
 
     private fun crawlSteer(dt: Float) {
+        // 双重检测：身体自交距离 + 观察窗内累计转角。即使头部没有碰到身体，
+        // 只要持续绕小圈、累计转向接近一整圈且位移很小，也会主动脱离。
+        cLoopCooldown = max(0f, cLoopCooldown - dt)
+        cLoopWatchTime += dt
+        cLoopTurn += abs(wrap(cAng - cLoopPrevAng))
+        cLoopPrevAng = cAng
+        if (cLoopWatchTime >= 3.0f) {
+            val drift = hypot(hx - cLoopStartX, hy - cLoopStartY)
+            if (cLoopCooldown <= 0f && cSpd > 10f * dp && cLoopTurn >= 4.8f && drift < 54f * dp) {
+                val dx = hx - area.centerX()
+                val dy = hy - area.centerY()
+                val outward = if (hypot(dx, dy) > 18f * dp) atan2(dy, dx) else cAng + PI_F * 0.5f
+                cLoopEscapeAng = outward + (if (Random.nextBoolean()) 1f else -1f) * 0.38f
+                cLoopEscape = 1.35f
+                cLoopCooldown = 3.2f
+                cTurn = 0f
+            }
+            cLoopWatchTime = 0f
+            cLoopTurn = 0f
+            cLoopStartX = hx
+            cLoopStartY = hy
+        }
         // 头部若贴近身体中后段，说明轨迹正在折回自身（常见表现是头尾围成圈）。
         // 暂时朝远离最近身体节的方向脱离；只跳过头部附近的自然相邻节，避免误触发。
         if (cLoopEscape > 0f) {
@@ -890,6 +924,11 @@ class CritterField(
     private fun resetCrawlSteering() {
         // 离开追逐/受惊/停顿状态后清除残余转向惯性，避免带着旧弯道继续兜圈。
         cTurn *= 0.18f
+        cLoopWatchTime = 0f
+        cLoopTurn = 0f
+        cLoopStartX = hx
+        cLoopStartY = hy
+        cLoopPrevAng = cAng
     }
 
     private fun pushTrail() {
