@@ -324,8 +324,6 @@ class ClipboardPanel(
      * 网址标签带域名，代码标签尽量识别语言；无法细分时才回退到文本类型。
      * 分类在本机完成，不上传剪贴板原文。
      */
-    private var clipCategoryByIndex: List<Set<String>> = clips.map(::categoriesForClip)
-
     private fun categoriesForClip(item: ClipItem): Set<String> =
         if (!item.image.isNullOrBlank()) linkedSetOf("图片内容") else categoriesForText(item.text)
 
@@ -502,7 +500,8 @@ class ClipboardPanel(
     init {
         if (!showingPhrases) {
             rebuildTimelineIndices()
-            rebuildClipSearchIndex()
+            // post 到构造完成后再启动索引任务，避免访问后续声明的布局缓存尚未初始化。
+            post { if (clipIndexGeneration == 0) rebuildClipSearchIndex() }
         }
         activeInstance = WeakReference(this)
     }
