@@ -1759,11 +1759,16 @@ class InputPanel(
                 bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
             }
         } else {
-            floatingCandidateWindow?.hide()
             if (!allowed) {
                 lastFloatingPreedit = ""
                 lastFloatingCandidates = emptyList()
+                floatingCandidateWindow?.clear()
                 bar.show("", emptyList(), false)
+            } else {
+                floatingCandidateWindow?.hide()
+            }
+            if (!allowed) {
+                // 私密输入时不能保留上一个编辑器的光标坐标或候选快照。
             } else if (openPanel == null) {
                 bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
             }
@@ -1793,7 +1798,7 @@ class InputPanel(
         if (!allowed) {
             lastFloatingPreedit = ""
             lastFloatingCandidates = emptyList()
-            floatingCandidateWindow?.hide()
+            floatingCandidateWindow?.clear()
             bar.show("", emptyList(), false)
             return
         }
