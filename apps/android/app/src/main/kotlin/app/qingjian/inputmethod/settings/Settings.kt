@@ -123,6 +123,8 @@ data class Settings(
     /** 按键声音与震动互斥；缺省关闭，避免升级后突然发声。 */
     val keySound: Boolean = false,
     val keySoundStyle: KeySoundStyle = KeySoundStyle.SYSTEM,
+    /** 将候选选择框显示在输入光标旁；缺少悬浮窗权限时自动回退到候选栏。 */
+    val floatingCandidateWindow: Boolean = false,
 ) {
     enum class Layout { QWERTY, NINE_KEY, ZHUYIN, SHUANGPIN, WUBI }
 
@@ -303,6 +305,7 @@ data class Settings(
         const val KEY_CANDIDATE_SELECTION_EFFECT = "candidate_selection_effect"
         const val KEY_CANDIDATE_SELECTION_COLOR = "candidate_selection_color"
         const val KEY_CANDIDATE_ENTRY_EFFECT = "candidate_entry_effect"
+        const val KEY_FLOATING_CANDIDATES = "floating_candidate_window"
         const val KEY_CANDIDATE_TEXT_PRESET = "candidate_text_preset"
         const val KEY_KEYBOARD_TEXT_PRESET = "keyboard_text_preset"
         const val KEY_AI_LOADING_EFFECT = "quick_ai_loading_effect"
@@ -427,6 +430,7 @@ data class Settings(
                 keyboardTextPreset = TextEffectPreset.of(prefs.getString(KEY_KEYBOARD_TEXT_PRESET, null)),
                 keySound = keySoundEnabled,
                 keySoundStyle = KeySoundStyle.of(prefs.getString(KEY_KEY_SOUND_STYLE, null)),
+                floatingCandidateWindow = prefs.getBoolean(KEY_FLOATING_CANDIDATES, false),
             )
         }
     }
