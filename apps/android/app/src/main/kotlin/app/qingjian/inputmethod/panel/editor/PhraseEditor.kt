@@ -289,7 +289,18 @@ class PhraseEditor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(palette.board)
+        // 编辑浮层使用半透明的当前主题面板色，让动态壁纸/视频背景仍可透出，
+        // 同时保留与输入法当前配色一致的磨砂玻璃观感。
+        val editorGlass = android.graphics.Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(
+                218,
+                android.graphics.Color.red(palette.surface),
+                android.graphics.Color.green(palette.surface),
+                android.graphics.Color.blue(palette.surface),
+            )
+        }
+        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), editorGlass)
         val top = ink.dp(TITLE_DP) / 2
         ink.icon(canvas, Icon.EXPAND, ink.dp(28f), top, 22f, palette.text)
         val title = when {
