@@ -1108,6 +1108,9 @@ class QingjianInputMethodService :
 
     override fun onWindowShown() {
         super.onWindowShown()
+        val privateCandidateField = !::composer.isInitialized || composer.privateInput ||
+            currentInputEditorInfo?.wantsPrivacy() == true
+        panel?.refreshFloatingCandidateWindow(allowed = !privateCandidateField)
         AppLog.info("[NUMERIC_LIFECYCLE] windowShown page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         val skipNumericShowAnimation = skipNextNumericWindowShowAnimation &&
             composer.page == Composer.Page.NUMBERS &&
