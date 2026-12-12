@@ -312,6 +312,31 @@ class ClipboardPanel(
         }
     }
 
+    /** 左上→右下的对角渐显；progress 反向运行时即右下→左上的渐隐。 */
+    private fun drawDiagonalFadeMask(canvas: Canvas, bounds: RectF, progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        if (p >= 0.999f) return
+        if (p <= 0.001f) {
+            diagonalFadePaint.shader = null
+            canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+            return
+        }
+        val dx = bounds.width()
+        val dy = bounds.height()
+        val length = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+        val ux = dx / length
+        val uy = dy / length
+        val feather = ink.dp(22f).coerceAtMost(length * 0.22f)
+        val center = p * length
+        diagonalFadePaint.shader = LinearGradient(
+            bounds.left + ux * (center - feather), bounds.top + uy * (center - feather),
+            bounds.left + ux * (center + feather), bounds.top + uy * (center + feather),
+            Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(bounds, diagonalFadePaint)
+        diagonalFadePaint.shader = null
+    }
+
     /** 翻页弧边的轻微描边，帮助看清页面边缘；透明度随动画进度自然淡出。 */
     private fun drawCornerRevealEdge(canvas: Canvas, bounds: RectF, progress: Float) {
         val p = progress.coerceIn(0f, 1f)
@@ -455,6 +480,9 @@ class ClipboardPanel(
     private val countChipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val countChip = RectF()
     private val card = RectF()
+    private val diagonalFadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+    }
     private val layouts = HashMap<String, StaticLayout>()
     private val thumbnails = HashMap<String, Bitmap?>()
     private val pendingThumbnails = HashSet<String>()
@@ -505,6 +533,14 @@ class ClipboardPanel(
     private var swipeOffsetX = 0f
     private var swipeClipIndex = -1
     private var deleteRepeatStarted = false
+    private var deletingTimelineIndex = -1
+    private var deleteProgress = 0f
+    private var deleteDirection = 1f
+    private var deleteAnimator: ValueAnimator? = null
+    private var springShiftStartY = Float.POSITIVE_INFINITY
+    private var springShiftDistance = 0f
+    private var springShiftProgress = 1f
+    private var springShiftAnimator: ValueAnimator? = null
 
     private val activateSwipeRunnable = Runnable {
         if (swipeTracking && swipeClipIndex >= 0 && !showingPhrases) {
@@ -831,8 +867,8 @@ class ClipboardPanel(
         val panelCenterX = location[0] + width / 2f
         val initialX = (panelCenterX - popupWidth / 2f).toInt()
             .coerceIn(0, (screen.widthPixels - popupWidth).coerceAtLeast(0))
-        // 键盘首次弹出时以输入法面板中心线为基准。
-        val initialY = (location[1] + (height - popupHeight) / 2f).toInt()
+        // 搜索浮动键盘放在输入法面板上方，避免遮挡剪贴板内容。
+        val initialY = (location[1] - popupHeight - ink.dp(8f)).toInt()
             .coerceIn(0, (screen.heightPixels - popupHeight).coerceAtLeast(0))
         popupCurrentX = initialX
         popupCurrentY = initialY
@@ -1068,8 +1104,10 @@ class ClipboardPanel(
         val listLayer = canvas.saveLayer(listClipBounds, null)
         if (!showingPhrases) drawDateHeaders(canvas)
         for (i in 0 until count) {
-            val top = list.top + tops[i] - listScroll.offset
-            val bottom = list.top + bottoms[i] - listScroll.offset
+            val contentTop = tops[i]
+            val springOffset = if (contentTop >= springShiftStartY) springShiftDistance * (1f - springShiftProgress) else 0f
+            val top = list.top + contentTop - listScroll.offset + springOffset
+            val bottom = list.top + bottoms[i] - listScroll.offset + springOffset
             if (bottom < list.top || top > list.bottom) continue
             val cardBounds = RectF(
                 list.left + ink.dp(CARD_MARGIN_DP), top,
@@ -1077,17 +1115,26 @@ class ClipboardPanel(
             )
             if (bottom <= top) continue
             val save = canvas.save()
-            if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) {
-                canvas.translate(swipeOffsetX, 0f)
+            val isDeleting = !showingPhrases && i == deletingTimelineIndex && deleteProgress > 0f
+            if (isDeleting) {
+                canvas.saveLayerAlpha(0f, top, width.toFloat(), bottom, (255f * (1f - deleteProgress)).toInt().coerceIn(0, 255))
+                canvas.translate(deleteDirection * width * 0.92f * deleteProgress, 0f)
+                drawCard(canvas, i, top, bottom)
+                canvas.restore()
+            } else {
+                if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) canvas.translate(swipeOffsetX, 0f)
+                canvas.clipRect(cardBounds)
+                val dateKey = if (showingPhrases) null else dateKeyOf(i)
+                val revealProgress = dateKey?.let { key ->
+                    dateCollapseProgress[key] ?: if (key in collapsedDateKeys) 0f else 1f
+                } ?: 1f
+                val revealLayer = if (revealProgress < 0.999f) canvas.saveLayer(cardBounds, null) else -1
+                drawCard(canvas, i, top, bottom)
+                if (revealLayer >= 0) {
+                    drawDiagonalFadeMask(canvas, cardBounds, revealProgress)
+                    canvas.restoreToCount(revealLayer)
+                }
             }
-            canvas.clipRect(cardBounds)
-            val dateKey = if (showingPhrases) null else dateKeyOf(i)
-            val revealProgress = dateKey?.let { key ->
-                dateCollapseProgress[key] ?: if (key in collapsedDateKeys) 0f else 1f
-            } ?: 1f
-            if (revealProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(cardBounds, revealProgress))
-            drawCard(canvas, i, top, bottom)
-            drawCornerRevealEdge(canvas, cardBounds, revealProgress)
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
@@ -1198,12 +1245,11 @@ class ClipboardPanel(
             val chipTop = categoryRect.top + row * rowHeight + ink.dp(3f)
             val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f))
             categoryChipRects += id to rect
-            val chipSave = canvas.save()
-            if (categoryExpandProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(rect, categoryExpandProgress))
+            val chipSave = canvas.saveLayer(rect, null)
             drawFloatingControl(canvas, rect, active = activeClipCategory == id)
             if (categoryExpandProgress > 0.78f) ink.text(canvas, label, 10.5f, if (activeClipCategory == id) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(1f))
+            if (categoryExpandProgress < 0.999f) drawDiagonalFadeMask(canvas, rect, categoryExpandProgress)
             canvas.restoreToCount(chipSave)
-            drawCornerRevealEdge(canvas, rect, categoryExpandProgress)
             x += chipWidth + ink.dp(5f)
         }
         if (categoryChipRects.isEmpty()) ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss, categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
@@ -1447,7 +1493,8 @@ class ClipboardPanel(
     private fun drawDateHeaders(canvas: Canvas) {
         dateHeaderRects.clear()
         for (header in dateHeaderLayouts) {
-            val top = list.top + header.top - listScroll.offset
+            val springOffset = if (header.top >= springShiftStartY) springShiftDistance * (1f - springShiftProgress) else 0f
+            val top = list.top + header.top - listScroll.offset + springOffset
             val height = ink.dp(24f)
             val rect = RectF(
                 list.left + ink.dp(CARD_MARGIN_DP),
@@ -1545,8 +1592,7 @@ class ClipboardPanel(
         val metadataHeight = if (clip != null && (clip.copiedAtSeconds > 0L || clip.text.isNotEmpty())) ink.dp(TIME_LINE_DP) else 0f
         val bodyRevealBounds = RectF(margin + padding, top + padding, width - margin - padding,
             top + padding + bodyHeight + metadataHeight)
-        val bodyRevealSave = canvas.save()
-        if (open && image == null && expansionProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(bodyRevealBounds, expansionProgress))
+        val bodyRevealSave = if (open && image == null && expansionProgress < 0.999f) canvas.saveLayer(bodyRevealBounds, null) else canvas.save()
         if (image != null) {
             thumbnail(image)?.let { bitmap ->
                 val h = ink.dp(IMAGE_DP)
@@ -1587,20 +1633,16 @@ class ClipboardPanel(
                 canvas.drawText(label, countChip.centerX(), baseline, countPaint)
             }
         }
+        if (open && image == null && expansionProgress < 0.999f) drawDiagonalFadeMask(canvas, bodyRevealBounds, expansionProgress)
         canvas.restoreToCount(bodyRevealSave)
-        if (open && image == null) drawCornerRevealEdge(canvas, bodyRevealBounds, expansionProgress)
         ink.icon(canvas, if (open) Icon.COLLAPSE else Icon.EXPAND, width - margin - ink.dp(CHEVRON_DP) / 2, top + padding + ink.dp(11f), 20f, palette.gloss)
         if (open && actionLabels().isNotEmpty() && expansionProgress > 0f) {
             val actionHeight = ink.dp(ACTIONS_DP) * expansionProgress
             val actionBounds = RectF(margin, bottom - actionHeight, width - margin, bottom)
-            val save = canvas.save()
-            canvas.clipRect(actionBounds)
-            if (expansionProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(actionBounds, expansionProgress))
-            canvas.saveLayerAlpha(actionBounds.left, actionBounds.top, actionBounds.right, actionBounds.bottom,
-                (255 * expansionProgress).toInt())
+            val save = canvas.saveLayer(actionBounds, null)
             drawActions(canvas, bottom - ink.dp(ACTIONS_DP), bottom)
+            if (expansionProgress < 0.999f) drawDiagonalFadeMask(canvas, actionBounds, expansionProgress)
             canvas.restoreToCount(save)
-            drawCornerRevealEdge(canvas, actionBounds, expansionProgress)
         }
     }
 
@@ -1800,7 +1842,7 @@ class ClipboardPanel(
                         resetSwipeTracking()
                         parent?.requestDisallowInterceptTouchEvent(false)
                         if (shouldDelete) {
-                            deleteClipAt(index)
+                            animateSwipeDelete(index)
                             Haptics.tap(context)
                         } else if (image != null) {
                             preview = image
@@ -1852,16 +1894,67 @@ class ClipboardPanel(
         swipeClipIndex = -1
     }
 
+    private fun animateSwipeDelete(index: Int) {
+        if (index !in 0 until count || deletingTimelineIndex >= 0) return
+        if (clipSourceIndex(index) !in clips.indices) return
+        deleteAnimator?.cancel()
+        deletingTimelineIndex = index
+        deleteProgress = 0f
+        deleteDirection = if (swipeOffsetX < 0f) -1f else 1f
+        swipeTracking = false
+        swipeLongPressed = false
+        deleteAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 340L
+            interpolator = android.view.animation.DecelerateInterpolator(1.15f)
+            addUpdateListener { deleteProgress = it.animatedValue as Float; invalidate() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    val target = deletingTimelineIndex
+                    deletingTimelineIndex = -1
+                    deleteProgress = 0f
+                    deleteAnimator = null
+                    swipeOffsetX = 0f
+                    if (target >= 0) deleteClipAt(target)
+                    invalidate()
+                }
+            })
+            start()
+        }
+    }
+
     private fun deleteClipAt(index: Int) {
         val sourceIndex = clipSourceIndex(index)
         if (sourceIndex !in clips.indices) return
+        val oldTop = tops.getOrNull(index) ?: 0f
+        val oldBottom = bottoms.getOrNull(index) ?: oldTop
+        val removedHeight = (oldBottom - oldTop + ink.dp(CARD_GAP_DP)).coerceAtLeast(ink.dp(12f))
         clearAccessibilityElementFocusForContentReplacement()
         ClipboardStore.remove(context, sourceIndex, actions.clipboardLimit)
         clips = ClipboardStore.list(context, actions.clipboardLimit)
         rebuildClipSearchIndex()
         app.qingjian.inputmethod.clipboard.sync.ClipboardSync.changed()
-        // 删除当前卡片后保留列表滚动量，下一条内容自然补位，不跳回第一条。
         collapse(resetScroll = false)
+        if (searchQuery.isBlank()) {
+            springShiftStartY = oldTop
+            springShiftDistance = removedHeight
+            springShiftProgress = 0f
+            springShiftAnimator?.cancel()
+            springShiftAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 520L
+                interpolator = android.view.animation.OvershootInterpolator(0.72f)
+                addUpdateListener { springShiftProgress = it.animatedValue as Float; invalidate() }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        springShiftProgress = 1f
+                        springShiftStartY = Float.POSITIVE_INFINITY
+                        springShiftDistance = 0f
+                        springShiftAnimator = null
+                        invalidate()
+                    }
+                })
+                start()
+            }
+        }
         notifyAccessibilityContentChanged()
     }
 
