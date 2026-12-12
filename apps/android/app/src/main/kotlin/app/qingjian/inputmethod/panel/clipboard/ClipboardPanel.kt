@@ -670,6 +670,9 @@ class ClipboardPanel(
     private var deleteDirection = 1f
     /** 松手时保留卡片原始横向位置，避免 resetSwipeTracking 后先闪回原位。 */
     private var deleteStartOffsetX = 0f
+    /** 删除项横向退出期间，后续条目/日期组同步上移的总距离。 */
+    private var deleteShiftStartTop = Float.POSITIVE_INFINITY
+    private var deleteShiftDistance = 0f
     private var deleteAnimator: ValueAnimator? = null
     private var springShiftStartY = Float.POSITIVE_INFINITY
     private var springShiftDistance = 0f
@@ -1247,8 +1250,11 @@ class ClipboardPanel(
         for (i in 0 until count) {
             val contentTop = tops[i]
             val springOffset = if (contentTop >= springShiftStartY) springShiftDistance * (1f - springShiftProgress) else 0f
-            val top = list.top + contentTop - listScroll.offset + springOffset
-            val bottom = list.top + bottoms[i] - listScroll.offset + springOffset
+            val deleteOffset = if (!showingPhrases && deletingTimelineIndex >= 0 && i > deletingTimelineIndex) {
+                -deleteShiftDistance * deleteProgress
+            } else 0f
+            val top = list.top + contentTop - listScroll.offset + springOffset + deleteOffset
+            val bottom = list.top + bottoms[i] - listScroll.offset + springOffset + deleteOffset
             if (bottom < list.top || top > list.bottom) continue
             val cardBounds = RectF(
                 list.left + ink.dp(CARD_MARGIN_DP), top,
@@ -1650,7 +1656,10 @@ class ClipboardPanel(
         dateHeaderRects.clear()
         for (header in dateHeaderLayouts) {
             val springOffset = if (header.top >= springShiftStartY) springShiftDistance * (1f - springShiftProgress) else 0f
-            val top = list.top + header.top - listScroll.offset + springOffset
+            val deleteOffset = if (deletingTimelineIndex >= 0 && header.top > deleteShiftStartTop) {
+                -deleteShiftDistance * deleteProgress
+            } else 0f
+            val top = list.top + header.top - listScroll.offset + springOffset + deleteOffset
             val height = ink.dp(24f)
             val rect = RectF(
                 list.left + ink.dp(CARD_MARGIN_DP),
@@ -2122,6 +2131,12 @@ class ClipboardPanel(
         deleteProgress = 0f
         deleteDirection = direction
         deleteStartOffsetX = startOffsetX
+        val oldTop = tops.getOrNull(index) ?: 0f
+        val oldBottom = bottoms.getOrNull(index) ?: oldTop
+        val removesDateHeader = dateKeyOf(index)?.let { (timelineDateCounts[it] ?: 0) == 1 } == true
+        deleteShiftStartTop = oldTop
+        deleteShiftDistance = (oldBottom - oldTop + ink.dp(CARD_GAP_DP) +
+            if (removesDateHeader) ink.dp(DATE_HEADER_HEIGHT_DP) else 0f).coerceAtLeast(ink.dp(12f))
         swipeTracking = false
         swipeLongPressed = false
         deleteAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -2131,8 +2146,11 @@ class ClipboardPanel(
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     val target = deletingTimelineIndex
+                    // 上方条目已经与退出动画同步移动；提交删除后直接接上新布局，不再追加第二段延迟位移动画。
                     deletingTimelineIndex = -1
                     deleteProgress = 0f
+                    deleteShiftStartTop = Float.POSITIVE_INFINITY
+                    deleteShiftDistance = 0f
                     deleteAnimator = null
                     swipeOffsetX = 0f
                     deleteStartOffsetX = 0f
