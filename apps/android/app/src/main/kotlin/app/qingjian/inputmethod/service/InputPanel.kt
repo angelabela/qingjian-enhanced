@@ -1721,13 +1721,15 @@ class InputPanel(
         animateCandidates: Boolean = true,
         allowed: Boolean = true,
     ) {
-        lastFloatingPreedit = preedit
-        lastFloatingCandidates = candidates.toList()
         if (!allowed) {
+            lastFloatingPreedit = ""
+            lastFloatingCandidates = emptyList()
             floatingCandidateWindow?.hide()
             bar.show("", emptyList(), false)
             return
         }
+        lastFloatingPreedit = preedit
+        lastFloatingCandidates = candidates.toList()
         val canUseFloating = settings.floatingCandidateWindow && !floating &&
             floatingCandidateWindow?.canDisplay == true
         if (canUseFloating) {
@@ -1776,6 +1778,8 @@ class InputPanel(
 
     fun refreshFloatingCandidateWindow(allowed: Boolean = true) {
         if (!allowed) {
+            lastFloatingPreedit = ""
+            lastFloatingCandidates = emptyList()
             floatingCandidateWindow?.hide()
             bar.show("", emptyList(), false)
             return
