@@ -1315,7 +1315,7 @@ class CatalogPanel(
                     if (!categoryBarTracking) return true
                     val totalX = event.x - downX
                     val totalY = event.y - downY
-                    if (kotlin.math.hypot(totalX.toDouble(), totalY.toDouble()) > ink.dp(SLOP_DP)) {
+                    if (kotlin.math.hypot(totalX.toDouble(), totalY.toDouble()) > ink.dp(SLOP_DP).toDouble()) {
                         categoryBarMoved = true
                     }
                     if (categoryBarMoved && kotlin.math.abs(totalX) > kotlin.math.abs(totalY)) {
