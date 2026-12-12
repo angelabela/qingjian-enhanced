@@ -1728,6 +1728,7 @@ class InputPanel(
             bar.show("", emptyList(), false)
             return
         }
+        suppressFloatingRestore = false
         lastFloatingPreedit = preedit
         lastFloatingCandidates = candidates.toList()
         val canUseFloating = settings.floatingCandidateWindow && !floating &&
@@ -1748,7 +1749,7 @@ class InputPanel(
     }
 
     fun updateFloatingCandidateAnchor(info: android.view.inputmethod.CursorAnchorInfo, allowed: Boolean = true) {
-        if (allowed && settings.floatingCandidateWindow && !floating && openPanel == null &&
+        if (allowed && !suppressFloatingRestore && settings.floatingCandidateWindow && !floating && openPanel == null &&
             floatingCandidateWindow?.canDisplay == true && lastFloatingCandidates.isNotEmpty()
         ) {
             floatingCandidateWindow?.show(lastFloatingPreedit, lastFloatingCandidates, false)
@@ -1782,6 +1783,14 @@ class InputPanel(
     }
 
     fun hideFloatingCandidateWindow() = floatingCandidateWindow?.hide()
+
+    /** 返回手势或浮窗收起按钮只关闭候选浮窗，不关闭输入法面板。 */
+    fun dismissFloatingCandidateWindow(): Boolean {
+        if (floatingCandidateWindow?.isShowing != true) return false
+        suppressFloatingRestore = true
+        floatingCandidateWindow?.hide()
+        return true
+    }
 
     fun clearFloatingCandidates() {
         lastFloatingPreedit = ""
