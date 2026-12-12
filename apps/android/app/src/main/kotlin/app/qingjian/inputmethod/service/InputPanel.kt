@@ -1749,7 +1749,12 @@ class InputPanel(
     }
 
     fun updateFloatingCandidateAnchor(info: android.view.inputmethod.CursorAnchorInfo, allowed: Boolean = true) {
-        if (allowed && !suppressFloatingRestore && settings.floatingCandidateWindow && !floating && openPanel == null &&
+        if (allowed && suppressFloatingRestore) {
+            floatingCandidateWindow?.hide()
+            bar.show("", emptyList(), false)
+            return
+        }
+        if (allowed && settings.floatingCandidateWindow && !floating && openPanel == null &&
             floatingCandidateWindow?.canDisplay == true && lastFloatingCandidates.isNotEmpty()
         ) {
             floatingCandidateWindow?.show(lastFloatingPreedit, lastFloatingCandidates, false)
