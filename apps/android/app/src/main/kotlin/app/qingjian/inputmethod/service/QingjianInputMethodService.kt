@@ -1271,7 +1271,15 @@ class QingjianInputMethodService :
      */
     private fun scheduleLocalAiSuggestions(before: String, currentPanel: InputPanel) {
         val request = ++localAiSuggestionSequence
-        if (before.length < 3 || !hasWordImmediatelyBeforeCursor(before) || endsWithSymbolOrPunctuation(before) || isNgramPredictionDisabled()) {
+        val tail = before.takeLastWhile { it.isLetterOrDigit() }
+        val latinOrNumericTail = tail.isNotEmpty() &&
+            tail.any { it.code < 128 && (it.isLetter() || it.isDigit()) } &&
+            tail.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+        // 本地 AI 续写只服务中文输入；英文模式或光标前是英文/数字串时不生成汉字联想。
+        if (!composer.chinese || latinOrNumericTail ||
+            before.length < 3 || !hasWordImmediatelyBeforeCursor(before) ||
+            endsWithSymbolOrPunctuation(before) || isNgramPredictionDisabled()
+        ) {
             currentPanel.showSmartSuggestions(emptyList()) {}
             return
         }
