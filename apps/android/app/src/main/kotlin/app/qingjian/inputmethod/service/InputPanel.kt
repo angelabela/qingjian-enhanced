@@ -1760,7 +1760,10 @@ class InputPanel(
             }
         } else {
             floatingCandidateWindow?.hide()
-            if (!allowed) bar.show("", emptyList(), false)
+            when {
+                !allowed -> bar.show("", emptyList(), false)
+                openPanel == null -> bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
+            }
         }
     }
 
@@ -1770,12 +1773,13 @@ class InputPanel(
         lastFloatingPreedit = ""
         lastFloatingCandidates = emptyList()
         floatingCandidateWindow?.hide()
+        bar.show("", emptyList(), false)
     }
 
     fun destroyFloatingCandidateWindow() = floatingCandidateWindow?.destroy()
 
     fun animateCandidateCommit(index: Int) {
-        if (settings.floatingCandidateWindow && !floating && floatingCandidateWindow?.canDisplay == true) {
+        if (settings.floatingCandidateWindow && !floating && floatingCandidateWindow?.isShowing == true) {
             floatingCandidateWindow?.animateCandidateCommit(index)
         } else {
             bar.animateCandidateCommit(index)
