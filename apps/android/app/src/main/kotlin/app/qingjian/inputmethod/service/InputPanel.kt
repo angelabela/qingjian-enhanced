@@ -1770,6 +1770,17 @@ class InputPanel(
         }
     }
 
+    /** 空格/键盘横滑预选同步更新主候选栏与浮动候选栏的选中框。 */
+    fun beginCandidateBrowsing() {
+        bar.beginCandidateBrowsing()
+        floatingCandidateWindow?.beginCandidateBrowsing()
+    }
+
+    fun setCandidateGestureSelection(index: Int) {
+        bar.setGestureSelection(index)
+        floatingCandidateWindow?.setGestureSelection(index)
+    }
+
     fun hideFloatingCandidateWindow() = floatingCandidateWindow?.hide()
 
     fun clearFloatingCandidates() {
