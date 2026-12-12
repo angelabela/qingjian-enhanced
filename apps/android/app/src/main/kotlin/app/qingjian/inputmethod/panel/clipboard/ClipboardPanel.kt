@@ -109,7 +109,10 @@ class ClipboardPanel(
             return -1
         }
     }
-    private var clipSearchEntries: List<ClipSearchEntry> = buildClipSearchEntries(clips)
+    private var clipSearchEntries: List<ClipSearchEntry> = emptyList()
+    private var clipIndexGeneration = 0
+    private var clipCategoryByIndex: List<Set<String>> = emptyList()
+    private var categoryLabelsCache: List<Pair<String, String>> = emptyList()
     @Volatile private var visibleClipIndices: List<Int> = clips.indices.toList()
     /** 时间轴顺序独立于搜索索引：按日期分组，组内保留搜索排序。 */
     private var timelineClipIndices: List<Int> = clips.indices.toList()
@@ -207,12 +210,39 @@ class ClipboardPanel(
             ClipSearchEntry(index, item.text, alternatives.toTypedArray())
         }
 
+    /**
+     * 拼音索引与智能分类都在后台构建；剪贴板条目新增/刷新时不再让主线程逐字转拼音、跑规则。
+     * generation 防止较早的异步结果覆盖更新的剪贴板快照。
+     */
     private fun rebuildClipSearchIndex() {
-        clipSearchEntries = buildClipSearchEntries(clips)
-        clipCategoryByIndex = clips.map(::categoriesForClip)
-        lastCompletedSearchQuery = ""
-        lastCompletedSearchResults = clipSearchEntries
-        scheduleClipSearch(searchQuery)
+        val snapshot = clips.toList()
+        val generation = ++clipIndexGeneration
+        pendingSearch?.cancel(true)
+        visibleClipIndices = snapshot.indices.toList()
+        rebuildTimelineIndices()
+        layouts.clear()
+        arrange()
+        invalidate()
+        CLIPBOARD_INDEX_EXECUTOR.execute {
+            val entries = buildClipSearchEntries(snapshot)
+            val categories = snapshot.map(::categoriesForClip)
+            val counts = categories.asSequence().flatten().groupingBy { it }.eachCount()
+            val labels = counts.entries
+                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .map { it.key to it.key }
+            post {
+                if (generation != clipIndexGeneration) return@post
+                clipSearchEntries = entries
+                clipCategoryByIndex = categories
+                categoryLabelsCache = labels
+                lastCompletedSearchQuery = ""
+                lastCompletedSearchResults = entries
+                if (activeClipCategory != null && labels.none { it.first == activeClipCategory }) {
+                    activeClipCategory = null
+                }
+                scheduleClipSearch(searchQuery)
+            }
+        }
     }
 
     private fun scheduleClipSearch(raw: String) {
@@ -231,6 +261,7 @@ class ClipboardPanel(
             return
         }
         val allEntries = clipSearchEntries
+        val categorySnapshot = clipCategoryByIndex
         val previousQuery = lastCompletedSearchQuery
         val previousResults = lastCompletedSearchResults
         val base = if (query.startsWith(previousQuery)) previousResults else allEntries
@@ -239,7 +270,7 @@ class ClipboardPanel(
             val rest = ArrayList<Int>()
             for (entry in base) {
                 if (Thread.currentThread().isInterrupted) return@submit
-                if (category != null && category !in clipCategoryByIndex.getOrNull(entry.sourceIndex).orEmpty()) continue
+                if (category != null && category !in categorySnapshot.getOrNull(entry.sourceIndex).orEmpty()) continue
                 val position = entry.find(query)
                 if (position == 0) head += entry.sourceIndex
                 else if (position > 0) rest += entry.sourceIndex
@@ -374,12 +405,7 @@ class ClipboardPanel(
         return labels
     }
 
-    private fun availableClipCategories(): List<Pair<String, String>> {
-        val counts = clipCategoryByIndex.asSequence().flatten().groupingBy { it }.eachCount()
-        return counts.entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-            .map { it.key to it.key }
-    }
+    private fun availableClipCategories(): List<Pair<String, String>> = categoryLabelsCache
 
     private fun animateCategoryExpansion(expanded: Boolean) {
         categoryExpandAnimator?.cancel()
@@ -474,7 +500,10 @@ class ClipboardPanel(
     }
 
     init {
-        if (!showingPhrases) rebuildTimelineIndices()
+        if (!showingPhrases) {
+            rebuildTimelineIndices()
+            rebuildClipSearchIndex()
+        }
         activeInstance = WeakReference(this)
     }
     private val searchRect = RectF()
@@ -482,6 +511,7 @@ class ClipboardPanel(
     // 日期分组、卡片操作区和分类标签共用同一套角点翻页裁切，复用 Path 避免逐帧分配。
     private val cornerRevealPath = Path()
     private val cornerRevealEdgePath = Path()
+    private val categoryChipClipPath = Path()
     private val cornerRevealEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -1164,7 +1194,7 @@ class ClipboardPanel(
             val expandedWidth = minOf(width * 0.34f, ink.dp(220f))
             searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + collapsedWidth + (expandedWidth - collapsedWidth) * searchWidthProgress,
                 searchTop + ink.dp(34f))
-            val resultLabel = "${if (searchQuery.isBlank()) 0 else visibleClipIndices.size}/${clips.size}"
+            val resultLabel = "${if (searchQuery.isBlank() && activeClipCategory == null) 0 else visibleClipIndices.size}/${clips.size}"
             val counterWidth = ink.measure(resultLabel, 10.5f) + ink.dp(10f)
             val categoryLeft = searchRect.right + counterWidth + ink.dp(12f)
             categoryRect.set(categoryLeft, searchTop, categoryLeft + ink.dp(36f), searchTop + ink.dp(34f))
@@ -1311,7 +1341,7 @@ class ClipboardPanel(
                 cursorX, searchRect.centerY() + ink.dp(8f), searchCursorPaint)
         }
         if (searchWidthProgress > 0.7f && searchQuery.isNotEmpty()) ink.icon(canvas, Icon.CLOSE, searchRect.right - ink.dp(11f), searchRect.centerY(), 13f, palette.gloss)
-        val resultCount = if (searchQuery.isBlank()) 0 else visibleClipIndices.size.coerceIn(0, clips.size)
+        val resultCount = if (searchQuery.isBlank() && activeClipCategory == null) 0 else visibleClipIndices.size.coerceIn(0, clips.size)
         val resultLabel = "$resultCount/${clips.size}"
         val counterWidth = ink.measure(resultLabel, 10.5f) + ink.dp(10f)
         val counterRect = RectF(
@@ -1361,9 +1391,16 @@ class ClipboardPanel(
             val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f))
             categoryChipRects += id to rect
             val chipSave = canvas.saveLayer(rect, null)
+            val chipClip = canvas.save()
+            val radius = minOf(rect.height() / 2f, rect.width() / 2f)
+            categoryChipClipPath.reset()
+            categoryChipClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
+            // 标签内部只允许椭圆胶囊形状参与绘制，椭圆与矩形边界之间保持真正透明。
+            canvas.clipPath(categoryChipClipPath)
             drawFloatingControl(canvas, rect, active = activeClipCategory == id)
             if (categoryExpandProgress > 0.78f) ink.text(canvas, label, 10.5f, if (activeClipCategory == id) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(1f))
             if (categoryExpandProgress < 0.999f) drawDiagonalFadeMask(canvas, rect, categoryExpandProgress)
+            canvas.restoreToCount(chipClip)
             canvas.restoreToCount(chipSave)
             x += chipWidth + ink.dp(5f)
         }
@@ -2237,36 +2274,17 @@ class ClipboardPanel(
     private fun deleteClipAt(index: Int) {
         val sourceIndex = clipSourceIndex(index)
         if (sourceIndex !in clips.indices) return
-        val oldTop = tops.getOrNull(index) ?: 0f
-        val oldBottom = bottoms.getOrNull(index) ?: oldTop
-        val removesDateHeader = !showingPhrases && dateKeyOf(index)?.let { (timelineDateCounts[it] ?: 0) == 1 } == true
-        val removedHeight = (oldBottom - oldTop + ink.dp(CARD_GAP_DP) +
-            if (removesDateHeader) ink.dp(DATE_HEADER_HEIGHT_DP) else 0f).coerceAtLeast(ink.dp(12f))
         clearAccessibilityElementFocusForContentReplacement()
         ClipboardStore.remove(context, sourceIndex, actions.clipboardLimit)
         clips = ClipboardStore.list(context, actions.clipboardLimit)
         rebuildClipSearchIndex()
         app.qingjian.inputmethod.clipboard.sync.ClipboardSync.changed()
         collapse(resetScroll = false)
-        springShiftStartY = oldTop
-        springShiftDistance = removedHeight
-        springShiftProgress = 0f
+        springShiftStartY = Float.POSITIVE_INFINITY
+        springShiftDistance = 0f
+        springShiftProgress = 1f
         springShiftAnimator?.cancel()
-        springShiftAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 520L
-            interpolator = android.view.animation.OvershootInterpolator(0.72f)
-            addUpdateListener { springShiftProgress = it.animatedValue as Float; invalidate() }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    springShiftProgress = 1f
-                    springShiftStartY = Float.POSITIVE_INFINITY
-                    springShiftDistance = 0f
-                    springShiftAnimator = null
-                    invalidate()
-                }
-            })
-            start()
-        }
+        springShiftAnimator = null
         notifyAccessibilityContentChanged()
     }
 
@@ -2708,6 +2726,9 @@ class ClipboardPanel(
     companion object {
         private val CLIPBOARD_SEARCH_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "qingjian-clipboard-search").apply { isDaemon = true }
+        }
+        private val CLIPBOARD_INDEX_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "qingjian-clipboard-index").apply { isDaemon = true }
         }
         private val IMAGE_DECODER = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "qingjian-clipboard-image").apply { isDaemon = true }
