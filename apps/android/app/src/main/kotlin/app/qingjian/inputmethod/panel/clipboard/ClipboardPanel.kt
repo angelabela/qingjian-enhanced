@@ -187,6 +187,8 @@ class ClipboardPanel(
     private var searchWidthProgress = 0f
     private var searchWidthAnimator: ValueAnimator? = null
     private var categoryExpanded = false
+    private var categoryExpandProgress = 0f
+    private var categoryExpandAnimator: ValueAnimator? = null
     private var activeClipCategory: String? = null
     private val categoryRect = RectF()
     private val categoryChipRects = ArrayList<Pair<String, RectF>>()
@@ -210,6 +212,16 @@ class ClipboardPanel(
     private fun availableClipCategories(): List<Pair<String, String>> {
         val present = clipCategoryByIndex.asSequence().flatten().toSet()
         return clipCategories.entries.filter { it.key in present }.map { it.key to it.value }
+    }
+
+    private fun animateCategoryExpansion(expanded: Boolean) {
+        categoryExpandAnimator?.cancel()
+        categoryExpandAnimator = ValueAnimator.ofFloat(categoryExpandProgress, if (expanded) 1f else 0f).apply {
+            duration = 220L
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { categoryExpandProgress = it.animatedValue as Float; invalidate() }
+            start()
+        }
     }
 
     private fun animateSearchWidth(expanded: Boolean) {
@@ -1013,16 +1025,17 @@ class ClipboardPanel(
         }
         p.style = Paint.Style.FILL
         categoryChipRects.clear()
-        if (!categoryExpanded) return
+        if (!categoryExpanded || categoryExpandProgress <= 0.01f) return
         var x = categoryRect.right + ink.dp(6f)
-        val rightLimit = deleteBackwardBounds().left - ink.dp(6f)
+        val rightLimit = width - ink.dp(8f)
         availableClipCategories().forEach { (id, label) ->
             val chipWidth = ink.measure(label, 10.5f) + ink.dp(18f)
             if (x + chipWidth > rightLimit) return@forEach
-            val rect = RectF(x, categoryRect.top + ink.dp(3f), x + chipWidth, categoryRect.bottom - ink.dp(3f))
+            val animatedWidth = chipWidth * categoryExpandProgress
+            val rect = RectF(x, categoryRect.top + ink.dp(3f), x + animatedWidth, categoryRect.bottom - ink.dp(3f))
             categoryChipRects += id to rect
             drawFloatingControl(canvas, rect, active = activeClipCategory == id)
-            ink.text(canvas, label, 10.5f, if (activeClipCategory == id) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(1f))
+            if (categoryExpandProgress > 0.78f) ink.text(canvas, label, 10.5f, if (activeClipCategory == id) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(1f))
             x += chipWidth + ink.dp(5f)
         }
         if (categoryChipRects.isEmpty()) ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss, categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
@@ -1607,6 +1620,7 @@ class ClipboardPanel(
 
     override fun onTap(x: Float, y: Float) {
         if (searchEditing && !searchRect.contains(x, y)) {
+            animateSearchWidth(false)
             removeCallbacks(searchCursorBlink)
             searchCursorVisible = false
             searchPopup?.dismiss()
@@ -1661,6 +1675,7 @@ class ClipboardPanel(
             }
             !showingPhrases && categoryRect.contains(x, y) -> {
                 categoryExpanded = !categoryExpanded
+                animateCategoryExpansion(categoryExpanded)
                 if (!categoryExpanded) activeClipCategory = null
                 scheduleClipSearch(searchQuery); Haptics.tap(context); invalidate()
             }
