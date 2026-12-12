@@ -199,13 +199,15 @@ class ClipboardPanel(
         val text = value.trim()
         if (text.isEmpty()) return emptySet()
         val found = linkedSetOf<String>()
-        if (Regex("""(?<!\d)(?:\+?\d[\d\s().-]{5,}\d)(?!\d)""").containsMatchIn(text)) found += "phone"
+        val digitCount = text.count(Char::isDigit)
+        if (digitCount in 7..13 && Regex("""(?<!\d)(?:\+?\d[\d\s().-]{5,}\d)(?!\d)""").containsMatchIn(text)) found += "phone"
         if (Regex("""https?://|www\.|\b[a-z0-9.-]+\.(?:com|net|org|cn|jp|io|dev|app)(?:/|\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text)) found += "url"
         if (Regex("""(省|市|区|县|路|街|巷|号|栋|单元|室|邮编|地址)""").containsMatchIn(text) ||
             (Regex("""\b\d{6}\b""").containsMatchIn(text) && text.length < 100)) found += "address"
         if (Regex("""(\bclass\b|\bfun\b|\bimport\b|\bSELECT\b|\bINSERT\b|\bfunction\b|\bconst\b|\bvar\b|\breturn\b|=>|;|\b0x[0-9a-f]+\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
             (text.count { it in "{}[]();=<>_/" } >= 3 && text.length >= 12)) found += "code"
-        if (Regex("""(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9-]{8,32}""").containsMatchIn(text) && "url" !in found && "code" !in found) found += "serial"
+        if ((digitCount in 14..17 && Regex("""^[\d -]{14,20}$""").containsMatchIn(text)) ||
+            (Regex("""(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9-]{8,32}""").containsMatchIn(text) && "url" !in found && "code" !in found)) found += "serial"
         return found
     }
 
