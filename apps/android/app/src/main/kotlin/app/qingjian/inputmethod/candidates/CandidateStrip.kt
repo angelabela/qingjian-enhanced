@@ -86,6 +86,9 @@ class CandidateStrip(
 
     private var preedit = ""
     private var image: StripImage? = null
+    /** 新布局异步抵达前暂存旧候选帧，避免候选组切换时出现一帧空白。 */
+    private var transitionOldImage: StripImage? = null
+    private var transitionOldCandidates: List<Candidate> = emptyList()
     private var lastAcceptedFrameId = -1L
     private var awaitingCandidateFrame = false
 
@@ -341,7 +344,16 @@ class CandidateStrip(
         val samePreeditCandidateSwap = this.preedit == preedit && this.candidates != candidates
 
         if (changed) {
-            // 新候选不能复用上一帧的矩形：先清空快照，等待与当前候选列表匹配的新 frame。
+            // 保存旧候选及其旧布局，仅在等待新布局的短暂窗口绘制；不把旧矩形用于新候选命中。
+            if (image != null && this.candidates.isNotEmpty()) {
+                transitionOldImage = image
+                transitionOldCandidates = this.candidates
+            }
+            if (candidates.isEmpty()) {
+                transitionOldImage = null
+                transitionOldCandidates = emptyList()
+            }
+            // 新候选不能复用上一帧的矩形处理触摸；旧帧仅作为视觉过渡快照保留。
             image = null
             awaitingCandidateFrame = true
             cachedExtraCandidates = null
@@ -529,6 +541,8 @@ class CandidateStrip(
         // 本地候选缺少主矩形属于布局协议错误，不能降级伪装成云候选补充项。
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
         this.image = image
+        transitionOldImage = null
+        transitionOldCandidates = emptyList()
         if (entryEffect in 0..6) {
             candidateAnimator.update(springTargets(image), effect = entryEffect, animateNew = animateCandidateDiff)
         } else candidateAnimator.clear()
@@ -1011,6 +1025,62 @@ class CandidateStrip(
     // 左侧保留明显的安全留白，滚动候选在进入可视区时先渐显，避免贴边或露出半个字。
     fun leftInsetPx(viewWidth: Int): Float = if (compactInsets) maxOf(2f * density, viewWidth * 0.006f) else maxOf(16f * density, viewWidth * 0.045f)
 
+    /**
+     * 新候选布局等待期间绘制上一组的静态视觉快照，防止列表短暂清空造成闪白。
+     * 快照不参与 hit test；新布局一旦校验通过即丢弃。
+     */
+    private fun drawPreviousTransitionSnapshot(canvas: Canvas, scrollX: Int, contentViewWidth: Int): Boolean {
+        val frame = transitionOldImage ?: return false
+        val oldCandidates = transitionOldCandidates
+        if (oldCandidates.isEmpty()) return false
+        if (!transparentBackground) {
+            fill.color = frame.background
+            canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + contentViewWidth).toFloat(), barHeight, fill)
+        }
+        val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
+        oldCandidates.forEachIndexed { index, candidate ->
+            val word = frame.wordRect(index) ?: return@forEachIndexed
+            if (word.right < scrollX || word.left > scrollX + contentViewWidth) return@forEachIndexed
+            val role = when {
+                frame.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
+                index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                else -> CandidateTextStyleEngine.Role.CANDIDATE
+            }
+            val rect = RectF(word).apply { offset(0f, shift) }
+            textStyles.drawReplacing(
+                canvas, candidate.text, rect, role,
+                eraseUnderlay = false, alphaMultiplier = 255,
+                maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
+            )
+        }
+        frame.hits.filter { it.sense != null }
+            .groupBy { it.candidate to it.sense!! }
+            .forEach { (key, hits) ->
+                val sense = oldCandidates.getOrNull(key.first)?.senses?.getOrNull(key.second) ?: return@forEach
+                val pos = sense.pos?.trim().orEmpty()
+                val gloss = sense.text.trim()
+                if (pos.isEmpty() && gloss.isEmpty()) return@forEach
+                val segments = if (hits.size == 1) {
+                    listOf(listOf(pos, gloss).filter { it.isNotEmpty() }.joinToString("  "))
+                } else {
+                    listOfNotNull(pos.takeIf { it.isNotEmpty() }?.plus(" "), gloss.takeIf { it.isNotEmpty() })
+                }
+                hits.forEachIndexed { i, hit ->
+                    val segment = segments.getOrNull(i) ?: return@forEachIndexed
+                    val rect = RectF(hit.rect).apply {
+                        if (frame.candidatesTop == 0) offset(0f, shift)
+                        val wordBottom = frame.wordRect(key.first)?.bottom?.plus(shift) ?: top
+                        top = maxOf(top - 2.5f * density, wordBottom + density)
+                    }
+                    textStyles.drawReplacing(
+                        canvas, segment, rect, CandidateTextStyleEngine.Role.GLOSS,
+                        eraseUnderlay = false, alphaMultiplier = 255,
+                    )
+                }
+            }
+        return true
+    }
+
     /** [scrollX] 是视图已经滚过去的距离，画布已经按它平移过。 */
     fun draw(canvas: Canvas, scrollX: Int, viewWidth: Int, selectedIndex: Int = -1) {
         val frameNow = android.os.SystemClock.uptimeMillis()
@@ -1023,8 +1093,10 @@ class CandidateStrip(
         canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + contentViewWidth).toFloat(), barHeight)
         val image = image
         if (image == null) {
-            // 新候选布局帧尚未到达时保持空白，不使用备用矩形绘制不完整候选行。
-            drawFallback(canvas, scrollX, contentViewWidth)
+            // 保留上一组候选的视觉帧，直到新布局通过快照校验；触摸仍使用空的新布局，绝不复用旧命中框。
+            if (!drawPreviousTransitionSnapshot(canvas, scrollX, contentViewWidth)) {
+                drawFallback(canvas, scrollX, contentViewWidth)
+            }
             if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentViewWidth)
             applyLeftFade(canvas, scrollX, contentViewWidth)
             canvas.restoreToCount(layer)
