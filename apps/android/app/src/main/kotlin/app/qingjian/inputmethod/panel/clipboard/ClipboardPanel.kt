@@ -401,17 +401,26 @@ class ClipboardPanel(
     private var expanded = -1
     private var expansionProgress = 0f
     private var expansionAnimator: ValueAnimator? = null
-    private fun animateExpansion(expand: Boolean) {
+    private fun animateExpansion(expand: Boolean, onFinished: (() -> Unit)? = null) {
         expansionAnimator?.cancel()
         val start = expansionProgress
         val end = if (expand) 1f else 0f
         expansionAnimator = ValueAnimator.ofFloat(start, end).apply {
-            duration = 190L
+            duration = 230L
             interpolator = android.view.animation.DecelerateInterpolator()
             addUpdateListener {
                 expansionProgress = it.animatedValue as Float
                 arrange()
                 invalidate()
+            }
+            if (onFinished != null) {
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    private var cancelled = false
+                    override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        if (!cancelled) onFinished()
+                    }
+                })
             }
             start()
         }
@@ -1404,10 +1413,19 @@ class ClipboardPanel(
 
     private fun contentHeight(i: Int): Float {
         if (showingPhrases) {
-            return layout(i).height + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
+            val bodyHeight = if (i == expanded) {
+                val closed = layout(i, false).height.toFloat()
+                val open = layout(i, true).height.toFloat()
+                closed + (open - closed) * expansionProgress
+            } else layout(i, false).height.toFloat()
+            return bodyHeight + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
         }
         val clip = clipAt(i) ?: return 0f
-        val bodyHeight = if (clip.image != null) ink.dp(IMAGE_DP) else layout(i).height.toFloat()
+        val bodyHeight = if (clip.image != null) ink.dp(IMAGE_DP) else if (i == expanded) {
+            val closed = layout(i, false).height.toFloat()
+            val open = layout(i, true).height.toFloat()
+            closed + (open - closed) * expansionProgress
+        } else layout(i, false).height.toFloat()
         val hasMetadata = clip.copiedAtSeconds > 0L || clip.text.isNotEmpty()
         val metadataHeight = if (hasMetadata) ink.dp(TIME_LINE_DP) else 0f
         return bodyHeight + metadataHeight
@@ -1470,9 +1488,10 @@ class ClipboardPanel(
      * 卡片里的字：收着最多 3 行、展开最多 15 行；像代码的（Core 认，见 [CodeView]）等宽、不重排，开着「代码高亮」再按片段上色。
      * 只排前一段，长文不整篇排版。
      */
-    private fun layout(i: Int): StaticLayout {
+    private fun layout(i: Int): StaticLayout = layout(i, i == expanded)
+
+    private fun layout(i: Int, open: Boolean): StaticLayout {
         val text = textOf(i)
-        val open = i == expanded
         val key = "$open|${textWidth()}|$text"
         return layouts.getOrPut(key) {
             val shown = text.take(if (open) 3000 else 600)
@@ -1515,9 +1534,17 @@ class ClipboardPanel(
         ink.round(canvas, card, 12f, palette.surface)
         val clip = if (showingPhrases) null else clipAt(i)
         val image = clip?.image
+        val open = i == expanded
         val bodyHeight = if (image != null) ink.dp(IMAGE_DP) else {
-            layout(i).height + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
+            val expandedHeight = layout(i, true).height.toFloat() + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
+            val collapsedHeight = layout(i, false).height.toFloat() + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
+            if (open) collapsedHeight + (expandedHeight - collapsedHeight) * expansionProgress else collapsedHeight
         }
+        val metadataHeight = if (clip != null && (clip.copiedAtSeconds > 0L || clip.text.isNotEmpty())) ink.dp(TIME_LINE_DP) else 0f
+        val bodyRevealBounds = RectF(margin + padding, top + padding, width - margin - padding,
+            top + padding + bodyHeight + metadataHeight)
+        val bodyRevealSave = canvas.save()
+        if (open && expansionProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(bodyRevealBounds, expansionProgress))
         if (image != null) {
             thumbnail(image)?.let { bitmap ->
                 val h = ink.dp(IMAGE_DP)
@@ -1558,7 +1585,8 @@ class ClipboardPanel(
                 canvas.drawText(label, countChip.centerX(), baseline, countPaint)
             }
         }
-        val open = i == expanded
+        canvas.restoreToCount(bodyRevealSave)
+        if (open) drawCornerRevealEdge(canvas, bodyRevealBounds, expansionProgress)
         ink.icon(canvas, if (open) Icon.COLLAPSE else Icon.EXPAND, width - margin - ink.dp(CHEVRON_DP) / 2, top + padding + ink.dp(11f), 20f, palette.gloss)
         if (open && actionLabels().isNotEmpty() && expansionProgress > 0f) {
             val actionHeight = ink.dp(ACTIONS_DP) * expansionProgress
@@ -1986,11 +2014,32 @@ class ClipboardPanel(
         when {
             chevron -> {
                 val wasExpanded = expanded == i
-                val switchingExpandedCard = expanded >= 0 && !wasExpanded
-                expanded = if (wasExpanded) -1 else i
-                if (switchingExpandedCard) expansionProgress = 0f
-                layouts.clear()
-                animateExpansion(!wasExpanded)
+                if (wasExpanded) {
+                    // 保留当前展开项直到反向翻页结束，避免正文瞬间跳回三行。
+                    animateExpansion(false) {
+                        if (expanded == i) {
+                            expanded = -1
+                            layouts.clear()
+                            arrange()
+                            invalidate()
+                        }
+                    }
+                } else if (expanded >= 0) {
+                    val previous = expanded
+                    animateExpansion(false) {
+                        if (expanded == previous) {
+                            expanded = i
+                            expansionProgress = 0f
+                            layouts.clear()
+                            animateExpansion(true)
+                        }
+                    }
+                } else {
+                    expanded = i
+                    expansionProgress = 0f
+                    layouts.clear()
+                    animateExpansion(true)
+                }
             }
             inActions -> onAction(i, ((x - ink.dp(CARD_MARGIN_DP + CARD_PADDING_DP)) / actionWidth()).toInt())
             showingPhrases -> actions.commitText(shownPhrases()[i].text)
