@@ -1535,16 +1535,18 @@ class ClipboardPanel(
         val clip = if (showingPhrases) null else clipAt(i)
         val image = clip?.image
         val open = i == expanded
-        val bodyHeight = if (image != null) ink.dp(IMAGE_DP) else {
+        val bodyHeight = if (image != null) ink.dp(IMAGE_DP) else if (open) {
             val expandedHeight = layout(i, true).height.toFloat() + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
             val collapsedHeight = layout(i, false).height.toFloat() + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
-            if (open) collapsedHeight + (expandedHeight - collapsedHeight) * expansionProgress else collapsedHeight
+            collapsedHeight + (expandedHeight - collapsedHeight) * expansionProgress
+        } else {
+            layout(i, false).height.toFloat() + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
         }
         val metadataHeight = if (clip != null && (clip.copiedAtSeconds > 0L || clip.text.isNotEmpty())) ink.dp(TIME_LINE_DP) else 0f
         val bodyRevealBounds = RectF(margin + padding, top + padding, width - margin - padding,
             top + padding + bodyHeight + metadataHeight)
         val bodyRevealSave = canvas.save()
-        if (open && expansionProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(bodyRevealBounds, expansionProgress))
+        if (open && image == null && expansionProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(bodyRevealBounds, expansionProgress))
         if (image != null) {
             thumbnail(image)?.let { bitmap ->
                 val h = ink.dp(IMAGE_DP)
@@ -1586,11 +1588,11 @@ class ClipboardPanel(
             }
         }
         canvas.restoreToCount(bodyRevealSave)
-        if (open) drawCornerRevealEdge(canvas, bodyRevealBounds, expansionProgress)
+        if (open && image == null) drawCornerRevealEdge(canvas, bodyRevealBounds, expansionProgress)
         ink.icon(canvas, if (open) Icon.COLLAPSE else Icon.EXPAND, width - margin - ink.dp(CHEVRON_DP) / 2, top + padding + ink.dp(11f), 20f, palette.gloss)
         if (open && actionLabels().isNotEmpty() && expansionProgress > 0f) {
             val actionHeight = ink.dp(ACTIONS_DP) * expansionProgress
-            val actionBounds = RectF(card.left, bottom - actionHeight, card.right, bottom)
+            val actionBounds = RectF(margin, bottom - actionHeight, width - margin, bottom)
             val save = canvas.save()
             canvas.clipRect(actionBounds)
             if (expansionProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(actionBounds, expansionProgress))
