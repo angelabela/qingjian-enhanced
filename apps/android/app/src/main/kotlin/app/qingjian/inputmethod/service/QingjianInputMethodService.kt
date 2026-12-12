@@ -677,6 +677,8 @@ class QingjianInputMethodService :
     private val smartInfo by lazy { SmartInfoProvider(this) }
     private var smartInfoSequence = 0
     private var localAiSuggestionSequence = 0
+    /** 外部粘贴后暂停候选栏之外的本地 AI 联想，直到用户重新敲入文字。 */
+    private var suppressLocalAiUntilTyping = false
 
     /** 返回键关了面板，它的抬起也要吞掉。 */
     private var backConsumed = false
@@ -1238,13 +1240,21 @@ class QingjianInputMethodService :
         ) {
             composer.refreshCompletions()
         }
-        // 保留本地 AI 联想，但不再触发电量、内存、天气、位置等旧版 Tips。
-        refreshSmartInfoSuggestions()
+        // 外部粘贴后的文本不是用户正在输入的上下文，不启动本地 AI 联想。
+        if (!suppressLocalAiUntilTyping) refreshSmartInfoSuggestions()
     }
 
 
     /** 保留本地 AI 联想；设备信息关键词不再生成任何浮窗或候选 Tips。 */
+    private fun suppressSuggestionsAfterExternalPaste() {
+        suppressSuggestionsAfterExternalPaste()
+        suppressLocalAiUntilTyping = true
+        localAiSuggestionSequence++
+        panel?.showSmartSuggestions(emptyList()) {}
+    }
+
     private fun refreshSmartInfoSuggestions() {
+        if (suppressLocalAiUntilTyping) return
         val currentPanel = panel ?: return
         if (editor != null || currentPanel.openPanel != null || shownPreedit.isNotEmpty()) return
         val before = currentInputConnection?.getTextBeforeCursor(160, 0)?.toString().orEmpty()
@@ -1533,6 +1543,9 @@ class QingjianInputMethodService :
     }
 
     override fun onKey(key: Key) {
+        if (key is Key.Letter || key is Key.Zhuyin || key is Key.Digit) {
+            suppressLocalAiUntilTyping = false
+        }
         KeySounds.play(this, key)
         if (panel?.dispatchInternalKey(key) == true) return
         if (ClipboardPanel.handleSearchKey(key)) return
@@ -3099,7 +3112,10 @@ class QingjianInputMethodService :
 
     override fun onVoiceRelease(cancel: Boolean) = voice.release(cancel)
 
-    override fun onSwipe(input: String) = composer.onSwipe(input)
+    override fun onSwipe(input: String) {
+        if (input.isNotEmpty()) suppressLocalAiUntilTyping = false
+        composer.onSwipe(input)
+    }
 
     /** 新一轮书写开始时，取消上一个字符候选的自动上屏倒计时。 */
     override fun onHandwritingStarted() {
