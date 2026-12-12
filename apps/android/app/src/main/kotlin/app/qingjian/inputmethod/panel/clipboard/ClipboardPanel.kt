@@ -12,6 +12,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Path
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.BlurMaskFilter
@@ -288,6 +289,53 @@ class ClipboardPanel(
         }
     }
 
+    /** 从左上角向外翻开的一段弧形页面边界；progress=1 时由调用方直接绘制完整内容。 */
+    private fun buildCornerRevealPath(bounds: RectF, progress: Float): Path {
+        val p = progress.coerceIn(0f, 1f)
+        val w = bounds.width() * p
+        val h = bounds.height() * p
+        val right = bounds.left + w
+        val bottom = bounds.top + h
+        return cornerRevealPath.apply {
+            reset()
+            moveTo(bounds.left, bounds.top)
+            lineTo(right, bounds.top)
+            cubicTo(
+                right,
+                bounds.top + h * 0.28f,
+                bounds.left + w * 0.28f,
+                bottom,
+                bounds.left,
+                bottom,
+            )
+            close()
+        }
+    }
+
+    /** 翻页弧边的轻微描边，帮助看清页面边缘；透明度随动画进度自然淡出。 */
+    private fun drawCornerRevealEdge(canvas: Canvas, bounds: RectF, progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        if (p <= 0.02f || p >= 0.98f) return
+        val w = bounds.width() * p
+        val h = bounds.height() * p
+        val right = bounds.left + w
+        val bottom = bounds.top + h
+        cornerRevealEdgePath.reset()
+        cornerRevealEdgePath.moveTo(right, bounds.top)
+        cornerRevealEdgePath.cubicTo(
+            right,
+            bounds.top + h * 0.28f,
+            bounds.left + w * 0.28f,
+            bottom,
+            bounds.left,
+            bottom,
+        )
+        cornerRevealEdgePaint.color = palette.faint
+        cornerRevealEdgePaint.strokeWidth = ink.dp(1.1f)
+        cornerRevealEdgePaint.alpha = ((1f - p) * 150f).toInt().coerceIn(0, 110)
+        canvas.drawPath(cornerRevealEdgePath, cornerRevealEdgePaint)
+    }
+
     private fun animateSearchWidth(expanded: Boolean) {
         searchWidthAnimator?.cancel()
         searchWidthAnimator = ValueAnimator.ofFloat(searchWidthProgress, if (expanded) 1f else 0f).apply {
@@ -304,6 +352,14 @@ class ClipboardPanel(
     }
     private val searchRect = RectF()
     private val floatingControlPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // 日期分组、卡片操作区和分类标签共用同一套角点翻页裁切，复用 Path 避免逐帧分配。
+    private val cornerRevealPath = Path()
+    private val cornerRevealEdgePath = Path()
+    private val cornerRevealEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val searchCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = palette.brand
         strokeWidth = ink.dp(1.3f)
@@ -1014,9 +1070,16 @@ class ClipboardPanel(
             val save = canvas.save()
             if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) {
                 canvas.translate(swipeOffsetX, 0f)
+                cardBounds.offset(swipeOffsetX, 0f)
             }
             canvas.clipRect(cardBounds)
+            val dateKey = if (showingPhrases) null else dateKeyOf(i)
+            val revealProgress = dateKey?.let { key ->
+                dateCollapseProgress[key] ?: if (key in collapsedDateKeys) 0f else 1f
+            } ?: 1f
+            if (revealProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(cardBounds, revealProgress))
             drawCard(canvas, i, top, bottom)
+            drawCornerRevealEdge(canvas, cardBounds, revealProgress)
             canvas.restoreToCount(save)
         }
         val fadeBounds = listClipBounds
@@ -1127,8 +1190,12 @@ class ClipboardPanel(
             val chipTop = categoryRect.top + row * rowHeight + ink.dp(3f)
             val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f))
             categoryChipRects += id to rect
+            val chipSave = canvas.save()
+            if (categoryExpandProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(rect, categoryExpandProgress))
             drawFloatingControl(canvas, rect, active = activeClipCategory == id)
             if (categoryExpandProgress > 0.78f) ink.text(canvas, label, 10.5f, if (activeClipCategory == id) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(1f))
+            canvas.restoreToCount(chipSave)
+            drawCornerRevealEdge(canvas, rect, categoryExpandProgress)
             x += chipWidth + ink.dp(5f)
         }
         if (categoryChipRects.isEmpty()) ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss, categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
@@ -1495,12 +1562,16 @@ class ClipboardPanel(
         val open = i == expanded
         ink.icon(canvas, if (open) Icon.COLLAPSE else Icon.EXPAND, width - margin - ink.dp(CHEVRON_DP) / 2, top + padding + ink.dp(11f), 20f, palette.gloss)
         if (open && actionLabels().isNotEmpty() && expansionProgress > 0f) {
-            val save = canvas.save()
             val actionHeight = ink.dp(ACTIONS_DP) * expansionProgress
-            canvas.clipRect(card.left, bottom - actionHeight, card.right, bottom)
-            canvas.saveLayerAlpha(card.left, bottom - actionHeight, card.right, bottom, (255 * expansionProgress).toInt())
+            val actionBounds = RectF(card.left, bottom - actionHeight, card.right, bottom)
+            val save = canvas.save()
+            canvas.clipRect(actionBounds)
+            if (expansionProgress < 0.999f) canvas.clipPath(buildCornerRevealPath(actionBounds, expansionProgress))
+            canvas.saveLayerAlpha(actionBounds.left, actionBounds.top, actionBounds.right, actionBounds.bottom,
+                (255 * expansionProgress).toInt())
             drawActions(canvas, bottom - ink.dp(ACTIONS_DP), bottom)
             canvas.restoreToCount(save)
+            drawCornerRevealEdge(canvas, actionBounds, expansionProgress)
         }
     }
 
