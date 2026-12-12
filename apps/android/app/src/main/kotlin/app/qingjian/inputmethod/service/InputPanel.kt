@@ -1718,14 +1718,16 @@ class InputPanel(
     fun showCompositionCandidates(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
         lastFloatingPreedit = preedit
         lastFloatingCandidates = candidates.toList()
-        val useFloating = settings.floatingCandidateWindow && !floating &&
+        val canUseFloating = settings.floatingCandidateWindow && !floating &&
             floatingCandidateWindow?.canDisplay == true
-        if (useFloating) {
-            bar.show("", emptyList(), false)
-            if (openPanel == null && candidates.isNotEmpty()) {
-                floatingCandidateWindow?.show(preedit, candidates, animateCandidates)
+        if (canUseFloating) {
+            // 先缓存候选；若编辑器暂未提供光标坐标，暂时保留原候选栏，避免候选消失。
+            floatingCandidateWindow?.show(preedit, candidates, animateCandidates)
+            if (openPanel == null && floatingCandidateWindow?.hasCursor == true && candidates.isNotEmpty()) {
+                bar.show("", emptyList(), false)
             } else {
-                floatingCandidateWindow?.hide()
+                bar.show(preedit, candidates, animateCandidates)
+                if (openPanel != null) floatingCandidateWindow?.hide()
             }
         } else {
             floatingCandidateWindow?.hide()
@@ -1734,10 +1736,19 @@ class InputPanel(
     }
 
     fun updateFloatingCandidateAnchor(info: android.view.inputmethod.CursorAnchorInfo, allowed: Boolean = true) {
-        if (allowed && settings.floatingCandidateWindow && !floating && openPanel == null) {
+        if (allowed && settings.floatingCandidateWindow && !floating && openPanel == null &&
+            floatingCandidateWindow?.canDisplay == true && lastFloatingCandidates.isNotEmpty()
+        ) {
+            floatingCandidateWindow?.show(lastFloatingPreedit, lastFloatingCandidates, false)
             floatingCandidateWindow?.updateCursor(info)
+            if (floatingCandidateWindow?.hasCursor == true) {
+                bar.show("", emptyList(), false)
+            } else {
+                bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
+            }
         } else {
             floatingCandidateWindow?.hide()
+            if (!allowed) bar.show("", emptyList(), false)
         }
     }
 
@@ -1754,12 +1765,24 @@ class InputPanel(
     }
 
     fun refreshFloatingCandidateWindow(allowed: Boolean = true) {
-        if (allowed && !suppressFloatingRestore && settings.floatingCandidateWindow && !floating && openPanel == null &&
+        if (!allowed) {
+            floatingCandidateWindow?.hide()
+            bar.show("", emptyList(), false)
+            return
+        }
+        if (suppressFloatingRestore || openPanel != null) {
+            floatingCandidateWindow?.hide()
+            return
+        }
+        if (settings.floatingCandidateWindow && !floating &&
             lastFloatingCandidates.isNotEmpty() && floatingCandidateWindow?.canDisplay == true
         ) {
             floatingCandidateWindow?.show(lastFloatingPreedit, lastFloatingCandidates, false)
+            if (floatingCandidateWindow?.hasCursor == true) bar.show("", emptyList(), false)
+            else bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
         } else {
             floatingCandidateWindow?.hide()
+            bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
         }
     }
 
