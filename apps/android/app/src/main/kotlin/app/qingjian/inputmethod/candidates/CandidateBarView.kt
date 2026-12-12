@@ -652,7 +652,14 @@ class CandidateBarView(
         // 即使上游把这次快照标记为不动画（例如后台重排路径）。
         val animatePinyinFallback = wasComposing && preedit.isEmpty() && candidates.isNotEmpty()
         val animateDeleteTransition = deletingComposition && candidates.isNotEmpty()
-        strip.show(preedit, candidates, animateCandidates || animatePinyinFallback || animateDeleteTransition)
+        // 连续词语联想没有拼音 preedit；上游在后台预测/补充结果时可能标记为不动画。
+        // 只要无拼音状态下候选组确实变化，就沿用候选栏当前入场效果，避免新词突然替换。
+        val animateUncomposedPrediction = preedit.isEmpty() && candidates.isNotEmpty()
+        strip.show(
+            preedit,
+            candidates,
+            animateCandidates || animatePinyinFallback || animateDeleteTransition || animateUncomposedPrediction,
+        )
         strip.onCandidatesChanged()
         idleFadeStartedAt = 0L
         idleHandler.removeCallbacks(hideIdleCandidates)
