@@ -647,11 +647,6 @@ class CritterField(
 
     private fun addStain(x: Float, y: Float, size: Float) {
         if (bloodEnabled) bloodFx.stain(x, y, size)
-        return
-        val k = sCur
-        sCur = (sCur + 1) % S_N
-        sX[k] = x; sY[k] = y; sSize[k] = size
-        sRot[k] = rnd(0f, 360f); sAge[k] = 0f; sSeed[k] = rnd(0f, 6f)
     }
 
     // ───────── 蚂蚁行为 ─────────
