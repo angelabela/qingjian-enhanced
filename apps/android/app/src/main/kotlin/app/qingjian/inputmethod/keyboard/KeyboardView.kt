@@ -175,7 +175,7 @@ class KeyboardView(
     private val critterDp = resources.displayMetrics.density
     private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
     private var critterField = CritterField(critterDp, critterAntCountApplied)
-    private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0).apply { centipedeOnly = true } }
+    private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0) }
     private var critterLastFrame = 0L
     private var fireflyLastFrame = 0L
     private var fireflyWasEnabled = false
@@ -833,7 +833,6 @@ class KeyboardView(
         val requestedCentipedes = keyEffectPrefs.getInt("keyboard_key_critter_centipede_count", 1).coerceIn(0, 3)
         critterField.centipedeEnabled = requestedCentipedes > 0
         extraCentipedeFields.forEachIndexed { index, field ->
-            field.antSource = critterField
             field.centipedeEnabled = index + 1 < requestedCentipedes
             field.active = critterField.active
         }
