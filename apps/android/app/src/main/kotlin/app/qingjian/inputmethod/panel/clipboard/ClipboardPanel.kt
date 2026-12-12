@@ -111,6 +111,8 @@ class ClipboardPanel(
     @Volatile private var visibleClipIndices: List<Int> = clips.indices.toList()
     /** 时间轴顺序独立于搜索索引：按日期分组，组内保留搜索排序。 */
     private var timelineClipIndices: List<Int> = clips.indices.toList()
+    private var timelineDateKeys: List<String> = emptyList()
+    private var timelineDateCounts: Map<String, Int> = emptyMap()
     private data class DateHeaderLayout(val key: String, val count: Int, val top: Float, val width: Float)
     private val dateHeaderLayouts = ArrayList<DateHeaderLayout>()
     private val collapsedDateKeys = LinkedHashSet<String>()
@@ -126,6 +128,10 @@ class ClipboardPanel(
                 entry.value.maxOfOrNull { clips.getOrNull(it)?.copiedAtSeconds ?: 0L } ?: 0L
             }
             .flatMap { it.value }
+        timelineDateKeys = timelineClipIndices.map { sourceIndex ->
+            clips.getOrNull(sourceIndex)?.let(::dateKeyOfItem) ?: "未知日期"
+        }
+        timelineDateCounts = timelineDateKeys.groupingBy { it }.eachCount()
         collapsedDateKeys.retainAll(grouped.keys)
         dateCollapseProgress.keys.retainAll(grouped.keys)
     }
@@ -1308,7 +1314,7 @@ class ClipboardPanel(
         for (i in 0 until count) {
             val dateKey = if (showingPhrases) null else dateKeyOf(i)
             if (dateKey != null && dateKey != previousDate) {
-                val dayCount = (i until count).count { dateKeyOf(it) == dateKey }
+                val dayCount = timelineDateCounts[dateKey] ?: 0
                 dateHeaderLayouts += DateHeaderLayout(dateKey, dayCount, y, dateHeaderWidth(dateKey, dayCount))
                 y += ink.dp(DATE_HEADER_HEIGHT_DP)
             }
@@ -1341,11 +1347,11 @@ class ClipboardPanel(
         return bodyHeight + metadataHeight
     }
 
-    private fun dateKeyOf(i: Int): String? = if (showingPhrases) null else clipAt(i)?.let(::dateKeyOfItem)
+    private fun dateKeyOf(i: Int): String? = if (showingPhrases) null else timelineDateKeys.getOrNull(i)
     private fun dateKeyOfItem(item: ClipItem): String =
         if (item.copiedAtSeconds > 0L) SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(item.copiedAtSeconds * 1000L)) else "未知日期"
     /** 统计当前分类/搜索后的可见条目数，而不是原始剪贴板总数。 */
-    private fun dateCount(key: String): Int = timelineClipIndices.count { clips.getOrNull(it)?.let(::dateKeyOfItem) == key }
+    private fun dateCount(key: String): Int = timelineDateCounts[key] ?: 0
 
     private fun dateHeaderWidth(key: String, count: Int): Float {
         val label = "$key  ·  $count 条"
