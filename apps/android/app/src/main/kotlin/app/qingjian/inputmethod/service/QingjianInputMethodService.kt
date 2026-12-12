@@ -2225,8 +2225,8 @@ class QingjianInputMethodService :
         if (spaceCandidateSwipeIndex >= 0) onCandidateSwipeEnd(commit = false)
         spaceCandidateSwipeIndex = (panel?.bar?.selectedCandidateIndex ?: 0)
             .takeIf { it in shownCandidates.indices } ?: 0
-        panel?.bar?.beginCandidateBrowsing()
-        panel?.bar?.setGestureSelection(spaceCandidateSwipeIndex)
+        panel?.beginCandidateBrowsing()
+        panel?.setCandidateGestureSelection(spaceCandidateSwipeIndex)
         return true
     }
 
@@ -2235,13 +2235,13 @@ class QingjianInputMethodService :
         val next = (spaceCandidateSwipeIndex + steps).coerceIn(0, shownCandidates.lastIndex)
         if (next == spaceCandidateSwipeIndex) return
         spaceCandidateSwipeIndex = next
-        panel?.bar?.setGestureSelection(next)
+        panel?.setCandidateGestureSelection(next)
     }
 
     override fun onCandidateSwipeEnd(commit: Boolean) {
         val selected = spaceCandidateSwipeIndex
         spaceCandidateSwipeIndex = -1
-        panel?.bar?.setGestureSelection(-1)
+        panel?.setCandidateGestureSelection(-1)
         if (commit && selected in shownCandidates.indices) {
             // 与点按共用提交入口；动画 Emoji 会在这里导出并发送，不能绕过 trySendAnimatedEmoji。
             onSelect(selected)
