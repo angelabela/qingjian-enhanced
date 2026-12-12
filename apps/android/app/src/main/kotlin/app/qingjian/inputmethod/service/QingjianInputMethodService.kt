@@ -856,6 +856,8 @@ class QingjianInputMethodService :
         composer.applyScheme()
         val panelToRestore = reopenPanel ?: activePanelState?.takeIf { it != PanelKind.VOICE }
         AppLog.info("[CLIPBOARD_LIFECYCLE] createInputView oldPanel=${this.panel?.openPanel} active=$activePanelState reopen=$reopenPanel restore=$panelToRestore oldPanelId=${this.panel?.let { System.identityHashCode(it) }}")
+        // InputView 重建时先移除旧 InputPanel 持有的系统悬浮候选窗，避免旧窗口残留在新键盘上方。
+        this.panel?.destroyFloatingCandidateWindow()
         val panel = InputPanel(
             this, settings, this,
             stripSource = { highlighted, dark, visibleWidth -> engine.renderStrip(highlighted, dark, visibleWidth) },
