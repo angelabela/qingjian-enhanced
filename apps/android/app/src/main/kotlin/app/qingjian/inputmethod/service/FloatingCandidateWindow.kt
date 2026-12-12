@@ -79,6 +79,7 @@ internal class FloatingCandidateWindow(
     }
 
     private var cursorKnown = false
+    private var requestedVisible = false
     private var cursorX = 0
     private var cursorTop = 0
     private var cursorBottom = 0
@@ -96,6 +97,7 @@ internal class FloatingCandidateWindow(
             hide()
             return
         }
+        requestedVisible = true
         candidateView.show(lastPreedit, lastCandidates, animate)
         if (cursorKnown) attachOrUpdate()
     }
@@ -105,7 +107,7 @@ internal class FloatingCandidateWindow(
             info.insertionMarkerFlags and CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION != 0
         ) {
             cursorKnown = false
-            hide()
+            removeView()
             return
         }
         val marker = floatArrayOf(
@@ -128,8 +130,8 @@ internal class FloatingCandidateWindow(
     }
 
     private fun attachOrUpdate() {
-        if (!cursorKnown || lastCandidates.isEmpty() || !canDisplay) {
-            hide()
+        if (!requestedVisible || !cursorKnown || lastCandidates.isEmpty() || !canDisplay) {
+            removeView()
             return
         }
         val gap = dp(8f)
@@ -158,15 +160,21 @@ internal class FloatingCandidateWindow(
         candidateView.animateCandidateCommit(index)
     }
 
-    fun hide() {
+    private fun removeView() {
         runCatching {
             if (candidateView.isAttachedToWindow) windowManager.removeView(candidateView)
         }
     }
 
+    fun hide() {
+        requestedVisible = false
+        removeView()
+    }
+
     fun destroy() {
         hide()
         cursorKnown = false
+        requestedVisible = false
         lastCandidates = emptyList()
     }
 }
