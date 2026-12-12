@@ -54,13 +54,16 @@ internal class FloatingCandidateWindow(
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
-    // 外框独立于候选绘制层，选中框与文字不会覆盖外边框。
+    private var visualSettings = settings
+    private val windowBackground = GradientDrawable().apply {
+        val alpha = (settings.floatingCandidateOpacity.coerceIn(20, 95) * 255 / 100).coerceIn(1, 255)
+        setColor((palette.surface and 0x00FFFFFF) or (alpha shl 24))
+        cornerRadius = dp(18f).toFloat()
+        setStroke(dp(1f), palette.brand and 0x88FFFFFF.toInt())
+    }
+    // 外框独立于候选绘制层，模糊与半透明背景只属于这个小窗口。
     private val windowContent = FrameLayout(context).apply {
-        background = GradientDrawable().apply {
-            setColor((palette.surface and 0x00FFFFFF) or 0xCC000000.toInt())
-            cornerRadius = dp(18f).toFloat()
-            setStroke(dp(1f), palette.brand and 0x88FFFFFF.toInt())
-        }
+        background = windowBackground
         elevation = dp(12f).toFloat()
         clipToOutline = false
         addView(candidateView, FrameLayout.LayoutParams(
@@ -86,13 +89,12 @@ internal class FloatingCandidateWindow(
         windowType,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            (if (Build.VERSION.SDK_INT >= 31) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0),
+            (if (Build.VERSION.SDK_INT >= 31 && settings.floatingCandidateBlurRadius > 0) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0),
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         title = "QingjianFloatingCandidates"
-        if (Build.VERSION.SDK_INT >= 31) blurBehindRadius = dp(22f)
+        if (Build.VERSION.SDK_INT >= 31) blurBehindRadius = dp(settings.floatingCandidateBlurRadius.toFloat())
     }
 
     private var cursorKnown = false
@@ -110,6 +112,7 @@ internal class FloatingCandidateWindow(
     val isShowing: Boolean get() = windowContent.isAttachedToWindow
 
     fun show(preedit: String, candidates: List<Candidate>, animate: Boolean = true) {
+        refreshAppearance(Settings.load(context))
         lastPreedit = preedit
         lastCandidates = candidates.toList()
         if (lastCandidates.isEmpty() || !canDisplay) {
@@ -204,6 +207,23 @@ internal class FloatingCandidateWindow(
 
     fun refreshTextEffects(settings: Settings) {
         candidateView.refreshTextEffects(settings)
+        refreshAppearance(settings)
+    }
+
+    /** 实时更新浮窗自身的磨砂半径与底色透明度，不改变宿主屏幕或输入法面板背景。 */
+    fun refreshAppearance(next: Settings) {
+        visualSettings = next
+        val alpha = (next.floatingCandidateOpacity.coerceIn(20, 95) * 255 / 100).coerceIn(1, 255)
+        windowBackground.setColor((palette.surface and 0x00FFFFFF) or (alpha shl 24))
+        if (Build.VERSION.SDK_INT >= 31) {
+            val blurEnabled = next.floatingCandidateBlurRadius > 0
+            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                (if (blurEnabled) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0)
+            params.blurBehindRadius = dp(next.floatingCandidateBlurRadius.toFloat())
+        }
+        windowContent.invalidate()
+        if (windowContent.isAttachedToWindow) runCatching { windowManager.updateViewLayout(windowContent, params) }
     }
 
     fun beginCandidateBrowsing() = candidateView.beginCandidateBrowsing()
