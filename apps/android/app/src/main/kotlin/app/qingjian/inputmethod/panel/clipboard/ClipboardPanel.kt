@@ -1838,11 +1838,12 @@ class ClipboardPanel(
                     if (swipeLongPressed) {
                         val index = swipeClipIndex
                         val shouldDelete = kotlin.math.abs(swipeOffsetX) >= ink.dp(SWIPE_DELETE_DP)
+                        val deleteDirectionOnRelease = if (swipeOffsetX < 0f) -1f else 1f
                         val image = clipAt(index)?.image
                         resetSwipeTracking()
                         parent?.requestDisallowInterceptTouchEvent(false)
                         if (shouldDelete) {
-                            animateSwipeDelete(index)
+                            animateSwipeDelete(index, deleteDirectionOnRelease)
                             Haptics.tap(context)
                         } else if (image != null) {
                             preview = image
@@ -1894,13 +1895,13 @@ class ClipboardPanel(
         swipeClipIndex = -1
     }
 
-    private fun animateSwipeDelete(index: Int) {
+    private fun animateSwipeDelete(index: Int, direction: Float) {
         if (index !in 0 until count || deletingTimelineIndex >= 0) return
         if (clipSourceIndex(index) !in clips.indices) return
         deleteAnimator?.cancel()
         deletingTimelineIndex = index
         deleteProgress = 0f
-        deleteDirection = if (swipeOffsetX < 0f) -1f else 1f
+        deleteDirection = direction
         swipeTracking = false
         swipeLongPressed = false
         deleteAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
