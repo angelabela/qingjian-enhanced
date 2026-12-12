@@ -84,6 +84,9 @@ class CandidateBarView(
         /** 点了候选右端的 ⌄：展开全部候选（[CandidateGrid]）。 */
         fun onExpand()
 
+        /** 无拼音联想栏右端的删除按钮：只收起当前候选，不删除词库记录。 */
+        fun onClearCandidates()
+
         /** 候选中出现常见表情语义词时，点击候选栏的小表情入口联网搜索。 */
         fun onNetworkEmojiSearch(query: String)
     }
@@ -405,8 +408,8 @@ class CandidateBarView(
     }
     /** A narrow clear seam prevents the candidate strip from visually touching the panel edge. */
     
-    /** 候选右端 ⌄ 那一格的宽；候选滚到它底下为止。 */
-    private val expandSlot = 46f * density
+    /** 与工具栏右侧固定图标槽同宽，确保候选态/工具栏态的右端图标位置一致。 */
+    private val expandSlot = 62f * density
     private val expandFill = Paint()
     private val expandIcon = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.text }
     private val smartActionBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.brand }
@@ -638,7 +641,11 @@ class CandidateBarView(
         if (preedit.isNotEmpty()) clearNotice()
         // Clear focus/hover before replacing position-based virtual IDs with different candidates.
         clearReplacedAccessibilityTargets(candidates)
-        strip.show(preedit, candidates, animateCandidates)
+        // 拼音回退到无 preedit 联想候选时，候选差异弹簧必须重新播放入场过渡，
+        // 即使上游把这次快照标记为不动画（例如后台重排路径）。
+        val animatePinyinFallback = !lastShownPreedit.isNullOrEmpty() &&
+            preedit.isEmpty() && candidates.isNotEmpty()
+        strip.show(preedit, candidates, animateCandidates || animatePinyinFallback)
         strip.onCandidatesChanged()
         idleFadeStartedAt = 0L
         idleHandler.removeCallbacks(hideIdleCandidates)
@@ -1312,8 +1319,10 @@ class CandidateBarView(
             expandFill.color = strip.background
             canvas.drawRect(left, 0f, scrollX + width.toFloat(), height.toFloat(), expandFill)
         }
-        val cy = (strip.candidatesTop + height) / 2f
-        PanelIcons.draw(canvas, PanelIcons.Icon.EXPAND, left + expandSlot / 2, cy, 24 * density, expandIcon)
+        // 右端图标与工具栏右侧固定图标共用相同槽宽、中心点、尺寸和下箭头笔触。
+        val cy = height / 2f
+        val icon = if (lastShownPreedit.isNullOrEmpty()) PanelIcons.Icon.TRASH else PanelIcons.Icon.HIDE
+        PanelIcons.draw(canvas, icon, left + expandSlot / 2f, cy, 24 * density, expandIcon)
     }
 
     /**
@@ -1343,7 +1352,8 @@ class CandidateBarView(
             return
         }
         if (expandable && x >= stripWidth) {
-            listener.onExpand()
+            if (lastShownPreedit.isNullOrEmpty()) listener.onClearCandidates()
+            else listener.onExpand()
             return
         }
         // 拼音行钉在视口上，不随候选滚动，按视图坐标查
