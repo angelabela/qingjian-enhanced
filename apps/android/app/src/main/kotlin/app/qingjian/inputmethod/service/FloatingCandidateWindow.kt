@@ -176,10 +176,15 @@ internal class FloatingCandidateWindow(
         removeView()
     }
 
-    fun destroy() {
+    fun clear() {
         hide()
         cursorKnown = false
-        requestedVisible = false
+        cursorX = 0
+        cursorTop = 0
+        cursorBottom = 0
+        lastPreedit = ""
         lastCandidates = emptyList()
     }
+
+    fun destroy() = clear()
 }
