@@ -144,7 +144,10 @@ class ClipboardPanel(
         pendingSearch?.cancel(true)
         val category = activeClipCategory
         if (query.isEmpty()) {
-            visibleClipIndices = clips.indices.filter { category == null || category in clipCategoryByIndex.getOrNull(it).orEmpty() }
+            visibleClipIndices = clips.indices.filter {
+                (category == null || category in clipCategoryByIndex.getOrNull(it).orEmpty()) &&
+                    (activeClipDate == null || dateKeyOfItem(clips[it]) == activeClipDate)
+            }
             layouts.clear()
             arrange()
             invalidate()
@@ -160,6 +163,7 @@ class ClipboardPanel(
             for (entry in base) {
                 if (Thread.currentThread().isInterrupted) return@submit
                 if (category != null && category !in clipCategoryByIndex.getOrNull(entry.sourceIndex).orEmpty()) continue
+                if (activeClipDate != null && dateKeyOfItem(clips[entry.sourceIndex]) != activeClipDate) continue
                 val position = entry.find(query)
                 if (position == 0) head += entry.sourceIndex
                 else if (position > 0) rest += entry.sourceIndex
@@ -192,7 +196,9 @@ class ClipboardPanel(
     private var activeClipCategory: String? = null
     private val categoryRect = RectF()
     private val categoryChipRects = ArrayList<Pair<String, RectF>>()
-    private val clipCategories = linkedMapOf("phone" to "电话号码", "address" to "地址", "url" to "网址", "code" to "代码", "serial" to "设备串号")
+    private val dateHeaderRects = ArrayList<Pair<String, RectF>>()
+    private var activeClipDate: String? = null
+    private val clipCategories = linkedMapOf("code" to "代码", "phone" to "电话号码", "address" to "地址", "url" to "网址", "serial" to "设备串号", "otp" to "验证码")
     private var clipCategoryByIndex: List<Set<String>> = clips.map { categoriesForText(it.text) }
 
     private fun categoriesForText(value: String): Set<String> {
@@ -200,10 +206,14 @@ class ClipboardPanel(
         if (text.isEmpty()) return emptySet()
         val found = linkedSetOf<String>()
         val digitCount = text.count(Char::isDigit)
-        if (digitCount in 7..13 && Regex("""(?<!\d)(?:\+?\d[\d\s().-]{5,}\d)(?!\d)""").containsMatchIn(text)) found += "phone"
+        val compact = text.filterNot(Char::isWhitespace)
+        val standaloneDigits = Regex("""^\d{4}(?:\d{2})?$""").matches(compact)
+        if (standaloneDigits) found += "otp"
+        if (!standaloneDigits && digitCount in 7..13 && Regex("""(?<!\d)(?:\+?\d[\d\s().-]{5,}\d)(?!\d)""").containsMatchIn(text)) found += "phone"
         if (Regex("""https?://|www\.|\b[a-z0-9.-]+\.(?:com|net|org|cn|jp|io|dev|app)(?:/|\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text)) found += "url"
-        if (Regex("""(省|市|区|县|路|街|巷|号|栋|单元|室|邮编|地址)""").containsMatchIn(text) ||
-            (Regex("""\b\d{6}\b""").containsMatchIn(text) && text.length < 100)) found += "address"
+        val hasAddressStructure = Regex("""(省|市|区|县|路|街|巷|号|栋|单元|室|邮编|地址)""").containsMatchIn(text) ||
+            Regex("""(?:\d+号楼?|\d+栋|\d+单元|\d+室|\d+弄)""").containsMatchIn(text)
+        if (!standaloneDigits && hasAddressStructure) found += "address"
         if (Regex("""(\bclass\b|\bfun\b|\bimport\b|\bSELECT\b|\bINSERT\b|\bfunction\b|\bconst\b|\bvar\b|\breturn\b|=>|;|\b0x[0-9a-f]+\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
             (text.count { it in "{}[]();=<>_/" } >= 3 && text.length >= 12)) found += "code"
         if ((digitCount in 14..17 && Regex("""^[\d -]{14,20}$""").containsMatchIn(text)) ||
@@ -698,8 +708,10 @@ class ClipboardPanel(
         val location = IntArray(2)
         getLocationOnScreen(location)
         val screen = resources.displayMetrics
-        val initialX = ((screen.widthPixels - popupWidth) / 2).coerceIn(0, (screen.widthPixels - popupWidth).coerceAtLeast(0))
-        // 键盘首次弹出时位于剪贴板面板中央。
+        val panelCenterX = location[0] + width / 2f
+        val initialX = (panelCenterX - popupWidth / 2f).toInt()
+            .coerceIn(0, (screen.widthPixels - popupWidth).coerceAtLeast(0))
+        // 键盘首次弹出时以输入法面板中心线为基准。
         val initialY = (location[1] + (height - popupHeight) / 2f).toInt()
             .coerceIn(0, (screen.heightPixels - popupHeight).coerceAtLeast(0))
         popupCurrentX = initialX
@@ -875,7 +887,9 @@ class ClipboardPanel(
             val expandedWidth = minOf(width * 0.34f, ink.dp(220f))
             searchRect.set(ink.dp(8f), searchTop, ink.dp(8f) + collapsedWidth + (expandedWidth - collapsedWidth) * searchWidthProgress,
                 searchTop + ink.dp(34f))
-            categoryRect.set(ink.dp(8f), searchTop + ink.dp(40f), ink.dp(44f), searchTop + ink.dp(76f))
+            val categoryLeft = searchRect.right + ink.dp(6f)
+            categoryRect.set(categoryLeft, searchTop, categoryLeft + ink.dp(36f), searchTop + ink.dp(34f))
+            dateHeaderRects.clear()
             deleteBackwardRect.set(deleteBackwardBounds())
             pasteToggleRect.set(pasteToggleBounds())
             pasteNextCellRect.set(pasteNextCellBounds())
@@ -1029,12 +1043,19 @@ class ClipboardPanel(
         categoryChipRects.clear()
         if (!categoryExpanded || categoryExpandProgress <= 0.01f) return
         var x = categoryRect.right + ink.dp(6f)
-        val rightLimit = width - ink.dp(8f)
+        var row = 0
+        val rightLimit = deleteBackwardBounds().left - ink.dp(6f)
+        val rowHeight = ink.dp(36f)
         availableClipCategories().forEach { (id, label) ->
             val chipWidth = ink.measure(label, 10.5f) + ink.dp(18f)
+            if (x + chipWidth > rightLimit && x > categoryRect.right + ink.dp(7f)) {
+                row++
+                x = categoryRect.right + ink.dp(6f)
+            }
             if (x + chipWidth > rightLimit) return@forEach
             val animatedWidth = chipWidth * categoryExpandProgress
-            val rect = RectF(x, categoryRect.top + ink.dp(3f), x + animatedWidth, categoryRect.bottom - ink.dp(3f))
+            val chipTop = categoryRect.top + row * rowHeight + ink.dp(3f)
+            val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f))
             categoryChipRects += id to rect
             drawFloatingControl(canvas, rect, active = activeClipCategory == id)
             if (categoryExpandProgress > 0.78f) ink.text(canvas, label, 10.5f, if (activeClipCategory == id) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(1f))
@@ -1218,12 +1239,16 @@ class ClipboardPanel(
         tops = FloatArray(count)
         bottoms = FloatArray(count)
         var y = barBottom()
+        var previousDate: String? = null
         for (i in 0 until count) {
+            val dateKey = if (showingPhrases) null else dateKeyOf(i)
+            if (dateKey != null && dateKey != previousDate) y += ink.dp(DATE_HEADER_HEIGHT_DP)
             tops[i] = y
             val actionHeight = if (i == expanded && actionLabels().isNotEmpty()) ink.dp(ACTIONS_DP) * expansionProgress else 0f
             y += contentHeight(i) + ink.dp(CARD_PADDING_DP) * 2 + actionHeight
             bottoms[i] = y
             y += ink.dp(CARD_GAP_DP)
+            previousDate = dateKey
         }
         listScroll.overscrollLimit = list.height() * 0.15f
         // 为底部搜索/计数/操作浮层预留 56dp，确保最后一张卡片滚到底仍完整可见。
@@ -1243,6 +1268,11 @@ class ClipboardPanel(
         val metadataHeight = if (hasMetadata) ink.dp(TIME_LINE_DP) else 0f
         return bodyHeight + metadataHeight
     }
+
+    private fun dateKeyOf(i: Int): String? = if (showingPhrases) null else clipAt(i)?.let(::dateKeyOfItem)
+    private fun dateKeyOfItem(item: ClipItem): String =
+        if (item.copiedAtSeconds > 0L) SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(item.copiedAtSeconds * 1000L)) else "未知日期"
+    private fun dateCount(key: String): Int = clips.count { dateKeyOfItem(it) == key }
 
     private fun timestampOf(i: Int): String? = if (showingPhrases) null else clipAt(i)?.copiedAtSeconds
         ?.takeIf { it > 0L }
@@ -1302,6 +1332,23 @@ class ClipboardPanel(
     }
 
     private fun drawCard(canvas: Canvas, i: Int, top: Float, bottom: Float) {
+        if (!showingPhrases) {
+            val key = dateKeyOf(i)
+            val previous = if (i > 0) dateKeyOf(i - 1) else null
+            if (key != null && key != previous) {
+                val headerTop = top - ink.dp(DATE_HEADER_HEIGHT_DP)
+                val header = RectF(ink.dp(CARD_MARGIN_DP), headerTop + ink.dp(3f), width - ink.dp(CARD_MARGIN_DP), top - ink.dp(3f))
+                dateHeaderRects.removeAll { it.first == key }
+                dateHeaderRects += key to header
+                drawFloatingControl(canvas, header, active = activeClipDate == key)
+                ink.textStart(canvas, "$key  ·  ${dateCount(key)} 条", 11f,
+                    if (activeClipDate == key) palette.onBrand else palette.text,
+                    header.left + ink.dp(12f), header.centerY() + ink.dp(1f), header.right - ink.dp(30f))
+                ink.icon(canvas, if (activeClipDate == key) Icon.COLLAPSE else Icon.EXPAND,
+                    header.right - ink.dp(16f), header.centerY(), 14f,
+                    if (activeClipDate == key) palette.onBrand else palette.gloss)
+            }
+        }
         val margin = ink.dp(CARD_MARGIN_DP)
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
@@ -1583,6 +1630,7 @@ class ClipboardPanel(
             !showingPhrases && preview == null && qrPreview == null && list.contains(event.x, event.y) &&
             !searchRect.contains(event.x, event.y) && !categoryRect.contains(event.x, event.y) &&
             categoryChipRects.none { it.second.contains(event.x, event.y) } &&
+            dateHeaderRects.none { it.second.contains(event.x, event.y) } &&
             !deleteBackwardRect.contains(event.x, event.y) && !pasteToggleRect.contains(event.x, event.y) &&
             !pasteNextCellRect.contains(event.x, event.y)) {
             val contentY = event.y - list.top + listScroll.offset
@@ -1646,6 +1694,16 @@ class ClipboardPanel(
             return
         }
         when {
+            !showingPhrases && dateHeaderRects.firstOrNull { it.second.contains(x, y) } != null -> {
+                val key = dateHeaderRects.first { it.second.contains(x, y) }.first
+                activeClipDate = if (activeClipDate == key) null else key
+                expanded = -1
+                lastCompletedSearchQuery = ""
+                lastCompletedSearchResults = clipSearchEntries
+                scheduleClipSearch(searchQuery)
+                Haptics.tap(context)
+                invalidate()
+            }
             !showingPhrases && deleteBackwardRect.contains(x, y) -> actions.deleteBackward()
             !showingPhrases && pasteToggleRect.contains(x, y) -> {
                 pasteEnter = !pasteEnter
@@ -2040,6 +2098,7 @@ class ClipboardPanel(
         private const val ACTIONS_DP = 40f
         private const val IMAGE_DP = 96f
         private const val TIME_LINE_DP = 18f
+        private const val DATE_HEADER_HEIGHT_DP = 30f
         private const val CODE_LINE_DP = 24f
         private const val PREVIEW_BAR_DP = 60f
         private const val SWIPE_DELETE_DP = 64f
