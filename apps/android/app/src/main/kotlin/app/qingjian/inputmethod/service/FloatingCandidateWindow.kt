@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.view.inputmethod.CursorAnchorInfo
@@ -92,7 +93,15 @@ internal class FloatingCandidateWindow(
         setCancelable(false)
         setCanceledOnTouchOutside(false)
     }
-    private val overlayWindow = requireNotNull(dialog.window)
+    private val overlayWindow = requireNotNull(dialog.window).apply {
+        // 系统背景模糊默认按窗口矩形计算；让 DecorView 的 outline 使用同一圆角背景，
+        // 使背景模糊、窗口内容与触摸/绘制裁剪共享圆角边界。
+        decorView.background = windowBackground
+        decorView.clipToOutline = true
+        decorView.outlineProvider = ViewOutlineProvider.BACKGROUND
+        decorView.clipChildren = true
+        decorView.clipToPadding = true
+    }
     private val params = (overlayWindow.attributes as WindowManager.LayoutParams).apply {
         width = windowWidth
         height = windowHeight
@@ -104,6 +113,11 @@ internal class FloatingCandidateWindow(
         title = "QingjianFloatingCandidates"
     }.also {
         overlayWindow.setBackgroundDrawable(windowBackground)
+        overlayWindow.decorView.background = windowBackground
+        overlayWindow.decorView.clipToOutline = true
+        overlayWindow.decorView.outlineProvider = ViewOutlineProvider.BACKGROUND
+        overlayWindow.decorView.clipChildren = true
+        overlayWindow.decorView.clipToPadding = true
         overlayWindow.setDimAmount(0f)
         if (Build.VERSION.SDK_INT >= 31) {
             overlayWindow.setBackgroundBlurRadius(dp(settings.floatingCandidateBlurRadius.toFloat()))
@@ -142,11 +156,15 @@ internal class FloatingCandidateWindow(
     }
 
     fun updateCursor(info: CursorAnchorInfo) {
-        if (!canDisplay ||
-            info.insertionMarkerFlags and CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION != 0
-        ) {
+        if (!canDisplay) {
             cursorKnown = false
             removeView()
+            return
+        }
+        // 删除文本/编辑器重排光标时，系统可能短暂报告不可见区域。
+        // 已有有效锚点时保留上一次位置，不 dismiss Dialog，避免下一帧重新创建窗口。
+        if (info.insertionMarkerFlags and CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION != 0) {
+            if (!cursorKnown) removeView()
             return
         }
         val marker = floatArrayOf(
@@ -157,8 +175,8 @@ internal class FloatingCandidateWindow(
         )
         info.matrix.mapPoints(marker)
         if (marker.any { !it.isFinite() } || marker[0] < 0f || marker[1] < 0f || marker[3] < marker[1]) {
-            cursorKnown = false
-            hide()
+            // 短暂无效的坐标不应关闭已显示的候选窗；等下一帧有效坐标再更新位置。
+            if (!cursorKnown) removeView()
             return
         }
         cursorX = marker[0].roundToInt()
