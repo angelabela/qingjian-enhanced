@@ -209,7 +209,7 @@ class ClipboardPanel(
 
     private fun rebuildClipSearchIndex() {
         clipSearchEntries = buildClipSearchEntries(clips)
-        clipCategoryByIndex = clips.map { categoriesForText(it.text) }
+        clipCategoryByIndex = clips.map(::categoriesForClip)
         lastCompletedSearchQuery = ""
         lastCompletedSearchResults = clipSearchEntries
         scheduleClipSearch(searchQuery)
@@ -288,32 +288,97 @@ class ClipboardPanel(
         showDatePicker(key)
         Haptics.tap(context)
     }
-    private val clipCategories = linkedMapOf("code" to "代码", "phone" to "电话号码", "address" to "地址", "url" to "网址", "serial" to "设备串号", "otp" to "验证码")
-    private var clipCategoryByIndex: List<Set<String>> = clips.map { categoriesForText(it.text) }
+    /**
+     * 标签直接从每条剪贴板内容推导：先识别结构，再生成具体描述。
+     * 网址标签带域名，代码标签尽量识别语言；无法细分时才回退到文本类型。
+     * 分类在本机完成，不上传剪贴板原文。
+     */
+    private var clipCategoryByIndex: List<Set<String>> = clips.map(::categoriesForClip)
+
+    private fun categoriesForClip(item: ClipItem): Set<String> =
+        if (!item.image.isNullOrBlank()) linkedSetOf("图片内容") else categoriesForText(item.text)
 
     private fun categoriesForText(value: String): Set<String> {
         val text = value.trim()
         if (text.isEmpty()) return emptySet()
-        val found = linkedSetOf<String>()
-        val digitCount = text.count(Char::isDigit)
+        val labels = linkedSetOf<String>()
         val compact = text.filterNot(Char::isWhitespace)
-        val standaloneDigits = Regex("""^\d{4}(?:\d{2})?$""").matches(compact)
-        if (standaloneDigits) found += "otp"
-        if (!standaloneDigits && digitCount in 7..13 && Regex("""(?<!\d)(?:\+?\d[\d\s().-]{5,}\d)(?!\d)""").containsMatchIn(text)) found += "phone"
-        if (Regex("""https?://|www\.|\b[a-z0-9.-]+\.(?:com|net|org|cn|jp|io|dev|app)(?:/|\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text)) found += "url"
+        val digitCount = text.count(Char::isDigit)
+
+        val urlMatch = Regex("""(?:https?://|www\.)[^\s<>]+""", RegexOption.IGNORE_CASE).find(text)
+        if (urlMatch != null) {
+            val raw = urlMatch.value.trimEnd('.', ',', ';', ')', ']', '}', '，', '。')
+            val host = runCatching {
+                val normalized = if (raw.startsWith("www.", true)) "https://$raw" else raw
+                android.net.Uri.parse(normalized).host.orEmpty().removePrefix("www.")
+            }.getOrDefault("")
+            val domain = host.split('.').takeLast(2).joinToString(".")
+            labels += if (domain.isNotBlank()) "链接·$domain" else "网页链接"
+        }
+
+        if (Regex("""[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
+            labels += "邮箱地址"
+        }
+        if (Regex("""^\d{4,8}$""").matches(compact)) labels += "验证码"
+        if (digitCount in 7..15 &&
+            Regex("""(?<!\d)(?:\+?\d[\d\s().-]{5,}\d)(?!\d)""").containsMatchIn(text)) {
+            labels += "电话号码"
+        }
+        if (Regex("""(?i)(wifi|wi-fi|ssid|无线网络|网络名称|密码\s*[:：])""").containsMatchIn(text)) {
+            labels += "Wi-Fi信息"
+        }
+        if (Regex("""(?i)(顺丰|中通|圆通|申通|韵达|京东物流|邮政|EMS|快递单号)""").containsMatchIn(text) ||
+            Regex("""(?i)\b(?:SF|YT|ZTO|STO|YTO|JD|EMS)[A-Z0-9]{8,18}\b""").containsMatchIn(compact)) {
+            labels += "快递单号"
+        }
+        if (Regex("""(?i)(订单号|订单编号|order\s*(?:id|no)|交易单号|流水号)""").containsMatchIn(text)) {
+            labels += "订单编号"
+        }
+        if (Regex("""(?:-?\d{1,3}\.\d{3,})\s*[,， ]\s*(?:-?\d{1,3}\.\d{3,})""").containsMatchIn(text)) {
+            labels += "地理坐标"
+        }
+        if (Regex("""(?:\d{4}[-年/]\d{1,2}[-月/]\d{1,2}日?)(?:[ T]\d{1,2}:\d{2})?""").containsMatchIn(text)) {
+            labels += "日期时间"
+        }
+
+        val codeLanguage = when {
+            Regex("""(?i)\b(fun|val|var|data class|suspend)\b""").containsMatchIn(text) -> "Kotlin代码"
+            Regex("""(?i)\b(public class|System\.out|@Override)\b""").containsMatchIn(text) -> "Java代码"
+            Regex("""(?i)\b(const|let|async|function|console\.log)\b|=>""").containsMatchIn(text) -> "JavaScript代码"
+            Regex("""(?i)\b(select|insert into|create table|where)\b""").containsMatchIn(text) -> "SQL语句"
+            text.startsWith("{") || (text.startsWith("[") && Regex("""["'][^"']+["']\s*:""").containsMatchIn(text)) -> "JSON数据"
+            Regex("""(?i)(<html|<body|<!doctype html)""").containsMatchIn(text) -> "HTML代码"
+            Regex("""(?i)\b(def|import|print\s*\()""").containsMatchIn(text) -> "Python代码"
+            else -> null
+        }
+        if (codeLanguage != null) labels += codeLanguage
+        else if (Regex("""(=>|\breturn\b|\bimport\b|[{};]{2,}|\bclass\s+\w+)""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
+            (text.count { it in "{}[]();=<>_/" } >= 3 && text.length >= 12)) {
+            labels += "代码片段"
+        }
+
         val hasAddressStructure = Regex("""(省|市|区|县|路|街|巷|号|栋|单元|室|邮编|地址)""").containsMatchIn(text) ||
             Regex("""(?:\d+号楼?|\d+栋|\d+单元|\d+室|\d+弄)""").containsMatchIn(text)
-        if (!standaloneDigits && hasAddressStructure) found += "address"
-        if (Regex("""(\bclass\b|\bfun\b|\bimport\b|\bSELECT\b|\bINSERT\b|\bfunction\b|\bconst\b|\bvar\b|\breturn\b|=>|;|\b0x[0-9a-f]+\b)""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
-            (text.count { it in "{}[]();=<>_/" } >= 3 && text.length >= 12)) found += "code"
-        if ((digitCount in 14..17 && Regex("""^[\d -]{14,20}$""").containsMatchIn(text)) ||
-            (Regex("""(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9-]{8,32}""").containsMatchIn(text) && "url" !in found && "code" !in found)) found += "serial"
-        return found
+        if (hasAddressStructure && "验证码" !in labels) labels += "地址信息"
+
+        if (labels.isEmpty()) {
+            when {
+                digitCount in 14..20 && Regex("""^[\d -]{14,20}$""").matches(text) -> labels += "数字编号"
+                Regex("""(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9-]{8,32}""").containsMatchIn(text) -> labels += "设备编号"
+                text.contains('\n') || text.length >= 180 -> labels += "长文本"
+                text.any { it in '\u4e00'..'\u9fff' } -> labels += "中文文本"
+                text.any { it.isLetter() } -> labels += "外文文本"
+                else -> labels += "文本内容"
+            }
+        }
+        return labels
     }
 
     private fun availableClipCategories(): List<Pair<String, String>> {
-        val present = clipCategoryByIndex.asSequence().flatten().toSet()
-        return clipCategories.entries.filter { it.key in present }.map { it.key to it.value }
+        val counts = clipCategoryByIndex.asSequence().flatten().groupingBy { it }.eachCount()
+        return counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key to it.key }
     }
 
     private fun animateCategoryExpansion(expanded: Boolean) {
