@@ -42,6 +42,17 @@ class InputSettingsActivity : PageActivity() {
             ),
             ui.group(getString(R.string.section_mixed), mixedRows(settings), getString(R.string.english_in_chinese_note)),
             ui.group(
+                getString(R.string.section_candidate_selection),
+                ui.toggle(
+                    R.string.floating_candidate_title,
+                    R.string.floating_candidate_note,
+                    settings.floatingCandidateWindow,
+                ) {
+                    prefs.edit().putBoolean(Settings.KEY_FLOATING_CANDIDATES, it).apply()
+                    rebuild()
+                },
+            ),
+            ui.group(
                 R.string.section_extras,
                 extraRow(R.string.extras_emoji, Settings.KEY_EMOJI, options.emoji),
                 extraRow(R.string.extras_kaomoji, Settings.KEY_KAOMOJI, options.kaomoji),
