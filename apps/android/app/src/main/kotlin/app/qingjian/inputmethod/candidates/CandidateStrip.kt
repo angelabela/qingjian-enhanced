@@ -1008,7 +1008,7 @@ class CandidateStrip(
 
     /** 左侧内边距与触摸命中共用，避免视觉位置和点击位置产生偏差。 */
     // 左侧保留明显的安全留白，滚动候选在进入可视区时先渐显，避免贴边或露出半个字。
-    fun leftInsetPx(viewWidth: Int): Float = if (compactInsets) maxOf(5f * density, viewWidth * 0.015f) else maxOf(16f * density, viewWidth * 0.045f)
+    fun leftInsetPx(viewWidth: Int): Float = if (compactInsets) maxOf(2f * density, viewWidth * 0.006f) else maxOf(16f * density, viewWidth * 0.045f)
 
     /** [scrollX] 是视图已经滚过去的距离，画布已经按它平移过。 */
     fun draw(canvas: Canvas, scrollX: Int, viewWidth: Int, selectedIndex: Int = -1) {
