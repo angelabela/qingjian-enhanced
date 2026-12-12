@@ -1216,7 +1216,7 @@ class QingjianInputMethodService :
         val enabled = getSharedPreferences(app.qingjian.inputmethod.mascot.MascotAssistActivity.PREFS, MODE_PRIVATE)
             .getBoolean("cursor_glow_enabled", false)
         val privateField = !::composer.isInitialized || composer.privateInput || currentInputEditorInfo?.wantsPrivacy() == true
-        panel?.updateFloatingCandidateAnchor(cursorAnchorInfo, allowed = !privateField)
+        panel?.updateFloatingCandidateAnchor(cursorAnchorInfo, allowed = !privateField && isInputViewShown)
         if (enabled && !privateField && android.provider.Settings.canDrawOverlays(this)) {
             if (cursorGlowOverlay == null) cursorGlowOverlay = CursorGlowOverlay(this)
             cursorGlowOverlay?.update(cursorAnchorInfo)
