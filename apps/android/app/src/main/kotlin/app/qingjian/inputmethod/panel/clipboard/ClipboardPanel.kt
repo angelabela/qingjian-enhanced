@@ -966,6 +966,13 @@ class ClipboardPanel(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(dateHeaderLongPressRunnable)
+        datePickerPopup?.dismiss()
+        datePickerPopup = null
+        datePickerAnimator?.cancel()
+        datePickerAnimator = null
+        dateScrollAnimator?.cancel()
+        dateScrollAnimator = null
         phoneActionPopup?.dismiss()
         phoneActionPopup = null
         searchPopup?.dismiss()
@@ -1874,6 +1881,8 @@ class ClipboardPanel(
                         ) > slop || !dateHeaderTouchRect.contains(event.x, event.y)
                     ) {
                         removeCallbacks(dateHeaderLongPressRunnable)
+                        // 从日期标签滑出时按取消处理，不能在抬手时误触发折叠/展开。
+                        dateHeaderLongPressed = true
                     }
                     return true
                 }
