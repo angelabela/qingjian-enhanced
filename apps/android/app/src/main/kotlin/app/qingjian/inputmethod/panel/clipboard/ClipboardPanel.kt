@@ -111,6 +111,7 @@ class ClipboardPanel(
     }
     private var clipSearchEntries: List<ClipSearchEntry> = emptyList()
     private var clipIndexGeneration = 0
+    private var pendingIndex: java.util.concurrent.Future<*>? = null
     private var clipCategoryByIndex: List<Set<String>> = emptyList()
     private var categoryLabelsCache: List<Pair<String, String>> = emptyList()
     @Volatile private var visibleClipIndices: List<Int> = clips.indices.toList()
@@ -218,20 +219,24 @@ class ClipboardPanel(
         val snapshot = clips.toList()
         val generation = ++clipIndexGeneration
         pendingSearch?.cancel(true)
+        pendingIndex?.cancel(true)
         visibleClipIndices = snapshot.indices.toList()
         rebuildTimelineIndices()
         layouts.clear()
         arrange()
         invalidate()
-        CLIPBOARD_INDEX_EXECUTOR.execute {
+        pendingIndex = CLIPBOARD_INDEX_EXECUTOR.submit {
             val entries = buildClipSearchEntries(snapshot)
+            if (Thread.currentThread().isInterrupted) return@submit
             val categories = snapshot.map(::categoriesForClip)
+            if (Thread.currentThread().isInterrupted) return@submit
             val counts = categories.asSequence().flatten().groupingBy { it }.eachCount()
             val labels = counts.entries
                 .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
                 .map { it.key to it.key }
             post {
                 if (generation != clipIndexGeneration) return@post
+                pendingIndex = null
                 clipSearchEntries = entries
                 clipCategoryByIndex = categories
                 categoryLabelsCache = labels
