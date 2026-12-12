@@ -918,10 +918,8 @@ class Composer(private val engine: Engine, private val host: Host) {
             if (request != predictionRequest || composing || page == Page.NUMBERS || directInput || privateInput) return@predictNext
             val liveBefore = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
             if (liveBefore != before) return@predictNext
-            val tail = before.takeLastWhile { it.isLetterOrDigit() }
-            val latinOrNumericTail = tail.isNotEmpty() &&
-                tail.any { it.code < 128 && (it.isLetter() || it.isDigit()) } &&
-                tail.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+            // 只检查光标前连续的 ASCII 字母/数字串；汉字也属于 isLetterOrDigit，不能把中英混合尾部误判为中文词。
+            val latinOrNumericTail = before.takeLastWhile { it.code < 128 && it.isLetterOrDigit() }.isNotEmpty()
             predictionCompletions = predicted.asSequence()
                 .filter { it.isNotBlank() && it.length <= 12 && it != before }
                 .filterNot { suggestion -> (english || latinOrNumericTail) && containsHan(suggestion) }
