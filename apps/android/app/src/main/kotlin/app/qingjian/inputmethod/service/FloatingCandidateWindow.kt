@@ -57,7 +57,7 @@ internal class FloatingCandidateWindow(
     // 外框独立于候选绘制层，选中框与文字不会覆盖外边框。
     private val windowContent = FrameLayout(context).apply {
         background = GradientDrawable().apply {
-            setColor((palette.surface and 0x00FFFFFF) or 0xCC000000.toInt() or (palette.surface and 0xFF000000.toInt() and 0xCC000000.toInt()))
+            setColor((palette.surface and 0x00FFFFFF) or 0xCC000000.toInt())
             cornerRadius = dp(18f).toFloat()
             setStroke(dp(1f), palette.brand and 0x88FFFFFF.toInt())
         }
@@ -87,7 +87,7 @@ internal class FloatingCandidateWindow(
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            if (Build.VERSION.SDK_INT >= 31) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0,
+            (if (Build.VERSION.SDK_INT >= 31) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0),
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
