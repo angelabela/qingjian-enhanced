@@ -1724,7 +1724,7 @@ class InputPanel(
         if (!allowed) {
             lastFloatingPreedit = ""
             lastFloatingCandidates = emptyList()
-            floatingCandidateWindow?.hide()
+            floatingCandidateWindow?.clear()
             bar.show("", emptyList(), false)
             return
         }
@@ -1775,7 +1775,7 @@ class InputPanel(
     fun clearFloatingCandidates() {
         lastFloatingPreedit = ""
         lastFloatingCandidates = emptyList()
-        floatingCandidateWindow?.hide()
+        floatingCandidateWindow?.clear()
         bar.show("", emptyList(), false)
     }
 
