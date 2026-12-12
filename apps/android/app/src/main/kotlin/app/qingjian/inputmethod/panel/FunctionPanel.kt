@@ -69,10 +69,6 @@ class FunctionPanel(
         Settings.preferences(context).getString(Settings.KEY_FONT_WEIGHT, null))
     private var adjustingCandidateFontSize = false
     private var adjustingTextSlider = -1
-    private var textEffectOptionTouch = false
-    private var textEffectOptionMoved = false
-    private var textEffectOptionDownX = 0f
-    private var textEffectOptionDownY = 0f
     private var selectedVoiceStyle = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
     private var compactVoiceMode = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(VoicePanel.PREF_CANDIDATE_MODE, false)
     private var voiceGlassStrength = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -1405,35 +1401,6 @@ class FunctionPanel(
                 return true
             }
         }
-        if (textEffectPage && tabs.selected == 0) {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> if (isTextEffectOptionHit(event.x, event.y)) {
-                    textEffectOptionTouch = true
-                    textEffectOptionMoved = false
-                    textEffectOptionDownX = event.x
-                    textEffectOptionDownY = event.y
-                    parent?.requestDisallowInterceptTouchEvent(true)
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> if (textEffectOptionTouch) {
-                    if (kotlin.math.hypot((event.x - textEffectOptionDownX).toDouble(), (event.y - textEffectOptionDownY).toDouble()) > ink.dp(8f).toDouble()) textEffectOptionMoved = true
-                    return true
-                }
-                MotionEvent.ACTION_UP -> if (textEffectOptionTouch) {
-                    if (!textEffectOptionMoved) onTap(event.x, event.y)
-                    textEffectOptionTouch = false
-                    textEffectOptionMoved = false
-                    parent?.requestDisallowInterceptTouchEvent(false)
-                    return true
-                }
-                MotionEvent.ACTION_CANCEL -> if (textEffectOptionTouch) {
-                    textEffectOptionTouch = false
-                    textEffectOptionMoved = false
-                    parent?.requestDisallowInterceptTouchEvent(false)
-                    return true
-                }
-            }
-        }
         if (voiceEffectPage && tabs.selected == 0) {
             val sliderTop = card.bottom - ink.dp(68f)
             if (event.actionMasked == MotionEvent.ACTION_DOWN &&
@@ -1457,7 +1424,6 @@ class FunctionPanel(
         return super.onTouchEvent(event)
     }
 
-    /** Handle option-row taps directly so painter refreshes do not bubble into the panel gesture detector. */
     private fun isTextEffectOptionHit(x: Float, y: Float): Boolean {
         if (!card.contains(x, y) || selectedTextTarget != 0) return false
         val targetTop = card.top + ink.dp(8f + 28f)
