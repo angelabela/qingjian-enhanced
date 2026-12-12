@@ -1309,14 +1309,19 @@ class CatalogPanel(
                     networkCategoryPending = false
                     categoryBarLastX = event.x
                     downX = event.x
+                    downY = event.y
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!categoryBarTracking) return true
-                    val dx = event.x - categoryBarLastX
-                    if (kotlin.math.abs(event.x - downX) > ink.dp(SLOP_DP)) categoryBarMoved = true
-                    if (categoryBarMoved) {
+                    val totalX = event.x - downX
+                    val totalY = event.y - downY
+                    if (kotlin.math.hypot(totalX.toDouble(), totalY.toDouble()) > ink.dp(SLOP_DP)) {
+                        categoryBarMoved = true
+                    }
+                    if (categoryBarMoved && kotlin.math.abs(totalX) > kotlin.math.abs(totalY)) {
+                        val dx = event.x - categoryBarLastX
                         emojiCategoryScroll.drag(-dx)
                         categoryBarLastX = event.x
                         val widths = categories.labels.map {
@@ -1516,7 +1521,7 @@ class CatalogPanel(
         const val BOTTOM_KEY_DP = 60f
 
         /** 手指移出这么远就算拖动，收起放大的格子。 */
-        const val SLOP_DP = 10f
+        const val SLOP_DP = 16f
 
         /** 符号面板右边功能列（左手布局另有左边分类列）占整宽的几分之一。 */
         const val SIDE_FRACTION = 5.5f
