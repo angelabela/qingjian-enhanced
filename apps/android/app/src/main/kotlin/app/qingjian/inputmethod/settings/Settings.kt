@@ -125,6 +125,10 @@ data class Settings(
     val keySoundStyle: KeySoundStyle = KeySoundStyle.SYSTEM,
     /** 将候选选择框显示在输入光标旁；缺少悬浮窗权限时自动回退到候选栏。 */
     val floatingCandidateWindow: Boolean = false,
+    /** 浮动候选窗背景模糊半径（dp），0 表示关闭模糊。 */
+    val floatingCandidateBlurRadius: Int = 18,
+    /** 浮动候选窗背景不透明度百分比。 */
+    val floatingCandidateOpacity: Int = 82,
 ) {
     enum class Layout { QWERTY, NINE_KEY, ZHUYIN, SHUANGPIN, WUBI }
 
@@ -306,6 +310,8 @@ data class Settings(
         const val KEY_CANDIDATE_SELECTION_COLOR = "candidate_selection_color"
         const val KEY_CANDIDATE_ENTRY_EFFECT = "candidate_entry_effect"
         const val KEY_FLOATING_CANDIDATES = "floating_candidate_window"
+        const val KEY_FLOATING_CANDIDATE_BLUR = "floating_candidate_blur_radius"
+        const val KEY_FLOATING_CANDIDATE_OPACITY = "floating_candidate_opacity"
         const val KEY_CANDIDATE_TEXT_PRESET = "candidate_text_preset"
         const val KEY_KEYBOARD_TEXT_PRESET = "keyboard_text_preset"
         const val KEY_AI_LOADING_EFFECT = "quick_ai_loading_effect"
@@ -431,6 +437,8 @@ data class Settings(
                 keySound = keySoundEnabled,
                 keySoundStyle = KeySoundStyle.of(prefs.getString(KEY_KEY_SOUND_STYLE, null)),
                 floatingCandidateWindow = prefs.getBoolean(KEY_FLOATING_CANDIDATES, false),
+                floatingCandidateBlurRadius = prefs.getInt(KEY_FLOATING_CANDIDATE_BLUR, 18).coerceIn(0, 40),
+                floatingCandidateOpacity = prefs.getInt(KEY_FLOATING_CANDIDATE_OPACITY, 82).coerceIn(20, 95),
             )
         }
     }
