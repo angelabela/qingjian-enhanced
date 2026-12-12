@@ -109,6 +109,53 @@ class ClipboardPanel(
     }
     private var clipSearchEntries: List<ClipSearchEntry> = buildClipSearchEntries(clips)
     @Volatile private var visibleClipIndices: List<Int> = clips.indices.toList()
+    /** 时间轴顺序独立于搜索索引：按日期分组，组内保留搜索排序。 */
+    private var timelineClipIndices: List<Int> = clips.indices.toList()
+    private data class DateHeaderLayout(val key: String, val count: Int, val top: Float, val width: Float)
+    private val dateHeaderLayouts = ArrayList<DateHeaderLayout>()
+    private val collapsedDateKeys = LinkedHashSet<String>()
+    private val dateCollapseProgress = HashMap<String, Float>()
+    private val dateCollapseAnimators = HashMap<String, ValueAnimator>()
+
+    private fun rebuildTimelineIndices() {
+        val grouped = visibleClipIndices.groupBy { sourceIndex ->
+            clips.getOrNull(sourceIndex)?.let(::dateKeyOfItem) ?: "未知日期"
+        }
+        timelineClipIndices = grouped.entries
+            .sortedByDescending { entry ->
+                entry.value.maxOfOrNull { clips.getOrNull(it)?.copiedAtSeconds ?: 0L } ?: 0L
+            }
+            .flatMap { it.value }
+        collapsedDateKeys.retainAll(grouped.keys)
+        dateCollapseProgress.keys.retainAll(grouped.keys)
+    }
+
+    private fun toggleDateGroup(key: String) {
+        val collapsed = key in collapsedDateKeys
+        val start = dateCollapseProgress[key] ?: if (collapsed) 0f else 1f
+        val end = if (collapsed) 1f else 0f
+        dateCollapseAnimators.remove(key)?.cancel()
+        if (collapsed) collapsedDateKeys.remove(key) else collapsedDateKeys.add(key)
+        dateCollapseAnimators[key] = ValueAnimator.ofFloat(start, end).apply {
+            duration = 260L
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener {
+                dateCollapseProgress[key] = it.animatedValue as Float
+                arrange()
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    dateCollapseProgress[key] = end
+                    if (end == 1f) dateCollapseProgress.remove(key)
+                    dateCollapseAnimators.remove(key)
+                    arrange()
+                    invalidate()
+                }
+            })
+            start()
+        }
+    }
     private var searchGeneration = 0
     private var pendingSearch: java.util.concurrent.Future<*>? = null
 
@@ -145,9 +192,9 @@ class ClipboardPanel(
         val category = activeClipCategory
         if (query.isEmpty()) {
             visibleClipIndices = clips.indices.filter {
-                (category == null || category in clipCategoryByIndex.getOrNull(it).orEmpty()) &&
-                    (activeClipDate == null || dateKeyOfItem(clips[it]) == activeClipDate)
+                category == null || category in clipCategoryByIndex.getOrNull(it).orEmpty()
             }
+            rebuildTimelineIndices()
             layouts.clear()
             arrange()
             invalidate()
@@ -163,7 +210,6 @@ class ClipboardPanel(
             for (entry in base) {
                 if (Thread.currentThread().isInterrupted) return@submit
                 if (category != null && category !in clipCategoryByIndex.getOrNull(entry.sourceIndex).orEmpty()) continue
-                if (activeClipDate != null && dateKeyOfItem(clips[entry.sourceIndex]) != activeClipDate) continue
                 val position = entry.find(query)
                 if (position == 0) head += entry.sourceIndex
                 else if (position > 0) rest += entry.sourceIndex
@@ -176,6 +222,7 @@ class ClipboardPanel(
                 lastCompletedSearchQuery = query
                 lastCompletedSearchResults = completedEntries
                 visibleClipIndices = result
+                rebuildTimelineIndices()
                 layouts.clear()
                 arrange()
                 invalidate()
@@ -185,7 +232,7 @@ class ClipboardPanel(
 
     private var lastCompletedSearchQuery = ""
     private var lastCompletedSearchResults: List<ClipSearchEntry> = clipSearchEntries
-    private fun clipSourceIndex(index: Int): Int = visibleClipIndices.getOrNull(index) ?: -1
+    private fun clipSourceIndex(index: Int): Int = timelineClipIndices.getOrNull(index) ?: -1
     private fun clipAt(index: Int): ClipItem? = clips.getOrNull(clipSourceIndex(index))
     private var searchEditing = false
     private var searchWidthProgress = 0f
@@ -197,7 +244,6 @@ class ClipboardPanel(
     private val categoryRect = RectF()
     private val categoryChipRects = ArrayList<Pair<String, RectF>>()
     private val dateHeaderRects = ArrayList<Pair<String, RectF>>()
-    private var activeClipDate: String? = null
     private val clipCategories = linkedMapOf("code" to "代码", "phone" to "电话号码", "address" to "地址", "url" to "网址", "serial" to "设备串号", "otp" to "验证码")
     private var clipCategoryByIndex: List<Set<String>> = clips.map { categoriesForText(it.text) }
 
@@ -246,7 +292,10 @@ class ClipboardPanel(
         }
     }
 
-    init { activeInstance = WeakReference(this) }
+    init {
+        if (!showingPhrases) rebuildTimelineIndices()
+        activeInstance = WeakReference(this)
+    }
     private val searchRect = RectF()
     private val floatingControlPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val searchCursorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -414,7 +463,7 @@ class ClipboardPanel(
         return page.phrases.filter { it.group == group && it.group != AUTO_MEMORY_GROUP }
     }
 
-    private val count get() = if (showingPhrases) shownPhrases().size else visibleClipIndices.size
+    private val count get() = if (showingPhrases) shownPhrases().size else timelineClipIndices.size
 
     // 分类栏整体上移，留出足够的完整显示空间，不贴着面板底边。
     private fun groupTop() = height - ink.dp(GROUP_BAR_DP + FLOATING_BOTTOM_SAFE_DP)
@@ -936,6 +985,7 @@ class ClipboardPanel(
         // 所有卡片先绘制到同一图层，再统一施加列表顶部渐隐遮罩。
         // 这样相邻卡片、卡片间距和文字共用同一条连续 alpha 曲线，不会逐项出现遮罩接缝。
         val listLayer = canvas.saveLayer(listClipBounds, null)
+        if (!showingPhrases) drawDateHeaders(canvas)
         for (i in 0 until count) {
             val top = list.top + tops[i] - listScroll.offset
             val bottom = list.top + bottoms[i] - listScroll.offset
@@ -944,7 +994,9 @@ class ClipboardPanel(
                 list.left + ink.dp(CARD_MARGIN_DP), top,
                 list.right - ink.dp(CARD_MARGIN_DP), bottom,
             )
+            if (bottom <= top) continue
             val save = canvas.save()
+            canvas.clipRect(cardBounds)
             if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) {
                 canvas.translate(swipeOffsetX, 0f)
             }
@@ -1240,16 +1292,24 @@ class ClipboardPanel(
     private fun arrange() {
         tops = FloatArray(count)
         bottoms = FloatArray(count)
+        dateHeaderLayouts.clear()
         var y = barBottom()
         var previousDate: String? = null
         for (i in 0 until count) {
             val dateKey = if (showingPhrases) null else dateKeyOf(i)
-            if (dateKey != null && dateKey != previousDate) y += ink.dp(DATE_HEADER_HEIGHT_DP)
+            if (dateKey != null && dateKey != previousDate) {
+                val dayCount = (i until count).count { dateKeyOf(it) == dateKey }
+                dateHeaderLayouts += DateHeaderLayout(dateKey, dayCount, y, dateHeaderWidth(dateKey, dayCount))
+                y += ink.dp(DATE_HEADER_HEIGHT_DP)
+            }
+            val dateProgress = if (dateKey == null) 1f else dateCollapseProgress[dateKey]
+                ?: if (dateKey in collapsedDateKeys) 0f else 1f
             tops[i] = y
             val actionHeight = if (i == expanded && actionLabels().isNotEmpty()) ink.dp(ACTIONS_DP) * expansionProgress else 0f
-            y += contentHeight(i) + ink.dp(CARD_PADDING_DP) * 2 + actionHeight
+            val naturalHeight = contentHeight(i) + ink.dp(CARD_PADDING_DP) * 2 + actionHeight
+            y += naturalHeight * dateProgress
             bottoms[i] = y
-            y += ink.dp(CARD_GAP_DP)
+            y += ink.dp(CARD_GAP_DP) * dateProgress
             previousDate = dateKey
         }
         listScroll.overscrollLimit = list.height() * 0.15f
@@ -1274,7 +1334,39 @@ class ClipboardPanel(
     private fun dateKeyOf(i: Int): String? = if (showingPhrases) null else clipAt(i)?.let(::dateKeyOfItem)
     private fun dateKeyOfItem(item: ClipItem): String =
         if (item.copiedAtSeconds > 0L) SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(item.copiedAtSeconds * 1000L)) else "未知日期"
-    private fun dateCount(key: String): Int = clips.count { dateKeyOfItem(it) == key }
+    /** 统计当前分类/搜索后的可见条目数，而不是原始剪贴板总数。 */
+    private fun dateCount(key: String): Int = timelineClipIndices.count { clips.getOrNull(it)?.let(::dateKeyOfItem) == key }
+
+    private fun dateHeaderWidth(key: String, count: Int): Float {
+        val label = "$key  ·  $count 条"
+        val desired = ink.measure(label, 11f) + ink.dp(42f)
+        return desired.coerceAtMost((width - ink.dp(CARD_MARGIN_DP * 2)).coerceAtLeast(ink.dp(72f)))
+    }
+
+    /** 日期标签单独绘制、单独命中，不参与卡片滑动删除。 */
+    private fun drawDateHeaders(canvas: Canvas) {
+        dateHeaderRects.clear()
+        for (header in dateHeaderLayouts) {
+            val top = list.top + header.top - listScroll.offset
+            val height = ink.dp(24f)
+            val rect = RectF(
+                list.left + ink.dp(CARD_MARGIN_DP),
+                top + ink.dp(3f),
+                list.left + ink.dp(CARD_MARGIN_DP) + header.width,
+                top + ink.dp(3f) + height,
+            )
+            if (rect.bottom < list.top || rect.top > list.bottom) continue
+            dateHeaderRects += header.key to rect
+            val progress = dateCollapseProgress[header.key]
+                ?: if (header.key in collapsedDateKeys) 0f else 1f
+            drawFloatingControl(canvas, rect)
+            ink.textStart(canvas, "${header.key}  ·  ${header.count} 条", 11f,
+                palette.text, rect.left + ink.dp(11f), rect.centerY() + ink.dp(1f),
+                rect.right - ink.dp(26f))
+            ink.icon(canvas, if (progress > 0.5f) Icon.COLLAPSE else Icon.EXPAND,
+                rect.right - ink.dp(13f), rect.centerY(), 13f, palette.gloss)
+        }
+    }
 
     private fun timestampOf(i: Int): String? = if (showingPhrases) null else clipAt(i)?.copiedAtSeconds
         ?.takeIf { it > 0L }
@@ -1334,23 +1426,6 @@ class ClipboardPanel(
     }
 
     private fun drawCard(canvas: Canvas, i: Int, top: Float, bottom: Float) {
-        if (!showingPhrases) {
-            val key = dateKeyOf(i)
-            val previous = if (i > 0) dateKeyOf(i - 1) else null
-            if (key != null && key != previous) {
-                val headerTop = top - ink.dp(DATE_HEADER_HEIGHT_DP)
-                val header = RectF(ink.dp(CARD_MARGIN_DP), headerTop + ink.dp(3f), width - ink.dp(CARD_MARGIN_DP), top - ink.dp(3f))
-                dateHeaderRects.removeAll { it.first == key }
-                dateHeaderRects += key to header
-                drawFloatingControl(canvas, header, active = activeClipDate == key)
-                ink.textStart(canvas, "$key  ·  ${dateCount(key)} 条", 11f,
-                    if (activeClipDate == key) palette.onBrand else palette.text,
-                    header.left + ink.dp(12f), header.centerY() + ink.dp(1f), header.right - ink.dp(30f))
-                ink.icon(canvas, if (activeClipDate == key) Icon.COLLAPSE else Icon.EXPAND,
-                    header.right - ink.dp(16f), header.centerY(), 14f,
-                    if (activeClipDate == key) palette.onBrand else palette.gloss)
-            }
-        }
         val margin = ink.dp(CARD_MARGIN_DP)
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
@@ -1698,13 +1773,11 @@ class ClipboardPanel(
         when {
             !showingPhrases && dateHeaderRects.firstOrNull { it.second.contains(x, y) } != null -> {
                 val key = dateHeaderRects.first { it.second.contains(x, y) }.first
-                activeClipDate = if (activeClipDate == key) null else key
                 expanded = -1
-                lastCompletedSearchQuery = ""
-                lastCompletedSearchResults = clipSearchEntries
-                scheduleClipSearch(searchQuery)
+                expansionAnimator?.cancel()
+                expansionProgress = 0f
+                toggleDateGroup(key)
                 Haptics.tap(context)
-                invalidate()
             }
             !showingPhrases && deleteBackwardRect.contains(x, y) -> actions.deleteBackward()
             !showingPhrases && pasteToggleRect.contains(x, y) -> {
