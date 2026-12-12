@@ -834,6 +834,7 @@ class InputPanel(
     } else null
     private var lastFloatingPreedit = ""
     private var lastFloatingCandidates: List<Candidate> = emptyList()
+    private var suppressFloatingRestore = false
     private val cloudSuggestions = CloudSuggestionsView(context, palette, onCloudSelect)
     /** Tips 行只占位、不绘制背景；玻璃效果由 Tips 自身的独立窗口提供。 */
     private val cloudTipsSlot = FrameLayout(context).apply {
@@ -1258,7 +1259,12 @@ class InputPanel(
             chatPanel = null
             expressionPanel = null
         } else {
-            close()
+            suppressFloatingRestore = true
+            try {
+                close()
+            } finally {
+                suppressFloatingRestore = false
+            }
         }
         val header = bar.barHeight
         val panel = when (kind) {
@@ -1728,7 +1734,7 @@ class InputPanel(
     }
 
     fun updateFloatingCandidateAnchor(info: android.view.inputmethod.CursorAnchorInfo, allowed: Boolean = true) {
-        if (allowed && settings.floatingCandidateWindow && !floating) {
+        if (allowed && settings.floatingCandidateWindow && !floating && openPanel == null) {
             floatingCandidateWindow?.updateCursor(info)
         } else {
             floatingCandidateWindow?.hide()
@@ -1747,8 +1753,8 @@ class InputPanel(
         }
     }
 
-    private fun refreshFloatingCandidateWindow() {
-        if (settings.floatingCandidateWindow && !floating && openPanel == null &&
+    fun refreshFloatingCandidateWindow(allowed: Boolean = true) {
+        if (allowed && !suppressFloatingRestore && settings.floatingCandidateWindow && !floating && openPanel == null &&
             lastFloatingCandidates.isNotEmpty() && floatingCandidateWindow?.canDisplay == true
         ) {
             floatingCandidateWindow?.show(lastFloatingPreedit, lastFloatingCandidates, false)
