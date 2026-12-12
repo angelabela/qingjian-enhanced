@@ -2045,7 +2045,12 @@ class ClipboardPanel(
     /** 长按日期标签弹出可见剪贴板日期目录。 */
     private fun showDatePicker(anchorKey: String) {
         datePickerPopup?.dismiss()
-        val dates = dateHeaderLayouts.map { it.key to it.count }
+        // 日期目录覆盖剪贴板中的全部记录，不受当前搜索词或分类筛选影响。
+        val dates = clips.groupBy(::dateKeyOfItem).entries
+            .sortedByDescending { entry ->
+                entry.value.maxOfOrNull { it.copiedAtSeconds } ?: 0L
+            }
+            .map { it.key to it.value.size }
         if (dates.isEmpty()) return
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
@@ -2087,6 +2092,12 @@ class ClipboardPanel(
                 setOnClickListener {
                     datePickerPopup?.dismiss()
                     datePickerPopup = null
+                    // 选择全部记录中的日期时，先清除会隐藏目标日期的搜索/分类筛选。
+                    if (searchQuery.isNotEmpty() || activeClipCategory != null) {
+                        searchQuery = ""
+                        activeClipCategory = null
+                        scheduleClipSearch("")
+                    }
                     animateScrollToDate(key)
                     Haptics.tap(context)
                 }
