@@ -51,6 +51,7 @@ class CandidateBarView(
     private var transparentBackground: Boolean = false,
     private val candidateTextStyles: CandidateTextStyleEngine.Config = CandidateTextStyleEngine.Config.defaults(palette.text, fontWeight),
     private val candidateEntryEffect: Int = 0,
+    private val compactFloating: Boolean = false,
 ) : View(context) {
     interface Listener {
         fun onSelect(index: Int)
@@ -316,6 +317,7 @@ class CandidateBarView(
         density, barHeight, textScale, palette.gloss, fontWeight, transparentBackground,
         palette.brand, palette.text, candidateTextStyles, fallbackBackgroundColor = palette.board,
         scaledDensity = resources.displayMetrics.scaledDensity, entryEffect = candidateEntryEffect,
+        compactInsets = compactFloating,
     )
     /** 扩展候选面板直接复用候选栏的样式引擎，保证颜色、字重、字号和特效配置完全一致。 */
     val candidateTextStyleEngine: CandidateTextStyleEngine get() = strip.textStyles
@@ -968,7 +970,13 @@ class CandidateBarView(
                     repaint()
                 } else postInvalidateOnAnimation()
             }
-            if (expandable) drawExpand(canvas)
+            if (expandable) {
+                // View 的 scrollTo 会平移整个 onDraw 画布；操作图标必须抵消该偏移，固定在右端。
+                val fixedActionLayer = canvas.save()
+                canvas.translate(scrollX.toFloat(), 0f)
+                drawExpand(canvas)
+                canvas.restoreToCount(fixedActionLayer)
+            }
             // 候选栏底部不再绘制横向下划分界线，避免与选中框/主题边缘产生重叠。
             drawCommitFly(canvas)
             Unit
