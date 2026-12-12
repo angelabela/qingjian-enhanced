@@ -635,8 +635,9 @@ class CandidateStrip(
         val gap = EXTRA_GAP_DP * density
         val startX = (image?.width?.toFloat() ?: 0f) + EXTRA_START_GAP_DP * density
         val sidePadding = EXTRA_SIDE_PADDING_DP * density
-        val top = 8f * density
-        val bottom = barHeight - 8f * density
+        val verticalInset = (if (compactInsets) 4f else 8f) * density
+        val top = verticalInset
+        val bottom = barHeight - verticalInset
         val native = runCatching {
             val json = org.json.JSONArray().apply { widths.forEach { put(it.toDouble()) } }
             Native.candidateExtraLayout(json.toString(), gap, startX, sidePadding, top, bottom)
@@ -1269,7 +1270,8 @@ class CandidateStrip(
         fallbackCandidateIndices.clear()
         val start = if (preedit.isNotEmpty()) 52f * density else 8f * density
         if (preedit.isNotEmpty()) {
-            val preeditRect = RectF(8f * density, 4f * density, start - 4f * density, barHeight * 0.52f)
+            val preeditVerticalInset = (if (compactInsets) 2f else 4f) * density
+            val preeditRect = RectF(8f * density, preeditVerticalInset, start - 4f * density, barHeight * 0.52f)
             if (preeditRect.right >= scrollX && preeditRect.left <= scrollX + viewWidth) {
                 textStyles.drawReplacing(
                     canvas, preedit, preeditRect,
@@ -1283,7 +1285,8 @@ class CandidateStrip(
         candidates.forEachIndexed { index, candidate ->
             if (!isDisplayableCandidate(candidate)) return@forEachIndexed
             val left = start + visibleSlot++ * cell
-            val rect = RectF(left + density, 4f * density, left + cell - density, barHeight - 4f * density)
+            val candidateVerticalInset = (if (compactInsets) 2f else 4f) * density
+            val rect = RectF(left + density, candidateVerticalInset, left + cell - density, barHeight - candidateVerticalInset)
             fallbackRects += rect
             fallbackCandidateIndices += index
             if (rect.right < scrollX || rect.left > scrollX + viewWidth) return@forEachIndexed
