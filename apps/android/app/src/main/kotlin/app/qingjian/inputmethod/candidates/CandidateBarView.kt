@@ -52,6 +52,7 @@ class CandidateBarView(
     private val candidateTextStyles: CandidateTextStyleEngine.Config = CandidateTextStyleEngine.Config.defaults(palette.text, fontWeight),
     private val candidateEntryEffect: Int = 0,
     private val compactFloating: Boolean = false,
+    private val keepFloatingVisible: Boolean = false,
 ) : View(context) {
     interface Listener {
         fun onSelect(index: Int)
@@ -311,7 +312,7 @@ class CandidateBarView(
     }
     private var adaptiveVideoTextColor: Int? = null
     // 给候选字、拼音与译文留出更充足的垂直空间；大字档按比例继续增高，避免内容被候选栏裁切。
-    val barHeight = 66f * density * maxOf(1f, textScale * fontScale)
+    val barHeight = (if (compactFloating) 54f else 66f) * density * maxOf(1f, textScale * fontScale)
     private val strip = CandidateStrip(
         context, this,
         density, barHeight, textScale, palette.gloss, fontWeight, transparentBackground,
@@ -411,7 +412,7 @@ class CandidateBarView(
     /** A narrow clear seam prevents the candidate strip from visually touching the panel edge. */
     
     /** 与工具栏右侧固定图标槽同宽，确保候选态/工具栏态的右端图标位置一致。 */
-    private val expandSlot = 62f * density
+    private val expandSlot = (if (compactFloating) 36f else 62f) * density
     private val expandFill = Paint()
     private val expandIcon = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.text }
     private val smartActionBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.brand }
@@ -655,7 +656,7 @@ class CandidateBarView(
         strip.onCandidatesChanged()
         idleFadeStartedAt = 0L
         idleHandler.removeCallbacks(hideIdleCandidates)
-        if (preedit.isEmpty() && candidates.isNotEmpty() && !suppressIdleFadeForCurrentCandidates) {
+        if (!keepFloatingVisible && preedit.isEmpty() && candidates.isNotEmpty() && !suppressIdleFadeForCurrentCandidates) {
             idleHandler.postDelayed(hideIdleCandidates, 5_000L)
         }
         scroller.forceFinished(true)
@@ -985,7 +986,7 @@ class CandidateBarView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!strip.isEmpty && lastShownPreedit.isNullOrEmpty() &&
+        if (!keepFloatingVisible && !strip.isEmpty && lastShownPreedit.isNullOrEmpty() &&
             event.actionMasked in setOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)
         ) {
             idleFadeStartedAt = 0L
@@ -1333,8 +1334,19 @@ class CandidateBarView(
             canvas.drawRect(left, 0f, width.toFloat(), height.toFloat(), expandFill)
         }
         val cy = height / 2f
-        val icon = if (lastShownPreedit.isNullOrEmpty()) PanelIcons.Icon.TRASH else PanelIcons.Icon.HIDE
-        PanelIcons.draw(canvas, icon, width - expandSlot / 2f, cy, 24 * density, expandIcon)
+        if (lastShownPreedit.isNullOrEmpty()) {
+            // 清除候选统一使用简洁的 X，不再显示垃圾桶图标。
+            val cx = width - expandSlot / 2f
+            val half = 5.5f * density
+            expandIcon.style = Paint.Style.STROKE
+            expandIcon.strokeWidth = 2.2f * density
+            expandIcon.strokeCap = Paint.Cap.ROUND
+            canvas.drawLine(cx - half, cy - half, cx + half, cy + half, expandIcon)
+            canvas.drawLine(cx + half, cy - half, cx - half, cy + half, expandIcon)
+            expandIcon.style = Paint.Style.FILL
+        } else {
+            PanelIcons.draw(canvas, PanelIcons.Icon.HIDE, width - expandSlot / 2f, cy, 24 * density, expandIcon)
+        }
     }
 
     /**
