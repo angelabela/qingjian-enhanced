@@ -144,8 +144,8 @@ class ClipboardPanel(
         dateCollapseAnimators.remove(key)?.cancel()
         if (collapsed) collapsedDateKeys.remove(key) else collapsedDateKeys.add(key)
         dateCollapseAnimators[key] = ValueAnimator.ofFloat(start, end).apply {
-            duration = 260L
-            interpolator = android.view.animation.DecelerateInterpolator()
+            duration = 520L
+            interpolator = android.view.animation.DecelerateInterpolator(1.15f)
             addUpdateListener {
                 dateCollapseProgress[key] = it.animatedValue as Float
                 arrange()
@@ -282,8 +282,8 @@ class ClipboardPanel(
     private fun animateCategoryExpansion(expanded: Boolean) {
         categoryExpandAnimator?.cancel()
         categoryExpandAnimator = ValueAnimator.ofFloat(categoryExpandProgress, if (expanded) 1f else 0f).apply {
-            duration = 220L
-            interpolator = android.view.animation.DecelerateInterpolator()
+            duration = 460L
+            interpolator = android.view.animation.DecelerateInterpolator(1.15f)
             addUpdateListener { categoryExpandProgress = it.animatedValue as Float; invalidate() }
             start()
         }
@@ -431,8 +431,8 @@ class ClipboardPanel(
         val start = expansionProgress
         val end = if (expand) 1f else 0f
         expansionAnimator = ValueAnimator.ofFloat(start, end).apply {
-            duration = 230L
-            interpolator = android.view.animation.DecelerateInterpolator()
+            duration = 480L
+            interpolator = android.view.animation.DecelerateInterpolator(1.15f)
             addUpdateListener {
                 expansionProgress = it.animatedValue as Float
                 arrange()
@@ -1935,26 +1935,24 @@ class ClipboardPanel(
         rebuildClipSearchIndex()
         app.qingjian.inputmethod.clipboard.sync.ClipboardSync.changed()
         collapse(resetScroll = false)
-        if (searchQuery.isBlank()) {
-            springShiftStartY = oldTop
-            springShiftDistance = removedHeight
-            springShiftProgress = 0f
-            springShiftAnimator?.cancel()
-            springShiftAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 520L
-                interpolator = android.view.animation.OvershootInterpolator(0.72f)
-                addUpdateListener { springShiftProgress = it.animatedValue as Float; invalidate() }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        springShiftProgress = 1f
-                        springShiftStartY = Float.POSITIVE_INFINITY
-                        springShiftDistance = 0f
-                        springShiftAnimator = null
-                        invalidate()
-                    }
-                })
-                start()
-            }
+        springShiftStartY = oldTop
+        springShiftDistance = removedHeight
+        springShiftProgress = 0f
+        springShiftAnimator?.cancel()
+        springShiftAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 520L
+            interpolator = android.view.animation.OvershootInterpolator(0.72f)
+            addUpdateListener { springShiftProgress = it.animatedValue as Float; invalidate() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    springShiftProgress = 1f
+                    springShiftStartY = Float.POSITIVE_INFINITY
+                    springShiftDistance = 0f
+                    springShiftAnimator = null
+                    invalidate()
+                }
+            })
+            start()
         }
         notifyAccessibilityContentChanged()
     }
