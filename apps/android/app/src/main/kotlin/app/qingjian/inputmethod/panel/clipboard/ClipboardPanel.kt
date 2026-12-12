@@ -137,6 +137,18 @@ class ClipboardPanel(
         dateCollapseProgress.keys.retainAll(grouped.keys)
     }
 
+    /** 日期组错峰展开：中间条目先长出，收缩时两端先向中间消失。 */
+    private fun dateItemProgress(key: String, index: Int): Float {
+        val base = dateCollapseProgress[key] ?: if (key in collapsedDateKeys) 0f else 1f
+        val indices = timelineDateKeys.indices.filter { timelineDateKeys[it] == key }
+        val rank = indices.indexOf(index)
+        if (rank < 0 || indices.size <= 1) return base.coerceIn(0f, 1f)
+        val center = (indices.size - 1) / 2f
+        val maxDistance = indices.indices.maxOf { kotlin.math.abs(it - center) }.coerceAtLeast(1f)
+        val delay = (kotlin.math.abs(rank - center) / maxDistance) * 0.42f
+        return ((base - delay) / (1f - delay)).coerceIn(0f, 1f)
+    }
+
     private fun toggleDateGroup(key: String) {
         val collapsed = key in collapsedDateKeys
         val start = dateCollapseProgress[key] ?: if (collapsed) 0f else 1f
@@ -1122,18 +1134,20 @@ class ClipboardPanel(
                 drawCard(canvas, i, top, bottom)
                 canvas.restore()
             } else {
-                if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) canvas.translate(swipeOffsetX, 0f)
+                val draggingThisCard = !showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f
+                if (draggingThisCard) canvas.translate(swipeOffsetX, 0f)
                 canvas.clipRect(cardBounds)
                 val dateKey = if (showingPhrases) null else dateKeyOf(i)
-                val revealProgress = dateKey?.let { key ->
-                    dateCollapseProgress[key] ?: if (key in collapsedDateKeys) 0f else 1f
-                } ?: 1f
-                val revealLayer = if (revealProgress < 0.999f) canvas.saveLayer(cardBounds, null) else -1
-                drawCard(canvas, i, top, bottom)
-                if (revealLayer >= 0) {
-                    drawDiagonalFadeMask(canvas, cardBounds, revealProgress)
-                    canvas.restoreToCount(revealLayer)
+                val revealProgress = dateKey?.let { key -> dateItemProgress(key, i) } ?: 1f
+                val dragAlpha = if (draggingThisCard) (1f - kotlin.math.abs(swipeOffsetX) / (width * 0.92f).coerceAtLeast(1f) * 0.78f).coerceIn(0.18f, 1f) else 1f
+                val layerAlpha = (255f * dragAlpha * revealProgress).toInt().coerceIn(0, 255)
+                val revealLayer = if (layerAlpha < 255) canvas.saveLayerAlpha(cardBounds, layerAlpha) else -1
+                if (revealProgress > 0f) {
+                    val centerY = (top + bottom) / 2f
+                    canvas.scale(1f, 0.72f + 0.28f * revealProgress, cardBounds.centerX(), centerY)
+                    drawCard(canvas, i, top, bottom)
                 }
+                if (revealLayer >= 0) canvas.restoreToCount(revealLayer)
             }
             canvas.restoreToCount(save)
         }
@@ -1257,7 +1271,9 @@ class ClipboardPanel(
 
     /** 长按图片的大图：盖住整个面板，图按比例放到最大，底下 关闭 / 发送。 */
     private fun drawPreview(canvas: Canvas, path: String) {
-        canvas.drawColor(palette.board)
+        // 半透明底层保留输入法背景的色调，不再整块铺实色。
+        val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.surface; alpha = 188 }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glass)
         val barTop = height - ink.dp(PREVIEW_BAR_DP)
         val bitmap = previewBitmap(path)
         if (bitmap == null) {
@@ -1284,7 +1300,7 @@ class ClipboardPanel(
     private fun qrBounds(): RectF {
         val side = minOf(width - ink.dp(48f), height - ink.dp(112f)).coerceAtLeast(ink.dp(120f))
         val left = (width - side) / 2f
-        val top = (height - side - ink.dp(28f)) / 2f
+        val top = ((height - side) / 2f - ink.dp(18f)).coerceAtLeast(ink.dp(8f))
         return RectF(left, top, left + side, top + side)
     }
 
@@ -1442,8 +1458,7 @@ class ClipboardPanel(
                 dateHeaderLayouts += DateHeaderLayout(dateKey, dayCount, y, dateHeaderWidth(dateKey, dayCount))
                 y += ink.dp(DATE_HEADER_HEIGHT_DP)
             }
-            val dateProgress = if (dateKey == null) 1f else dateCollapseProgress[dateKey]
-                ?: if (dateKey in collapsedDateKeys) 0f else 1f
+            val dateProgress = if (dateKey == null) 1f else dateItemProgress(dateKey, i)
             tops[i] = y
             val actionHeight = if (i == expanded && actionLabels().isNotEmpty()) ink.dp(ACTIONS_DP) * expansionProgress else 0f
             val naturalHeight = contentHeight(i) + ink.dp(CARD_PADDING_DP) * 2 + actionHeight
