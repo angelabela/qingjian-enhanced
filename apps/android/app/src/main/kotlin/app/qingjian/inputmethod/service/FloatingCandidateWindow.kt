@@ -89,6 +89,7 @@ internal class FloatingCandidateWindow(
     val canDisplay: Boolean
         get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             android.provider.Settings.canDrawOverlays(context)
+    val hasCursor: Boolean get() = cursorKnown
 
     fun show(preedit: String, candidates: List<Candidate>, animate: Boolean = true) {
         lastPreedit = preedit
