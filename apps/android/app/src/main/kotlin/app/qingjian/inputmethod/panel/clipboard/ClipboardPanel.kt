@@ -1671,12 +1671,16 @@ class ClipboardPanel(
             !showingPhrases && categoryChipRects.firstOrNull { it.second.contains(x, y) } != null -> {
                 val id = categoryChipRects.first { it.second.contains(x, y) }.first
                 activeClipCategory = if (activeClipCategory == id) null else id
+                lastCompletedSearchQuery = ""
+                lastCompletedSearchResults = clipSearchEntries
                 scheduleClipSearch(searchQuery); Haptics.tap(context); invalidate()
             }
             !showingPhrases && categoryRect.contains(x, y) -> {
                 categoryExpanded = !categoryExpanded
                 animateCategoryExpansion(categoryExpanded)
                 if (!categoryExpanded) activeClipCategory = null
+                lastCompletedSearchQuery = ""
+                lastCompletedSearchResults = clipSearchEntries
                 scheduleClipSearch(searchQuery); Haptics.tap(context); invalidate()
             }
             !showingPhrases && searchRect.contains(x, y) -> {
