@@ -191,8 +191,11 @@ class Composer(private val engine: Engine, private val host: Host) {
     var options = InputOptions()
         set(value) {
             if (field == value) return
+            val followUpsChanged = field.followUps != value.followUps
             field = value
             if (engine.ready) apply(engine.setOptions(value))
+            // 关闭连续联想要立即使在途请求失效；开启时按当前光标上下文重新计算。
+            if (followUpsChanged && !composing) refreshCompletions()
         }
 
     /** 英文键盘也组句给英文词候选；关闭后英文逐字上屏且不显示任何联想补全。 */
@@ -880,8 +883,17 @@ class Composer(private val engine: Engine, private val host: Host) {
         visiblePredictionCompletions = emptyList()
         predictionStart = Int.MAX_VALUE
         if (!engine.ready || directInput || privateInput) {
+            predictionRequest++
+            predictionCompletions = emptyList()
+            visiblePredictionCompletions = emptyList()
+            predictionStart = Int.MAX_VALUE
+            localCompletions = emptyList()
+            localCompletionStart = Int.MAX_VALUE
             structuredCompletions = emptyList()
             structuredCompletionStart = Int.MAX_VALUE
+            completing = false
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
             return
         }
         val before = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
@@ -906,9 +918,13 @@ class Composer(private val engine: Engine, private val host: Host) {
             if (request != predictionRequest || composing || page == Page.NUMBERS || directInput || privateInput) return@predictNext
             val liveBefore = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
             if (liveBefore != before) return@predictNext
+            val tail = before.takeLastWhile { it.isLetterOrDigit() }
+            val latinOrNumericTail = tail.isNotEmpty() &&
+                tail.any { it.code < 128 && (it.isLetter() || it.isDigit()) } &&
+                tail.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
             predictionCompletions = predicted.asSequence()
                 .filter { it.isNotBlank() && it.length <= 12 && it != before }
-                .filterNot { suggestion -> english && containsHan(suggestion) }
+                .filterNot { suggestion -> (english || latinOrNumericTail) && containsHan(suggestion) }
                 .distinct()
                 .take(8)
                 .toList()
