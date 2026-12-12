@@ -166,7 +166,6 @@ class CritterField(
     private val pVx = FloatArray(P_N);   private val pVy = FloatArray(P_N)
     private val pLife = FloatArray(P_N); private val pDecay = FloatArray(P_N)
     private val pSize = FloatArray(P_N)
-    private val pKind = IntArray(P_N)
     private val pCol = IntArray(P_N)
     private var pCur = 0
     private val soilCols = intArrayOf(0xFF5A4030.toInt(), 0xFF7A5A40.toInt(), 0xFF3F2C20.toInt())
@@ -543,9 +542,8 @@ class CritterField(
             pX[i] = x; pY[i] = y
             pVx[i] = cos(a) * sp; pVy[i] = sin(a) * sp
             pLife[i] = 1f; pDecay[i] = 1f / rnd(0.5f, 1.1f)
-            pKind[i] = kind
-            if (kind == 0) { pSize[i] = rnd(0.7f, 1.5f) * dp; pCol[i] = soilCols[Random.nextInt(3)] }
-            else { pSize[i] = rnd(0.6f, 1.6f) * dp; pCol[i] = bloodCols[Random.nextInt(2)] }
+            pSize[i] = rnd(0.7f, 1.5f) * dp
+            pCol[i] = soilCols[Random.nextInt(3)]
         }
     }
 
@@ -1205,13 +1203,7 @@ class CritterField(
             val l = pLife[i]
             if (l <= 0f) continue
             val al = (a * min(1f, l * 2f)).toInt()
-            if (pKind[i] == 0) {
-                c.drawCircle(pX[i], pY[i], pSize[i], fill(pCol[i], al))
-            } else {
-                strokeP.color = withAlpha(pCol[i], al)
-                strokeP.strokeWidth = pSize[i] * 1.4f
-                c.drawLine(pX[i], pY[i], pX[i] - pVx[i] * 0.035f, pY[i] - pVy[i] * 0.035f, strokeP)
-            }
+            c.drawCircle(pX[i], pY[i], pSize[i], fill(pCol[i], al))
         }
     }
 
