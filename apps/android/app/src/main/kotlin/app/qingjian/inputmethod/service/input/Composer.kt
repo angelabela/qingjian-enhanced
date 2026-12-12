@@ -57,6 +57,9 @@ class Composer(private val engine: Engine, private val host: Host) {
 
         fun showComposition(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true)
 
+        /** 删除已上屏文字后刷新下一词联想；服务可为新候选组播放过渡动画。 */
+        fun onCompletionsInvalidatedByDeletion() {}
+
         /** 键位表变了（中英、符号页、九宫格）。 */
         fun showKeyboard()
 
@@ -473,7 +476,7 @@ class Composer(private val engine: Engine, private val host: Host) {
 
             Key.Backspace -> {
                 if (composing) apply(engine.backspace()) else {
-                    deleteBackward()
+                    if (deleteBackward()) host.onCompletionsInvalidatedByDeletion()
                     refreshCompletions()
                 }
             }
@@ -1587,33 +1590,35 @@ class Composer(private val engine: Engine, private val host: Host) {
     }
 
     /** 没在组句时的退格：刚补完一对、光标前后正是这一对就一起删，否则照常退格。 */
-    private fun deleteBackward() {
+    private fun deleteBackward(): Boolean {
         clearAfterCursorNext = false
         // 消耗 Core 中“刚插入一对”的状态，但退格始终只删除光标前的当前字符。
         engine.pairBackspace()
         val connection = host.connection ?: run {
             host.sendKey(KeyEvent.KEYCODE_DEL)
-            return
+            return false
         }
         if (host.selectionActive) {
             editHistory.clear()
             host.sendKey(KeyEvent.KEYCODE_DEL)
-            return
+            return true
         }
         // 退格按 Unicode 码点删除，避免把代理项拆开；每次物理退格先记为一步。
         val preceding = connection.getTextBeforeCursor(2, 0)?.toString().orEmpty()
         if (preceding.isEmpty()) {
             host.sendKey(KeyEvent.KEYCODE_DEL)
-            return
+            return false
         }
         val deleted = if (preceding.length >= 2 &&
             Character.isHighSurrogate(preceding[preceding.length - 2]) &&
             Character.isLowSurrogate(preceding.last())
         ) preceding.takeLast(2) else preceding.takeLast(1)
         val before = editHistory.capture(connection)
-        if (connection.deleteSurroundingText(deleted.length, 0)) {
+        val removed = connection.deleteSurroundingText(deleted.length, 0)
+        if (removed) {
             editHistory.record(before, editHistory.capture(connection), deletedBefore = deleted)
         }
+        return removed
     }
 
     private companion object {
