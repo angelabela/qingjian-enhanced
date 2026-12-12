@@ -337,6 +337,14 @@ class Composer(private val engine: Engine, private val host: Host) {
     /** 组句时把本机混合编码候选追加到 Core 候选末尾，选择后替换当前 preedit。 */
     private fun showCandidatesWithStructured(base: List<Candidate>, animateCandidates: Boolean = true) {
         val prefix = structuredTokenBuffer.toString()
+        val numericOnly = page == Page.NUMBERS || (prefix.isNotEmpty() && prefix.any(Char::isDigit) && prefix.all { it.isDigit() || it in ".:/+-" })
+        if (numericOnly) {
+            structuredCompletions = emptyList()
+            structuredCompletionStart = Int.MAX_VALUE
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
+            return
+        }
         val baseTexts = base.mapTo(HashSet()) { it.text }
         structuredCompletions = if (
             // 数字+冒号（如 2: / 4: / 5:）仍允许作为前缀；字母数字串与 IPv4 数字点号前缀均可召回。
@@ -903,6 +911,21 @@ class Composer(private val engine: Engine, private val host: Host) {
             return
         }
         val before = host.connection?.getTextBeforeCursor(COMPLETION_CONTEXT, 0)?.toString().orEmpty()
+        val numericTail = before.takeLastWhile { it.isDigit() || it in ".:/+-" }
+        if (numericTail.any(Char::isDigit) && numericTail.all { it.isDigit() || it in ".:/+-" }) {
+            predictionRequest++
+            predictionCompletions = emptyList()
+            visiblePredictionCompletions = emptyList()
+            predictionStart = Int.MAX_VALUE
+            localCompletions = emptyList()
+            localCompletionStart = Int.MAX_VALUE
+            structuredCompletions = emptyList()
+            structuredCompletionStart = Int.MAX_VALUE
+            completing = false
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
+            return
+        }
         if (before.isEmpty() || !Character.isLetterOrDigit(before.codePointBefore(before.length))) {
             completing = false
             localCompletions = emptyList()
