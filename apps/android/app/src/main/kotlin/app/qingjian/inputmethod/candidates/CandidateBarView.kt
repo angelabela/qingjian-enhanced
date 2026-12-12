@@ -1314,15 +1314,15 @@ class CandidateBarView(
 
     /** 钉在右端的 ⌄：与候选行同一高度居中，左边一道短竖线隔开。 */
     private fun drawExpand(canvas: Canvas) {
-        val left = scrollX + stripWidth.toFloat()
+        // 右端操作槽固定在 View 坐标，不跟随候选内容的 scrollX；与工具栏右侧槽完全对齐。
+        val left = stripWidth.toFloat()
         if (!transparentBackground) {
             expandFill.color = strip.background
-            canvas.drawRect(left, 0f, scrollX + width.toFloat(), height.toFloat(), expandFill)
+            canvas.drawRect(left, 0f, width.toFloat(), height.toFloat(), expandFill)
         }
-        // 右端图标与工具栏右侧固定图标共用相同槽宽、中心点、尺寸和下箭头笔触。
         val cy = height / 2f
         val icon = if (lastShownPreedit.isNullOrEmpty()) PanelIcons.Icon.TRASH else PanelIcons.Icon.HIDE
-        PanelIcons.draw(canvas, icon, left + expandSlot / 2f, cy, 24 * density, expandIcon)
+        PanelIcons.draw(canvas, icon, width - expandSlot / 2f, cy, 24 * density, expandIcon)
     }
 
     /**
