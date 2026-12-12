@@ -834,6 +834,8 @@ class KeyboardView(
         critterField.centipedeEnabled = requestedCentipedes > 0
         extraCentipedeFields.forEachIndexed { index, field ->
             field.centipedeEnabled = index + 1 < requestedCentipedes
+            // SnakeArt 的追猎蛇只由主场景持有；附加场景只负责额外蜈蚣，避免重复生成追猎蛇。
+            field.snakeEnabled = false
             field.active = critterField.active
         }
     }
