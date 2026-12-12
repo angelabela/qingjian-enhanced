@@ -1766,6 +1766,12 @@ class InputPanel(
 
     fun hideFloatingCandidateWindow() = floatingCandidateWindow?.hide()
 
+    fun clearFloatingCandidates() {
+        lastFloatingPreedit = ""
+        lastFloatingCandidates = emptyList()
+        floatingCandidateWindow?.hide()
+    }
+
     fun destroyFloatingCandidateWindow() = floatingCandidateWindow?.destroy()
 
     fun animateCandidateCommit(index: Int) {
