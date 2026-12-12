@@ -98,6 +98,9 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     private var pinyinChoices: List<String> = emptyList()
 
+    /** 外部粘贴/整段替换后暂停连续联想，直到用户重新通过键盘输入文字。 */
+    private var suppressCompletionsUntilTyping = false
+
     /** 候选条上的下一词预测，追加在 Core 候选与标点之后。 */
     private var predictionCompletions: List<String> = emptyList()
     private var visiblePredictionCompletions: List<String> = emptyList()
@@ -344,6 +347,10 @@ class Composer(private val engine: Engine, private val host: Host) {
     }
 
     fun onKey(key: Key) {
+        // 只有新的键盘文字输入才解除外部粘贴保护；光标移动、退格和面板操作不能重新触发联想。
+        if (key is Key.Letter || key is Key.Zhuyin || key is Key.Digit) {
+            suppressCompletionsUntilTyping = false
+        }
         if (key != Key.Backspace) {
             lastClearSnapshot = null
             clearAfterCursorNext = false
@@ -591,6 +598,22 @@ class Composer(private val engine: Engine, private val host: Host) {
         return committed
     }
 
+    /** 外部粘贴不是用户逐词输入：取消在途结果，并暂停候选补全直到用户重新敲字。 */
+    fun suppressCompletionsAfterExternalPaste() {
+        suppressCompletionsUntilTyping = true
+        predictionRequest++
+        predictionCompletions = emptyList()
+        visiblePredictionCompletions = emptyList()
+        predictionStart = Int.MAX_VALUE
+        localCompletions = emptyList()
+        localCompletionStart = Int.MAX_VALUE
+        structuredCompletions = emptyList()
+        structuredCompletionStart = Int.MAX_VALUE
+        completing = false
+        candidates = emptyList()
+        host.showComposition("", emptyList(), animateCandidates = false)
+    }
+
     /** 宿主应用通过剪切、粘贴或整段替换改文后，废弃无法再安全验证的旧历史。 */
     fun invalidateEditHistory() = editHistory.clear()
 
@@ -807,6 +830,20 @@ class Composer(private val engine: Engine, private val host: Host) {
      * 有就放在候选条上，选中走 [select]。只显示、不写输入框，所以不会再触发光标变化。
      */
     fun refreshCompletions() {
+        if (suppressCompletionsUntilTyping) {
+            predictionRequest++
+            predictionCompletions = emptyList()
+            visiblePredictionCompletions = emptyList()
+            predictionStart = Int.MAX_VALUE
+            localCompletions = emptyList()
+            localCompletionStart = Int.MAX_VALUE
+            structuredCompletions = emptyList()
+            structuredCompletionStart = Int.MAX_VALUE
+            completing = false
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
+            return
+        }
         if (composing) return
         // 英文候选关闭时，英文内容必须保持纯文本；退格、光标移动或提交后的
         // 通用补全刷新不能再次调用 Core.complete / 下一词预测来生成候选。
@@ -862,6 +899,8 @@ class Composer(private val engine: Engine, private val host: Host) {
             return
         }
         rebuildCompletions(before)
+        // 用户关闭连续联想时，仍保留邮箱等 Core 补全，但不查询个人 n-gram 下一词。
+        if (!options.followUps) return
         // 下一词在独立后台线程查询；只接受仍对应当前光标上下文的结果。
         host.predictNext(before) { predicted ->
             if (request != predictionRequest || composing || page == Page.NUMBERS || directInput || privateInput) return@predictNext
@@ -1149,6 +1188,7 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     /** 输入框换了或键盘收起：组句不带走。 */
     fun abandon(preservePage: Boolean = false) {
+        suppressCompletionsUntilTyping = false
         predictionRequest++
         predictionCompletions = emptyList()
         visiblePredictionCompletions = emptyList()
