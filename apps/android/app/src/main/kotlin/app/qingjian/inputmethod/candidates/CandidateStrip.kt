@@ -366,8 +366,10 @@ class CandidateStrip(
         this.preedit = preedit
         this.candidates = candidates
         if (changed && entryEffect in 0..6) {
-            animateCandidateDiff = animateReveal
-            if (animateReveal && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
+            // 无拼音的连续联想也必须触发候选差异动画，不能依赖上游 animateReveal 标志。
+            val animateThisChange = animateReveal || (preedit.isEmpty() && candidates.isNotEmpty())
+            animateCandidateDiff = animateThisChange
+            if (animateThisChange && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
                 candidateAnimator.prepareForCandidateChange(candidates.map { it.text })
             } else {
                 candidateAnimator.clear()
