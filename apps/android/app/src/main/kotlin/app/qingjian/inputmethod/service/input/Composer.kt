@@ -192,8 +192,13 @@ class Composer(private val engine: Engine, private val host: Host) {
             if (engine.ready) apply(engine.setOptions(value))
         }
 
-    /** 英文键盘也组句给英文词候选；关了字母直接上屏。 */
+    /** 英文键盘也组句给英文词候选；关闭后英文逐字上屏且不显示任何联想补全。 */
     var englishCandidates = true
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value && english && !composing) refreshCompletions()
+        }
 
     /** 敲的字母进组句：中文、日语总是进，英文看 [englishCandidates]。 */
     private val composesLetters: Boolean get() = !directInput && (chinese || japanese || englishCandidates)
