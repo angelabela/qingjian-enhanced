@@ -1760,9 +1760,12 @@ class InputPanel(
             }
         } else {
             floatingCandidateWindow?.hide()
-            when {
-                !allowed -> bar.show("", emptyList(), false)
-                openPanel == null -> bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
+            if (!allowed) {
+                lastFloatingPreedit = ""
+                lastFloatingCandidates = emptyList()
+                bar.show("", emptyList(), false)
+            } else if (openPanel == null) {
+                bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
             }
         }
     }
