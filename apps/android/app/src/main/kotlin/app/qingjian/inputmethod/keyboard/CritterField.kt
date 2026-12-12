@@ -1049,6 +1049,11 @@ class CritterField(
                    else if (cState == C_EAT) 0.65f + 0.35f * sin(clock * 9f)     // 咀嚼
                    else 0.12f
         cJaw += (jawT - cJaw) * min(1f, 8f * dt)
+        if (cState != C_CRAWL) {
+            loopWatchTime = 0f
+            loopTurnTotal = 0f
+            loopAnchorX = hx; loopAnchorY = hy; loopPreviousAngle = cAng
+        }
 
         for (k in 0 until N_SEG) {
             val t = if (onKeyAt(segX[k], segY[k])) 1f else 0f
