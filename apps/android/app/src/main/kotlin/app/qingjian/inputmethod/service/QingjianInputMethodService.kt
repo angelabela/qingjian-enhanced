@@ -1271,10 +1271,8 @@ class QingjianInputMethodService :
      */
     private fun scheduleLocalAiSuggestions(before: String, currentPanel: InputPanel) {
         val request = ++localAiSuggestionSequence
-        val tail = before.takeLastWhile { it.isLetterOrDigit() }
-        val latinOrNumericTail = tail.isNotEmpty() &&
-            tail.any { it.code < 128 && (it.isLetter() || it.isDigit()) } &&
-            tail.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+        // 只检查光标前连续的 ASCII 字母/数字串；汉字也属于 isLetterOrDigit，不能把中英混合尾部误判为中文词。
+        val latinOrNumericTail = before.takeLastWhile { it.code < 128 && it.isLetterOrDigit() }.isNotEmpty()
         // 本地 AI 续写只服务中文输入；英文模式或光标前是英文/数字串时不生成汉字联想。
         if (!composer.chinese || latinOrNumericTail ||
             before.length < 3 || !hasWordImmediatelyBeforeCursor(before) ||
