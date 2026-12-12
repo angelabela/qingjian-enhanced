@@ -33,6 +33,8 @@ internal class FloatingCandidateWindow(
     entryEffect: Int,
 ) {
     private val density = context.resources.displayMetrics.density
+    // 保留构造时传入的主题底色，供浮窗设置变更时重绘背景使用。
+    private val surfaceColor = palette.surface
     private fun dp(value: Float): Int = (value * density).roundToInt()
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val candidateView = CandidateBarView(
@@ -217,7 +219,7 @@ internal class FloatingCandidateWindow(
     fun refreshAppearance(next: Settings) {
         visualSettings = next
         val alpha = (next.floatingCandidateOpacity.coerceIn(20, 95) * 255 / 100).coerceIn(1, 255)
-        windowBackground.setColor((palette.surface and 0x00FFFFFF) or (alpha shl 24))
+        windowBackground.setColor((surfaceColor and 0x00FFFFFF) or (alpha shl 24))
         if (Build.VERSION.SDK_INT >= 31) {
             val blurEnabled = next.floatingCandidateBlurRadius > 0
             params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
