@@ -1070,7 +1070,6 @@ class ClipboardPanel(
             val save = canvas.save()
             if (!showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f) {
                 canvas.translate(swipeOffsetX, 0f)
-                cardBounds.offset(swipeOffsetX, 0f)
             }
             canvas.clipRect(cardBounds)
             val dateKey = if (showingPhrases) null else dateKeyOf(i)
