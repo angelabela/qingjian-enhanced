@@ -4,6 +4,9 @@
     <string name="sprite_service_desc">授权后，小精灵通过准星定位屏幕文字，提供翻译、复制以及电话号码、网址和验证码识别。</string>
     <string name="subtype_pinyin">拼音</string>
     <string name="tagline">打字的时候，顺便学一门语言</string>
+    <string name="section_candidate_selection">候选选择方式</string>
+    <string name="floating_candidate_title">光标旁浮动候选框</string>
+    <string name="floating_candidate_note">开启后，候选字词显示在输入光标左侧或右侧，并沿用候选栏动画与选中框。需要允许青简显示在其他应用上层；未授权时自动使用原候选栏。</string>
 
     <string name="setup_enable">先在系统设置里启用简墨输入法</string>
     <string name="setup_enable_note">启用后回到这里，再切换成青简</string>
