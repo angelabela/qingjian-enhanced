@@ -2158,7 +2158,7 @@ class ClipboardPanel(
                     deleteAnimator = null
                     swipeOffsetX = 0f
                     deleteStartOffsetX = 0f
-                    if (target >= 0) deleteClipAt(target)
+                    if (target >= 0) deleteClipAt(target, alreadyShifted = true)
                     invalidate()
                 }
             })
@@ -2293,20 +2293,47 @@ class ClipboardPanel(
         }
     }
 
-    private fun deleteClipAt(index: Int) {
+    private fun deleteClipAt(index: Int, alreadyShifted: Boolean = false) {
         val sourceIndex = clipSourceIndex(index)
         if (sourceIndex !in clips.indices) return
+        val oldTop = tops.getOrNull(index) ?: 0f
+        val oldBottom = bottoms.getOrNull(index) ?: oldTop
+        val removesDateHeader = !showingPhrases && dateKeyOf(index)?.let { (timelineDateCounts[it] ?: 0) == 1 } == true
+        val removedHeight = (oldBottom - oldTop + ink.dp(CARD_GAP_DP) +
+            if (removesDateHeader) ink.dp(DATE_HEADER_HEIGHT_DP) else 0f).coerceAtLeast(ink.dp(12f))
         clearAccessibilityElementFocusForContentReplacement()
         ClipboardStore.remove(context, sourceIndex, actions.clipboardLimit)
         clips = ClipboardStore.list(context, actions.clipboardLimit)
         rebuildClipSearchIndex()
         app.qingjian.inputmethod.clipboard.sync.ClipboardSync.changed()
         collapse(resetScroll = false)
-        springShiftStartY = Float.POSITIVE_INFINITY
-        springShiftDistance = 0f
-        springShiftProgress = 1f
         springShiftAnimator?.cancel()
-        springShiftAnimator = null
+        if (!alreadyShifted) {
+            // 展开卡片菜单中的普通删除仍保留原有弹性上移；滑动删除已同步移动过，不再二次位移。
+            springShiftStartY = oldTop
+            springShiftDistance = removedHeight
+            springShiftProgress = 0f
+            springShiftAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 520L
+                interpolator = android.view.animation.OvershootInterpolator(0.72f)
+                addUpdateListener { springShiftProgress = it.animatedValue as Float; invalidate() }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        springShiftProgress = 1f
+                        springShiftStartY = Float.POSITIVE_INFINITY
+                        springShiftDistance = 0f
+                        springShiftAnimator = null
+                        invalidate()
+                    }
+                })
+                start()
+            }
+        } else {
+            springShiftStartY = Float.POSITIVE_INFINITY
+            springShiftDistance = 0f
+            springShiftProgress = 1f
+            springShiftAnimator = null
+        }
         notifyAccessibilityContentChanged()
     }
 
