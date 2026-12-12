@@ -622,8 +622,11 @@ class CandidateBarView(
             // 新的候选组才重新进入闲置计时；仅浏览/滚动同一组候选不会触发自动消失。
             suppressIdleFadeForCurrentCandidates = false
         }
-        val wasComposing = !lastShownPreedit.isNullOrEmpty()
+        val previousPreedit = lastShownPreedit.orEmpty()
+        val wasComposing = previousPreedit.isNotEmpty()
         val preeditChanged = lastShownPreedit != preedit
+        val deletingComposition = previousPreedit.isNotEmpty() &&
+            preedit.isNotEmpty() && preedit.length < previousPreedit.length
         if (preedit.isEmpty()) visibleCaretIndex = -1
         else if (preeditChanged || visibleCaretIndex < 0) visibleCaretIndex = preedit.length
         else visibleCaretIndex = visibleCaretIndex.coerceIn(0, preedit.length)
@@ -645,7 +648,8 @@ class CandidateBarView(
         // 拼音回退到无 preedit 联想候选时，候选差异弹簧必须重新播放入场过渡，
         // 即使上游把这次快照标记为不动画（例如后台重排路径）。
         val animatePinyinFallback = wasComposing && preedit.isEmpty() && candidates.isNotEmpty()
-        strip.show(preedit, candidates, animateCandidates || animatePinyinFallback)
+        val animateDeleteTransition = deletingComposition && candidates.isNotEmpty()
+        strip.show(preedit, candidates, animateCandidates || animatePinyinFallback || animateDeleteTransition)
         strip.onCandidatesChanged()
         idleFadeStartedAt = 0L
         idleHandler.removeCallbacks(hideIdleCandidates)
