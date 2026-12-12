@@ -116,6 +116,9 @@ class Composer(private val engine: Engine, private val host: Host) {
     /** 删除键按下时光标前的文字，上划清空的撤销用；组句中为 null。 */
     private var beforeBackspace: String? = null
 
+    /** 编辑器显式要求不显示建议（TYPE_TEXT_FLAG_NO_SUGGESTIONS）。 */
+    var suggestionsDisabled = false
+
     /** 这个输入框不过引擎，见 [wantsDirectInput]。 */
     var directInput = false
 
@@ -882,7 +885,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         predictionCompletions = emptyList()
         visiblePredictionCompletions = emptyList()
         predictionStart = Int.MAX_VALUE
-        if (!engine.ready || directInput || privateInput) {
+        if (!engine.ready || directInput || privateInput || suggestionsDisabled) {
             predictionRequest++
             predictionCompletions = emptyList()
             visiblePredictionCompletions = emptyList()
