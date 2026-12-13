@@ -377,7 +377,7 @@ class CritterField(
      * 只读内部状态，不改变蚂蚁、蜈蚣、蛇的行为，也不会抢占它们现有的捕食状态。
      * 返回最近目标；捕捉必须通过后续受控 API 完成，不能从外部修改私有数组。
      */
-    fun findBirdPrey(x: Float, y: Float, maxDistance: Float): CritterPreySnapshot? {
+    internal fun findBirdPrey(x: Float, y: Float, maxDistance: Float): CritterPreySnapshot? {
         if (!enabled || !active || maxDistance <= 0f) return null
         var best: CritterPreySnapshot? = null
         var bestDistance = maxDistance
