@@ -1039,7 +1039,7 @@ class CandidateStrip(
 
             // 释义的 hit 矩形就是 Canvas 实际绘制的布局来源。复用同一套分段规则、
             // 垂直避让和字号缩放，计算释义字形边界，再与候选字形做 union。
-            val senseHits = if (showGloss) frame.hits.filter { it.candidate == index && it.sense != null } else emptyList()
+            val senseHits = (if (showGloss) frame.hits.filter { it.candidate == index && it.sense != null } else emptyList())
                 .groupBy { it.sense!! }
             val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
             val glossMetrics = glossPaint.fontMetrics
