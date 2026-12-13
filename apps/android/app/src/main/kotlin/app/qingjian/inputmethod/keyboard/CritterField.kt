@@ -453,7 +453,7 @@ class CritterField(
      * 更新麻雀叼住蚂蚁时的位置与吞食进度。progress 为 0..1；
      * 到达 1 后蚂蚁进入原有自动恢复队列，不会被永久删除。
      */
-    internal fun updateBirdAntCarry(x: Float, y: Float, angle: Float, progress: Float): Boolean {
+    internal fun updateBirdAntCarry(x: Float, y: Float, angle: Float, progress: Float, dt: Float): Boolean {
         val i = birdVictim
         if (i !in 0 until antCount || aState[i] != A_EATEN) {
             birdVictim = -1
@@ -464,7 +464,7 @@ class CritterField(
         aAng[i] = angle
         aSpd[i] = 0f
         aEat[i] = progress.coerceIn(0f, 1f)
-        aGait[i] += 10f / 60f
+        aGait[i] += 9f * dt.coerceIn(0f, 0.05f)
         if (progress >= 1f) {
             if (bloodEnabled) addStain(x, y, 7f * dp)
             aEat[i] = 0f
