@@ -118,6 +118,8 @@ internal class TouchAccuracyLearner(context: Context) {
     fun recordBackspace(now: Long) {
         if (!enabled() || !learningAllowed) return
         pendingCorrection = lastTap?.takeIf { now - it.at in 0..CORRECTION_WINDOW_MS }
+        // 退格后下一键是替换样本，不应把错误键到替换键当成正常字母转移。
+        lastTap = null
     }
 
     fun clearSequence() {
