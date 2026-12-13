@@ -26,8 +26,8 @@ class CritterField(
     var enabled = true
     var active = true                    // false：淡出并全部离场
     val area = RectF()                   // 活动区域（键盘范围）
-    var antSizeDp = 14f
-    var centipedeLenDp = 74f
+    var antSizeDp = FoodWeb.ANT.sizeDp
+    var centipedeLenDp = FoodWeb.CENTIPEDE.sizeDp
     var centipedeEnabled = true
     var maxCrumbs = 2
     var eatChance = 0.35f                // 蜈蚣抓到蚂蚁后吃掉的概率，0 = 永远抓不到
@@ -36,11 +36,11 @@ class CritterField(
     var snakeEnabled = true              // 是否出现小蛇
     var snakeGapMin = 30f                // 小蛇两次出现的最短间隔（秒）
     var snakeGapMax = 80f                // 最长间隔
-    var snakeLenDp = 120f                // 蛇长
+    var snakeLenDp = FoodWeb.SNAKE.sizeDp                // 蛇长
     var snakeThickDp = 3.4f              // 蛇身最粗处的半径
     var catchChance = 0.75f              // 扑到蜈蚣后真正咬住的概率
-    var centipedeRecoverSec = 26f        // 蜈蚣被吃后多久重新钻出来
-    var antRecoverSec = 12f              // 蚂蚁被吃后多久重新钻出来
+    var centipedeRecoverSec = FoodWeb.CENTIPEDE.recoverSec        // 蜈蚣被吃后多久重新钻出来
+    var antRecoverSec = FoodWeb.ANT.recoverSec              // 蚂蚁被吃后多久重新钻出来
     var alphaMul = 1f
 
     private companion object {
@@ -66,7 +66,8 @@ class CritterField(
         const val ANT_BETA = 0.62f
         const val C_S = 9f
         const val C_BETA = 0.55f
-        const val CR = 3
+        const val CR = 8                        // 食物槽位：0..2 自然出现的面包屑，3..7 用户投的糖粒
+        const val USER0 = 3
         const val P_N = 48                      // 粒子池（泥土、血滴）
         const val S_N = 8                       // 血迹数量
         const val A_STUCK = 16                  // 粘在蛛网上挣扎
@@ -174,12 +175,14 @@ class CritterField(
     var debug = false                    // 调试：画出活动区域、洞口和每个虫子的状态
     private var typeDim = 0f
     private val blood = BloodFx(dp)           // 逼真的血迹
+    private val creatures = ArrayList<Creature>()   // 通过 addCreature 接入的新物种（最多同时绘制 8 个）
+    private val creatureOut = FloatArray(2)
     private var cFrantic = false             // 蜈蚣处于恐慌状态（钻洞也更快）
     private val aFrantic = BooleanArray(antCount)
     private var repX = 0f                    // 避让：汇总的排斥方向
     private var repY = 0f
-    private val ordIdx = IntArray(antCount + 3)   // 按纵坐标排序后的绘制顺序
-    private val ordKey = FloatArray(antCount + 3)
+    private val ordIdx = IntArray(antCount + 3 + 8)   // 按纵坐标排序后的绘制顺序
+    private val ordKey = FloatArray(antCount + 3 + 8)
     private var cDrawFrom = 0                // 被吞咽时，这一节之前的身体已在蛇嘴里，不再绘制
 
     // ───────── 蛇 ─────────
@@ -217,6 +220,9 @@ class CritterField(
     private val crX = FloatArray(CR);  private val crY = FloatArray(CR)
     private val crRot = FloatArray(CR); private val crFade = FloatArray(CR)
     private val crTimer = FloatArray(CR)
+    private val crLife = FloatArray(CR)          // 用户投的糖粒的剩余寿命
+    private val crKind = IntArray(CR)            // 0 面包屑，1 糖粒
+    private var userFood = 0                     // 当前可被搬走的糖粒数量
     private val crAlive = BooleanArray(CR)
     private val crCarrier = IntArray(CR) { -1 }
 
@@ -445,6 +451,7 @@ class CritterField(
     fun onDown(px: Float, py: Float) {
         lastTouch = clock
         spider.onDown(px, py)
+        for (k in creatures.indices) creatures[k].onTouch(px, py)
         snakeOnDown(px, py)
         for (i in 0 until antCount) {
             val st = aState[i]
@@ -468,6 +475,38 @@ class CritterField(
     }
 
     fun release() { enabled = false; spider.release() }
+
+    /** 接入一个新物种（见 Species.kt 里的 Creature 接口和写法骨架） */
+    fun addCreature(c: Creature) { if (!creatures.contains(c)) creatures.add(c) }
+    fun removeCreature(c: Creature) { creatures.remove(c) }
+
+    /**
+     * 在 (px, py) 附近投下一小撮糖粒（最多同时 5 粒）。返回是否投成功（没有空槽位时返回 false）。
+     * 蚂蚁闻到糖会提前从按键底下钻出来，一粒粒搬回洞里；久无人搬的糖粒 45 秒后淡出。
+     * 由宿主决定什么时候调用，比如长按按键之间的空隙或键盘背景，不要和按键自己的长按冲突。
+     */
+    fun dropFood(px: Float, py: Float, count: Int = 5): Boolean {
+        if (!enabled || !active || area.isEmpty) return false
+        var placed = 0
+        for (k in USER0 until CR) {
+            if (placed >= count) break
+            if (crAlive[k]) continue
+            val ang = rnd(0f, TWO_PI)
+            val d = rnd(0f, 9f) * dp
+            crX[k] = (px + cos(ang) * d).coerceIn(area.left + 4f * dp, area.right - 4f * dp)
+            crY[k] = (py + sin(ang) * d).coerceIn(area.top + 4f * dp, area.bottom - 4f * dp)
+            crRot[k] = rnd(0f, 360f); crFade[k] = 0f; crCarrier[k] = -1
+            crKind[k] = 1; crLife[k] = 45f; crAlive[k] = true
+            placed++
+        }
+        return placed > 0
+    }
+
+    /** 当前还在地上的糖粒数量 */
+    fun foodCount(): Int = userFood
+
+    /** 该点是否在活动区域内、且不在任何按键上（按键之间的空隙）。宿主可用它决定要不要把这次长按当成投食 */
+    fun isGap(x: Float, y: Float): Boolean = area.contains(x, y) && !onKeyAt(x, y)
 
     // ───────── 复位 / 出生 / 洞口 ─────────
     private fun park() {
@@ -594,7 +633,7 @@ class CritterField(
         aGait[i] = Random.nextFloat(); aRest[i] = 0f; aEat[i] = 0f
         aState[i] = A_EMERGE; aTimer[i] = 0f; aAge[i] = 0f; aClip[i] = true; aEmitT[i] = 0f
         aPeek[i] = rnd(0.6f, 1.1f)
-        aLife[i] = rnd(22f, 45f); aCd[i] = 2f
+        aLife[i] = rnd(FoodWeb.ANT.lifeMin, FoodWeb.ANT.lifeMax); aCd[i] = 2f
         aPartner[i] = -1; aCrumb[i] = -1; aTarget[i] = -1
         emit(aHoleX[i], aHoleY[i], 8, 0, aHoleAng[i], 1.8f, 60f * dp)   // 钻出时溅起泥土
     }
@@ -614,7 +653,7 @@ class CritterField(
         }
         tNew = TRAIL_N - 1; tLastX = hx; tLastY = hy
         cSpd = 0f; cJaw = 0f; cTurn = 0f; cYaw = 0f; cRest = 1f
-        cState = C_ENTER; cTimer = 0f; cAge = 0f; cLife = rnd(26f, 42f); cCd = 3f
+        cState = C_ENTER; cTimer = 0f; cAge = 0f; cLife = rnd(FoodWeb.CENTIPEDE.lifeMin, FoodWeb.CENTIPEDE.lifeMax); cCd = 3f
         cTarget = -1; cVictim = -1; cClip = true; cEmitT = 0f; cStraightT = 0f; cTurnAcc = 0f
         layoutBody()
         for (k in 0 until N_TOT) {                              // 整条身体必须都在洞口范围内，否则放弃这次出生，稍后重试
@@ -633,6 +672,7 @@ class CritterField(
         crRot[k] = rnd(0f, 360f)
         crFade[k] = 0f
         crCarrier[k] = -1
+        crKind[k] = 0
         crAlive[k] = true
     }
 
@@ -770,7 +810,7 @@ class CritterField(
         val st = aState[i]
         if (st == A_WAIT) {
             aTimer[i] += dt
-            if (active && aTimer[i] >= aDur[i]) spawnAnt(i)
+            if (active && (aTimer[i] >= aDur[i] || (userFood > 0 && aTimer[i] > 1.5f + i * 0.4f))) spawnAnt(i)   // 闻到糖，提前钻出来
             return
         }
         if (st == A_EATEN) {                                   // 被叼住：位置由蜈蚣控制，这里只让腿乱蹬
@@ -794,7 +834,7 @@ class CritterField(
         aWant[i] = 0f
 
         if (snState >= S_PROWL && snState <= S_LEAVE && st != A_EMERGE && st != A_BURROW && st != A_PANIC && st != A_STUCK) {
-            val rad = if (snState == S_SWALLOW) 60f * dp else 95f * dp
+            val rad = if (snState == S_SWALLOW) 60f * dp else FoodWeb.ANT.senseDanger * dp
             if (snakeNear(aX[i], aY[i], rad) && Random.nextFloat() < 6f * dt) { startPanic(i); return }   // 约 0.15 秒的反应时间
         }
 
@@ -802,6 +842,16 @@ class CritterField(
             (st == A_WALK || st == A_PAUSE || st == A_SEEK || st == A_CARRY) &&
             hypot(aX[i] - spider.posX, aY[i] - spider.posY) < 28f * dp && Random.nextFloat() < 1.5f * dt) {
             flee(i, spider.posX, spider.posY); return                  // 发现跳蛛 / 狼蛛靠近，逃
+        }
+
+        if (creatures.isNotEmpty() && (st == A_WALK || st == A_PAUSE || st == A_SEEK || st == A_CARRY)) {
+            for (k in creatures.indices) {                             // 新物种只要"吃蚂蚁"，蚂蚁就会躲它
+                val cr = creatures[k]
+                if (!cr.alive || FoodWeb.ANT.id !in cr.species.prey) continue
+                if (hypot(aX[i] - cr.x, aY[i] - cr.y) < 36f * dp && Random.nextFloat() < 2f * dt) {
+                    flee(i, cr.x, cr.y); return
+                }
+            }
         }
 
         when (st) {
@@ -816,13 +866,13 @@ class CritterField(
                 if (!aHole[i].contains(rx, ry)) { aState[i] = A_WALK; aTimer[i] = 0f; aClip[i] = false }
             }
             A_WALK -> {
-                aWant[i] = 38f * dp
+                aWant[i] = FoodWeb.ANT.walkSpd * dp
                 wanderAnt(i, dt)
                 if (aAge[i] > aLife[i]) startLeave(i)
                 else if (clock - lastTouch > 1.2f) {
                     if (Random.nextFloat() < 0.16f * dt) startPause(i)
-                    else if (aCd[i] <= 0f && Random.nextFloat() < 0.8f * dt) {
-                        val c = nearestCrumb(aX[i], aY[i], 130f * dp)
+                    else if (aCd[i] <= 0f && Random.nextFloat() < (if (userFood > 0) 3f else 0.8f) * dt) {
+                        val c = nearestCrumb(aX[i], aY[i], if (userFood > 0) 300f * dp else 130f * dp)
                         if (c >= 0) { aTarget[i] = c; aState[i] = A_SEEK; aTimer[i] = 0f }
                     }
                 }
@@ -906,7 +956,7 @@ class CritterField(
                 val d = hypot(dx, dy)
                 aAng[i] = turnToward(aAng[i], want, 8f, dt)
                 aAng[i] += ((Random.nextFloat() - 0.5f) * 8f + 0.6f * sin(clock * 21f + aSeed[i])) * dt
-                aWant[i] = arriveSpeed(d, wrap(want - aAng[i]), 125f * dp * (0.9f + 0.2f * sin(clock * 17f + aSeed[i])), 8f)
+                aWant[i] = arriveSpeed(d, wrap(want - aAng[i]), FoodWeb.ANT.fleeSpd * dp * (0.9f + 0.2f * sin(clock * 17f + aSeed[i])), 8f)
                 if (d < 8f * dp) { aState[i] = A_BURROW; aTimer[i] = 0f; aClip[i] = true }
                 else if (aTimer[i] > 7f) { aFrantic[i] = false; aState[i] = A_WALK; aTimer[i] = 0f; aCd[i] = 4f }   // 跑不到洞口就放弃
             }
@@ -968,7 +1018,7 @@ class CritterField(
     private fun tryHunt(dt: Float) {
         if (cCd > 0f || clock - lastTouch < 1.0f || snState != S_WAIT) return
         if (Random.nextFloat() < 0.4f * dt) {
-            val t = nearestAntTo(hx, hy, 100f * dp)
+            val t = nearestAntTo(hx, hy, FoodWeb.CENTIPEDE.senseFood * dp)
             if (t >= 0) { cTarget = t; cState = C_HUNT; cTimer = 0f }
         }
     }
@@ -1093,7 +1143,7 @@ class CritterField(
         if (cState == C_CAUGHT) { updateCaught(dt); return }
         if (snState >= S_PROWL && snState <= S_LEAVE &&
             (cState == C_CRAWL || cState == C_PAUSE || cState == C_HUNT || cState == C_STRIKE ||
-             cState == C_SCARED || cState == C_EAT) && snakeNear(hx, hy, 75f * dp)) {
+             cState == C_SCARED || cState == C_EAT) && snakeNear(hx, hy, FoodWeb.CENTIPEDE.senseDanger * dp)) {
             val rate = if (snState == S_STRIKE) 5f else if (cState == C_PAUSE) 0.25f
                        else if (cState == C_HUNT || cState == C_EAT) 0.3f else 0.55f     // 发呆时反应慢，会被蛇偷袭
             if (Random.nextFloat() < rate * dt) startCentiPanic()
@@ -1110,7 +1160,7 @@ class CritterField(
                 if (past > 18f * dp) { cState = C_CRAWL; cTimer = 0f }
             }
             C_CRAWL -> {
-                cWant = 36f * dp
+                cWant = FoodWeb.CENTIPEDE.walkSpd * dp
                 if (cClip) cAng = turnToward(cAng, cHoleAng, 3f, dt) else crawlSteer(dt)   // 身体还没完全爬出来时先直走
                 if (cAge > cLife) { pickCHole(hx); cState = C_LEAVE; cTimer = 0f }
                 else if (clock - lastTouch > 1.0f && Random.nextFloat() < 0.1f * dt) {
@@ -1174,7 +1224,7 @@ class CritterField(
                 val d = hypot(dx, dy)
                 cAng = turnToward(cAng, want, 6f, dt)
                 cAng += 1.0f * sin(clock * 13f) * dt
-                cWant = arriveSpeed(d, wrap(want - cAng), 150f * dp, 6f)
+                cWant = arriveSpeed(d, wrap(want - cAng), FoodWeb.CENTIPEDE.fleeSpd * dp, 6f)
                 if (d < 14f * dp) { cState = C_BURROW; cTimer = 0f; cClip = true }
                 else if (cTimer > 7f) { cFrantic = false; cState = C_CRAWL; cTimer = 0f }
             }
@@ -1331,7 +1381,7 @@ class CritterField(
         }
         snTNew = TRAIL_N - 1; snTLastX = snHx; snTLastY = snHy
         snSpd = 0f; snPhase = rnd(0f, 6f); snMouth = 0f; snSw = 0f; snTurn = 0f
-        snState = S_ENTER; snTimer = 0f; snAge = 0f; snLife = rnd(30f, 48f); snCd = 0f
+        snState = S_ENTER; snTimer = 0f; snAge = 0f; snLife = rnd(FoodWeb.SNAKE.lifeMin, FoodWeb.SNAKE.lifeMax); snCd = 0f
         snStartled = false; snElev = 0f
         layoutSnake()
     }
@@ -1402,7 +1452,7 @@ class CritterField(
                 if (inside) { snState = S_PROWL; snTimer = 0f }
             }
             S_PROWL -> {
-                snWant = 38f * dp; wave = 1f
+                snWant = FoodWeb.SNAKE.walkSpd * dp; wave = 1f
                 snTurn += ((Random.nextFloat() - 0.5f) * 6f - snTurn * 1.8f) * dt
                 snTurn = snTurn.coerceIn(-1f, 1f)
                 snAng += snTurn * dt
@@ -1411,7 +1461,7 @@ class CritterField(
                 if (tgt) {                                       // 发现蜈蚣：朝它游去
                     val dx = segX[0] - snHx; val dy = segY[0] - snHy
                     val d = hypot(dx, dy)
-                    if (d < 200f * dp) {
+                    if (d < FoodWeb.SNAKE.senseFood * dp) {
                         snAng = turnToward(snAng, atan2(dy, dx), 1.8f, dt)
                         snWant = 46f * dp
                     }
@@ -1465,7 +1515,7 @@ class CritterField(
                 if (snTimer > 2.6f) startSnakeLeave(false)
             }
             S_LEAVE -> {
-                snWant = if (snStartled) 95f * dp else 55f * dp
+                snWant = if (snStartled) FoodWeb.SNAKE.fleeSpd * dp else 55f * dp
                 wave = 0.9f
                 val left = snHx < area.centerX()
                 snAng = turnToward(snAng, if (left) PI_F else 0f, 2.2f, dt)
@@ -1673,6 +1723,11 @@ class CritterField(
             ordIdx[n] = antCount + 1; ordKey[n] = ks; n++
         }
         if (spider.visible) { ordIdx[n] = antCount + 2; ordKey[n] = spider.sortY; n++ }
+        for (k in creatures.indices) {
+            if (k >= 8) break
+            val cr = creatures[k]
+            if (cr.alive) { ordIdx[n] = antCount + 3 + k; ordKey[n] = cr.sortY(); n++ }
+        }
         for (i in 0 until antCount) {
             val st = aState[i]
             if (st == A_WAIT) continue
@@ -1689,7 +1744,75 @@ class CritterField(
         for (p in 0 until n) {
             val id = ordIdx[p]
             if (id == antCount) drawCentipede(c, a) else if (id == antCount + 1) drawSnake(c, a)
-            else if (id == antCount + 2) spider.drawBody(c) else drawAnt(c, id, a)
+            else if (id == antCount + 2) spider.drawBody(c)
+            else if (id >= antCount + 3) creatures[id - antCount - 3].draw(c, a) else drawAnt(c, id, a)
+        }
+    }
+
+    // ───────── 统一物种接口：食物链查询 ─────────
+    private fun antEdible(i: Int): Boolean {
+        val st = aState[i]
+        return st == A_WALK || st == A_PAUSE || st == A_SEEK || st == A_CARRY || st == A_MEET ||
+            st == A_FLEE || st == A_LEAVE || st == A_STUCK || st == A_PANIC
+    }
+
+    /** 蚂蚁被新物种吃掉：从场上消失，过 antRecoverSec 秒再从按键底下钻出来 */
+    private fun takeAnt(i: Int): Boolean {
+        if (!antEdible(i)) return false
+        if (aCrumb[i] >= 0) dropCrumb(i)
+        aPartner[i] = -1; aClip[i] = false; aFrantic[i] = false
+        aState[i] = A_WAIT; aTimer[i] = 0f; aDur[i] = antRecoverSec + rnd(0f, 4f)
+        return true
+    }
+
+    private val creatureEnv = object : CreatureEnv {
+        override val area: RectF get() = this@CritterField.area
+        override fun onKey(x: Float, y: Float): Boolean = onKeyAt(x, y)
+
+        override fun nearest(x: Float, y: Float, r: Float, ids: Set<String>, out: FloatArray): Boolean {
+            var bd = r
+            var found = false
+            if ("ant" in ids) {
+                for (i in 0 until antCount) {
+                    if (!antEdible(i)) continue
+                    val d = hypot(aX[i] - x, aY[i] - y)
+                    if (d < bd) { bd = d; out[0] = aX[i]; out[1] = aY[i]; found = true }
+                }
+            }
+            if ("centipede" in ids && cState != C_WAIT && cState != C_ENTER && cState != C_BURROW && !cClip) {
+                val d = hypot(hx - x, hy - y)
+                if (d < bd) { bd = d; out[0] = hx; out[1] = hy; found = true }
+            }
+            if ("snake" in ids && snState != S_WAIT) {
+                val d = hypot(snX[0] - x, snY[0] - y)
+                if (d < bd) { bd = d; out[0] = snX[0]; out[1] = snY[0]; found = true }
+            }
+            if ("spider" in ids && spider.visible) {
+                val d = hypot(spider.posX - x, spider.posY - y)
+                if (d < bd) { bd = d; out[0] = spider.posX; out[1] = spider.posY; found = true }
+            }
+            for (k in creatures.indices) {
+                val cr = creatures[k]
+                if (!cr.alive || cr.species.id !in ids) continue
+                val d = hypot(cr.x - x, cr.y - y)
+                if (d < bd) { bd = d; out[0] = cr.x; out[1] = cr.y; found = true }
+            }
+            return found
+        }
+
+        override fun hasThreat(x: Float, y: Float, r: Float, me: Species, out: FloatArray): Boolean =
+            nearest(x, y, r, me.predators, out)
+
+        override fun eat(id: String, x: Float, y: Float, r: Float): Boolean {
+            if (id != "ant") return false
+            var best = -1
+            var bd = r
+            for (i in 0 until antCount) {
+                if (!antEdible(i)) continue
+                val d = hypot(aX[i] - x, aY[i] - y)
+                if (d < bd) { bd = d; best = i }
+            }
+            return best >= 0 && takeAnt(best)
         }
     }
 
@@ -1899,27 +2022,36 @@ class CritterField(
         updateCentipede(dt)
         updateSnake(dt)
         updateSpiderModule(dt)
+        for (k in creatures.indices) creatures[k].update(dt, creatureEnv)
         sanityCheck()
         separate(dt)
         separateSpider(dt)
 
+        var uf = 0
         for (k in 0 until CR) {
-            if (k >= maxCrumbs) { crAlive[k] = false; continue }
+            val user = k >= USER0
+            if (!user && k >= maxCrumbs) { crAlive[k] = false; continue }
             if (!crAlive[k]) {
-                crTimer[k] -= dt
-                if (crTimer[k] <= 0f && active) spawnCrumb(k)
+                if (!user) {
+                    crTimer[k] -= dt
+                    if (crTimer[k] <= 0f && active) spawnCrumb(k)
+                }
             } else {
-                crFade[k] = min(1f, crFade[k] + dt * 2f)
+                crFade[k] = min(1f, crFade[k] + dt * (if (user) 3f else 2f))
                 val ci = crCarrier[k]
-                if (ci >= 0) {
+                if (ci >= 0) {                                      // 跟着搬运者的上颚走
                     val u = antU(ci)
                     crX[k] = aX[ci] + cos(aAng[ci]) * 50f * u
                     crY[k] = aY[ci] + sin(aAng[ci]) * 50f * u
+                } else if (user) {
+                    crLife[k] -= dt
+                    if (crLife[k] < 2f) crFade[k] = max(0f, crLife[k] / 2f)       // 久无人搬，慢慢淡出
+                    if (crLife[k] <= 0f) crAlive[k] = false else uf++
                 }
             }
         }
-        interact()
-        updateFx(dt)
+        userFood = uf
+\1        updateFx(dt)
         return true
     }
 
@@ -1959,8 +2091,9 @@ class CritterField(
         if (a <= 2) return
 
         for (k in 0 until CR) if (crAlive[k] && crCarrier[k] < 0) {
-            c.save(); c.translate(crX[k], crY[k])
-            paintCrumb(c, 2.6f * dp, crRot[k], (a * crFade[k]).toInt())
+            val drop = if (crKind[k] == 1) -(1f - crFade[k]) * 14f * dp else 0f      // 糖粒刚投下时从上方落下
+            c.save(); c.translate(crX[k], crY[k] + drop)
+            paintCrumb(c, 2.6f * dp, crRot[k], (a * crFade[k]).toInt(), crKind[k])
             c.restore()
         }
         blood.drawGround(c, a)                                  // 血迹和落地的血点，在虫子下面
@@ -2025,14 +2158,23 @@ class CritterField(
         c.restore()
     }
 
-    private fun paintCrumb(c: Canvas, rad: Float, rotDeg: Float, a: Int) {
+    private fun paintCrumb(c: Canvas, rad: Float, rotDeg: Float, a: Int, kind: Int) {
+        val body = if (kind == 1) 0xFFFFF1F6.toInt() else 0xFFF3DDB0.toInt()
+        val edge = if (kind == 1) 0xFFD9A8BC.toInt() else 0xFFB8935A.toInt()
         c.save()
         c.rotate(rotDeg); c.scale(rad, rad)
-        c.drawPath(crumbPath, fill(0xFFF3DDB0.toInt(), a))
-        strokeP.color = withAlpha(0xFFB8935A.toInt(), a)
+        c.drawPath(crumbPath, fill(body, a))
+        strokeP.color = withAlpha(edge, a)
         strokeP.strokeWidth = 0.14f
         c.drawPath(crumbPath, strokeP)
         c.drawCircle(-0.3f, -0.25f, 0.18f, fill(0xFFFFFFFF.toInt(), (a * 0.7f).toInt()))
+        if (kind == 1) {                                         // 糖粒：切面反光 + 一点闪烁
+            strokeP.color = withAlpha(0xFFFFFFFF.toInt(), (a * 0.8f).toInt()); strokeP.strokeWidth = 0.1f
+            c.drawLine(-0.5f, 0.1f, 0.2f, -0.45f, strokeP)
+            c.drawLine(0.1f, 0.5f, 0.55f, 0.0f, strokeP)
+            val tw = 0.5f + 0.5f * sin(clock * 5f + rotDeg)
+            c.drawCircle(0.35f, -0.35f, 0.12f * tw, fill(0xFFFFFFFF.toInt(), a))
+        }
         c.restore()
     }
 
@@ -2086,7 +2228,7 @@ class CritterField(
         val cr = aCrumb[i]
         if (cr >= 0) {
             c.save(); c.translate(0f, -50f)
-            paintCrumb(c, 13f, crRot[cr], a)
+            paintCrumb(c, 13f, crRot[cr], a, crKind[cr])
             c.restore()
         }
         if (eat > 0f) {                                         // 身上的血
@@ -2367,6 +2509,9 @@ critters.release()
 critters.applyPreset(CritterPreset.GENTLE)        // 温和：无蛇、无血、无捕食
 critters.debug = true                              // 排查转圈、消失时打开：画出活动区域、洞口、每个虫子的状态
 critters.typingDim = 0.45f                         // 打字时虫子变淡的程度，0 = 关闭
+// 新物种：critters.addCreature(Gecko(dp))，写法见 Species.kt
+// 投食：宿主检测到长按（长按按键之间的空隙、键盘背景，或设置里的“投食”按钮）后调用
+if (critters.dropFood(e.x, e.y)) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
 critters.lowPower = true                           // 省电模式
 critters.spiderEnabled / snakeEnabled / bloodEnabled / eatChance / backChance / antRecoverSec ...
 
