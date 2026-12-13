@@ -541,18 +541,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         canvas.drawCircle(if (enabled) cx + ink.dp(8f) else cx - ink.dp(8f), cy, ink.dp(9f), ink.fill)
     }
 
-    private fun adjustCritterCount(x: Float, key: String, current: Int, min: Int, max: Int) {
-        val next = when {
-            x in (card.right - ink.dp(132f))..(card.right - ink.dp(98f)) -> (current - 1).coerceAtLeast(min)
-            x in (card.right - ink.dp(44f))..(card.right - ink.dp(10f)) -> (current + 1).coerceAtMost(max)
-            else -> current
-        }
-        if (next != current) {
-            prefs.edit().putInt(key, next).apply()
-            notifyChanged()
-        }
-    }
-
     override fun onTap(x: Float, y: Float) {
         if (isRightIcon(x, y)) { actions.openSettings(); return }
         if (!card.contains(x, y)) return
@@ -639,10 +627,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 prefs.edit().putString(KEY_CRITTER_PRESET, value).apply()
                 notifyChanged()
             }
-        } else if (critterExpanded && contentY >= critterAntCountTop() && contentY < critterCentipedeCountTop()) {
-            adjustCritterCount(x, KEY_CRITTER_ANT_COUNT, critterAntCount, 1, 12)
-        } else if (critterExpanded && contentY >= critterCentipedeCountTop() && contentY < stretchTop()) {
-            adjustCritterCount(x, KEY_CRITTER_CENTIPEDE_COUNT, critterCentipedeCount, 0, 3)
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
             notifyChanged()
