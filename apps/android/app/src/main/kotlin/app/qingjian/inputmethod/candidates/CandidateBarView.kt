@@ -624,6 +624,10 @@ class CandidateBarView(
 
     /** 拼音行右侧的提示（删候选的结果）由渲染器从 Rust 那边的帧里取，这里只要拼音和候选。 */
     fun show(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
+        if (preedit.isNotEmpty() || candidates.isNotEmpty()) {
+            pendingEmptyCandidateFrame?.let(::removeCallbacks)
+            pendingEmptyCandidateFrame = null
+        }
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
 
         // 连续联想时，解码器可能先发空列表、紧接着再发新词。
