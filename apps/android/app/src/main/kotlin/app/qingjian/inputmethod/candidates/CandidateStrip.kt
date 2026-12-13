@@ -78,6 +78,8 @@ class CandidateStrip(
     private val fallbackRects = ArrayList<RectF>()
     /** 回退布局矩形对应的原始候选下标；过滤后不能再把矩形序号当作候选序号。 */
     private val fallbackCandidateIndices = ArrayList<Int>()
+    /** 当前候选快照的回退布局动画只初始化一次，真实 Rust 布局抵达后仅重定目标。 */
+    private var fallbackAnimationsPrepared = false
     private val caretPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = markColor
         strokeWidth = 1.6f * density
@@ -344,6 +346,7 @@ class CandidateStrip(
         val samePreeditCandidateSwap = this.preedit == preedit && this.candidates != candidates
 
         if (changed) {
+            fallbackAnimationsPrepared = false
             // 保存旧候选及其旧布局，仅在等待新布局的短暂窗口绘制；不把旧矩形用于新候选命中。
             if (image != null && this.candidates.isNotEmpty()) {
                 transitionOldImage = image
@@ -542,6 +545,7 @@ class CandidateStrip(
         if (awaitingCandidateFrame && image.frameId <= lastAcceptedFrameId) return
         // 本地候选缺少主矩形属于布局协议错误，不能降级伪装成云候选补充项。
         if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
+        val hadFallbackAnimations = fallbackAnimationsPrepared
         this.image = image
         transitionOldImage = null
         transitionOldCandidates = emptyList()
@@ -553,7 +557,7 @@ class CandidateStrip(
                 // 连续联想不受快速解码帧抑制错峰；每个新词依次进入，避免整组同时闪现。
                 forceStagger = preedit.isEmpty(),
                 // 无拼音连续联想刷新时，共有词也重新入场；旧副本留在离场层平滑淡出。
-                restartReused = preedit.isEmpty(),
+                restartReused = preedit.isEmpty() && !hadFallbackAnimations,
             )
         } else candidateAnimator.clear()
         if (entryEffect == 7) {
@@ -580,6 +584,7 @@ class CandidateStrip(
         } else {
             entryAnimator.clear()
         }
+        fallbackAnimationsPrepared = false
         lastAcceptedFrameId = image.frameId
         awaitingCandidateFrame = false
         cachedExtraCandidates = null
@@ -803,30 +808,64 @@ class CandidateStrip(
         val result = wordRect(index) ?: return null
         val frame = image
         if (frame == null) {
-            // 手写候选和布局快照尚未抵达时使用回退格；选中框仍按实际字形收紧，
-            // 不把整格宽高当作字词尺寸。
+            // 必须复刻 drawFallback() 的正文 62% / 释义 38% 分区和 drawReplacing() 的缩放规则。
+            // 之前这里按整格高度测量正文，实际绘制却只使用 62% 高度，选中框因此与字形错位。
             val candidate = candidates.getOrNull(index) ?: return result
+            val cell = RectF(result)
+            val wordBounds = RectF(cell)
+            val sense = candidate.senses.firstOrNull()
+            if (sense != null) wordBounds.bottom = wordBounds.top + wordBounds.height() * 0.62f
             val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else CandidateTextStyleEngine.Role.CANDIDATE
             val paint = textStyles.paint(role)
             val originalSize = paint.textSize
             val availableWidth = minOf(
-                (result.width() - 6f * density).coerceAtLeast(1f),
+                (wordBounds.width() - 2f * density).coerceAtLeast(1f),
                 maxTextWidth?.takeIf { it > 0f } ?: Float.MAX_VALUE,
             )
             val display = TextUtils.ellipsize(candidate.text, paint, availableWidth, TextUtils.TruncateAt.END).toString()
             val measuredWidth = paint.measureText(display).coerceAtLeast(1f)
-            val metrics = paint.fontMetrics
-            val measuredHeight = (metrics.descent - metrics.ascent).coerceAtLeast(1f)
-            val fitScale = minOf(1f, availableWidth / measuredWidth,
-                (result.height() - 6f * density).coerceAtLeast(1f) / measuredHeight)
+            val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
+            val availableHeight = (wordBounds.height() - 2f * density).coerceAtLeast(1f)
+            val fitScale = minOf(1f, availableWidth / measuredWidth, availableHeight / measuredHeight)
             paint.textSize = originalSize * fitScale
             val glyphWidth = paint.measureText(display)
-            val glyphHeight = paint.descent() - paint.ascent()
-            val pad = 3f * density
-            result.set(result.centerX() - glyphWidth / 2f - pad, result.centerY() - glyphHeight / 2f - pad,
-                result.centerX() + glyphWidth / 2f + pad, result.centerY() + glyphHeight / 2f + pad)
+            val metrics = paint.fontMetrics
+            val pad = 2.5f * density
+            result.set(
+                wordBounds.centerX() - glyphWidth / 2f - pad,
+                wordBounds.centerY() + (metrics.ascent - metrics.descent) / 2f - pad,
+                wordBounds.centerX() + glyphWidth / 2f + pad,
+                wordBounds.centerY() + (metrics.descent - metrics.ascent) / 2f + pad,
+            )
             paint.textSize = originalSize
+            if (sense != null) {
+                val gloss = buildString {
+                    sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
+                    append(sense.text)
+                }
+                if (gloss.isNotBlank()) {
+                    val glossRect = RectF(cell.left, wordBounds.bottom, cell.right, cell.bottom)
+                    val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
+                    val originalGlossSize = glossPaint.textSize
+                    val widthLimit = (glossRect.width() - 2f * density).coerceAtLeast(1f)
+                    val heightLimit = (glossRect.height() - 2f * density).coerceAtLeast(1f)
+                    val textWidth = glossPaint.measureText(gloss).coerceAtLeast(1f)
+                    val textHeight = (glossPaint.descent() - glossPaint.ascent()).coerceAtLeast(1f)
+                    val glossScale = minOf(1f, widthLimit / textWidth, heightLimit / textHeight)
+                    glossPaint.textSize = originalGlossSize * glossScale
+                    val actualWidth = glossPaint.measureText(gloss)
+                    val actualHeight = glossPaint.descent() - glossPaint.ascent()
+                    val pad = 2f * density
+                    result.union(RectF(
+                        glossRect.centerX() - actualWidth / 2f - pad,
+                        glossRect.centerY() - actualHeight / 2f - pad,
+                        glossRect.centerX() + actualWidth / 2f + pad,
+                        glossRect.centerY() + actualHeight / 2f + pad,
+                    ))
+                    glossPaint.textSize = originalGlossSize
+                }
+            }
             return result
         }
         val candidate = candidates.getOrNull(index)
@@ -1103,10 +1142,9 @@ class CandidateStrip(
         canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + contentViewWidth).toFloat(), barHeight)
         val image = image
         if (image == null) {
-            // 保留上一组候选的视觉帧，直到新布局通过快照校验；触摸仍使用空的新布局，绝不复用旧命中框。
-            if (!drawPreviousTransitionSnapshot(canvas, scrollX, contentViewWidth)) {
-                drawFallback(canvas, scrollX, contentViewWidth)
-            }
+            // 布局帧尚未抵达或校验失败时，必须立即绘制当前候选快照。
+            // 旧快照不能代替新候选：那会出现“画面还是旧词、点击却上屏新词”的错位。
+            drawFallback(canvas, scrollX, contentViewWidth)
             if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentViewWidth)
             applyLeftFade(canvas, scrollX, contentViewWidth)
             canvas.restoreToCount(layer)
@@ -1343,6 +1381,66 @@ class CandidateStrip(
     private fun fallbackWidth(): Float = (if (preedit.isNotEmpty()) 52f * density else 8f * density) +
         candidates.count(::isDisplayableCandidate) * 56f * density + 8f * density
 
+    /** 用与正常 Rust 布局相同的动画器，为临时回退格建立目标；后续真实布局只更新目标坐标。 */
+    private fun prepareFallbackAnimations() {
+        if (fallbackAnimationsPrepared) return
+        val targets = fallbackCandidateIndices.mapIndexedNotNull { slot, index ->
+            val candidate = candidates.getOrNull(index) ?: return@mapIndexedNotNull null
+            val cell = fallbackRects.getOrNull(slot) ?: return@mapIndexedNotNull null
+            val wordRect = RectF(cell)
+            val sense = candidate.senses.firstOrNull()
+            if (sense != null) wordRect.bottom = wordRect.top + wordRect.height() * 0.62f
+            val role = when {
+                isEmojiCandidate(index) -> CandidateTextStyleEngine.Role.EMOJI
+                index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                else -> CandidateTextStyleEngine.Role.CANDIDATE
+            }
+            val glosses = if (sense == null) emptyList() else {
+                val gloss = buildString {
+                    sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
+                    append(sense.text)
+                }
+                if (gloss.isBlank()) emptyList() else listOf(
+                    SpringGlossVisual(gloss, RectF(cell.left, wordRect.bottom, cell.right, cell.bottom)),
+                )
+            }
+            val visual = SpringCandidateVisual(candidate, wordRect, glosses, role)
+            CandidateAnimator.Target(candidate.text, wordRect.centerX(), visual)
+        }
+        if (entryEffect in 0..6) {
+            candidateAnimator.update(
+                targets,
+                effect = entryEffect,
+                animateNew = animateCandidateDiff,
+                forceStagger = preedit.isEmpty(),
+                restartReused = preedit.isEmpty(),
+            )
+        } else candidateAnimator.clear()
+        if (entryEffect == 7) {
+            steadicamAnimator.update(
+                texts = candidates.mapIndexed { index, candidate -> index to candidate.text }.toMap(),
+                measurePaint = { index ->
+                    textStyles.paint(
+                        if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                        else CandidateTextStyleEngine.Role.CANDIDATE,
+                    )
+                },
+            )
+        } else steadicamAnimator.clear()
+        if (entryEffect in 8..10) {
+            entryAnimator.setEffect(entryEffect)
+            entryAnimator.update(fallbackCandidateIndices.mapIndexed { slot, index ->
+                CandidateEntryTransitionAnimator.Item(index, candidates[index].text, RectF(fallbackRects[slot]).apply {
+                    if (candidates[index].senses.firstOrNull() != null) {
+                        bottom = top + height() * 0.62f
+                    }
+                })
+            })
+        } else entryAnimator.clear()
+        fallbackAnimationsPrepared = true
+    }
+
+    /** 布局快照暂不可用时，仍绘制当前候选；文字、动画、选中框共用同一组回退矩形。 */
     private fun drawFallback(canvas: Canvas, scrollX: Int, viewWidth: Int) {
         if (!transparentBackground) {
             fill.color = fallbackBackgroundColor
@@ -1362,45 +1460,66 @@ class CandidateStrip(
                 )
             }
         }
-        val cell = 56f * density
+        val cellWidth = 56f * density
+        val candidateVerticalInset = (if (compactInsets) 2f else 4f) * density
         var visibleSlot = 0
         candidates.forEachIndexed { index, candidate ->
             if (!isDisplayableCandidate(candidate)) return@forEachIndexed
-            val left = start + visibleSlot++ * cell
-            val candidateVerticalInset = (if (compactInsets) 2f else 4f) * density
-            val rect = RectF(left + density, candidateVerticalInset, left + cell - density, barHeight - candidateVerticalInset)
-            fallbackRects += rect
+            val left = start + visibleSlot++ * cellWidth
+            fallbackRects += RectF(
+                left + density, candidateVerticalInset,
+                left + cellWidth - density, barHeight - candidateVerticalInset,
+            )
             fallbackCandidateIndices += index
-            if (rect.right < scrollX || rect.left > scrollX + viewWidth) return@forEachIndexed
-            val revealSave = canvas.save()
-            val occurrence = candidates.take(index).count { it.text == candidate.text }
-            val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
-            if (springTransform != null) applySpringTransform(canvas, rect, springTransform)
-            else applyCandidateReveal(canvas, index, rect)
-            val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
+        }
+        prepareFallbackAnimations()
+        val frameNow = android.os.SystemClock.uptimeMillis()
+        fallbackCandidateIndices.forEachIndexed { slot, index ->
+            val candidate = candidates[index]
+            val cell = fallbackRects[slot]
+            if (cell.right < scrollX || cell.left > scrollX + viewWidth) return@forEachIndexed
+            val sense = candidate.senses.firstOrNull()
+            val wordRect = RectF(cell).apply {
+                if (sense != null) bottom = top + height() * 0.62f
+            }
             val role = when {
-                candidate.text.codePoints().anyMatch { Character.getType(it) == Character.OTHER_SYMBOL.toInt() } ->
-                    CandidateTextStyleEngine.Role.EMOJI
+                isEmojiCandidate(index) -> CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else -> CandidateTextStyleEngine.Role.CANDIDATE
             }
-            val senses = candidate.senses.firstOrNull()
-            val wordBottom = if (senses == null) rect.bottom else rect.top + rect.height() * 0.62f
-            textStyles.drawReplacing(
-                canvas, candidate.text, RectF(rect.left, rect.top, rect.right, wordBottom),
-                role, eraseUnderlay = false, alphaMultiplier = alpha,
-                maxTextWidth = minOf(viewWidth / 3f, 180f * density),
+            val revealSave = canvas.save()
+            val occurrence = candidates.take(index).count { it.text == candidate.text }
+            val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
+            if (springTransform != null) applySpringTransform(canvas, wordRect, springTransform)
+            else applyCandidateReveal(canvas, index, wordRect)
+            val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
+            val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
+                canvas, index, candidate.text, wordRect, role, textStyles,
+                minOf(viewWidth / 3f, 180f * density),
             )
-            if (senses != null) {
-                val gloss = buildString {
-                    senses.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
-                    append(senses.text)
-                }
+            val transitioned = entryEffect in 8..10 && entryAnimator.drawCandidate(
+                canvas, index, candidate.text, wordRect, role, textStyles,
+                minOf(viewWidth / 3f, 180f * density), now = frameNow,
+            )
+            if (!fused && !transitioned) {
                 textStyles.drawReplacing(
-                    canvas, gloss, RectF(rect.left, wordBottom, rect.right, rect.bottom),
-                    CandidateTextStyleEngine.Role.GLOSS,
+                    canvas, candidate.text, wordRect, role,
                     eraseUnderlay = false, alphaMultiplier = alpha,
+                    maxTextWidth = minOf(viewWidth / 3f, 180f * density),
                 )
+            }
+            if (sense != null) {
+                val gloss = buildString {
+                    sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
+                    append(sense.text)
+                }
+                if (gloss.isNotBlank()) {
+                    textStyles.drawReplacing(
+                        canvas, gloss, RectF(cell.left, wordRect.bottom, cell.right, cell.bottom),
+                        CandidateTextStyleEngine.Role.GLOSS,
+                        eraseUnderlay = false, alphaMultiplier = alpha,
+                    )
+                }
             }
             canvas.restoreToCount(revealSave)
         }
