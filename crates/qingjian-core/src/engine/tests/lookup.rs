@@ -605,6 +605,8 @@ fn fuzzy_matching_expands_every_syllable_position_together() {
     assert!(texts.contains(&"你先"));
 }
 
+// Regression: fuzzy expansion must not stop after the first syllable position.
+
 #[test]
 fn option_backspace_deletes_a_syllable_and_command_backspace_deletes_to_the_start() {
     let mut engine = engine();
