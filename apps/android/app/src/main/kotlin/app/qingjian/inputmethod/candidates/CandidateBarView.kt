@@ -633,9 +633,13 @@ class CandidateBarView(
         // 连续联想时，解码器可能先发空列表、紧接着再发新词。
         // 空帧若立即交给 strip，会触发 toolbarShown 分支，造成候选栏/图标栏闪烁。
         // 仅对“无拼音→无拼音”的短暂空帧做 120ms 合并；真正结束输入仍会正常清空。
-        val previousWasUncomposed = lastShownPreedit.isNullOrEmpty()
+        // 首次从拼音回退到无拼音联想时，上游常先送一帧空候选；
+        // 这时 lastShownPreedit 仍是拼音，不能只判断“上一帧已是无拼音”，
+        // 否则工具栏会短暂顶替候选栏。只在键盘启动后的初始空状态跳过等待。
+        val hadCandidateStripState = lastShownPreedit != null &&
+            (lastShownPreedit!!.isNotEmpty() || lastShownCandidates?.isNotEmpty() == true)
         if (!applyingDebouncedEmptyFrame && preedit.isEmpty() && candidates.isEmpty() &&
-            previousWasUncomposed && lastShownCandidates?.isNotEmpty() == true
+            hadCandidateStripState
         ) {
             pendingEmptyCandidateFrame?.let(::removeCallbacks)
             val delayed = Runnable {
