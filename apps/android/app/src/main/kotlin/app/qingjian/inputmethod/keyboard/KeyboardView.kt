@@ -22,6 +22,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import android.view.View
 import app.qingjian.inputmethod.R
+import app.qingjian.inputmethod.panel.base.PanelLogoIcon
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.layout.KeySlot
 import app.qingjian.inputmethod.keyboard.layout.KeyboardMetrics
@@ -176,6 +177,13 @@ class KeyboardView(
     private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
     private var critterField = CritterField(critterDp, critterAntCountApplied)
     private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0) }
+    private val sparrowBehavior = SparrowBehaviorController(critterDp)
+    private var sparrowAnchorView: View? = null
+    private val sparrowAnchorViewLocation = IntArray(2)
+    private val sparrowKeyboardLocation = IntArray(2)
+    private var sparrowAnchorX = 0f
+    private var sparrowAnchorY = 0f
+    private var sparrowAnchorValid = false
     private var critterLastFrame = 0L
     private var fireflyLastFrame = 0L
     private var fireflyWasEnabled = false
@@ -784,6 +792,33 @@ class KeyboardView(
         invalidate()
     }
 
+    /** 麻雀从候选栏左侧 Logo 起飞；坐标由同一 IME 窗口内的两个 View 转换到键盘局部空间。 */
+    fun setSparrowAnchorView(view: View) {
+        sparrowAnchorView = view
+        sparrowAnchorValid = false
+        invalidate()
+    }
+
+    private fun refreshSparrowAnchor() {
+        val source = sparrowAnchorView
+        if (source == null || !source.isAttachedToWindow || !isAttachedToWindow ||
+            source.width <= 0 || source.height <= 0 || width <= 0 || height <= 0
+        ) {
+            sparrowAnchorValid = false
+            return
+        }
+        source.getLocationOnScreen(sparrowAnchorViewLocation)
+        getLocationOnScreen(sparrowKeyboardLocation)
+        sparrowAnchorX = (
+            sparrowAnchorViewLocation[0] - sparrowKeyboardLocation[0] + 31f * critterDp
+        ).coerceIn(8f * critterDp, (width - 8f * critterDp).coerceAtLeast(8f * critterDp))
+        sparrowAnchorY = (
+            sparrowAnchorViewLocation[1] - sparrowKeyboardLocation[1] + source.height * 0.5f
+                - sparrowKeyboardLocation[1] + sparrowKeyboardLocation[1]
+        ).coerceIn(0f, height.toFloat())
+        sparrowAnchorValid = source.isShown && isShown
+    }
+
     /** 将萤火虫粒子层扩展到 Stack 的完整输入面板；键位只作为吸引目标，不限制粒子游荡。 */
     fun setFireflyOverlayGeometry(
         panelWidth: Int,
@@ -1189,6 +1224,15 @@ class KeyboardView(
         critterLastFrame = now
         var crittersMoving = critterField.update(critterDt)
         for (field in extraCentipedeFields) crittersMoving = field.update(critterDt) || crittersMoving
+        refreshSparrowAnchor()
+        val sparrowMoving = sparrowBehavior.update(
+            critterDt,
+            critterField,
+            crittersEnabled && sparrowAnchorValid,
+            sparrowAnchorX,
+            sparrowAnchorY,
+        )
+        crittersMoving = crittersMoving || sparrowMoving
         val iterator = pressGlowStates.entries.iterator()
         while (iterator.hasNext()) {
             val state = iterator.next().value
@@ -1438,6 +1482,7 @@ class KeyboardView(
         if (crittersMoving || crittersEnabled) {
             critterField.draw(canvas)
             for (field in extraCentipedeFields) field.draw(canvas)
+            sparrowBehavior.draw(canvas)
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
