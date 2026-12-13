@@ -857,7 +857,9 @@ class InputPanel(
         dynamicBackgroundPrefs.getBoolean("keyboard_key_frosted", false)
     val keyboard = KeyboardView(context, palette, settings, keyboardListener, transparentBackground = transparentBackground,
         keyBackgroundAlpha = keyBackgroundAlpha, keyBackgroundFrosted = keyBackgroundFrosted,
-        keyMarqueeEnabled = dynamicBackgroundPrefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false))
+        keyMarqueeEnabled = dynamicBackgroundPrefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false)).apply {
+        setSparrowAnchorView(bar)
+    }
 
     /** 开着的面板；null 是键盘。 */
     var openPanel: PanelKind? = null
