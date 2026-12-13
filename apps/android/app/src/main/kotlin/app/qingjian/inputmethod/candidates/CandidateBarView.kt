@@ -377,6 +377,9 @@ class CandidateBarView(
     // 防止同一候选快照被上游重复回调时再次关闭弹层、重置滚动并触发重复布局。
     private var lastShownPreedit: String? = null
     private var lastShownCandidates: List<Candidate>? = null
+    /** 无拼音连续联想的中间空帧只允许短暂等待，避免候选栏闪成工具栏。 */
+    private var pendingEmptyCandidateFrame: Runnable? = null
+    private var applyingDebouncedEmptyFrame = false
 
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
@@ -586,6 +589,7 @@ class CandidateBarView(
                 idleFadeStartedAt = 0L
             }
             scrollTo((scrollX + dx).toInt().coerceIn(0, maxScroll()), 0)
+            syncUncomposedHighlightToViewport()
             return true
         }
 
@@ -621,11 +625,40 @@ class CandidateBarView(
     /** 拼音行右侧的提示（删候选的结果）由渲染器从 Rust 那边的帧里取，这里只要拼音和候选。 */
     fun show(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
+
+        // 连续联想时，解码器可能先发空列表、紧接着再发新词。
+        // 空帧若立即交给 strip，会触发 toolbarShown 分支，造成候选栏/图标栏闪烁。
+        // 仅对“无拼音→无拼音”的短暂空帧做 120ms 合并；真正结束输入仍会正常清空。
+        val previousWasUncomposed = lastShownPreedit.isNullOrEmpty()
+        if (!applyingDebouncedEmptyFrame && preedit.isEmpty() && candidates.isEmpty() &&
+            previousWasUncomposed && lastShownCandidates?.isNotEmpty() == true
+        ) {
+            pendingEmptyCandidateFrame?.let(::removeCallbacks)
+            val delayed = Runnable {
+                pendingEmptyCandidateFrame = null
+                applyingDebouncedEmptyFrame = true
+                try {
+                    show("", emptyList(), animateCandidates)
+                } finally {
+                    applyingDebouncedEmptyFrame = false
+                }
+            }
+            pendingEmptyCandidateFrame = delayed
+            postDelayed(delayed, 120L)
+            return
+        }
+        pendingEmptyCandidateFrame?.let(::removeCallbacks)
+        pendingEmptyCandidateFrame = null
+
         if (lastShownPreedit != preedit || lastShownCandidates != candidates) {
             // 新的候选组才重新进入闲置计时；仅浏览/滚动同一组候选不会触发自动消失。
             suppressIdleFadeForCurrentCandidates = false
         }
         val previousPreedit = lastShownPreedit.orEmpty()
+        val previousSelectedIndex = selectedCandidateIndex
+        val previousSelectedText = strip.candidates.getOrNull(previousSelectedIndex)?.text
+        val preserveUncomposedSelection = preedit.isEmpty() && previousPreedit.isEmpty() &&
+            previousSelectedIndex in strip.candidates.indices
         val wasComposing = previousPreedit.isNotEmpty()
         val preeditChanged = lastShownPreedit != preedit
         val deletingComposition = previousPreedit.isNotEmpty() &&
@@ -635,14 +668,20 @@ class CandidateBarView(
         else visibleCaretIndex = visibleCaretIndex.coerceIn(0, preedit.length)
         val preserveScroll = lastShownPreedit == preedit && lastShownCandidates != null
         val previousScroll = scrollX
-        // 新候选帧到来时重置高亮跟踪；后续手势选中变化由 drawCandidatePulse 实时跟随。
-        activePulseIndex = -1
-        activePulseStartedAt = 0L
-        // 候选帧变化时重置选中框弹簧；无手势时高亮固定锚定首选项，不追踪候选文字的入场位移。
-        selectionFrameMotion.reset()
+        // 无拼音连续联想刷新时保留当前选中词；优先按文本找回，找不到才沿用原槽位。
+        val restoredSelection = if (preserveUncomposedSelection && candidates.isNotEmpty()) {
+            candidates.indexOfFirst { it.text == previousSelectedText }
+                .takeIf { it >= 0 } ?: previousSelectedIndex.coerceIn(0, candidates.lastIndex)
+        } else -1
+        // 仅真正切换输入状态时重置弹簧；同一无拼音候选组更新时让选中框连续追踪新矩形。
+        if (!preserveUncomposedSelection) {
+            activePulseIndex = -1
+            activePulseStartedAt = 0L
+            selectionFrameMotion.reset()
+        }
         lastShownPreedit = preedit
         lastShownCandidates = candidates.toList()
-        gestureSelectionIndex = -1
+        gestureSelectionIndex = restoredSelection
         closePopup()
         // 只有用户真正开始组合输入时才清除提示；空 preedit 状态下的候选帧刷新不能吞掉提示。
         if (preedit.isNotEmpty()) clearNotice()
@@ -889,7 +928,24 @@ class CandidateBarView(
         // OverScroller 只服务候选条；工具栏的惯性与弹簧由 InertiaScroller 自己驱动。
         if (scroller.computeScrollOffset()) {
             scrollTo(scroller.currX, 0)
+            syncUncomposedHighlightToViewport()
             postInvalidateOnAnimation()
+        }
+    }
+
+    /** 无拼音横向浏览时，选中框始终锚定当前视口内第一个可见候选，不留在屏外。 */
+    private fun syncUncomposedHighlightToViewport() {
+        if (!lastShownPreedit.isNullOrEmpty() || strip.candidates.isEmpty() || popupIndex >= 0) return
+        val viewportLeft = scrollX + strip.leftInsetPx(stripWidth) + 2f * density
+        val viewportRight = scrollX + stripWidth.toFloat()
+        val visibleIndex = strip.selectableCandidateIndices.firstOrNull { index ->
+            val rect = strip.wordRect(index) ?: return@firstOrNull false
+            rect.right > viewportLeft && rect.left < viewportRight
+        } ?: return
+        if (gestureSelectionIndex != visibleIndex) {
+            gestureSelectionIndex = visibleIndex
+            activePulseIndex = -1
+            activePulseStartedAt = 0L
         }
     }
 
