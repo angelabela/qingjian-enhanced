@@ -19,22 +19,6 @@ import kotlin.random.Random
  *   5. 也可以从按键“背面”（远离打字者的上边缘）钻出来：先探出触角、头部张望一会儿，
  *      再慢慢爬出来，同时按键背面被顶起；backChance 控制背面钻出的占比，钻入时同理
  */
-/**
- * 供麻雀等外部行为控制器读取的猎物快照。坐标始终使用 KeyboardView 局部坐标。
- * index 仅在当前 CritterField 实例生命周期内有效，不允许外部直接修改动物数组。
- */
-internal enum class CritterPreyType { ANT, CENTIPEDE }
-
-internal data class CritterPreySnapshot(
-    val type: CritterPreyType,
-    val index: Int,
-    val x: Float,
-    val y: Float,
-    val angle: Float,
-    val radius: Float,
-    val distance: Float,
-)
-
 class CritterField(
     private val dp: Float,
     private val antCount: Int = 5
@@ -165,8 +149,6 @@ class CritterField(
     private var cJaw = 0f
     private var cTarget = -1
     private var cVictim = -1
-    // 麻雀独立持有的蚂蚁猎物，不复用蜈蚣/蛇的 cVictim 状态。
-    private var birdVictim = -1
     private var cEatDur = 2.4f
     private var cEmitT = 0f
     private var cScaredAng = 0f
@@ -374,111 +356,6 @@ class CritterField(
 
     // ───────── 对外接口 ─────────
 
-    /**
-     * 查询指定位置附近可被麻雀观察/追踪的猎物。
-     * 只读内部状态，不改变蚂蚁、蜈蚣、蛇的行为，也不会抢占它们现有的捕食状态。
-     * 返回最近目标；捕捉必须通过后续受控 API 完成，不能从外部修改私有数组。
-     */
-    internal fun findBirdPrey(x: Float, y: Float, maxDistance: Float, type: CritterPreyType? = null): CritterPreySnapshot? {
-        if (!enabled || !active || maxDistance <= 0f) return null
-        var best: CritterPreySnapshot? = null
-        var bestDistance = maxDistance
-        if (type == null || type == CritterPreyType.ANT) {
-            for (i in 0 until antCount) {
-                val state = aState[i]
-                if (aVanish[i] || state == A_WAIT || state == A_EMERGE ||
-                    state == A_BURROW || state == A_LEAVE || state == A_EATEN) continue
-                val dx = aX[i] - x
-                val dy = aY[i] - y
-                val d2 = dx * dx + dy * dy
-                if (d2 < bestDistance * bestDistance) {
-                    val d = kotlin.math.sqrt(d2)
-                    bestDistance = d
-                    best = CritterPreySnapshot(
-                        CritterPreyType.ANT, i, aX[i], aY[i], aAng[i],
-                        max(2.5f * dp, antSizeDp * dp * 0.34f), d
-                    )
-                }
-            }
-        }
-        if ((type == null || type == CritterPreyType.CENTIPEDE) && centipedeTargetable() && !cVanish) {
-            val start = cDrawFrom.coerceIn(0, N_TOT - 1)
-            for (i in start until N_TOT) {
-                val dx = segX[i] - x
-                val dy = segY[i] - y
-                val d2 = dx * dx + dy * dy
-                if (d2 < bestDistance * bestDistance) {
-                    val d = kotlin.math.sqrt(d2)
-                    bestDistance = d
-                    best = CritterPreySnapshot(
-                        CritterPreyType.CENTIPEDE, i, segX[i], segY[i], segA[i],
-                        max(3f * dp, centipedeLenDp * dp / N_SEG * 0.34f), d
-                    )
-                }
-            }
-        }
-        return best
-    }
-
-    /**
-     * 麻雀专用的受控捕获入口。目前先支持蚂蚁；蜈蚣仍由原有蛇捕食状态机管理，
-     * 避免覆盖 C_CAUGHT / updateCaught。快照可能过期，因此捕获前重新核对索引、
-     * 状态与位置，失败时不改变任何动物状态。
-     */
-    internal fun captureBirdAnt(prey: CritterPreySnapshot): Boolean {
-        if (!enabled || !active || birdVictim >= 0 || prey.type != CritterPreyType.ANT) return false
-        val i = prey.index
-        if (i !in 0 until antCount || aVanish[i]) return false
-        val st = aState[i]
-        if (st == A_WAIT || st == A_EMERGE || st == A_BURROW ||
-            st == A_LEAVE || st == A_EATEN || st == A_RIDE) return false
-        if (hypot(aX[i] - prey.x, aY[i] - prey.y) > 24f * dp) return false
-
-        if (aCrumb[i] >= 0) dropCrumb(i)
-        aPartner[i] = -1
-        aTarget[i] = -1
-        aClip[i] = false
-        aState[i] = A_EATEN
-        aTimer[i] = 0f
-        aEat[i] = 0f
-        aSpd[i] = 0f
-        birdVictim = i
-
-        if (bloodEnabled) {
-            emit(aX[i], aY[i], 8, 1, aAng[i] + PI_F, 2.0f, 95f * dp)
-            addStain(aX[i], aY[i], 4.5f * dp)
-        }
-        return true
-    }
-
-    /**
-     * 更新麻雀叼住蚂蚁时的位置与吞食进度。progress 为 0..1；
-     * 到达 1 后蚂蚁进入原有自动恢复队列，不会被永久删除。
-     */
-    internal fun updateBirdAntCarry(x: Float, y: Float, angle: Float, progress: Float, dt: Float): Boolean {
-        val i = birdVictim
-        if (i !in 0 until antCount || aState[i] != A_EATEN) {
-            birdVictim = -1
-            return false
-        }
-        aX[i] = x
-        aY[i] = y
-        aAng[i] = angle
-        aSpd[i] = 0f
-        aEat[i] = progress.coerceIn(0f, 1f)
-        aGait[i] += 9f * dt.coerceIn(0f, 0.05f)
-        if (progress >= 1f) {
-            if (bloodEnabled) addStain(x, y, 7f * dp)
-            aEat[i] = 0f
-            aClip[i] = false
-            aState[i] = A_WAIT
-            aTimer[i] = 0f
-            aDur[i] = antRecoverSec + rnd(0f, 4f)
-            birdVictim = -1
-        }
-        return true
-    }
-
     /** 键盘布局变化后调用：识别哪些按键下面可以钻出/钻进虫子 */
     fun setKeys(list: List<RectF>) {
         keys = list
@@ -595,7 +472,7 @@ class CritterField(
         for (k in 0 until P_N) pLife[k] = 0f
         for (k in 0 until S_N) sAge[k] = 99f
         bloodFx.clear()
-        cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1; birdVictim = -1
+        cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1
         cFade = 1f; cVanish = false; cStraightT = 0f; cTurnAcc = 0f
         cDrawFrom = 0; snState = S_WAIT; snTimer = 0f; snGap = rnd(12f, 25f); cFrantic = false
     }
