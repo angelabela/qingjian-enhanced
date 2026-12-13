@@ -552,6 +552,8 @@ class CandidateStrip(
                 animateNew = animateCandidateDiff,
                 // 连续联想不受快速解码帧抑制错峰；每个新词依次进入，避免整组同时闪现。
                 forceStagger = preedit.isEmpty(),
+                // 无拼音连续联想刷新时，共有词也重新入场；旧副本留在离场层平滑淡出。
+                restartReused = preedit.isEmpty(),
             )
         } else candidateAnimator.clear()
         if (entryEffect == 7) {
