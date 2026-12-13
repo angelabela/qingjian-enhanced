@@ -1133,7 +1133,7 @@ class CandidateStrip(
     /** [scrollX] 是视图已经滚过去的距离，画布已经按它平移过。 */
     fun draw(canvas: Canvas, scrollX: Int, viewWidth: Int, selectedIndex: Int = -1) {
         val frameNow = android.os.SystemClock.uptimeMillis()
-        advanceTextFade()
+        // 动画时钟由 CandidateBarView 在同一帧文字与选中框绘制前统一推进。
         val layer = canvas.saveLayer(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, null)
         val leftInset = leftInsetPx(viewWidth)
         canvas.translate(leftInset, 0f)
