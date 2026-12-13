@@ -30,6 +30,9 @@ class CandidateStrip(
     private var entryEffect: Int = 0,
     private val compactInsets: Boolean = false) {
     private val emojiAnimations = NotoEmojiAnimations(context, animationCallback)
+    /** 学习语言设为 off 时，正文、释义 hit、选中框和长按释义入口统一关闭。 */
+    private val showGloss = Settings.learningLanguage(context) != "off"
+    private fun glossesOf(candidate: Candidate) = if (showGloss) candidate.senses else emptyList()
     private val themeCandidateTextColor = candidateTextColor
     // Mutable: the user can change the custom color while this CandidateStrip stays alive.
     private var customTextColor = styleConfig.firstCandidate.color.takeIf { it != themeCandidateTextColor }
@@ -112,7 +115,7 @@ class CandidateStrip(
         val rawWord = frame.wordRect(index)
         val drawnWord = rawWord?.let { RectF(it).apply { offset(0f, shift) } }
         val virtualWord = wordRect(index)
-        val glossRects = frame.hits.asSequence()
+        val glossRects = (if (showGloss) frame.hits.asSequence() else emptySequence())
             .filter { it.candidate == index && it.sense != null }
             .map { hit ->
                 RectF(hit.rect).apply {
@@ -133,8 +136,8 @@ class CandidateStrip(
     }
 
     /** 释义是否已加载出可绘制文本，和候选是否预留释义行分开记录。 */
-    fun hasGloss(index: Int): Boolean = candidates.getOrNull(index)?.senses?.any { it.text.isNotBlank() || !it.pos.isNullOrBlank() } == true
-    fun glossLoaded(index: Int): Boolean = candidates.getOrNull(index)?.senses?.isNotEmpty() == true
+    fun hasGloss(index: Int): Boolean = candidates.getOrNull(index)?.let { glossesOf(it).any { sense -> sense.text.isNotBlank() || !sense.pos.isNullOrBlank() } } == true
+    fun glossLoaded(index: Int): Boolean = candidates.getOrNull(index)?.let { glossesOf(it).isNotEmpty() } == true
 
     /** 首个可显示候选的原始下标；布局过滤后不能默认选原始下标 0。 */
     val firstDisplayableCandidateIndex: Int
@@ -253,10 +256,10 @@ class CandidateStrip(
     private fun springTargets(frame: StripImage): List<CandidateAnimator.Target> {
         val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
         val glossByCandidate = HashMap<Int, MutableList<SpringGlossVisual>>()
-        frame.hits.filter { it.sense != null }.groupBy { it.candidate to it.sense!! }
+        if (showGloss) frame.hits.filter { it.sense != null } else emptyList().groupBy { it.candidate to it.sense!! }
             .forEach { (key, hits) ->
                 val candidateIndex = key.first
-                val sense = candidates.getOrNull(candidateIndex)?.senses?.getOrNull(key.second) ?: return@forEach
+                val sense = candidates.getOrNull(candidateIndex)?.let { glossesOf(it).getOrNull(key.second) } ?: return@forEach
                 val pos = sense.pos?.trim().orEmpty()
                 val gloss = sense.text.trim()
                 if (pos.isEmpty() && gloss.isEmpty()) return@forEach
@@ -288,7 +291,7 @@ class CandidateStrip(
                 RectF(rawWord).apply { offset(0f, shift) }
             } else {
                 val cell = extraCell!!
-                val hasGloss = candidate.senses.firstOrNull() != null
+                val hasGloss = glossesOf(candidate).firstOrNull() != null
                 val wordBottom = if (hasGloss) cell.top + cell.height() * 0.62f else cell.bottom
                 RectF(cell.left, cell.top, cell.right, wordBottom)
             }
@@ -299,7 +302,7 @@ class CandidateStrip(
             }
             val glosses = glossByCandidate[index].orEmpty().toMutableList()
             if (rawWord == null && extraCell != null) {
-                candidate.senses.firstOrNull()?.let { sense ->
+                glossesOf(candidate).firstOrNull()?.let { sense ->
                     val gloss = listOf(sense.pos?.trim().orEmpty(), sense.text.trim())
                         .filter { it.isNotEmpty() }.joinToString(" ")
                     if (gloss.isNotEmpty()) {
@@ -685,7 +688,7 @@ class CandidateStrip(
         val maxTextWidth = (EXTRA_MAX_WIDTH_DP - EXTRA_HORIZONTAL_PADDING_DP) * density
         val word = TextUtils.ellipsize(candidate.text, wordPaint, maxTextWidth, TextUtils.TruncateAt.END).toString()
         var measured = wordPaint.measureText(word)
-        candidate.senses.firstOrNull()?.let { sense ->
+        glossesOf(candidate).firstOrNull()?.let { sense ->
             val gloss = buildString {
                 sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
                 append(sense.text)
@@ -829,7 +832,7 @@ class CandidateStrip(
     fun springSelectionAnchorRect(index: Int): RectF? {
         val frame = image ?: run {
             val fallback = wordRect(index) ?: return null
-            if (candidates.getOrNull(index)?.senses?.firstOrNull() != null) {
+            if (candidates.getOrNull(index)?.let { glossesOf(it).firstOrNull() } != null) {
                 fallback.bottom = fallback.top + fallback.height() * 0.62f
             }
             return fallback
@@ -842,7 +845,7 @@ class CandidateStrip(
         // 不能拿包含释义的整格中心去缩放选中框。
         val extraIndex = cachedExtraCandidatePositions?.get(index) ?: extraCandidates().indexOf(index)
         val cell = extraRects().getOrNull(extraIndex) ?: return null
-        val hasGloss = candidates.getOrNull(index)?.senses?.isNotEmpty() == true
+        val hasGloss = candidates.getOrNull(index)?.let { glossesOf(it).isNotEmpty() } == true
         val wordBottom = if (hasGloss) cell.top + cell.height() * 0.62f else cell.bottom
         return RectF(cell.left, cell.top, cell.right, wordBottom)
     }
@@ -857,7 +860,7 @@ class CandidateStrip(
             val candidate = candidates.getOrNull(index) ?: return result
             val cell = RectF(result)
             val wordBounds = RectF(cell)
-            val sense = candidate.senses.firstOrNull()
+            val sense = glossesOf(candidate).firstOrNull()
             if (sense != null) wordBounds.bottom = wordBounds.top + wordBounds.height() * 0.62f
             val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else CandidateTextStyleEngine.Role.CANDIDATE
@@ -931,7 +934,7 @@ class CandidateStrip(
         } else {
             // Kotlin 追加候选在 draw() 中把正文限制在整格高度的 62%。
             RectF(result).apply {
-                if (candidate?.senses?.isNotEmpty() == true) {
+                if (candidate?.let { glossesOf(it).isNotEmpty() } == true) {
                     bottom = top + height() * 0.62f
                 }
             }
@@ -999,7 +1002,7 @@ class CandidateStrip(
                 val extraSlot = cachedExtraCandidatePositions?.get(index)
                     ?: extraCandidates().indexOf(index)
                 val fullRect = extraRects().getOrNull(extraSlot)
-                val sense = candidate.senses.firstOrNull()
+                val sense = glossesOf(candidate).firstOrNull()
                 if (extraSlot >= 0 && fullRect != null && sense != null) {
                     val wordBottom = fullRect.top + fullRect.height() * 0.62f
                     val glossRect = RectF(fullRect.left, wordBottom, fullRect.right, fullRect.bottom)
@@ -1149,7 +1152,7 @@ class CandidateStrip(
         frame.hits.filter { it.sense != null }
             .groupBy { it.candidate to it.sense!! }
             .forEach { (key, hits) ->
-                val sense = oldCandidates.getOrNull(key.first)?.senses?.getOrNull(key.second) ?: return@forEach
+                val sense = oldCandidates.getOrNull(key.first)?.let { glossesOf(it).getOrNull(key.second) } ?: return@forEach
                 val pos = sense.pos?.trim().orEmpty()
                 val gloss = sense.text.trim()
                 if (pos.isEmpty() && gloss.isEmpty()) return@forEach
@@ -1291,7 +1294,7 @@ class CandidateStrip(
         // 释义由 Candidate.senses 提供文本，Rust hit rect 只提供布局位置。
         // 一个 sense 可能被布局成「词性+译文」两个 hit，也可能只有一个合并 hit；
         // 先按 sense 分组，再按实际 hit 数量决定合并或拆分，避免只有词性、英文释义丢失。
-        image.hits.filter { it.sense != null }
+        if (showGloss) image.hits.filter { it.sense != null } else emptyList()
             .groupBy { it.candidate to it.sense!! }
             .forEach { (key, hits) ->
                 val candidateIndex = key.first
@@ -1343,7 +1346,7 @@ class CandidateStrip(
             // 没有 Rust hit 矩形的云端/补充候选也必须走同一套 Android 样式引擎，
             // 不能再用 extraText 的 markColor + 粗体直接 drawText，否则会露出黑色粗体且丢失释义。
             val revealSave = canvas.save()
-            val senses = candidate.senses.firstOrNull()
+            val senses = glossesOf(candidate).firstOrNull()
             val wordBottom = if (senses == null) rect.bottom else rect.top + rect.height() * 0.62f
             val wordRect = RectF(rect.left, rect.top, rect.right, wordBottom)
             val occurrence = candidates.take(index).count { it.text == candidate.text }
@@ -1432,7 +1435,7 @@ class CandidateStrip(
             val candidate = candidates.getOrNull(index) ?: return@mapIndexedNotNull null
             val cell = fallbackRects.getOrNull(slot) ?: return@mapIndexedNotNull null
             val wordRect = RectF(cell)
-            val sense = candidate.senses.firstOrNull()
+            val sense = glossesOf(candidate).firstOrNull()
             if (sense != null) wordRect.bottom = wordRect.top + wordRect.height() * 0.62f
             val role = when {
                 isEmojiCandidate(index) -> CandidateTextStyleEngine.Role.EMOJI
@@ -1475,7 +1478,7 @@ class CandidateStrip(
             entryAnimator.setEffect(entryEffect)
             entryAnimator.update(fallbackCandidateIndices.mapIndexed { slot, index ->
                 CandidateEntryTransitionAnimator.Item(index, candidates[index].text, RectF(fallbackRects[slot]).apply {
-                    if (candidates[index].senses.firstOrNull() != null) {
+                    if (glossesOf(candidates[index]).firstOrNull() != null) {
                         bottom = top + height() * 0.62f
                     }
                 })
@@ -1522,7 +1525,7 @@ class CandidateStrip(
             val candidate = candidates[index]
             val cell = fallbackRects[slot]
             if (cell.right < scrollX || cell.left > scrollX + viewWidth) return@forEachIndexed
-            val sense = candidate.senses.firstOrNull()
+            val sense = glossesOf(candidate).firstOrNull()
             val wordRect = RectF(cell).apply {
                 if (sense != null) bottom = top + height() * 0.62f
             }
