@@ -1489,7 +1489,7 @@ class CandidateBarView(
         if (event.x >= stripWidth) return
         val index = strip.indexAt(event.x + scrollX - strip.leftInsetPx(stripWidth))
         val candidate = strip.candidates.getOrNull(index) ?: return
-        val senses = candidate.senses
+        val senses = if (Settings.learningLanguage(context) == "off") emptyList() else candidate.senses
         if (senses.isEmpty() && !candidate.forgettable) return
         popupIndex = index
         repaint()
