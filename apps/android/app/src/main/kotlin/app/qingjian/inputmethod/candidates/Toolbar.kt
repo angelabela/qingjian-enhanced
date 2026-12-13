@@ -827,7 +827,9 @@ class Toolbar(
         logoLastFrame = logoNow
         panelLogo.draw(canvas, logoCentre, cy, logoSize,
             panelLogoAnimation.progress(logoNow), panelLogoAnimation.sx.value, panelLogoAnimation.sy.value)
-        if (panelLogoAnimation.update(logoDt, logoNow)) requestInvalidate() else logoLastFrame = 0L
+        if (!panelLogoAnimation.update(logoDt, logoNow)) logoLastFrame = 0L
+        // 麻雀有独立的呼吸、眨眼和羽毛动作；图标可见时持续推进共享时间轴。
+        requestInvalidate()
 
         val liquidGlassEnabled = Settings.preferences(context).getBoolean(Settings.KEY_LIQUID_GLASS_ICONS, true)
         val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) backdropProvider?.invoke() else null
