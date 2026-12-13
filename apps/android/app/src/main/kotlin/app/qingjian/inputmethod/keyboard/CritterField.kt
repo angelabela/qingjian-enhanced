@@ -379,27 +379,29 @@ class CritterField(
      * 只读内部状态，不改变蚂蚁、蜈蚣、蛇的行为，也不会抢占它们现有的捕食状态。
      * 返回最近目标；捕捉必须通过后续受控 API 完成，不能从外部修改私有数组。
      */
-    internal fun findBirdPrey(x: Float, y: Float, maxDistance: Float): CritterPreySnapshot? {
+    internal fun findBirdPrey(x: Float, y: Float, maxDistance: Float, type: CritterPreyType? = null): CritterPreySnapshot? {
         if (!enabled || !active || maxDistance <= 0f) return null
         var best: CritterPreySnapshot? = null
         var bestDistance = maxDistance
-        for (i in 0 until antCount) {
-            val state = aState[i]
-            if (aVanish[i] || state == A_WAIT || state == A_EMERGE ||
-                state == A_BURROW || state == A_LEAVE || state == A_EATEN) continue
-            val dx = aX[i] - x
-            val dy = aY[i] - y
-            val d2 = dx * dx + dy * dy
-            if (d2 < bestDistance * bestDistance) {
-                val d = kotlin.math.sqrt(d2)
-                bestDistance = d
-                best = CritterPreySnapshot(
-                    CritterPreyType.ANT, i, aX[i], aY[i], aAng[i],
-                    max(2.5f * dp, antSizeDp * dp * 0.34f), d
-                )
+        if (type == null || type == CritterPreyType.ANT) {
+            for (i in 0 until antCount) {
+                val state = aState[i]
+                if (aVanish[i] || state == A_WAIT || state == A_EMERGE ||
+                    state == A_BURROW || state == A_LEAVE || state == A_EATEN) continue
+                val dx = aX[i] - x
+                val dy = aY[i] - y
+                val d2 = dx * dx + dy * dy
+                if (d2 < bestDistance * bestDistance) {
+                    val d = kotlin.math.sqrt(d2)
+                    bestDistance = d
+                    best = CritterPreySnapshot(
+                        CritterPreyType.ANT, i, aX[i], aY[i], aAng[i],
+                        max(2.5f * dp, antSizeDp * dp * 0.34f), d
+                    )
+                }
             }
         }
-        if (centipedeTargetable() && !cVanish) {
+        if ((type == null || type == CritterPreyType.CENTIPEDE) && centipedeTargetable() && !cVanish) {
             val start = cDrawFrom.coerceIn(0, N_TOT - 1)
             for (i in start until N_TOT) {
                 val dx = segX[i] - x
