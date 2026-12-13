@@ -44,8 +44,8 @@ class BloodFx(private val dp: Float) {
     private val sVar = IntArray(S_N)
     private var sCur = 0
 
-    private val fresh = intArrayOf(0xFFC8101C.toInt(), 0xFFA30F19.toInt(), 0xFF8A0D15.toInt())
-    private val dried = 0xFF3C070B.toInt()
+    private val fresh = intArrayOf(0xFFD0141E.toInt(), 0xFFB0101A.toInt(), 0xFF98101A.toInt())
+    private val dried = 0xFF4A1A14.toInt()
 
     private val bs = (44f * dp).toInt().coerceAtLeast(16)      // 血迹位图边长
     private val r0px = bs * 0.28f                              // 位图里主血泊的半径
@@ -54,7 +54,8 @@ class BloodFx(private val dp: Float) {
     private val ageFilters: Array<ColorFilter> = Array(6) { k ->
         val t = k / 5f
         LightingColorFilter(
-            Color.rgb((255 - 122 * t).toInt(), (255 - 143 * t).toInt(), (255 - 143 * t).toInt()), 0
+            Color.rgb((255 - 135 * t).toInt(), (255 - 185 * t).toInt(), (255 - 190 * t).toInt()),
+            Color.rgb(0, (26 * t).toInt(), (9 * t).toInt())
         )
     }
 
@@ -92,7 +93,7 @@ class BloodFx(private val dp: Float) {
 
         // 薄薄的外缘：半透明偏亮的红
         p.shader = RadialGradient(cx, cy, r0px * 1.5f,
-            intArrayOf(0x66B01119, 0x33B01119, 0x00B01119), floatArrayOf(0.5f, 0.8f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(0x66D0161F, 0x33D0161F, 0x00D0161F), floatArrayOf(0.5f, 0.8f, 1f), Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r0px * 1.5f, p)
 
         // 主血泊：7 个重叠椭圆，每个都是中心很深、边缘稍亮且半透明
@@ -105,7 +106,7 @@ class BloodFx(private val dp: Float) {
             c.translate(cx + cos(ang) * d, cy + sin(ang) * d)
             c.rotate(rnd.nextFloat() * 180f)
             p.shader = RadialGradient(0f, 0f, rx,
-                intArrayOf(0xFF3E060B.toInt(), 0xFF7E0C14.toInt(), 0xE6A8101A.toInt()),
+                intArrayOf(0xFF6E0A12.toInt(), 0xFFA80F19.toInt(), 0xE6D0161F.toInt()),
                 floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
             c.drawOval(RectF(-rx, -ry, rx, ry), p)
             c.restore()
@@ -120,7 +121,7 @@ class BloodFx(private val dp: Float) {
             c.translate(cx + cos(ang) * dist, cy + sin(ang) * dist)
             c.rotate(deg(ang))
             p.shader = RadialGradient(0f, 0f, rr * 1.6f,
-                intArrayOf(0xFF4A070C.toInt(), 0xFF8A0E16.toInt(), 0xDDA8101A.toInt()),
+                intArrayOf(0xFF6E0A12.toInt(), 0xFFA80F19.toInt(), 0xDDD0161F.toInt()),
                 floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
             c.drawOval(RectF(-rr * 1.5f, -rr, rr * 1.5f, rr), p)
             c.restore()
@@ -136,7 +137,7 @@ class BloodFx(private val dp: Float) {
             val a0 = r0px * 0.8f
             val a1 = r0px * (1.3f + rnd.nextFloat() * 0.35f)
             val bend = (rnd.nextFloat() - 0.5f) * 0.6f
-            p.color = 0xCC8A0E16.toInt()
+            p.color = 0xCCA80F19.toInt()
             p.strokeWidth = r0px * (0.05f + rnd.nextFloat() * 0.05f)
             path.rewind()
             path.moveTo(cx + cos(ang) * a0, cy + sin(ang) * a0)
