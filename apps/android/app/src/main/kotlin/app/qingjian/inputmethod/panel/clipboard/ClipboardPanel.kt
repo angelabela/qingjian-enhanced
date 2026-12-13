@@ -1090,6 +1090,10 @@ class ClipboardPanel(
     }
 
     override fun onDetachedFromWindow() {
+        categoryFloatAnimator?.cancel()
+        categoryFloatAnimator = null
+        categoryExpandAnimator?.cancel()
+        categoryExpandAnimator = null
         removeCallbacks(dateHeaderLongPressRunnable)
         datePickerPopup?.dismiss()
         datePickerPopup = null
