@@ -916,6 +916,9 @@ class CandidateBarView(
     }
 
     private fun repaint() {
+        // show() 可能早于 View 首次测量/挂载；宽度为 0 时不能向 Rust 请求空布局。
+        // onAttachedToWindow / onSizeChanged 会在可绘制后重新调度，当前候选先由回退布局呈现。
+        if (!isAttachedToWindow || width <= 0 || height <= 0 || stripWidth <= 0) return
         // 选中态统一由上层液态玻璃绘制，布局快照不再包含候选高亮像素。
         // Rust renderStrip 目前经 JNI 同步执行；记录慢调用，区分引擎计算与布局渲染耗时。
         val startedAt = android.os.SystemClock.elapsedRealtimeNanos()
@@ -930,6 +933,11 @@ class CandidateBarView(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), barHeight.toInt())
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0 && !strip.isEmpty) scheduleRepaint()
     }
 
     override fun computeScroll() {
@@ -1570,6 +1578,8 @@ class CandidateBarView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (windowVisibility == View.VISIBLE) strip.resumeAll()
+        // 候选可能在 View 尚未 attach 时已到达；之前的 postOnAnimation 会被丢弃，必须补一次布局请求。
+        if (!strip.isEmpty) scheduleRepaint()
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
