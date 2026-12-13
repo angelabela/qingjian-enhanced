@@ -1194,13 +1194,9 @@ class CandidateBarView(
         // 不论是默认首选还是用户横滑预选，都使用同一变换，避免文字移动而选中框留在原位。
         // 复用当前候选文字动画的真实变换：弹簧、Steadicam、共享元素转场均不另算坐标。
         strip.selectionVisualRect(index, rect)?.let(rect::set)
-        // 任一文字入场动画运行期间都暂停选中框自己的横向弹簧，防止两套动画互相追赶。
-        if (strip.isEntryTransitionActive) {
-            selectionFrameMotion.reset()
-        } else {
-            // 入场完成后恢复胶囊同款不对称双弹簧，保留用户滑动选词的柔性跟随。
-            rect.set(selectionFrameMotion.update(rect))
-        }
+        // 胶囊双弹簧是选中框自身的移动反馈，不应被文字入场动画状态整体关闭。
+        // 文字的真实位置已先同步到 rect，再由胶囊弹簧产生轻微滞后与回弹。
+        rect.set(selectionFrameMotion.update(rect))
         // View 的滚动变换会统一作用于 onDraw 画布；这里仅补候选内容的左内边距，
         // 不能再次减 scrollX，否则滚动时选中框会比候选文字多移动一倍。
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
