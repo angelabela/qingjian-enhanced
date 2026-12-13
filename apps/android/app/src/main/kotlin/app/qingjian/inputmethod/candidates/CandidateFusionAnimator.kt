@@ -21,6 +21,21 @@ internal class CandidateSteadicamAnimator(private val density: Float) {
 
     private val tracks = HashMap<Int, Track>()
 
+    data class SelectionTransform(val translateX: Float, val translateY: Float, val scale: Float)
+
+    /** 与 drawCandidate() 完全相同的平移/缩放，供候选选中框同步使用。 */
+    fun selectionTransform(index: Int, text: String, now: Long = SystemClock.uptimeMillis()): SelectionTransform? {
+        val track = tracks[index] ?: return null
+        if (track.current != text) return null
+        val raw = track.progress(now)
+        if (raw >= 1f) return null
+        val progress = raw * raw * (3f - 2f * raw)
+        val cameraTravel = (1f - progress) * CAMERA_TRAVEL_DP * density
+        val cameraSettle = kotlin.math.sin(progress * Math.PI).toFloat() * CAMERA_SETTLE_DP * density
+        val scale = 0.988f + 0.012f * progress
+        return SelectionTransform(cameraTravel, -cameraSettle * 0.35f, scale)
+    }
+
     fun update(
         texts: Map<Int, String>,
         @Suppress("UNUSED_PARAMETER") measurePaint: (Int) -> android.graphics.Paint,
