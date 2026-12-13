@@ -1347,11 +1347,14 @@ class KeyboardView(
                 } ?: 0
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
-            var burrowLift = critterField.keyLiftFor(slot.bounds)
-            var burrowTilt = critterField.keyTiltFor(slot.bounds)
+            // CritterField 的顶键接口按 setKeys() 的顺序使用索引，而不是 RectF。
+            // 主场景与附加蜈蚣场景都使用 slots.map(bounds)，因此共享同一个 keyIndex。
+            val keyIndex = slots.indexOf(slot)
+            var burrowLift = critterField.keyLift(keyIndex)
+            var burrowTilt = critterField.keyTilt(keyIndex)
             for (field in extraCentipedeFields) {
-                burrowLift = maxOf(burrowLift, field.keyLiftFor(slot.bounds))
-                val candidateTilt = field.keyTiltFor(slot.bounds)
+                burrowLift = maxOf(burrowLift, field.keyLift(keyIndex))
+                val candidateTilt = field.keyTilt(keyIndex)
                 if (kotlin.math.abs(candidateTilt) > kotlin.math.abs(burrowTilt)) burrowTilt = candidateTilt
             }
             if (burrowTilt > 0.01f) canvas.rotate(-burrowTilt * 2.2f, slot.bounds.centerX(), slot.bounds.top)
