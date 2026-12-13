@@ -1,6 +1,9 @@
 package app.qingjian.inputmethod.panel
 
+import android.content.BroadcastReceiver
 import android.content.ContentValues
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -29,6 +32,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.UserAgentMetadata
+import androidx.documentfile.provider.DocumentFile
 import android.os.SystemClock
 import android.widget.VideoView
 import app.qingjian.inputmethod.theme.Palette
@@ -41,6 +45,24 @@ import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 import java.util.concurrent.Executors
+
+/**
+ * 下载面板进程内会话，供面板切换后恢复解析信息。
+ */
+private object DownloadProSession {
+    var url: String = ""
+    var parsedInfo: VideoInfo? = null
+    var parsedReady: Boolean = false
+    var douyinDownloadUrl: String? = null
+    var douyinPreviewUrl: String? = null
+    var douyinTitle: String? = null
+    var xDownloadUrl: String? = null
+    var xTitle: String? = null
+    var infoText: String = ""
+    var statusText: String = "粘贴视频网址后点击搜索"
+    var fileSize: Long = 0L
+    var lastResult: String = ""
+}
 
 /**
  * 与剪贴板、常用语同级的独立下载面板。解析与下载在本机执行，使用 yt-dlp；下载完成后写入系统媒体库。
@@ -67,6 +89,13 @@ class DownloadProPanel(
     private var douyinPollStarted = false
     private var xDownloadUrl: String? = null
     private var xTitle: String? = null
+    private var parsedFileSize: Long = 0L
+    private val locationText = TextView(context)
+    private val chooseLocationButton = Button(context)
+    private val locationChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { refreshDownloadLocationLabel() }
+    }
+    private var locationReceiverRegistered = false
     private lateinit var previewContainer: FrameLayout
     private lateinit var videoArea: FrameLayout
     private lateinit var controlsRow: LinearLayout
@@ -165,6 +194,32 @@ class DownloadProPanel(
         stylePrimary(searchButton)
         urlRow.addView(searchButton, LinearLayout.LayoutParams(dp(64), dp(48)))
         body.addView(urlRow)
+
+        val locationRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(7), 0, dp(2))
+        }
+        locationText.apply {
+            textSize = 11f
+            setTextColor(palette.gloss)
+            maxLines = 2
+        }
+        locationRow.addView(locationText, LinearLayout.LayoutParams(0, dp(40), 1f))
+        chooseLocationButton.apply {
+            text = "选择目录"
+            styleSecondary(this)
+            setOnClickListener {
+                runCatching {
+                    context.startActivity(Intent(context, DownloadLocationPickerActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.onFailure {
+                    Toast.makeText(context, "无法打开目录选择器：" + it.message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        locationRow.addView(chooseLocationButton, LinearLayout.LayoutParams(dp(88), dp(38)))
+        body.addView(locationRow)
 
         statusText.apply {
             text = "粘贴视频网址后点击搜索"
@@ -342,6 +397,7 @@ class DownloadProPanel(
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 clearInputButton.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                DownloadProSession.url = s?.toString().orEmpty()
                 if (parsedReady) resetParsedState()
             }
             override fun afterTextChanged(s: android.text.Editable?) = Unit
@@ -387,10 +443,13 @@ class DownloadProPanel(
             playOverlay.visibility = View.GONE
             seekBar.isEnabled = false
             controlsRow.visibility = View.GONE
-            downloadButton.visibility = View.GONE
-            audioButton.visibility = View.GONE
+            downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
+            audioButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             true
         }
+        refreshDownloadLocationLabel()
+        registerLocationReceiver()
+        restoreSession()
     }
 
     private fun showPlaybackOverlay(symbol: String, autoHide: Boolean) {
@@ -509,6 +568,18 @@ class DownloadProPanel(
         return candidates.sortedBy(::priority).firstOrNull().orEmpty()
     }
     private fun resetParsedState() {
+        DownloadProSession.parsedInfo = null
+        DownloadProSession.parsedReady = false
+        DownloadProSession.douyinDownloadUrl = null
+        DownloadProSession.douyinPreviewUrl = null
+        DownloadProSession.douyinTitle = null
+        DownloadProSession.xDownloadUrl = null
+        DownloadProSession.xTitle = null
+        DownloadProSession.infoText = ""
+        DownloadProSession.fileSize = 0L
+        DownloadProSession.lastResult = ""
+        DownloadProSession.statusText = "网址已更改，点击搜索重新解析"
+        parsedFileSize = 0L
         destroyDouyinWebView()
         parsedInfo = null
         parsedReady = false
@@ -610,8 +681,18 @@ class DownloadProPanel(
                     }
                 } else null
 
+                val parsedSize = if (xInfo != null) {
+                    probeRemoteFileSize(xInfo.url, mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/"))
+                } else {
+                    val parsed = info ?: error("没有取得可用视频信息")
+                    reflectedVideoSize(parsed).takeIf { it > 0L }
+                        ?: parsed.url?.takeIf { it.isNotBlank() }?.let { probeRemoteFileSize(it, parsed.httpHeaders ?: emptyMap()) }
+                        ?: 0L
+                }
+
                 post {
                     parsedReady = true
+                    parsedFileSize = parsedSize
                     if (xInfo != null) {
                         parsedInfo = null
                         xDownloadUrl = xInfo.url
@@ -620,6 +701,7 @@ class DownloadProPanel(
                             append("时长：").append(if (xInfo.duration > 0) formatVideoTime(xInfo.duration * 1000) else "未知")
                             append("    画质：").append(if (xInfo.width > 0 && xInfo.height > 0) "${xInfo.width}×${xInfo.height}" else "未知")
                             append("    格式：MP4")
+                            append("\n文件大小：").append(formatFileSize(parsedFileSize))
                         }
                         progressBar.visibility = View.GONE
                         progressInfoText.visibility = View.GONE
@@ -644,6 +726,7 @@ class DownloadProPanel(
                             append("时长：").append(durationText)
                             append("    画质：").append(resolution)
                             append("    格式：").append(parsed.ext ?: parsed.format ?: "未知")
+                            append("\n文件大小：").append(formatFileSize(parsedFileSize))
                         }
                         progressBar.visibility = View.GONE
                         progressInfoText.visibility = View.GONE
@@ -667,6 +750,18 @@ class DownloadProPanel(
                             statusText.text = "已解析到视频信息，但该格式没有可直接预览的单文件地址；仍可下载"
                         }
                     }
+                    DownloadProSession.url = url
+                    DownloadProSession.parsedInfo = parsedInfo
+                    DownloadProSession.parsedReady = true
+                    DownloadProSession.douyinDownloadUrl = douyinDownloadUrl
+                    DownloadProSession.douyinPreviewUrl = douyinPreviewUrl
+                    DownloadProSession.douyinTitle = douyinTitle
+                    DownloadProSession.xDownloadUrl = xDownloadUrl
+                    DownloadProSession.xTitle = xTitle
+                    DownloadProSession.infoText = infoText.text.toString()
+                    DownloadProSession.fileSize = parsedFileSize
+                    DownloadProSession.lastResult = ""
+                    DownloadProSession.statusText = statusText.text.toString()
                     searchButton.text = "搜索"
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
@@ -791,31 +886,47 @@ class DownloadProPanel(
                 val downloadUrl = withDouyinRatio(cleanUrl, "default")
                 val previewUrl = withDouyinRatio(cleanUrl, "1080p")
                 destroyDouyinWebView()
-                post {
-                    parsedInfo = null
-                    parsedReady = true
-                    douyinDownloadUrl = downloadUrl
-                    douyinPreviewUrl = previewUrl
-                    douyinTitle = title
-                    infoText.text = "时长：读取预览后显示    画质：源站可用视频流    格式：MP4"
-                    progressInfoText.visibility = View.GONE
-                    infoText.visibility = View.VISIBLE
-                    previewContainer.visibility = View.VISIBLE
-                    playOverlay.visibility = View.GONE
-                    seekBar.isEnabled = false
-                    downloadButton.visibility = View.VISIBLE
-                    audioButton.visibility = View.VISIBLE
-                    videoView.setVideoURI(
-                        Uri.parse(previewUrl),
-                        mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/"),
-                    )
-                    searchButton.text = "搜索"
-                    searchButton.isEnabled = true
-                    progressBar.isIndeterminate = false
-                    progressBar.visibility = View.GONE
-                    progressInfoText.visibility = View.GONE
-                    statusText.text = "抖音解析成功；可预览并下载源站提供的视频流"
-                    busy = false
+                worker.execute {
+                    val size = probeRemoteFileSize(previewUrl, mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/"))
+                    post {
+                        parsedInfo = null
+                        parsedReady = true
+                        parsedFileSize = size
+                        douyinDownloadUrl = downloadUrl
+                        douyinPreviewUrl = previewUrl
+                        douyinTitle = title
+                        infoText.text = "时长：读取预览后显示    画质：源站可用视频流    格式：MP4\n文件大小：${formatFileSize(size)}"
+                        progressInfoText.visibility = View.GONE
+                        infoText.visibility = View.VISIBLE
+                        previewContainer.visibility = View.VISIBLE
+                        playOverlay.visibility = View.GONE
+                        seekBar.isEnabled = false
+                        downloadButton.visibility = View.VISIBLE
+                        audioButton.visibility = View.VISIBLE
+                        videoView.setVideoURI(
+                            Uri.parse(previewUrl),
+                            mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/"),
+                        )
+                        DownloadProSession.url = originalUrl
+                        DownloadProSession.parsedInfo = null
+                        DownloadProSession.parsedReady = true
+                        DownloadProSession.douyinDownloadUrl = downloadUrl
+                        DownloadProSession.douyinPreviewUrl = previewUrl
+                        DownloadProSession.douyinTitle = title
+                        DownloadProSession.xDownloadUrl = null
+                        DownloadProSession.xTitle = null
+                        DownloadProSession.infoText = infoText.text.toString()
+                        DownloadProSession.fileSize = size
+                        DownloadProSession.lastResult = ""
+                        searchButton.text = "搜索"
+                        searchButton.isEnabled = true
+                        progressBar.isIndeterminate = false
+                        progressBar.visibility = View.GONE
+                        progressInfoText.visibility = View.GONE
+                        statusText.text = "抖音解析成功；可预览并下载源站提供的视频流"
+                        DownloadProSession.statusText = statusText.text.toString()
+                        busy = false
+                    }
                 }
             } else if (SystemClock.elapsedRealtime() - startedAt < 55_000L) {
                 web.postDelayed({ pollDouyinPage(web, originalUrl, startedAt) }, 650L)
@@ -1080,17 +1191,22 @@ class DownloadProPanel(
                     ?.filter { it.isFile && it.length() > 0L && it.extension.equals("mp3", true) }
                     ?.maxByOrNull { it.lastModified() }
                     ?: error("音频提取完成，但没有找到 MP3 文件")
-                saveAudioToMusic(file)
+                val savedPath = saveAudioToDestination(file)
+                val savedSize = file.length()
                 file.delete()
                 outputDir.deleteRecursively()
                 post {
+                    val resultText = "音频已保存：$savedPath\n文件大小：${formatFileSize(savedSize)}"
                     progressBar.visibility = View.GONE
-                    progressInfoText.visibility = View.GONE
+                    progressInfoText.text = resultText
+                    progressInfoText.visibility = View.VISIBLE
                     audioButton.text = "提取音频"
                     audioButton.isEnabled = true
                     downloadButton.isEnabled = true
                     busy = false
-                    Toast.makeText(context, "音频已保存到音乐「青简下载」", Toast.LENGTH_SHORT).show()
+                    DownloadProSession.lastResult = resultText
+                    DownloadProSession.statusText = "音频提取完成"
+                    Toast.makeText(context, resultText, Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 post {
@@ -1154,16 +1270,21 @@ class DownloadProPanel(
                     ?.filter { it.isFile && it.length() > 0L }
                     ?.maxByOrNull { it.lastModified() }
                     ?: error("下载完成但没有找到视频文件")
-                saveToAlbum(file)
+                val savedPath = saveVideoToDestination(file)
+                val savedSize = file.length()
                 file.delete()
-                outputDir.delete()
+                outputDir.deleteRecursively()
                 post {
+                    val resultText = "已保存：$savedPath\n文件大小：${formatFileSize(savedSize)}"
                     progressBar.visibility = View.GONE
-                    progressInfoText.visibility = View.GONE
+                    progressInfoText.text = resultText
+                    progressInfoText.visibility = View.VISIBLE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
-                    Toast.makeText(context, "视频已保存到相册「青简下载」", Toast.LENGTH_SHORT).show()
+                    DownloadProSession.lastResult = resultText
+                    DownloadProSession.statusText = "视频下载完成"
+                    Toast.makeText(context, resultText, Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 post {
@@ -1227,16 +1348,21 @@ class DownloadProPanel(
                     }
                 }
                 if (file.length() < 8_192L) error("无水印视频源返回的数据不完整")
-                saveToAlbum(file)
+                val savedPath = saveVideoToDestination(file)
+                val savedSize = file.length()
                 file.delete()
-                outputDir.delete()
+                outputDir.deleteRecursively()
                 post {
+                    val resultText = "已保存：$savedPath\n文件大小：${formatFileSize(savedSize)}"
                     progressBar.visibility = View.GONE
-                    progressInfoText.visibility = View.GONE
+                    progressInfoText.text = resultText
+                    progressInfoText.visibility = View.VISIBLE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
-                    Toast.makeText(context, "抖音视频已保存到相册「青简下载」", Toast.LENGTH_SHORT).show()
+                    DownloadProSession.lastResult = resultText
+                    DownloadProSession.statusText = "抖音视频下载完成"
+                    Toast.makeText(context, resultText, Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 post {
@@ -1300,17 +1426,21 @@ class DownloadProPanel(
                     }
                 }
                 if (file!!.length() < 8_192L) error("X 视频源返回的数据不完整")
-                saveToAlbum(file!!)
-                val savedName = file!!.name
+                val savedPath = saveVideoToDestination(file!!)
+                val savedSize = file!!.length()
                 file!!.delete()
-                outputDir.delete()
+                outputDir.deleteRecursively()
                 post {
+                    val resultText = "已保存：$savedPath\n文件大小：${formatFileSize(savedSize)}"
                     progressBar.visibility = View.GONE
-                    progressInfoText.visibility = View.GONE
+                    progressInfoText.text = resultText
+                    progressInfoText.visibility = View.VISIBLE
                     downloadButton.text = "下载"
                     downloadButton.isEnabled = true
                     busy = false
-                    Toast.makeText(context, "X 视频已保存到相册「青简下载」", Toast.LENGTH_SHORT).show()
+                    DownloadProSession.lastResult = resultText
+                    DownloadProSession.statusText = "X 视频下载完成"
+                    Toast.makeText(context, resultText, Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
                 file?.delete()
@@ -1464,6 +1594,45 @@ class DownloadProPanel(
         return Uri.fromFile(target)
     }
 
+    private fun saveToCustomFolder(file: File, mime: String): String? {
+        val rawUri = context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+            .getString(DownloadProStorage.TREE_URI, null) ?: return null
+        val tree = DocumentFile.fromTreeUri(context, Uri.parse(rawUri))
+            ?: error("自定义下载目录授权已失效，请重新选择")
+        if (!tree.canWrite()) error("自定义下载目录不可写，请重新选择目录")
+        tree.findFile(file.name)?.delete()
+        val target = tree.createFile(mime, file.name) ?: error("无法在自定义目录创建文件")
+        try {
+            context.contentResolver.openOutputStream(target.uri, "wt")?.use { output ->
+                file.inputStream().use { input -> input.copyTo(output) }
+            } ?: error("无法写入自定义下载目录")
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+        return (tree.name ?: "自定义目录") + "/" + (target.name ?: file.name)
+    }
+
+    private fun saveVideoToDestination(file: File): String {
+        val extension = file.extension.lowercase().ifBlank { "mp4" }
+        val mime = when (extension) {
+            "mp4", "m4v" -> "video/mp4"
+            "webm" -> "video/webm"
+            "mkv" -> "video/x-matroska"
+            "mov" -> "video/quicktime"
+            else -> "video/*"
+        }
+        saveToCustomFolder(file, mime)?.let { return it }
+        saveToAlbum(file)
+        return "内部存储/DCIM/青简下载/" + file.name
+    }
+
+    private fun saveAudioToDestination(file: File): String {
+        saveToCustomFolder(file, "audio/mpeg")?.let { return it }
+        saveAudioToMusic(file)
+        return "内部存储/Music/青简下载/" + file.name
+    }
+
     private fun saveToAlbum(file: File): Uri {
         val extension = file.extension.lowercase().ifBlank { "mp4" }
         val mime = when (extension) {
@@ -1505,7 +1674,129 @@ class DownloadProPanel(
         return Uri.fromFile(target)
     }
 
+    private fun refreshDownloadLocationLabel() {
+        val rawUri = context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+            .getString(DownloadProStorage.TREE_URI, null)
+        val folderName = rawUri?.let {
+            runCatching { DocumentFile.fromTreeUri(context, Uri.parse(it))?.name }.getOrNull()
+        }
+        locationText.text = if (!folderName.isNullOrBlank()) "保存位置：自定义目录 / " + folderName
+            else "保存位置：内部存储 / DCIM/青简下载"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun registerLocationReceiver() {
+        if (locationReceiverRegistered) return
+        val filter = IntentFilter(DownloadProStorage.ACTION_LOCATION_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(locationChangedReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(locationChangedReceiver, filter)
+        }
+        locationReceiverRegistered = true
+    }
+
+    private fun restoreSession() {
+        val state = DownloadProSession
+        urlInput.setText(state.url)
+        parsedInfo = state.parsedInfo
+        parsedReady = state.parsedReady
+        douyinDownloadUrl = state.douyinDownloadUrl
+        douyinPreviewUrl = state.douyinPreviewUrl
+        douyinTitle = state.douyinTitle
+        xDownloadUrl = state.xDownloadUrl
+        xTitle = state.xTitle
+        parsedFileSize = state.fileSize
+        statusText.text = state.statusText
+        if (!parsedReady) {
+            if (state.lastResult.isNotBlank()) {
+                progressInfoText.text = state.lastResult
+                progressInfoText.visibility = View.VISIBLE
+                infoPanel.visibility = View.VISIBLE
+            }
+            return
+        }
+        infoPanel.visibility = View.VISIBLE
+        infoText.text = state.infoText
+        infoText.visibility = View.VISIBLE
+        previewContainer.visibility = View.VISIBLE
+        downloadButton.visibility = View.VISIBLE
+        audioButton.visibility = View.VISIBLE
+        if (state.lastResult.isNotBlank()) {
+            progressInfoText.text = state.lastResult
+            progressInfoText.visibility = View.VISIBLE
+        }
+        val previewUrl = when {
+            !xDownloadUrl.isNullOrBlank() -> xDownloadUrl
+            !douyinPreviewUrl.isNullOrBlank() -> douyinPreviewUrl
+            else -> parsedInfo?.url
+        }
+        if (!previewUrl.isNullOrBlank()) {
+            val headers = when {
+                !xDownloadUrl.isNullOrBlank() -> mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/")
+                !douyinPreviewUrl.isNullOrBlank() -> mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/")
+                else -> parsedInfo?.httpHeaders ?: emptyMap()
+            }
+            videoWidth = 0
+            videoHeight = 0
+            videoView.setVideoURI(Uri.parse(previewUrl), headers)
+        } else {
+            previewContainer.visibility = View.GONE
+        }
+    }
+
+    private fun reflectedVideoSize(info: VideoInfo): Long {
+        val names = listOf("filesize", "filesizeApproximate", "filesize_approx", "filesize_approximate", "fileSize")
+        for (name in names) {
+            val getter = "get" + name.replaceFirstChar { it.uppercase() }
+            val value = runCatching { info.javaClass.methods.firstOrNull { it.name == getter }?.invoke(info) }.getOrNull()
+                ?: runCatching { info.javaClass.fields.firstOrNull { it.name == name }?.get(info) }.getOrNull()
+            val size = (value as? Number)?.toLong() ?: value?.toString()?.toLongOrNull() ?: 0L
+            if (size > 0L) return size
+        }
+        return 0L
+    }
+
+    private fun probeRemoteFileSize(url: String, headers: Map<String, String>): Long {
+        fun request(method: String, range: Boolean): Long {
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                instanceFollowRedirects = true
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                headers.forEach { (key, value) -> setRequestProperty(key, value) }
+                if (range) setRequestProperty("Range", "bytes=0-0")
+            }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299 && code != 206) return 0L
+                val rangeSize = connection.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: 0L
+                return rangeSize.takeIf { it > 0L } ?: connection.contentLengthLong.coerceAtLeast(0L)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        val headSize = runCatching { request("HEAD", false) }.getOrDefault(0L)
+        return if (headSize > 0L) headSize else runCatching { request("GET", true) }.getOrDefault(0L)
+    }
+
+    private fun formatFileSize(bytes: Long): String {
+        if (bytes <= 0L) return "暂不可获取"
+        val units = arrayOf("B", "KB", "MB", "GB")
+        var value = bytes.toDouble()
+        var unit = 0
+        while (value >= 1024.0 && unit < units.lastIndex) {
+            value /= 1024.0
+            unit++
+        }
+        return if (unit == 0) bytes.toString() + " B" else "%.2f %s".format(value, units[unit])
+    }
+
     override fun onDetachedFromWindow() {
+        if (locationReceiverRegistered) {
+            runCatching { context.unregisterReceiver(locationChangedReceiver) }
+            locationReceiverRegistered = false
+        }
         destroyDouyinWebView()
         runCatching { videoView.stopPlayback() }
         removeCallbacks(playbackUpdate)

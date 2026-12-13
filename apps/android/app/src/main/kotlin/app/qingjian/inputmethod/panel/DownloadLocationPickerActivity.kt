@@ -1,0 +1,51 @@
+package app.qingjian.inputmethod.panel
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+
+/** 由输入法服务启动的轻量目录授权桥接 Activity。 */
+class DownloadLocationPickerActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                )
+            }
+            startActivityForResult(picker, REQUEST_TREE)
+        }
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_TREE && resultCode == RESULT_OK) {
+            val uri: Uri? = data?.data
+            if (uri != null) {
+                val flags = data.flags and
+                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+                getSharedPreferences(DownloadProStorage.PREFERENCES, MODE_PRIVATE)
+                    .edit().putString(DownloadProStorage.TREE_URI, uri.toString()).apply()
+                sendBroadcast(Intent(DownloadProStorage.ACTION_LOCATION_CHANGED).setPackage(packageName))
+            }
+        }
+        finish()
+    }
+
+    private companion object {
+        const val REQUEST_TREE = 8207
+    }
+}
+
+internal object DownloadProStorage {
+    const val PREFERENCES = "download_pro_preferences"
+    const val TREE_URI = "download_tree_uri"
+    const val ACTION_LOCATION_CHANGED = "app.qingjian.inputmethod.action.DOWNLOAD_LOCATION_CHANGED"
+}

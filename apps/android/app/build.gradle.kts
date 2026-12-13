@@ -181,6 +181,7 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.documentfile:documentfile:1.0.1")
     // Format decoders for imported GIF, Animated WebP and APNG sources (Apache-2.0).
     implementation("com.github.penfeizhou.android.animation:gif:3.0.5")
     implementation("com.github.penfeizhou.android.animation:awebp:3.0.5")
