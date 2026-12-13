@@ -585,6 +585,27 @@ fn a_word_spelling_the_sentence_keeps_its_rank_unless_its_reading_differs() {
 }
 
 #[test]
+fn fuzzy_matching_expands_every_syllable_position_together() {
+    let sample = format!(
+        "{SAMPLE}理想\tli xiang\t100000\n礼先\tli xian\t90000\n你先\tni xian\t80000\n"
+    );
+    let mut engine = Engine::new(Dictionary::parse(&sample).unwrap());
+    engine.set_fuzzy(FuzzyRules {
+        n_l: true,
+        an_ang: true,
+        ..FuzzyRules::default()
+    });
+    engine.set_input("nixian");
+    let items = engine.query().unwrap().candidates.items;
+    let texts: Vec<_> = items.iter().map(|item| item.text).collect();
+
+    // 两个音节分别模糊、只有首音节模糊、完全原样三种结果都应保留。
+    assert!(texts.contains(&"理想"));
+    assert!(texts.contains(&"礼先"));
+    assert!(texts.contains(&"你先"));
+}
+
+#[test]
 fn option_backspace_deletes_a_syllable_and_command_backspace_deletes_to_the_start() {
     let mut engine = engine();
     // 全拼：删最优切分的最后一个音节；`'` 连同前面的音节一起删；切不动的尾巴整个删

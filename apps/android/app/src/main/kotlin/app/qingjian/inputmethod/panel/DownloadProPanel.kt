@@ -698,10 +698,10 @@ class DownloadProPanel(
                         xDownloadUrl = xInfo.url
                         xTitle = xInfo.title
                         infoText.text = buildString {
-                            append("时长：").append(if (xInfo.duration > 0) formatVideoTime(xInfo.duration * 1000) else "未知")
-                            append("    画质：").append(if (xInfo.width > 0 && xInfo.height > 0) "${xInfo.width}×${xInfo.height}" else "未知")
+                            append("文件大小：").append(formatFileSize(parsedFileSize))
+                            append("    时长：").append(if (xInfo.duration > 0) formatVideoTime(xInfo.duration * 1000) else "未知")
                             append("    格式：MP4")
-                            append("\n文件大小：").append(formatFileSize(parsedFileSize))
+                            append("\n画质：").append(if (xInfo.width > 0 && xInfo.height > 0) "${xInfo.width}×${xInfo.height}" else "未知")
                         }
                         progressBar.visibility = View.GONE
                         progressInfoText.visibility = View.GONE
@@ -723,10 +723,10 @@ class DownloadProPanel(
                         val durationText = "%02d:%02d".format(duration / 60, duration % 60)
                         val resolution = if (parsed.width > 0 && parsed.height > 0) "${parsed.width}×${parsed.height}" else parsed.resolution ?: "未知"
                         infoText.text = buildString {
-                            append("时长：").append(durationText)
-                            append("    画质：").append(resolution)
+                            append("文件大小：").append(formatFileSize(parsedFileSize))
+                            append("    时长：").append(durationText)
                             append("    格式：").append(parsed.ext ?: parsed.format ?: "未知")
-                            append("\n文件大小：").append(formatFileSize(parsedFileSize))
+                            append("\n画质：").append(resolution)
                         }
                         progressBar.visibility = View.GONE
                         progressInfoText.visibility = View.GONE
@@ -895,7 +895,7 @@ class DownloadProPanel(
                         douyinDownloadUrl = downloadUrl
                         douyinPreviewUrl = previewUrl
                         douyinTitle = title
-                        infoText.text = "时长：读取预览后显示    画质：源站可用视频流    格式：MP4\n文件大小：${formatFileSize(size)}"
+                        infoText.text = "文件大小：${formatFileSize(size)}    时长：读取预览后显示    格式：MP4\n画质：源站可用视频流"
                         progressInfoText.visibility = View.GONE
                         infoText.visibility = View.VISIBLE
                         previewContainer.visibility = View.VISIBLE

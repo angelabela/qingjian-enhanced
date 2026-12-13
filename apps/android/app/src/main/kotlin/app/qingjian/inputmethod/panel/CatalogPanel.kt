@@ -187,6 +187,7 @@ class CatalogPanel(
             context, palette, actions, 0f,
             initialQuery = query,
             embedded = true,
+            onEmbeddedContentChanged = { postInvalidateOnAnimation() },
         ).also { networkResultsPanel = it }
     }
 

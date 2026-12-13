@@ -193,6 +193,8 @@ class QingjianInputMethodService :
     /** 同一宿主按回车提交后短暂结束并重显 IME 时，不重新播放整套键盘入场动画。 */
     private var sameEditorFinishPackage: String? = null
     private var sameEditorFinishAtMs = 0L
+    /** Tab / 回车在同一宿主的不同字段间跳转时，保留当前输入视图实例。 */
+    private var sameAppFieldHandoffPending = false
     /** 显式设置/配置变更允许重建；系统因同页字段切换再次请求 View 时复用现有数字键盘。 */
     private var forceInputViewRebuild = false
 
@@ -956,6 +958,8 @@ class QingjianInputMethodService :
         val editingInternalEditor = editingOwnScanPrefix || editingClipboardSearch
         val targetChanged = previousEditorPackage != null &&
             (previousEditorPackage != nextEditorPackage || (previousFieldId != null && previousFieldId != nextFieldId))
+        sameAppFieldHandoffPending = previousEditorPackage == nextEditorPackage &&
+            previousFieldId != null && previousFieldId != nextFieldId
         if (targetChanged || attribute.wantsPrivacy() || attribute.wantsPasswordSuggestions()) {
             panel?.clearFloatingCandidates()
         }
@@ -1055,9 +1059,11 @@ class QingjianInputMethodService :
         // ordinary editor session instead.
         val keepNumericKeyboardForSameEditor = composer.page == Composer.Page.NUMBERS &&
             numberPageOwnerPackage == info.packageName
-        val sameEditorHandoff = sameEditorFinishAtMs > 0L &&
+        val sameAppFieldHandoff = sameAppFieldHandoffPending && info.packageName == lastInputEditorPackage
+        sameAppFieldHandoffPending = false
+        val sameEditorHandoff = sameAppFieldHandoff || (sameEditorFinishAtMs > 0L &&
             android.os.SystemClock.uptimeMillis() - sameEditorFinishAtMs in 0L..900L &&
-            sameEditorFinishPackage == info.packageName
+            sameEditorFinishPackage == info.packageName)
         if (keepNumericKeyboardForSameEditor) {
             // 部分宿主在同页字段切换时会短暂隐藏输入视图；复用原来的九宫格键盘实例，
             // 只恢复可见性，不调用 setInputView/onCreateInputView，避免重新加载与跳页。

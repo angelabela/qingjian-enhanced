@@ -45,6 +45,7 @@ class NetworkEmojiPanel(
     initialQuery: String? = null,
     /** true 时作为 Emoji 面板内的网络分类内容绘制，不创建独立搜索结果页。 */
     private val embedded: Boolean = false,
+    private val onEmbeddedContentChanged: (() -> Unit)? = null,
 ) : PanelView(context, palette, actions, headerHeight), FloatingEditor {
 
     private data class ImageResult(
@@ -105,6 +106,12 @@ class NetworkEmojiPanel(
         Selection.setSelection(queryText, queryText.length)
         requestFocus()
         search()
+    }
+
+    /** 嵌入绘制时子 View 不在真实 View 树内，自己的 invalidate 不会使宿主重新绘制。 */
+    private fun invalidatePanel() {
+        super.invalidate()
+        if (embedded) onEmbeddedContentChanged?.invoke()
     }
 
     private fun dp(value: Float) = value * density
@@ -168,7 +175,7 @@ class NetworkEmojiPanel(
 
     private fun queryChanged() {
         // 查询词由候选栏网络表情入口传入；面板内不再提供额外搜索输入框。
-        invalidate()
+        invalidatePanel()
     }
 
     /** 更新候选栏入口传入的关键词，并直接刷新当前网格。 */
@@ -189,7 +196,7 @@ class NetworkEmojiPanel(
         resultItems.clear()
         resultScroll.reset()
         bitmapCache.evictAll()
-        invalidate()
+        invalidatePanel()
         val template = app.qingjian.inputmethod.settings.NetworkEmojiPreferences.searchUrl(context).trim()
         if (template.isBlank()) {
             actions.toast("请先在设置中填写网络表情搜索网址")
@@ -208,7 +215,7 @@ class NetworkEmojiPanel(
                     resultItems.clear()
                     resultItems.addAll(items.take(MAX_RESULTS))
                     resultItems.forEach { loadPreview(it, sequence) }
-                    invalidate()
+                    invalidatePanel()
                     if (items.isEmpty()) actions.toast("没有识别到图片，请检查网址模板或网站是否允许访问")
                 }.onFailure { error ->
                     actions.toast("网络表情获取失败：" + (error.message ?: "网络错误"))
@@ -392,7 +399,7 @@ class NetworkEmojiPanel(
                     return@post
                 }
                 bitmapCache.put(item.id, bitmap)
-                invalidate()
+                invalidatePanel()
             }
         }
     }
@@ -506,7 +513,7 @@ class NetworkEmojiPanel(
                 if (value.isNotEmpty()) connection.commitText(value, 1)
             }
         }
-        invalidate()
+        invalidatePanel()
         return true
     }
 
