@@ -138,7 +138,7 @@ internal class TouchAccuracyLearner(context: Context) {
         lastTap = TapSample(key, x, y, now, bounds.centerX(), bounds.centerY(), bounds.width(), bounds.height())
     }
 
-    fun recordBackspace(now: Long) {
+    fun recordBackspace(now: Long, x: Float, y: Float, bounds: RectF) {
         syncState()
         if (!enabled() || !learningAllowed) {
             clearSequence()
@@ -147,6 +147,26 @@ internal class TouchAccuracyLearner(context: Context) {
         pendingCorrection = lastTap?.takeIf { now - it.at in 0..CORRECTION_WINDOW_MS }
         // 退格后下一键是替换样本，不应把错误键到替换键当成正常字母转移。
         lastTap = null
+        updateOffset(
+            (x - bounds.centerX()) / bounds.width().coerceAtLeast(1f),
+            (y - bounds.centerY()) / bounds.height().coerceAtLeast(1f),
+            SAMPLE_ALPHA,
+        )
+    }
+
+    /** 数字、空格及功能键也贡献个人触点偏移，但不参与字母转移统计。 */
+    fun recordOtherTap(x: Float, y: Float, bounds: RectF) {
+        syncState()
+        if (!enabled() || !learningAllowed) {
+            clearSequence()
+            return
+        }
+        updateOffset(
+            (x - bounds.centerX()) / bounds.width().coerceAtLeast(1f),
+            (y - bounds.centerY()) / bounds.height().coerceAtLeast(1f),
+            SAMPLE_ALPHA,
+        )
+        clearSequence()
     }
 
     fun clearSequence() {
