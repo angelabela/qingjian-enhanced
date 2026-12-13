@@ -1440,7 +1440,8 @@ class ClipboardPanel(
             val animatedWidth = chipWidth * progress
             val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f) * (0.92f + 0.08f * progress))
             categoryChipRects += id to rect
-            val chipSave = canvas.saveLayerAlpha(rect, (255f * progress).toInt().coerceIn(0, 255))
+            val chipLayerBounds = RectF(rect).apply { inset(-ink.dp(8f), -ink.dp(8f)) }
+            val chipSave = canvas.saveLayerAlpha(chipLayerBounds, (255f * progress).toInt().coerceIn(0, 255))
             val chipClip = canvas.save()
             val radius = minOf(rect.height() / 2f, rect.width() / 2f)
             categoryChipClipPath.reset()
