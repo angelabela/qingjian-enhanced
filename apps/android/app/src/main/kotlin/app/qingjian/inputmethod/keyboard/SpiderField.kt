@@ -48,6 +48,8 @@ class SpiderField(private val dp: Float) {
     var gapMinSec = 40f                      // 两次出现的间隔
     var gapMaxSec = 120f
     var alphaMul = 1f
+    /** 本体大小倍率；蛛丝锚点与活动区域不随倍率漂移。 */
+    var sizeScale = 1f
     var silkColor = 0xFFE9EEF5.toInt()       // 蛛丝颜色。浅色键盘可换成偏灰的 0xFFB8C4D4
     val visible: Boolean get() = st != S_WAIT
     val stateName: String get() = arrayOf("WAIT", "DROP", "ENTER", "WALK", "PAUSE", "STALK", "POUNCE", "EAT", "FLEE", "FREEZE",
@@ -339,7 +341,7 @@ class SpiderField(private val dp: Float) {
         rest = 1f; gait = Random.nextFloat(); dead = false; preyMode = 0; tgt = -1; trN = 0; dlFade = 0f
         if (Random.nextFloat() < (if (isWeb()) 0.65f else 0.3f)) {         // 垂丝降落
             dropX = rnd(area.left + 0.2f * area.width(), area.right - 0.2f * area.width())
-            dropAnchorY = area.top - 40f * dp
+            dropAnchorY = area.top
             dropY = rnd(area.top + 0.25f * area.height(), area.top + 0.6f * area.height())
             x = dropX; y = area.top - 22f * dp; ang = HALF_PI
             hang = 1f; curl = 0.6f
@@ -486,7 +488,7 @@ class SpiderField(private val dp: Float) {
         if (webOn) { webFading = true; building = false }
         if (isWeb() || Random.nextFloat() < 0.4f) {       // 吐丝顺着丝爬上去
             climbAx = x.coerceIn(area.left + 30f * dp, area.right - 30f * dp)
-            climbAy = area.top - 40f * dp
+            climbAy = area.top
         } else climbAx = Float.NaN
         st = S_LEAVE; timer = 0f; preyMode = 0
     }
@@ -886,13 +888,13 @@ class SpiderField(private val dp: Float) {
         val fade = if (st == S_FREEZE && dead) 1f else 1f
 
         c.save()                                                       // 影子留在地面
-        c.translate(x + so, y + so); c.rotate(rot); c.scale(unit(), unit())
+        c.translate(x + so, y + so); c.rotate(rot); c.scale(unit() * sizeScale, unit() * sizeScale)
         rf.set(-cepW, -31f, cepW, -1f); c.drawOval(rf, fill(0x30000000, (a * (1f - 0.5f * liftH)).toInt()))
         rf.set(-abdW, -2f, abdW, abdL - 2f); c.drawOval(rf, fill(0x30000000, (a * (1f - 0.5f * liftH)).toInt()))
         c.restore()
 
         c.save()
-        c.translate(x, y - lift); c.rotate(rot); c.scale(u, u)
+        c.translate(x, y - lift); c.rotate(rot); c.scale(u * sizeScale, u * sizeScale)
         val swing = if (st == S_DROP) 4f * sin(clock * 1.7f + seedF) else 0f
         if (swing != 0f) c.rotate(swing)
         drawLegs(c, a)
