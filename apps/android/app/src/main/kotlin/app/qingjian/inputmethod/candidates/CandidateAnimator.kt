@@ -94,6 +94,7 @@ internal class CandidateAnimator(private val density: Float) {
         effect: Int = 6,
         animateNew: Boolean = true,
         forceStagger: Boolean = false,
+        restartReused: Boolean = false,
     ) {
         val interval = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
         if (interval >= 0L && interval < 80L && !forceStagger) staggerDisabledUntil = now + 240L
@@ -107,9 +108,24 @@ internal class CandidateAnimator(private val density: Float) {
             val occurrence = seen.getOrDefault(target.text, 0)
             seen[target.text] = occurrence + 1
             val key = target.text + "\u0000" + occurrence
-            val reused = active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
-                leaving.remove(it)
-                it.exiting = false
+            val reused = if (restartReused) {
+                val previous = active.remove(key)
+                    ?: leaving.firstOrNull { it.key == key && !it.exiting }
+                if (previous != null) {
+                    if (previous !in leaving) leaving.add(previous)
+                    val picked = previous.key == pickedKey
+                    previous.exiting = true
+                    previous.targetY = if (fusion) 0f else if (picked) -10f * density else 4f * density
+                    previous.targetAlpha = 0f
+                    previous.targetScale = if (picked) 1.16f else if (fusion) 0.98f else 0.95f
+                    previous.delayUntil = now
+                }
+                null
+            } else {
+                active.remove(key) ?: leaving.firstOrNull { it.key == key }?.also {
+                    leaving.remove(it)
+                    it.exiting = false
+                }
             }
             val isNew = reused == null
             val cell = reused ?: newCell(key, target.text, target.centerX, now, target.payload, fusion, effect, animateNew)
