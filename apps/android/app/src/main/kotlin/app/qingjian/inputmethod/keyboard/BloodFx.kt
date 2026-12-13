@@ -146,10 +146,6 @@ class BloodFx(private val dp: Float) {
             c.drawPath(path, p)
         }
 
-        // 湿润反光
-        p.style = Paint.Style.FILL
-        p.color = 0x40FFFFFF
-        c.drawOval(RectF(cx - r0px * 0.5f, cy - r0px * 0.55f, cx - r0px * 0.05f, cy - r0px * 0.15f), p)
         return bmp
     }
 
@@ -231,6 +227,15 @@ class BloodFx(private val dp: Float) {
             c.save()
             c.translate(sX[k], sY[k]); c.rotate(sRot[k]); c.scale(sc, sc)
             c.drawBitmap(stainBmp[sVar[k]], -half, -half, bmpP)
+            // 湿润反光只在新鲜血迹上短暂出现，随时间渐隐，避免干燥后仍保持固定高光。
+            if (age < 5f) {
+                fillP.color = withAlpha(
+                    0xFFFFFFFF.toInt(),
+                    (a * 0.33f * (1f - age / 5f) * fade).toInt()
+                )
+                rf.set(-r0px * 0.5f, -r0px * 0.55f, -r0px * 0.05f, -r0px * 0.15f)
+                c.drawOval(rf, fillP)
+            }
             c.restore()
         }
         bmpP.colorFilter = null
