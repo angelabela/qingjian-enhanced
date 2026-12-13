@@ -112,7 +112,7 @@ internal class TouchAccuracyLearner(context: Context) {
 
         val correction = pendingCorrection
         if (correction != null && now - correction.at in 0..CORRECTION_WINDOW_MS &&
-            areAdjacent(correction, bounds)
+            areAdjacent(correction, key, bounds)
         ) {
             val dx = (correction.x - bounds.centerX()) / bounds.width().coerceAtLeast(1f)
             val dy = (correction.y - bounds.centerY()) / bounds.height().coerceAtLeast(1f)
@@ -167,8 +167,8 @@ internal class TouchAccuracyLearner(context: Context) {
             .apply()
     }
 
-    private fun areAdjacent(previous: TapSample, current: RectF): Boolean {
-        if (previous.key == current.let { previous.key }) return false
+    private fun areAdjacent(previous: TapSample, currentKey: Char, current: RectF): Boolean {
+        if (previous.key == currentKey) return false
         val dx = (previous.centerX - current.centerX()) /
             ((previous.width + current.width()) * 0.5f).coerceAtLeast(1f)
         val dy = (previous.centerY - current.centerY()) /
