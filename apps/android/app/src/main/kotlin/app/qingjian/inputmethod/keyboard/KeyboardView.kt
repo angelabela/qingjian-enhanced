@@ -174,7 +174,8 @@ class KeyboardView(
     // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
     private val critterDp = resources.displayMetrics.density
     private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
-    private var critterField = CritterField(critterDp, critterAntCountApplied)
+    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false }
+    private var critterPresetApplied = ""
     private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0) }
     private var critterLastFrame = 0L
     private var fireflyLastFrame = 0L
@@ -826,14 +827,25 @@ class KeyboardView(
         val requestedAnts = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
         if (requestedAnts != critterAntCountApplied) {
             critterAntCountApplied = requestedAnts
-            critterField = CritterField(critterDp, requestedAnts)
+            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false }
+            critterPresetApplied = ""
             critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
             critterField.setKeys(slots.map { android.graphics.RectF(it.bounds) })
         }
+        critterField.autoArea = false
+        val requestedPreset = keyEffectPrefs.getString("keyboard_key_critter_preset", "NORMAL") ?: "NORMAL"
+        if (requestedPreset != critterPresetApplied) {
+            val preset = runCatching { CritterPreset.valueOf(requestedPreset) }.getOrDefault(CritterPreset.NORMAL)
+            critterField.applyPreset(preset)
+            critterPresetApplied = preset.name
+        }
         val requestedCentipedes = keyEffectPrefs.getInt("keyboard_key_critter_centipede_count", 1).coerceIn(0, 3)
         critterField.centipedeEnabled = requestedCentipedes > 0
+        critterField.spiderEnabled = true
         extraCentipedeFields.forEachIndexed { index, field ->
             field.centipedeEnabled = index + 1 < requestedCentipedes
+            field.autoArea = false
+            field.spiderEnabled = false
             // SnakeArt 的追猎蛇只由主场景持有；附加场景只负责额外蜈蚣，避免重复生成追猎蛇。
             field.snakeEnabled = false
             field.active = critterField.active
