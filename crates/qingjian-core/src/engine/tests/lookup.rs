@@ -597,7 +597,7 @@ fn fuzzy_matching_expands_every_syllable_position_together() {
     });
     engine.set_input("nixian");
     let items = engine.query().unwrap().candidates.items;
-    let texts: Vec<_> = items.iter().map(|item| item.text).collect();
+    let texts: Vec<_> = items.iter().map(|item| item.text.clone()).collect();
 
     // 两个音节分别模糊、只有首音节模糊、完全原样三种结果都应保留。
     assert!(texts.iter().any(|text| text == "理想"));
