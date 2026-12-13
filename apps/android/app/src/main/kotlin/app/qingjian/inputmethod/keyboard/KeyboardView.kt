@@ -140,6 +140,8 @@ class KeyboardView(
     private var rows: List<List<Key>> = emptyList()
     private var slots: List<KeySlot> = emptyList()
     private val pressed = HashMap<Int, KeySlot>()
+    private val touchAccuracy = TouchAccuracyLearner(context)
+    private val accuracyDownPoints = HashMap<Int, Pair<Float, Float>>()
     private val cartoonDrawSlotBuffer = ArrayList<KeySlot>()
     private class MotionSpring(var value: Float = 0f, var target: Float = 0f) {
         var velocity = 0f
@@ -1053,6 +1055,10 @@ class KeyboardView(
         )
     }
 
+    fun setInputContext(preedit: String, chinese: Boolean, learningAllowed: Boolean) {
+        touchAccuracy.setInputContext(preedit, chinese, learningAllowed)
+    }
+
     fun setRows(rows: List<List<Key>>, side: Boolean = false) {
         val nextRows = if (settings.arrangement == Settings.Arrangement.LEFT_THUMB && rows.size >= 3) {
             rows.mapIndexed { index, row ->
@@ -1078,6 +1084,7 @@ class KeyboardView(
         this.rows = nextRows
         this.side.enabled = side
         pressed.clear()
+        accuracyDownPoints.clear()
         neonKeyStates.clear()
         neonLastFrame = 0L
         floatingKeyMotions.clear()
@@ -1698,6 +1705,7 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                accuracyDownPoints[pointer] = event.getX(index) to event.getY(index)
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
                     keyEffectPrefs.getBoolean("keyboard_key_critters", false)
                 ) {
@@ -1864,6 +1872,7 @@ class KeyboardView(
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val accuracyPoint = accuracyDownPoints.remove(pointer)
                 if (pointer == surfaceCandidatePointer) {
                     if (surfaceCandidateMode) listener.onCandidateSwipeEnd(commit = true)
                     val wasGesture = surfaceCandidateMode || surfaceCandidateCancelled
@@ -1899,6 +1908,7 @@ class KeyboardView(
                     val direction = flickDirection
                     endFlick()
                     if (flicked != null) {
+                        touchAccuracy.clearSequence()
                         if (pointer == editPointer) endEditShortcut()
                         if (pointer == trail.pointer) trail.clear()
                         if (flicked.key == Key.Backspace) {
@@ -1984,6 +1994,7 @@ class KeyboardView(
                 }
                 when {
                     choosing -> {
+                        touchAccuracy.clearSequence()
                         val selectedKey = choiceKey
                         val selectedIndex = choicePopup.finish()
                         val selectedText = selectedIndex?.let { choiceItems.getOrNull(it) }
@@ -1995,7 +2006,10 @@ class KeyboardView(
                     }
                     slot?.key == Key.Backspace -> {
                         timer.removeCallbacks(repeatBackspace)
-                        if (!backspaceRepeatStarted) listener.onKey(Key.Backspace)
+                        if (!backspaceRepeatStarted) {
+                            touchAccuracy.recordBackspace(android.os.SystemClock.uptimeMillis())
+                            listener.onKey(Key.Backspace)
+                        } else touchAccuracy.clearSequence()
                         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
                             slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
                         }
@@ -2007,6 +2021,7 @@ class KeyboardView(
                     cancelledCandidateSwipe -> Unit
                     movedCursor -> Unit
                     spaceTap && slot?.key is Key.Space -> {
+                        touchAccuracy.clearSequence()
                         tapFeedback()
                         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
                             slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
@@ -2014,6 +2029,15 @@ class KeyboardView(
                         slot?.key?.let(listener::onKey)
                     }
                     slot != null -> {
+                        when (val tappedKey = slot.key) {
+                            is Key.Letter -> accuracyPoint?.let { point ->
+                                touchAccuracy.recordLetterTap(
+                                    tappedKey.char, point.first, point.second, slot.bounds,
+                                    android.os.SystemClock.uptimeMillis(),
+                                )
+                            }
+                            else -> touchAccuracy.clearSequence()
+                        }
                         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
                             cartoonStarBurst.emit(slot.bounds.centerX(), slot.bounds.top)
                         }
@@ -2479,6 +2503,7 @@ class KeyboardView(
         pressed.values.distinct().forEach { keyStretchMotions[it]?.release() }
         keyStretchTouches.clear()
         pressed.clear()
+        accuracyDownPoints.clear()
         fireflyField.onUp()
         updateFloatingTargets()
         pressGlowStates.clear()
@@ -2551,11 +2576,47 @@ class KeyboardView(
         Haptics.tap(context)
     }
 
-    /** 键之间的缝也算最近那个键的，手指落在缝里不丢键。 */
-    private fun slotAt(x: Float, y: Float): KeySlot? = slots.minByOrNull { slot ->
-        val dx = maxOf(slot.bounds.left - x, 0f, x - slot.bounds.right)
-        val dy = maxOf(slot.bounds.top - y, 0f, y - slot.bounds.bottom)
-        dx * dx + dy * dy
+    /**
+     * 键之间的缝仍映射最近键；开启「按得更准」后，先按本机触点偏移平移命中区，
+     * 再按当前引擎 preedit 的拼音前缀与本机纠错统计轻微扩张高概率字母键。
+     * 原始绘制 bounds 不变，不影响键帽、动画、滑行轨迹与视觉布局。
+     */
+    private fun slotAt(x: Float, y: Float): KeySlot? {
+        val offsetX = touchAccuracy.hitOffsetX()
+        val offsetY = touchAccuracy.hitOffsetY()
+        var best: KeySlot? = null
+        var bestScore = Float.MAX_VALUE
+        for (slot in slots) {
+            val bounds = slot.bounds
+            val shiftX = bounds.width() * offsetX
+            val shiftY = bounds.height() * offsetY
+            val left = bounds.left + shiftX
+            val right = bounds.right + shiftX
+            val top = bounds.top + shiftY
+            val bottom = bounds.bottom + shiftY
+            val (expandX, expandY) = (slot.key as? Key.Letter)?.let {
+                touchAccuracy.expansion(it.char, bounds)
+            } ?: (0f to 0f)
+            val dx = maxOf(left - x, 0f, x - right)
+            val dy = maxOf(top - y, 0f, y - bottom)
+            val inBase = x >= left && x <= right && y >= top && y <= bottom
+            val inExpanded = x >= left - expandX && x <= right + expandX &&
+                y >= top - expandY && y <= bottom + expandY
+            val score = when {
+                inBase -> 0f
+                inExpanded -> 0.0001f + dx * dx + dy * dy
+                else -> {
+                    val ex = maxOf(left - expandX - x, 0f, x - right - expandX)
+                    val ey = maxOf(top - expandY - y, 0f, y - bottom - expandY)
+                    ex * ex + ey * ey
+                }
+            }
+            if (score < bestScore) {
+                bestScore = score
+                best = slot
+            }
+        }
+        return best
     }
 
     private companion object {
