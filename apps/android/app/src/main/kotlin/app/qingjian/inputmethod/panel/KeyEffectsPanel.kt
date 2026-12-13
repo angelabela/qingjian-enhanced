@@ -43,6 +43,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val fallingPetals get() = prefs.getBoolean(KEY_FIREFLY_PETALS, false)
     private val critters get() = prefs.getBoolean(KEY_CRITTERS, false)
     private val critterPreset get() = prefs.getString(KEY_CRITTER_PRESET, "NORMAL") ?: "NORMAL"
+    private val critterExpanded get() = prefs.getBoolean(KEY_CRITTER_EXPANDED, false)
+    private val critterAntSize get() = prefs.getInt(KEY_CRITTER_ANT_SIZE_DP, 14).coerceIn(6, 24)
+    private val critterCentipedeSize get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_SIZE_DP, 74).coerceIn(40, 180)
+    private val critterSpiderSize get() = prefs.getInt(KEY_CRITTER_SPIDER_SIZE, 100).coerceIn(50, 200)
+    private val critterSnakeSize get() = prefs.getInt(KEY_CRITTER_SNAKE_SIZE_DP, 120).coerceIn(60, 280)
     private val fireflySkinMode get() = prefs.getString(KEY_FIREFLY_SKIN_MODE, "AUTO") ?: "AUTO"
     private val keyStretch get() = prefs.getBoolean(KEY_STRETCH, false)
     private val gravityDrop get() = prefs.getBoolean(KEY_GRAVITY_DROP, false)
@@ -80,10 +85,15 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun critterPresetChipWidth(): Float = ((card.width() - ink.dp(142f)) / 3f).coerceAtLeast(ink.dp(42f))
     private fun critterPresetStartX(): Float = card.right - ink.dp(12f) - critterPresetChipWidth() * 3f - ink.dp(8f)
     private fun critterAntCountTop() = critterPresetTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun critterCentipedeCountTop() = critterAntCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterAntSizeTop() = critterAntCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterCentipedeCountTop() = critterAntSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterCentipedeSizeTop() = critterCentipedeCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterSpiderSizeTop() = critterCentipedeSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterSnakeSizeTop() = critterSpiderSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 12)
     private val critterCentipedeCount get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_COUNT, 1).coerceIn(0, 3)
-    private fun stretchTop() = critterCentipedeCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun stretchTop() = if (critterExpanded) critterSnakeSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+        else crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -192,32 +202,40 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 notifyChanged()
             },
         )
-        listOf("GENTLE" to "温和", "NORMAL" to "普通", "WILD" to "狂野").forEachIndexed { index, item ->
-            val chip = critterPresetChipWidth()
-            val x = critterPresetStartX() + index * (chip + ink.dp(4f))
-            elements += AccessibilityElement(
-                "动物特效预设：${item.second}${if (critterPreset == item.first) "，已选中" else ""}",
-                RectF(x, critterPresetTop() - offset + ink.dp(7f), x + chip, critterPresetTop() - offset + ink.dp(39f)),
-                selected = critterPreset == item.first,
-            )
-        }
-        listOf(
-            Triple(critterAntCountTop(), "蚂蚁数量", Triple(critterAntCount, 1, 12)),
-            Triple(critterCentipedeCountTop(), "蜈蚣数量", Triple(critterCentipedeCount, 0, 3)),
-        ).forEach { (rowTop, label, countRange) ->
-            val (value, minValue, maxValue) = countRange
-            val cy = rowTop - offset + ink.dp(23f)
-            elements += AccessibilityElement(
-                label = "$label，${value}只",
-                bounds = RectF(trackLeft, cy - ink.dp(16f), trackRight, cy + ink.dp(16f)),
-                rangeMin = minValue.toFloat(), rangeMax = maxValue.toFloat(),
-                rangeCurrent = value.toFloat(),
-                onSetProgress = { progress ->
-                    val key = if (label == "蚂蚁数量") KEY_CRITTER_ANT_COUNT else KEY_CRITTER_CENTIPEDE_COUNT
-                    prefs.edit().putInt(key, progress.toInt().coerceIn(minValue, maxValue)).apply()
-                    notifyChanged()
-                },
-            )
+        elements += AccessibilityElement(
+            if (critterExpanded) "收起动物数量与大小设置" else "展开动物数量与大小设置",
+            RectF(card.right - ink.dp(96f), crittersTop() - offset, card.right - ink.dp(60f), crittersTop() - offset + ink.dp(46f)),
+            selected = critterExpanded,
+        )
+        if (critterExpanded) {
+            listOf("GENTLE" to "温和", "NORMAL" to "普通", "WILD" to "狂野").forEachIndexed { index, item ->
+                val chip = critterPresetChipWidth()
+                val x = critterPresetStartX() + index * (chip + ink.dp(4f))
+                elements += AccessibilityElement(
+                    "动物特效预设：${item.second}${if (critterPreset == item.first) "，已选中" else ""}",
+                    RectF(x, critterPresetTop() - offset + ink.dp(7f), x + chip, critterPresetTop() - offset + ink.dp(39f)),
+                    selected = critterPreset == item.first,
+                )
+            }
+            fun addCritterSlider(rowTop: Float, label: String, value: Int, minValue: Int, maxValue: Int, key: String, unit: String) {
+                val cy = rowTop - offset + ink.dp(35f)
+                elements += AccessibilityElement(
+                    "$label，$value$unit",
+                    RectF(trackLeft, cy - ink.dp(14f), trackRight, cy + ink.dp(14f)),
+                    rangeMin = minValue.toFloat(), rangeMax = maxValue.toFloat(),
+                    rangeCurrent = value.toFloat(),
+                    onSetProgress = { progress ->
+                        prefs.edit().putInt(key, progress.toInt().coerceIn(minValue, maxValue)).apply()
+                        notifyChanged()
+                    },
+                )
+            }
+            addCritterSlider(critterAntCountTop(), "蚂蚁数量", critterAntCount, 1, 12, KEY_CRITTER_ANT_COUNT, "只")
+            addCritterSlider(critterAntSizeTop(), "蚂蚁大小", critterAntSize, 6, 24, KEY_CRITTER_ANT_SIZE_DP, "dp")
+            addCritterSlider(critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount, 0, 3, KEY_CRITTER_CENTIPEDE_COUNT, "条")
+            addCritterSlider(critterCentipedeSizeTop(), "蜈蚣长度", critterCentipedeSize, 40, 180, KEY_CRITTER_CENTIPEDE_SIZE_DP, "dp")
+            addCritterSlider(critterSpiderSizeTop(), "蜘蛛大小", critterSpiderSize, 50, 200, KEY_CRITTER_SPIDER_SIZE, "%")
+            addCritterSlider(critterSnakeSizeTop(), "蛇长度", critterSnakeSize, 60, 280, KEY_CRITTER_SNAKE_SIZE_DP, "dp")
         }
         fun addColors(rowTop: Float, label: String, colors: IntArray, selected: Int) {
             val step = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / colors.size)
@@ -314,9 +332,17 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, dandelionTop(), "蒲公英种子", dandelion, "少量带冠毛的种子随风飘过，阵风时轻轻上扬")
         drawToggle(canvas, fallingPetalsTop(), "飘落花瓣", fallingPetals, "花瓣缓慢旋转、左右轻摆并自然飘落")
         drawToggle(canvas, crittersTop(), "蚂蚁与蜈蚣", critters, "蚂蚁、蜈蚣和蜘蛛在整个面板活动；可切换温和、普通、狂野预设")
-        drawCritterPreset(canvas, critterPresetTop())
-        drawCritterCount(canvas, critterAntCountTop(), "蚂蚁数量", critterAntCount)
-        drawCritterCount(canvas, critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount)
+        val expandBounds = RectF(card.right - ink.dp(96f), crittersTop() + ink.dp(6f), card.right - ink.dp(60f), crittersTop() + ink.dp(40f))
+        ink.text(canvas, if (critterExpanded) "⌃" else "⌄", 17f, palette.brand, expandBounds.centerX(), expandBounds.centerY() + ink.dp(5f))
+        if (critterExpanded) {
+            drawCritterPreset(canvas, critterPresetTop())
+            drawCritterSlider(canvas, critterAntCountTop(), "蚂蚁数量", critterAntCount, 1, 12, "只")
+            drawCritterSlider(canvas, critterAntSizeTop(), "蚂蚁大小", critterAntSize, 6, 24, "dp")
+            drawCritterSlider(canvas, critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount, 0, 3, "条")
+            drawCritterSlider(canvas, critterCentipedeSizeTop(), "蜈蚣长度", critterCentipedeSize, 40, 180, "dp")
+            drawCritterSlider(canvas, critterSpiderSizeTop(), "蜘蛛大小", critterSpiderSize, 50, 200, "%")
+            drawCritterSlider(canvas, critterSnakeSizeTop(), "蛇长度", critterSnakeSize, 60, 280, "dp")
+        }
         drawToggle(canvas, stretchTop(), "滑动拉伸键", keyStretch, "手指滑动时沿方向拉长、另一方向按面积补偿收缩，松手后弹簧回弹")
         drawToggle(canvas, neonTop(), "霓虹发光键（连击变色）", neon, "预渲染彩色光晕；连续输入升温变色，连击时迸发火花")
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
@@ -486,18 +512,22 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
     }
 
-    private fun drawCritterCount(canvas: Canvas, rowTop: Float, label: String, value: Int) {
-        val cy = rowTop + ink.dp(23f)
-        ink.textStart(canvas, label, 12f, palette.text, card.left + ink.dp(14f), cy + ink.dp(4f), card.right - ink.dp(154f))
-        val minus = RectF(card.right - ink.dp(132f), cy - ink.dp(15f), card.right - ink.dp(98f), cy + ink.dp(15f))
-        val valueBounds = RectF(card.right - ink.dp(94f), cy - ink.dp(15f), card.right - ink.dp(48f), cy + ink.dp(15f))
-        val plus = RectF(card.right - ink.dp(44f), cy - ink.dp(15f), card.right - ink.dp(10f), cy + ink.dp(15f))
-        ink.round(canvas, minus, 8f, palette.functionalKey)
-        ink.round(canvas, valueBounds, 8f, palette.surface)
-        ink.round(canvas, plus, 8f, palette.brand)
-        ink.text(canvas, "−", 17f, palette.text, minus.centerX(), minus.centerY() + ink.dp(5f))
-        ink.text(canvas, "${value}只", 10f, palette.text, valueBounds.centerX(), valueBounds.centerY() + ink.dp(3f))
-        ink.text(canvas, "+", 17f, palette.onBrand, plus.centerX(), plus.centerY() + ink.dp(5f))
+    private fun drawCritterSlider(canvas: Canvas, rowTop: Float, label: String, value: Int, minValue: Int, maxValue: Int, unit: String) {
+        val labelY = rowTop + ink.dp(14f)
+        ink.textStart(canvas, label, 10.5f, palette.text, card.left + ink.dp(14f), labelY, card.right - ink.dp(72f))
+        ink.text(canvas, "$value$unit", 10.5f, palette.brand, card.right - ink.dp(28f), labelY)
+        val left = card.left + ink.dp(18f)
+        val right = card.right - ink.dp(18f)
+        val trackY = rowTop + ink.dp(35f)
+        val fraction = ((value - minValue).toFloat() / (maxValue - minValue).coerceAtLeast(1)).coerceIn(0f, 1f)
+        ink.fill.color = palette.functionalKey
+        ink.fill.strokeWidth = ink.dp(3f)
+        ink.fill.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(left, trackY, right, trackY, ink.fill)
+        ink.fill.color = palette.brand
+        val x = left + (right - left) * fraction
+        canvas.drawLine(left, trackY, x, trackY, ink.fill)
+        canvas.drawCircle(x, trackY, ink.dp(5f), ink.fill)
     }
 
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
@@ -593,7 +623,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             prefs.edit().putBoolean(KEY_FIREFLY_PETALS, !fallingPetals).apply()
             notifyChanged()
         } else if (contentY >= crittersTop() && contentY < critterPresetTop()) {
-            prefs.edit().putBoolean(KEY_CRITTERS, !critters).apply()
+            if (x >= card.right - ink.dp(100f) && x <= card.right - ink.dp(56f)) {
+                prefs.edit().putBoolean(KEY_CRITTER_EXPANDED, !critterExpanded).apply()
+            } else {
+                prefs.edit().putBoolean(KEY_CRITTERS, !critters).apply()
+            }
             notifyChanged()
         } else if (contentY >= critterPresetTop() && contentY < critterAntCountTop()) {
             val chip = critterPresetChipWidth()
@@ -718,6 +752,12 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 kotlin.math.abs(contentY - alphaTrackY()) <= ink.dp(15f) -> 0
                 kotlin.math.abs(contentY - borderTrackY()) <= ink.dp(12f) -> 1
                 kotlin.math.abs(contentY - backgroundTrackY()) <= ink.dp(12f) -> 2
+                critterExpanded && kotlin.math.abs(contentY - (critterAntCountTop() + ink.dp(35f))) <= ink.dp(14f) -> 3
+                critterExpanded && kotlin.math.abs(contentY - (critterAntSizeTop() + ink.dp(35f))) <= ink.dp(14f) -> 4
+                critterExpanded && kotlin.math.abs(contentY - (critterCentipedeCountTop() + ink.dp(35f))) <= ink.dp(14f) -> 5
+                critterExpanded && kotlin.math.abs(contentY - (critterCentipedeSizeTop() + ink.dp(35f))) <= ink.dp(14f) -> 6
+                critterExpanded && kotlin.math.abs(contentY - (critterSpiderSizeTop() + ink.dp(35f))) <= ink.dp(14f) -> 7
+                critterExpanded && kotlin.math.abs(contentY - (critterSnakeSizeTop() + ink.dp(35f))) <= ink.dp(14f) -> 8
                 else -> -1
             }
             if (activeSlider >= 0) {
@@ -743,11 +783,18 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     }
 
     private fun updateSliderFromX(x: Float, slider: Int) {
-        if (slider == 0) setAlphaFromX(x) else {
-            val left = card.left + ink.dp(18f)
-            val right = card.right - ink.dp(18f)
-            val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
-            setColorHue(slider, fraction * 360f)
+        val left = card.left + ink.dp(18f)
+        val right = card.right - ink.dp(18f)
+        val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        when (slider) {
+            0 -> setAlphaFromX(x)
+            1, 2 -> setColorHue(slider, fraction * 360f)
+            3 -> prefs.edit().putInt(KEY_CRITTER_ANT_COUNT, (1 + fraction * 11f).toInt().coerceIn(1, 12)).apply()
+            4 -> prefs.edit().putInt(KEY_CRITTER_ANT_SIZE_DP, (6 + fraction * 18f).toInt().coerceIn(6, 24)).apply()
+            5 -> prefs.edit().putInt(KEY_CRITTER_CENTIPEDE_COUNT, (fraction * 3f).toInt().coerceIn(0, 3)).apply()
+            6 -> prefs.edit().putInt(KEY_CRITTER_CENTIPEDE_SIZE_DP, (40 + fraction * 140f).toInt().coerceIn(40, 180)).apply()
+            7 -> prefs.edit().putInt(KEY_CRITTER_SPIDER_SIZE, (50 + fraction * 150f).toInt().coerceIn(50, 200)).apply()
+            8 -> prefs.edit().putInt(KEY_CRITTER_SNAKE_SIZE_DP, (60 + fraction * 220f).toInt().coerceIn(60, 280)).apply()
         }
     }
 
@@ -781,9 +828,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_FIREFLY_DANDELION = "keyboard_key_firefly_dandelion"
         const val KEY_FIREFLY_PETALS = "keyboard_key_firefly_petals"
         const val KEY_CRITTERS = "keyboard_key_critters"
+        const val KEY_CRITTER_EXPANDED = "keyboard_key_critter_expanded"
         const val KEY_CRITTER_PRESET = "keyboard_key_critter_preset"
         const val KEY_CRITTER_ANT_COUNT = "keyboard_key_critter_ant_count"
         const val KEY_CRITTER_CENTIPEDE_COUNT = "keyboard_key_critter_centipede_count"
+        const val KEY_CRITTER_ANT_SIZE_DP = "keyboard_key_critter_ant_size_dp"
+        const val KEY_CRITTER_CENTIPEDE_SIZE_DP = "keyboard_key_critter_centipede_size_dp"
+        const val KEY_CRITTER_SPIDER_SIZE = "keyboard_key_critter_spider_size"
+        const val KEY_CRITTER_SNAKE_SIZE_DP = "keyboard_key_critter_snake_size_dp"
         const val KEY_STRETCH = "keyboard_key_stretch"
         const val KEY_NEON = "keyboard_key_neon"
         const val KEY_SIMULATED_FLOAT = "keyboard_key_simulated_float"
