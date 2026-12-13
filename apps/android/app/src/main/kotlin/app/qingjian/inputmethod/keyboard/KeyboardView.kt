@@ -2007,7 +2007,13 @@ class KeyboardView(
                     slot?.key == Key.Backspace -> {
                         timer.removeCallbacks(repeatBackspace)
                         if (!backspaceRepeatStarted) {
-                            touchAccuracy.recordBackspace(android.os.SystemClock.uptimeMillis())
+                            accuracyPoint?.let { point ->
+                                slot?.let {
+                                    touchAccuracy.recordBackspace(
+                                        android.os.SystemClock.uptimeMillis(), point.first, point.second, it.bounds,
+                                    )
+                                }
+                            } ?: touchAccuracy.clearSequence()
                             listener.onKey(Key.Backspace)
                         } else touchAccuracy.clearSequence()
                         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
@@ -2021,7 +2027,9 @@ class KeyboardView(
                     cancelledCandidateSwipe -> Unit
                     movedCursor -> Unit
                     spaceTap && slot?.key is Key.Space -> {
-                        touchAccuracy.clearSequence()
+                        accuracyPoint?.let { point ->
+                            slot?.let { touchAccuracy.recordOtherTap(point.first, point.second, it.bounds) }
+                        } ?: touchAccuracy.clearSequence()
                         tapFeedback()
                         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
                             slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
@@ -2035,8 +2043,10 @@ class KeyboardView(
                                     tappedKey.char, point.first, point.second, slot.bounds,
                                     android.os.SystemClock.uptimeMillis(),
                                 )
-                            }
-                            else -> touchAccuracy.clearSequence()
+                            } ?: touchAccuracy.clearSequence()
+                            else -> accuracyPoint?.let { point ->
+                                touchAccuracy.recordOtherTap(point.first, point.second, slot.bounds)
+                            } ?: touchAccuracy.clearSequence()
                         }
                         if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
                             cartoonStarBurst.emit(slot.bounds.centerX(), slot.bounds.top)
