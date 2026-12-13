@@ -827,9 +827,11 @@ class Toolbar(
         logoLastFrame = logoNow
         panelLogo.draw(canvas, logoCentre, cy, logoSize,
             panelLogoAnimation.progress(logoNow), panelLogoAnimation.sx.value, panelLogoAnimation.sy.value)
-        if (!panelLogoAnimation.update(logoDt, logoNow)) logoLastFrame = 0L
-        // 图标可见时持续推进共享的入场动画时间轴。
-        requestInvalidate()
+        if (panelLogoAnimation.update(logoDt, logoNow)) {
+            requestInvalidate()
+        } else {
+            logoLastFrame = 0L
+        }
 
         val liquidGlassEnabled = Settings.preferences(context).getBoolean(Settings.KEY_LIQUID_GLASS_ICONS, true)
         val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) backdropProvider?.invoke() else null
