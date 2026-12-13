@@ -165,6 +165,8 @@ class CritterField(
     private var cJaw = 0f
     private var cTarget = -1
     private var cVictim = -1
+    // 麻雀独立持有的蚂蚁猎物，不复用蜈蚣/蛇的 cVictim 状态。
+    private var birdVictim = -1
     private var cEatDur = 2.4f
     private var cEmitT = 0f
     private var cScaredAng = 0f
@@ -416,6 +418,65 @@ class CritterField(
         return best
     }
 
+    /**
+     * 麻雀专用的受控捕获入口。目前先支持蚂蚁；蜈蚣仍由原有蛇捕食状态机管理，
+     * 避免覆盖 C_CAUGHT / updateCaught。快照可能过期，因此捕获前重新核对索引、
+     * 状态与位置，失败时不改变任何动物状态。
+     */
+    internal fun captureBirdAnt(prey: CritterPreySnapshot): Boolean {
+        if (!enabled || !active || birdVictim >= 0 || prey.type != CritterPreyType.ANT) return false
+        val i = prey.index
+        if (i !in 0 until antCount || aVanish[i]) return false
+        val st = aState[i]
+        if (st == A_WAIT || st == A_EMERGE || st == A_BURROW ||
+            st == A_LEAVE || st == A_EATEN || st == A_RIDE) return false
+        if (hypot(aX[i] - prey.x, aY[i] - prey.y) > 24f * dp) return false
+
+        if (aCrumb[i] >= 0) dropCrumb(i)
+        aPartner[i] = -1
+        aTarget[i] = -1
+        aClip[i] = false
+        aState[i] = A_EATEN
+        aTimer[i] = 0f
+        aEat[i] = 0f
+        aSpd[i] = 0f
+        birdVictim = i
+
+        if (bloodEnabled) {
+            emit(aX[i], aY[i], 8, 1, aAng[i] + PI_F, 2.0f, 95f * dp)
+            addStain(aX[i], aY[i], 4.5f * dp)
+        }
+        return true
+    }
+
+    /**
+     * 更新麻雀叼住蚂蚁时的位置与吞食进度。progress 为 0..1；
+     * 到达 1 后蚂蚁进入原有自动恢复队列，不会被永久删除。
+     */
+    internal fun updateBirdAntCarry(x: Float, y: Float, angle: Float, progress: Float): Boolean {
+        val i = birdVictim
+        if (i !in 0 until antCount || aState[i] != A_EATEN) {
+            birdVictim = -1
+            return false
+        }
+        aX[i] = x
+        aY[i] = y
+        aAng[i] = angle
+        aSpd[i] = 0f
+        aEat[i] = progress.coerceIn(0f, 1f)
+        aGait[i] += 10f / 60f
+        if (progress >= 1f) {
+            if (bloodEnabled) addStain(x, y, 7f * dp)
+            aEat[i] = 0f
+            aClip[i] = false
+            aState[i] = A_WAIT
+            aTimer[i] = 0f
+            aDur[i] = antRecoverSec + rnd(0f, 4f)
+            birdVictim = -1
+        }
+        return true
+    }
+
     /** 键盘布局变化后调用：识别哪些按键下面可以钻出/钻进虫子 */
     fun setKeys(list: List<RectF>) {
         keys = list
@@ -532,7 +593,7 @@ class CritterField(
         for (k in 0 until P_N) pLife[k] = 0f
         for (k in 0 until S_N) sAge[k] = 99f
         bloodFx.clear()
-        cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1
+        cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1; birdVictim = -1
         cFade = 1f; cVanish = false; cStraightT = 0f; cTurnAcc = 0f
         cDrawFrom = 0; snState = S_WAIT; snTimer = 0f; snGap = rnd(12f, 25f); cFrantic = false
     }
