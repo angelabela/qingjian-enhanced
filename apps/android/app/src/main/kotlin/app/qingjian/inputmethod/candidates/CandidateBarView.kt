@@ -1019,6 +1019,8 @@ class CandidateBarView(
                 toolbar.draw(canvas, width)
                 canvas.restoreToCount(toolbarLayer)
             }
+            // 每帧只推进一次动画；文字和后续选中框读取同一份动画状态/变换矩阵。
+            val animationWasActive = strip.advanceTextFade()
             val idleLayer = canvas.saveLayerAlpha(
                 scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
             )
@@ -1027,7 +1029,7 @@ class CandidateBarView(
             } catch (error: Exception) {
                 logCandidateLayoutException("candidate_draw", activeHighlightIndex, error)
             }
-            if (strip.advanceTextFade()) postInvalidateOnAnimation()
+            if (animationWasActive || strip.isEntryTransitionActive) postInvalidateOnAnimation()
             canvas.restoreToCount(idleLayer)
             // 选中框使用独立图层：不继承候选文字的入场透明度、位移和缩放。
             // 仅保留候选栏自身的闲置淡出节奏，避免闲置候选与高亮框脱节。
