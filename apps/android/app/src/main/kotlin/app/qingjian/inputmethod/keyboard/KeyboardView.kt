@@ -814,7 +814,6 @@ class KeyboardView(
         ).coerceIn(8f * critterDp, (width - 8f * critterDp).coerceAtLeast(8f * critterDp))
         sparrowAnchorY = (
             sparrowAnchorViewLocation[1] - sparrowKeyboardLocation[1] + source.height * 0.5f
-                - sparrowKeyboardLocation[1] + sparrowKeyboardLocation[1]
         ).coerceIn(0f, height.toFloat())
         sparrowAnchorValid = source.isShown && isShown
     }
