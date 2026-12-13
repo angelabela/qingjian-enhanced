@@ -871,9 +871,12 @@ class CritterField(
                 if (aAge[i] > aLife[i]) startLeave(i)
                 else if (clock - lastTouch > 1.2f) {
                     if (Random.nextFloat() < 0.16f * dt) startPause(i)
-                    else if (aCd[i] <= 0f && Random.nextFloat() < (if (userFood > 0) 3f else 0.8f) * dt) {
-                        val c = nearestCrumb(aX[i], aY[i], if (userFood > 0) 300f * dp else 130f * dp)
-                        if (c >= 0) { aTarget[i] = c; aState[i] = A_SEEK; aTimer[i] = 0f }
+                    else if (aCd[i] <= 0f) {
+                        val foodChance = if (userFood > 0) 3f else 0.8f
+                        if (Random.nextFloat() < foodChance * dt) {
+                            val c = nearestCrumb(aX[i], aY[i], if (userFood > 0) 300f * dp else 130f * dp)
+                            if (c >= 0) { aTarget[i] = c; aState[i] = A_SEEK; aTimer[i] = 0f }
+                        }
                     }
                 }
             }
@@ -2051,7 +2054,7 @@ class CritterField(
             }
         }
         userFood = uf
-\1        updateFx(dt)
+        updateFx(dt)
         return true
     }
 
