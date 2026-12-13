@@ -1534,6 +1534,8 @@ class CandidateBarView(
     }
 
     override fun onDetachedFromWindow() {
+        pendingEmptyCandidateFrame?.let(::removeCallbacks)
+        pendingEmptyCandidateFrame = null
         removeCallbacks(deferredRepaint)
         removeCallbacks(startNoticeFade)
         removeCallbacks(finishNoticeFade)
