@@ -3,7 +3,9 @@ package app.qingjian.inputmethod.settings.page
 import android.content.Intent
 import android.view.View
 import app.qingjian.inputmethod.R
+import android.app.AlertDialog
 import app.qingjian.inputmethod.keyboard.HapticStrength
+import app.qingjian.inputmethod.keyboard.TouchAccuracyLearner
 import app.qingjian.inputmethod.settings.BottomAction
 import app.qingjian.inputmethod.settings.GameKeyboard
 import app.qingjian.inputmethod.settings.Settings
@@ -108,6 +110,26 @@ class KeyboardSettingsActivity : PageActivity() {
                 ui.toggle(R.string.keep_chinese_title, R.string.keep_chinese_note, settings.keepChinese) {
                     prefs.edit().putBoolean(Settings.KEY_KEEP_CHINESE, it).apply()
                 },
+            ),
+            ui.group(
+                "按得更准",
+                listOf(
+                    ui.toggle(
+                        "启用按得更准",
+                        "学习个人触点偏移，并根据拼音前缀与本机纠错记录微调相邻按键命中区。学习数据只保存在本机。",
+                        TouchAccuracyLearner.isEnabled(this),
+                        null,
+                    ) { enabled -> TouchAccuracyLearner.setEnabled(this, enabled) },
+                    ui.link("重置学习数据", "清除触点偏移、按键转移和纠错统计") {
+                        AlertDialog.Builder(this)
+                            .setTitle("重置学习数据")
+                            .setMessage("将清除本机积累的触点偏移和误触纠错记录，不会影响其他输入法设置。")
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton("重置") { _, _ -> TouchAccuracyLearner.reset(this) }
+                            .show()
+                    },
+                ),
+                footer = "输入时逐步校准触点偏移；连续删除并改按相邻键会作为纠错样本。关闭后停止学习与自适应。",
             ),
             ui.group(
                 "自定义按键与手势",
