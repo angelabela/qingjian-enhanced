@@ -1412,6 +1412,7 @@ class QingjianInputMethodService :
     }
 
     override fun showComposition(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean) {
+        panel?.keyboard?.setInputContext(preedit, composer.chinese, !composer.privateInput)
         val animateDeletedCompletionGroup = animateNextCompletionGroupChange
         animateNextCompletionGroupChange = false
         // 所有候选确认路径（四码直上屏、空格、点击、手势）在候选清空前捕获当前候选并统一飞出。
@@ -1555,6 +1556,7 @@ class QingjianInputMethodService :
         val panel = panel ?: return
         val keyboard = panel.keyboard
         val settings = panel.settings
+        keyboard.setInputContext(shownPreedit, composer.chinese, !composer.privateInput)
         keyboard.chinese = composer.chinese
         keyboard.languageLabel = composer.language.key
         keyboard.languageHint = composer.partner.key
