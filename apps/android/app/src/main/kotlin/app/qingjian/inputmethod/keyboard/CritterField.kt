@@ -69,6 +69,7 @@ class CritterField(
         const val CR = 3
         const val P_N = 48                      // 粒子池（泥土、血滴）
         const val S_N = 8                       // 血迹数量
+        const val A_STUCK = 16                  // 粘在蛛网上挣扎
         const val C_CAUGHT = 11                 // 被蛇叼住
         const val C_PANIC = 10                  // 看到蛇：疯狂逃跑
         const val A_PANIC = 15                  // 蚂蚁看到蛇：疯狂逃跑
@@ -164,12 +165,21 @@ class CritterField(
     private var cTurnAcc = 0f                // 累计转角，过大说明在原地绕圈
     private var cFade = 1f                   // 异常消失时的淡出
     private var cVanish = false
+    val spider = SpiderField(dp)           // 蜘蛛（可单独配置 spider.gapMinSec 等）
+    var spiderEnabled = true
+    var spiderHunts = true               // 蜘蛛是否会捕食蚂蚁
+    var autoArea = false                  // setKeys 时按按键范围自动收窄活动区域，虫子不会爬到候选栏、顶栏上
+    var typingDim = 0.45f                // 打字时虫子变淡的程度，0 = 不变淡
+    var lowPower = false                 // 省电模式：建议的刷新间隔变长
+    var debug = false                    // 调试：画出活动区域、洞口和每个虫子的状态
+    private var typeDim = 0f
+    private val blood = BloodFx(dp)           // 逼真的血迹
     private var cFrantic = false             // 蜈蚣处于恐慌状态（钻洞也更快）
     private val aFrantic = BooleanArray(antCount)
     private var repX = 0f                    // 避让：汇总的排斥方向
     private var repY = 0f
-    private val ordIdx = IntArray(antCount + 2)   // 按纵坐标排序后的绘制顺序
-    private val ordKey = FloatArray(antCount + 2)
+    private val ordIdx = IntArray(antCount + 3)   // 按纵坐标排序后的绘制顺序
+    private val ordKey = FloatArray(antCount + 3)
     private var cDrawFrom = 0                // 被吞咽时，这一节之前的身体已在蛇嘴里，不再绘制
 
     // ───────── 蛇 ─────────
@@ -202,8 +212,6 @@ class CritterField(
     private var snStartled = false
     private var snSkin: SnakeSkin = SnakeSkin.random()
     private val snakeRenderer = SnakeRenderer(dp)
-    // 沿用输入法项目已有的高细节血液效果，替代旧版内置简化血点。
-    private val bloodFx = BloodFx(dp)
 
     // ───────── 食物渣 ─────────
     private val crX = FloatArray(CR);  private val crY = FloatArray(CR)
@@ -359,6 +367,12 @@ class CritterField(
     /** 键盘布局变化后调用：识别哪些按键下面可以钻出/钻进虫子 */
     fun setKeys(list: List<RectF>) {
         keys = list
+        spider.setKeys(list)
+        if (autoArea && list.isNotEmpty()) {
+            var l = Float.MAX_VALUE; var t = Float.MAX_VALUE; var r = -Float.MAX_VALUE; var b = -Float.MAX_VALUE
+            for (k in list) { l = min(l, k.left); t = min(t, k.top); r = max(r, k.right); b = max(b, k.bottom) }
+            area.set(l - 6f * dp, t - 16f * dp, r + 6f * dp, b + 6f * dp)      // 只在按键区域活动
+        }
         val n = list.size
         lift = FloatArray(n); liftT = FloatArray(n); stripTop = FloatArray(n)
         liftBack = BooleanArray(n); stripBottom = FloatArray(n)
@@ -427,17 +441,14 @@ class CritterField(
     fun keyTilt(i: Int): Float =
         if (i in lift.indices) lift[i] * (if (liftBack[i]) -1f else 1f) else 0f
 
-    /** 兼容 KeyboardView 按键矩形适配器；找不到对应按键时返回 0。 */
-    fun keyLiftFor(bounds: RectF): Float = keyLift(keys.indexOfFirst { it == bounds })
-    fun keyTiltFor(bounds: RectF): Float = keyTilt(keys.indexOfFirst { it == bounds })
-
     /** 手指按下：附近蚂蚁疾跑，蜈蚣窜逃；正在被吃的蚂蚁获救 */
     fun onDown(px: Float, py: Float) {
         lastTouch = clock
+        spider.onDown(px, py)
         snakeOnDown(px, py)
         for (i in 0 until antCount) {
             val st = aState[i]
-            if (st == A_WAIT || st == A_EMERGE || st == A_BURROW || st == A_LEAVE || st == A_EATEN) continue
+            if (st == A_WAIT || st == A_EMERGE || st == A_BURROW || st == A_LEAVE || st == A_EATEN || st == A_STUCK) continue
             if (hypot(aX[i] - px, aY[i] - py) < 70f * dp) {
                 if (st == A_RIDE) hopOff(i)
                 flee(i, px, py)
@@ -456,7 +467,7 @@ class CritterField(
         }
     }
 
-    fun release() { enabled = false }
+    fun release() { enabled = false; spider.release() }
 
     // ───────── 复位 / 出生 / 洞口 ─────────
     private fun park() {
@@ -471,10 +482,10 @@ class CritterField(
         for (k in 0 until CR) { crAlive[k] = false; crCarrier[k] = -1; crTimer[k] = 3f + 4f * k }
         for (k in 0 until P_N) pLife[k] = 0f
         for (k in 0 until S_N) sAge[k] = 99f
-        bloodFx.clear()
         cState = C_WAIT; cTimer = 0f; cDur = 2.5f; cClip = false; cHoleA = 0f; cVictim = -1
         cFade = 1f; cVanish = false; cStraightT = 0f; cTurnAcc = 0f
         cDrawFrom = 0; snState = S_WAIT; snTimer = 0f; snGap = rnd(12f, 25f); cFrantic = false
+        blood.clear()
     }
 
     /** 洞口是否在蛇的那个方向上（要从蛇身边跑过去才能到），这种洞口逃命时不选 */
@@ -627,10 +638,6 @@ class CritterField(
 
     // ───────── 粒子与血迹 ─────────
     private fun emit(x: Float, y: Float, n: Int, kind: Int, ang: Float, spread: Float, speed: Float) {
-        if (kind == 1) {
-            if (bloodEnabled) bloodFx.splash(x, y, n, ang, spread, speed)
-            return
-        }
         repeat(n) {
             val i = pCur
             pCur = (pCur + 1) % P_N
@@ -646,7 +653,10 @@ class CritterField(
     }
 
     private fun addStain(x: Float, y: Float, size: Float) {
-        if (bloodEnabled) bloodFx.stain(x, y, size)
+        val k = sCur
+        sCur = (sCur + 1) % S_N
+        sX[k] = x; sY[k] = y; sSize[k] = size
+        sRot[k] = rnd(0f, 360f); sAge[k] = 0f; sSeed[k] = rnd(0f, 6f)
     }
 
     // ───────── 蚂蚁行为 ─────────
@@ -783,9 +793,15 @@ class CritterField(
         val u = antU(i)
         aWant[i] = 0f
 
-        if (snState >= S_PROWL && snState <= S_LEAVE && st != A_EMERGE && st != A_BURROW && st != A_PANIC) {
+        if (snState >= S_PROWL && snState <= S_LEAVE && st != A_EMERGE && st != A_BURROW && st != A_PANIC && st != A_STUCK) {
             val rad = if (snState == S_SWALLOW) 60f * dp else 95f * dp
             if (snakeNear(aX[i], aY[i], rad) && Random.nextFloat() < 6f * dt) { startPanic(i); return }   // 约 0.15 秒的反应时间
+        }
+
+        if (spider.visible && spider.hunter &&
+            (st == A_WALK || st == A_PAUSE || st == A_SEEK || st == A_CARRY) &&
+            hypot(aX[i] - spider.posX, aY[i] - spider.posY) < 28f * dp && Random.nextFloat() < 1.5f * dt) {
+            flee(i, spider.posX, spider.posY); return                  // 发现跳蛛 / 狼蛛靠近，逃
         }
 
         when (st) {
@@ -894,6 +910,12 @@ class CritterField(
                 if (d < 8f * dp) { aState[i] = A_BURROW; aTimer[i] = 0f; aClip[i] = true }
                 else if (aTimer[i] > 7f) { aFrantic[i] = false; aState[i] = A_WALK; aTimer[i] = 0f; aCd[i] = 4f }   // 跑不到洞口就放弃
             }
+            A_STUCK -> {                                         // 粘在蛛网上挣扎，等蜘蛛来
+                aWant[i] = 0f
+                aAng[i] += (Random.nextFloat() - 0.5f) * 14f * dt
+                aGait[i] += 11f * dt
+                if (aTimer[i] > 25f) { aState[i] = A_WALK; aTimer[i] = 0f; aCd[i] = 4f }     // 兜底：没人来就挣脱
+            }
             A_RIDE -> rideAnt(i, dt)
         }
 
@@ -923,6 +945,7 @@ class CritterField(
         val vUnits = aSpd[i] / u
         aGait[i] += min(6.5f, vUnits * ANT_BETA / (2f * ANT_S)) * dt
         aRest[i] += ((if (aSpd[i] < 3f * dp) 1f else 0f) - aRest[i]) * min(1f, 5f * dt)
+        if (aState[i] == A_STUCK) aRest[i] = 0f                    // 挣扎时腿不停地蹬
         val yawRate = wrap(aAng[i] - a0) / max(dt, 0.001f)
         aYaw[i] += (yawRate * 0.12f - aYaw[i]) * min(1f, 8f * dt)
         val groomT = if (aState[i] == A_PAUSE && aKind[i] == 0) 1f else 0f
@@ -1026,8 +1049,8 @@ class CritterField(
         cState = C_EAT; cTimer = 0f; cEatDur = rnd(2.0f, 2.8f); cEmitT = 0f
         cSpd = 0f
         if (bloodEnabled) {                                    // 鲜血喷溅
-            emit(heldX(), heldY(), 18, 1, cAng, 2.4f, 170f * dp)
-            addStain(heldX(), heldY(), 6f * dp)
+            blood.splash(heldX(), heldY(), 24, cAng, 2.6f, 190f * dp)
+            blood.stain(heldX(), heldY(), 7f * dp)
         }
     }
 
@@ -1035,7 +1058,7 @@ class CritterField(
         aState[v] = A_WAIT; aTimer[v] = 0f
         aDur[v] = antRecoverSec + rnd(0f, 4f)                  // 自动恢复：到时间从按键下面重新钻出来
         aEat[v] = 0f; aClip[v] = false
-        if (bloodEnabled) addStain(heldX(), heldY(), 9f * dp)
+        if (bloodEnabled) blood.stain(heldX(), heldY(), 11f * dp)
         cVictim = -1
         cState = C_PAUSE; cTimer = 0f; cDur = 1.2f; cCd = 8f
     }
@@ -1128,7 +1151,7 @@ class CritterField(
                     cEmitT -= dt
                     if (cEmitT <= 0f) {
                         cEmitT = 0.3f
-                        if (bloodEnabled) emit(heldX(), heldY(), 3, 1, cAng, 2.8f, 80f * dp)
+                        if (bloodEnabled) blood.splash(heldX(), heldY(), 4, cAng, 2.8f, 80f * dp)
                     }
                     aEat[v] = min(1f, cTimer / cEatDur)
                     aX[v] = heldX(); aY[v] = heldY()
@@ -1326,13 +1349,13 @@ class CritterField(
         snState = S_SWALLOW; snTimer = 0f; snSw = 0f; snSwDur = rnd(6f, 8f)
         if (bloodEnabled) {
             val mx = snHx + cos(snAng) * 7f * dp; val my = snHy + sin(snAng) * 7f * dp
-            emit(mx, my, 20, 1, snAng + PI_F, 2.2f, 190f * dp)
-            addStain(mx, my, 8f * dp)
+            blood.splash(mx, my, 34, snAng + PI_F, 2.2f, 200f * dp)
+            blood.stain(mx, my, 10f * dp)
         }
     }
 
     private fun finishSwallow() {
-        if (bloodEnabled) addStain(snHx + cos(snAng) * 7f * dp, snHy + sin(snAng) * 7f * dp, 12f * dp)
+        if (bloodEnabled) blood.stain(snHx + cos(snAng) * 7f * dp, snHy + sin(snAng) * 7f * dp, 15f * dp)
         cState = C_WAIT; cTimer = 0f; cDur = centipedeRecoverSec + rnd(0f, 8f)    // 蜈蚣被吃后过一阵再从按键下钻出来
         cDrawFrom = 0; cClip = false
         snState = S_DIGEST; snTimer = 0f
@@ -1487,7 +1510,7 @@ class CritterField(
         cGait += 9f * dt; cSpd = 0f; cRest = 0f
         if (bloodEnabled) {
             cEmitT -= dt
-            if (cEmitT <= 0f) { cEmitT = 0.35f; emit(mx, my, 3, 1, snAng + PI_F, 2.8f, 90f * dp) }
+            if (cEmitT <= 0f) { cEmitT = 0.35f; blood.splash(mx, my, 5, snAng + PI_F, 2.8f, 90f * dp) }
         }
     }
 
@@ -1649,6 +1672,7 @@ class CritterField(
             if (cState == C_CAUGHT) ks = max(ks, keyC + 0.5f)
             ordIdx[n] = antCount + 1; ordKey[n] = ks; n++
         }
+        if (spider.visible) { ordIdx[n] = antCount + 2; ordKey[n] = spider.sortY; n++ }
         for (i in 0 until antCount) {
             val st = aState[i]
             if (st == A_WAIT) continue
@@ -1664,7 +1688,156 @@ class CritterField(
         }
         for (p in 0 until n) {
             val id = ordIdx[p]
-            if (id == antCount) drawCentipede(c, a) else if (id == antCount + 1) drawSnake(c, a) else drawAnt(c, id, a)
+            if (id == antCount) drawCentipede(c, a) else if (id == antCount + 1) drawSnake(c, a)
+            else if (id == antCount + 2) spider.drawBody(c) else drawAnt(c, id, a)
+        }
+    }
+
+    // ───────── 蜘蛛接入 ─────────
+    private val spiderWorld = object : SpiderWorld {
+        override fun preyCount() = antCount
+        override fun preyAvailable(i: Int): Boolean {
+            if (!spiderHunts) return false
+            val st = aState[i]
+            return st == A_WALK || st == A_PAUSE || st == A_SEEK || st == A_CARRY || st == A_MEET ||
+                st == A_FLEE || st == A_LEAVE || st == A_STUCK
+        }
+        override fun preyX(i: Int) = aX[i]
+        override fun preyY(i: Int) = aY[i]
+        override fun preyStuck(i: Int, stuck: Boolean) {
+            if (stuck && preyAvailable(i) && aState[i] != A_STUCK) {
+                if (aCrumb[i] >= 0) dropCrumb(i)
+                aPartner[i] = -1
+                aState[i] = A_STUCK; aTimer[i] = 0f
+            } else if (!stuck && aState[i] == A_STUCK) { aState[i] = A_WALK; aTimer[i] = 0f; aCd[i] = 4f }
+        }
+        override fun preyTake(i: Int): Boolean {
+            if (!preyAvailable(i)) return false
+            if (aCrumb[i] >= 0) dropCrumb(i)
+            aPartner[i] = -1; aClip[i] = false; aFrantic[i] = false
+            aState[i] = A_WAIT; aTimer[i] = 0f; aDur[i] = antRecoverSec + rnd(0f, 4f)    // 被蜘蛛带走，过一阵再钻出来
+            return true
+        }
+        override fun threatAt(x: Float, y: Float, r: Float, out: FloatArray): Boolean {
+            if (cState != C_WAIT && cState != C_ENTER && cState != C_BURROW && !cClip &&
+                hypot(hx - x, hy - y) < r) { out[0] = hx; out[1] = hy; return true }
+            if (snState >= S_PROWL && snState <= S_LEAVE && hypot(snX[0] - x, snY[0] - y) < r) {
+                out[0] = snX[0]; out[1] = snY[0]; return true
+            }
+            return false
+        }
+    }
+
+    private fun updateSpiderModule(dt: Float) {
+        if (spider.world == null) spider.world = spiderWorld
+        spider.enabled = enabled
+        spider.active = active && spiderEnabled
+        spider.alphaMul = alphaMul * (1f - typingDim * typeDim)
+        spider.area.set(area)
+        spider.update(dt)
+    }
+
+    /** 蜘蛛和蚂蚁不重叠（被粘在网上的蚂蚁除外） */
+    private fun separateSpider(dt: Float) {
+        if (!spider.visible) return
+        val k = min(1f, 12f * dt)
+        for (i in 0 until antCount) {
+            if (!solid(i) || aState[i] == A_STUCK) continue
+            val dx = aX[i] - spider.posX; val dy = aY[i] - spider.posY
+            val d = hypot(dx, dy)
+            if (d < 10f * dp && d > 0.001f) {
+                val push = (10f * dp - d) * k
+                aX[i] += dx / d * push; aY[i] += dy / d * push
+            }
+        }
+    }
+
+    // ───────── 兜底：数值异常或状态卡死就复位 ─────────
+    private fun finite(v: Float) = !v.isNaN() && abs(v) < 1e5f
+
+    private fun sanityCheck() {
+        val far = 400f * dp
+        for (i in 0 until antCount) {
+            if (aState[i] == A_WAIT) continue
+            val bad = !finite(aX[i]) || !finite(aY[i]) || !finite(aAng[i]) ||
+                aX[i] < area.left - far || aX[i] > area.right + far || aY[i] < area.top - far || aY[i] > area.bottom + far
+            val stuck = aTimer[i] > 45f && aState[i] != A_WALK && aState[i] != A_RIDE
+            if (bad || stuck) {
+                if (aCrumb[i] >= 0) dropCrumb(i)
+                aClip[i] = false; aFrantic[i] = false; aPartner[i] = -1; aVanish[i] = false; aFade[i] = 1f
+                if (!finite(aX[i]) || !finite(aY[i])) { aX[i] = area.centerX(); aY[i] = area.centerY() }
+                if (!finite(aAng[i])) aAng[i] = 0f
+                aState[i] = A_WAIT; aTimer[i] = 0f; aDur[i] = 2f
+            }
+        }
+        if (cState != C_WAIT) {
+            val bad = !finite(hx) || !finite(hy) || !finite(cAng) ||
+                hx < area.left - far || hx > area.right + far || hy < area.top - far || hy > area.bottom + far
+            val stuck = cTimer > 60f && cState != C_CRAWL && cState != C_PAUSE
+            if (bad || stuck) {
+                val v = cVictim
+                if (v >= 0 && aState[v] == A_EATEN) { aState[v] = A_WAIT; aTimer[v] = 0f; aDur[v] = 2f; aEat[v] = 0f }
+                cVictim = -1; cClip = false; cFrantic = false; cDrawFrom = 0; cVanish = false; cFade = 1f
+                if (snState == S_SWALLOW) { snState = S_PROWL; snTimer = 0f }
+                cState = C_WAIT; cTimer = 0f; cDur = 3f
+            }
+        }
+        if (snState != S_WAIT) {
+            val bad = !finite(snHx) || !finite(snHy) || !finite(snAng) ||
+                snHx < area.left - far * 2f || snHx > area.right + far * 2f || snHy < area.top - far || snHy > area.bottom + far
+            val stuck = snTimer > 90f && snState != S_PROWL
+            if (bad || stuck) {
+                if (cState == C_CAUGHT) { cState = C_WAIT; cTimer = 0f; cDur = 3f; cDrawFrom = 0 }
+                snState = S_WAIT; snTimer = 0f; snGap = rnd(snakeGapMin, snakeGapMax)
+            }
+        }
+    }
+
+    // ───────── 调试显示 ─────────
+    private val dbgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1f; textSize = 9f * dp }
+    private val antNames = arrayOf("WAIT", "EMERGE", "WALK", "PAUSE", "SEEK", "CARRY", "MEET", "FLEE", "RIDE",
+        "LEAVE", "BURROW", "EATEN", "-", "-", "-", "PANIC", "STUCK")
+    private val cenNames = arrayOf("WAIT", "ENTER", "CRAWL", "PAUSE", "HUNT", "STRIKE", "SCARED", "LEAVE",
+        "BURROW", "EAT", "PANIC", "CAUGHT")
+    private val snkNames = arrayOf("WAIT", "ENTER", "PROWL", "STALK", "STRIKE", "RECOIL", "SWALLOW", "DIGEST", "LEAVE")
+
+    private fun drawDebug(c: Canvas) {
+        dbgP.style = Paint.Style.STROKE
+        dbgP.color = 0xAA00C800.toInt(); c.drawRect(area, dbgP)                      // 活动区域（绿）
+        dbgP.color = 0xAAFF0000.toInt()                                              // 正在用的洞口（红）
+        for (i in 0 until antCount) if (aClip[i]) c.drawRect(aHole[i], dbgP)
+        if (cClip) c.drawRect(cHole, dbgP)
+        dbgP.style = Paint.Style.FILL
+        dbgP.color = 0xFF0050FF.toInt()
+        for (i in 0 until antCount) {
+            if (aState[i] == A_WAIT) continue
+            c.drawText("$i ${antNames.getOrElse(aState[i]) { "?" }}", aX[i] - 12f * dp, aY[i] - 10f * dp, dbgP)
+        }
+        if (cState != C_WAIT) c.drawText("centi ${cenNames.getOrElse(cState) { "?" }}", hx, hy - 12f * dp, dbgP)
+        if (snState != S_WAIT) c.drawText("snake ${snkNames.getOrElse(snState) { "?" }}", snHx, snHy - 12f * dp, dbgP)
+        if (spider.visible) c.drawText("spider ${spider.stateName}", spider.posX, spider.posY - 12f * dp, dbgP)
+    }
+
+    /** 建议的刷新间隔（毫秒）：省电模式或超过 8 秒没人碰时降到约 30fps */
+    fun frameDelayMs(): Long = if (lowPower || clock - lastTouch > 8f) 33L else 16L
+
+    /** 一键预设：温和（无蛇、无血、无捕食）/ 默认 / 热闹（更频繁、更凶） */
+    fun applyPreset(p: CritterPreset) {
+        when (p) {
+            CritterPreset.GENTLE -> {
+                snakeEnabled = false; eatChance = 0f; bloodEnabled = false; spiderHunts = false
+                spider.gapMinSec = 90f; spider.gapMaxSec = 240f
+            }
+            CritterPreset.NORMAL -> {
+                snakeEnabled = true; eatChance = 0.35f; bloodEnabled = true; spiderHunts = true
+                snakeGapMin = 30f; snakeGapMax = 80f; catchChance = 0.75f
+                spider.gapMinSec = 40f; spider.gapMaxSec = 120f
+            }
+            CritterPreset.WILD -> {
+                snakeEnabled = true; eatChance = 0.6f; bloodEnabled = true; spiderHunts = true
+                snakeGapMin = 15f; snakeGapMax = 40f; catchChance = 0.9f
+                spider.gapMinSec = 20f; spider.gapMaxSec = 50f
+            }
         }
     }
 
@@ -1706,9 +1879,11 @@ class CritterField(
     }
 
     // ───────── 每帧更新 ─────────
-    fun update(dt: Float): Boolean {
+    fun update(rawDt: Float): Boolean {
+        val dt = min(max(rawDt, 0f), 0.05f)                    // 从后台恢复、掉帧时不会瞬移
         if (!enabled) return false
         clock += dt
+        typeDim += ((if (clock - lastTouch < 1.5f) 1f else 0f) - typeDim) * min(1f, 4f * dt)
         mix = (mix + (if (active) dt else -dt) / 0.8f).coerceIn(0f, 1f)
         if (!inited) {
             if (area.isEmpty) return false
@@ -1723,7 +1898,10 @@ class CritterField(
         for (i in 0 until antCount) updateAnt(i, dt)
         updateCentipede(dt)
         updateSnake(dt)
+        updateSpiderModule(dt)
+        sanityCheck()
         separate(dt)
+        separateSpider(dt)
 
         for (k in 0 until CR) {
             if (k >= maxCrumbs) { crAlive[k] = false; continue }
@@ -1746,8 +1924,8 @@ class CritterField(
     }
 
     private fun updateFx(dt: Float) {
-        bloodFx.enabled = bloodEnabled
-        if (bloodEnabled) bloodFx.update(dt) else bloodFx.clear()
+        blood.enabled = bloodEnabled
+        blood.update(dt)
         val drag = max(0f, 1f - 3.2f * dt)
         for (i in 0 until P_N) {
             if (pLife[i] <= 0f) continue
@@ -1777,7 +1955,7 @@ class CritterField(
     // ───────── 绘制 ─────────
     fun draw(c: Canvas) {
         if (!enabled || !inited || mix <= 0.01f) return
-        val a = (255 * mix * alphaMul).toInt().coerceIn(0, 255)
+        val a = (255 * mix * alphaMul * (1f - typingDim * typeDim)).toInt().coerceIn(0, 255)    // 打字时变淡，不挡字
         if (a <= 2) return
 
         for (k in 0 until CR) if (crAlive[k] && crCarrier[k] < 0) {
@@ -1785,14 +1963,15 @@ class CritterField(
             paintCrumb(c, 2.6f * dp, crRot[k], (a * crFade[k]).toInt())
             c.restore()
         }
-        bloodFx.enabled = bloodEnabled
-        bloodFx.drawGround(c, a)                               // 血迹在虫子下面
+        blood.drawGround(c, a)                                  // 血迹和落地的血点，在虫子下面
+        spider.drawGround(c)                                    // 蛛网在地面层，虫子下面
         for (i in 0 until antCount) if (aHoleA[i] > 0.02f) drawHoleShadow(c, aHole[i], aHoleX[i], aHoleY[i], aHoleAng[i], aHoleA[i], a)
         if (cHoleA > 0.02f) drawHoleShadow(c, cHole, cHoleX, cHoleY, cHoleAng, cHoleA, a)
 
         drawCritters(c, a)
         drawParticles(c, a)
-        bloodFx.drawAir(c, a)                                   // 飞溅血滴叠加在虫子上面
+        blood.drawAir(c, a)                                     // 飞溅的血滴，在虫子上面
+        if (debug) drawDebug(c)
     }
 
     private fun drawHoleShadow(c: Canvas, hole: RectF, x: Float, y: Float, ang: Float, al: Float, a: Int) {
@@ -2153,35 +2332,42 @@ class CritterField(
     }
 }
 
-/* ═════════════ 接入键盘 View ═════════════
+enum class CritterPreset { GENTLE, NORMAL, WILD }
+
+/* ═════════════ 接入键盘 View（当前版本）═════════════
 
 private val critters = CritterField(dp, antCount = 5)
 
-// 布局变化时（onSizeChanged）
+// 布局变化时（onSizeChanged）：先设 area，再 setKeys。
+// setKeys 会按按键范围自动收窄 area（autoArea），虫子就不会爬到候选栏、顶栏上；
+// 不想自动收窄就设 critters.autoArea = false。键盘布局变了（含切换符号键盘）要重新调用 setKeys。
 critters.area.set(0f, 0f, w.toFloat(), h.toFloat())
-critters.setKeys(keys.map { it.rect })          // 必须：用于判断从哪些按键底部钻出/钻入
+critters.setKeys(keys.map { it.rect })
 
-// onDraw：先画按键，最后画虫子
-critters.active = (dayEffect == DayEffect.CRITTERS)
-val cMoving = critters.update(dt)
+// onDraw：先画按键，再画虫子
+val cMoving = critters.update(dt)                // dt 单位是秒，内部限制在 0.05 以内
 keys.forEachIndexed { i, k ->
     c.save()
-    val tilt = critters.keyTilt(i)              // 可选：正 = 底部被顶起，负 = 背面被顶起
+    val tilt = critters.keyTilt(i)               // 可选：正 = 底部被顶起，负 = 背面被顶起
     if (tilt > 0f) c.translate(0f, -tilt * 1.8f * dp)
-    else if (tilt < 0f) c.scale(1f, 1f - tilt * 0.08f, k.rect.centerX(), k.rect.bottom)   // 背面翘起
+    else if (tilt < 0f) c.scale(1f, 1f - tilt * 0.08f, k.rect.centerX(), k.rect.bottom)
     // ... 画按键 ...
     c.restore()
 }
-critters.draw(canvas)
-if (moving || cMoving) postInvalidateOnAnimation()
+critters.draw(canvas)                             // 蛛网、血迹、洞口、蚂蚁、蜈蚣、蛇、蜘蛛都在里面，已按层次排好
+if (moving || cMoving) postInvalidateDelayed(critters.frameDelayMs())   // 或 postInvalidateOnAnimation()
 
 // 触摸按下
 critters.onDown(e.x, e.y)
 
-// 可调：
-//   critters.eatChance = 0.35f        蜈蚣吃掉蚂蚁的概率（0 = 不吃）
-//   critters.bloodEnabled = false     只吃不流血
-//   critters.backChance = 0.5f       从按键背面钻出/钻入的占比（0 只走底部，1 只走背面）
-//   critters.antRecoverSec = 12f      蚂蚁被吃后多久重新钻出来
-//   critters.antSizeDp / centipedeLenDp / maxCrumbs / centipedeEnabled
+// 视图销毁
+critters.release()
+
+// 常用开关
+critters.applyPreset(CritterPreset.GENTLE)        // 温和：无蛇、无血、无捕食
+critters.debug = true                              // 排查转圈、消失时打开：画出活动区域、洞口、每个虫子的状态
+critters.typingDim = 0.45f                         // 打字时虫子变淡的程度，0 = 关闭
+critters.lowPower = true                           // 省电模式
+critters.spiderEnabled / snakeEnabled / bloodEnabled / eatChance / backChance / antRecoverSec ...
+
 ══════════════════════════════════════════ */
