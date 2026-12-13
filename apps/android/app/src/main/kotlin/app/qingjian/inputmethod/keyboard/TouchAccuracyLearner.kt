@@ -19,6 +19,10 @@ internal class TouchAccuracyLearner(context: Context) {
         val x: Float,
         val y: Float,
         val at: Long,
+        val centerX: Float,
+        val centerY: Float,
+        val width: Float,
+        val height: Float,
     )
 
     private var lastTap: TapSample? = null
@@ -26,25 +30,40 @@ internal class TouchAccuracyLearner(context: Context) {
     private var inputPrefix: String = ""
     private var chineseInput: Boolean = true
     private var learningAllowed: Boolean = true
+    private var observedResetVersion = prefs.getLong(KEY_RESET_VERSION, 0L)
+    private var observedEnabled = prefs.getBoolean(KEY_ENABLED, true)
 
-    fun setInputContext(preedit: String, chinese: Boolean, allowed: Boolean) {
-        inputPrefix = preedit.lowercase().filter { it in 'a'..'z' }.takeLast(8)
-        chineseInput = chinese
-        learningAllowed = allowed
-        if (!allowed) {
-            lastTap = null
-            pendingCorrection = null
+    private fun syncState() {
+        val version = prefs.getLong(KEY_RESET_VERSION, 0L)
+        val enabledNow = prefs.getBoolean(KEY_ENABLED, true)
+        if (version != observedResetVersion || enabledNow != observedEnabled) {
+            clearSequence()
+            observedResetVersion = version
+            observedEnabled = enabledNow
         }
     }
 
-    fun hitOffsetX(): Float =
-        if (enabled() && learningAllowed) prefs.getFloat(KEY_OFFSET_X, 0f).coerceIn(-MAX_OFFSET, MAX_OFFSET) else 0f
+    fun setInputContext(preedit: String, chinese: Boolean, allowed: Boolean) {
+        syncState()
+        inputPrefix = preedit.lowercase().filter { it in 'a'..'z' }.takeLast(8)
+        chineseInput = chinese
+        learningAllowed = allowed
+        if (!allowed || !enabled()) clearSequence()
+    }
 
-    fun hitOffsetY(): Float =
-        if (enabled() && learningAllowed) prefs.getFloat(KEY_OFFSET_Y, 0f).coerceIn(-MAX_OFFSET, MAX_OFFSET) else 0f
+    fun hitOffsetX(): Float {
+        syncState()
+        return if (enabled() && learningAllowed) prefs.getFloat(KEY_OFFSET_X, 0f).coerceIn(-MAX_OFFSET, MAX_OFFSET) else 0f
+    }
+
+    fun hitOffsetY(): Float {
+        syncState()
+        return if (enabled() && learningAllowed) prefs.getFloat(KEY_OFFSET_Y, 0f).coerceIn(-MAX_OFFSET, MAX_OFFSET) else 0f
+    }
 
     /** 返回命中区域每侧扩张量；只扩大当前上下文里概率较高的字母键。 */
     fun expansion(slotKey: Char, bounds: RectF): Pair<Float, Float> {
+        syncState()
         if (!enabled() || !learningAllowed || !slotKey.isLetter()) return 0f to 0f
         val key = slotKey.lowercaseChar()
         val probability = nextProbability(key)
@@ -76,7 +95,7 @@ internal class TouchAccuracyLearner(context: Context) {
 
     private fun activePinyinPrefix(value: String): String? {
         if (value.isEmpty()) return null
-        for (start in value.indices.reversed()) {
+        for (start in value.indices) {
             val suffix = value.substring(start)
             if (PINYIN_SYLLABLES.any { it.startsWith(suffix) }) return suffix
         }
@@ -84,12 +103,16 @@ internal class TouchAccuracyLearner(context: Context) {
     }
 
     fun recordLetterTap(char: Char, x: Float, y: Float, bounds: RectF, now: Long) {
-        if (!enabled() || !learningAllowed || !char.isLetter()) return
+        syncState()
+        if (!enabled() || !learningAllowed || !char.isLetter()) {
+            clearSequence()
+            return
+        }
         val key = char.lowercaseChar()
 
         val correction = pendingCorrection
         if (correction != null && now - correction.at in 0..CORRECTION_WINDOW_MS &&
-            areAdjacent(correction.key, key)
+            areAdjacent(correction, bounds)
         ) {
             val dx = (correction.x - bounds.centerX()) / bounds.width().coerceAtLeast(1f)
             val dy = (correction.y - bounds.centerY()) / bounds.height().coerceAtLeast(1f)
@@ -112,11 +135,15 @@ internal class TouchAccuracyLearner(context: Context) {
                     .apply()
             }
         }
-        lastTap = TapSample(key, x, y, now)
+        lastTap = TapSample(key, x, y, now, bounds.centerX(), bounds.centerY(), bounds.width(), bounds.height())
     }
 
     fun recordBackspace(now: Long) {
-        if (!enabled() || !learningAllowed) return
+        syncState()
+        if (!enabled() || !learningAllowed) {
+            clearSequence()
+            return
+        }
         pendingCorrection = lastTap?.takeIf { now - it.at in 0..CORRECTION_WINDOW_MS }
         // 退格后下一键是替换样本，不应把错误键到替换键当成正常字母转移。
         lastTap = null
@@ -131,8 +158,8 @@ internal class TouchAccuracyLearner(context: Context) {
         val count = prefs.getInt(KEY_SAMPLE_COUNT, 0)
         val oldX = prefs.getFloat(KEY_OFFSET_X, 0f)
         val oldY = prefs.getFloat(KEY_OFFSET_Y, 0f)
-        val nextX = if (count == 0) dx else oldX * (1f - alpha) + dx * alpha
-        val nextY = if (count == 0) dy else oldY * (1f - alpha) + dy * alpha
+        val nextX = oldX * (1f - alpha) + dx * alpha
+        val nextY = oldY * (1f - alpha) + dy * alpha
         prefs.edit()
             .putFloat(KEY_OFFSET_X, nextX.coerceIn(-MAX_OFFSET, MAX_OFFSET))
             .putFloat(KEY_OFFSET_Y, nextY.coerceIn(-MAX_OFFSET, MAX_OFFSET))
@@ -140,12 +167,12 @@ internal class TouchAccuracyLearner(context: Context) {
             .apply()
     }
 
-    private fun areAdjacent(a: Char, b: Char): Boolean {
-        if (a == b) return false
-        val pa = QWERTY_POSITION[a] ?: return false
-        val pb = QWERTY_POSITION[b] ?: return false
-        val dx = pa.first - pb.first
-        val dy = pa.second - pb.second
+    private fun areAdjacent(previous: TapSample, current: RectF): Boolean {
+        if (previous.key == current.let { previous.key }) return false
+        val dx = (previous.centerX - current.centerX()) /
+            ((previous.width + current.width()) * 0.5f).coerceAtLeast(1f)
+        val dy = (previous.centerY - current.centerY()) /
+            ((previous.height + current.height()) * 0.5f).coerceAtLeast(1f)
         return dx * dx + dy * dy <= 2.8f
     }
 
@@ -157,21 +184,18 @@ internal class TouchAccuracyLearner(context: Context) {
         private const val KEY_OFFSET_X = "offset_x"
         private const val KEY_OFFSET_Y = "offset_y"
         private const val KEY_SAMPLE_COUNT = "sample_count"
+        private const val KEY_RESET_VERSION = "reset_version"
         private const val MAX_OFFSET = 0.18f
         private const val MAX_PROBABILITY_EXPANSION = 0.12f
         private const val MAX_CORRECTION_EXPANSION = 0.04f
         private const val MAX_TOTAL_EXPANSION = 0.14f
-        private const val SAMPLE_ALPHA = 0.035f
+        private const val SAMPLE_ALPHA = 0.06f
         private const val CORRECTION_ALPHA = 0.16f
         private const val CORRECTION_WINDOW_MS = 1_800L
         private const val TRANSITION_WINDOW_MS = 2_500L
         private const val MAX_TRANSITIONS = 10_000
 
-        private val QWERTY_POSITION = buildMap {
-            "qwertyuiop".forEachIndexed { i, c -> put(c, i + 0.5f to 0f) }
-            "asdfghjkl".forEachIndexed { i, c -> put(c, i + 0.95f to 1f) }
-            "zxcvbnm".forEachIndexed { i, c -> put(c, i + 1.45f to 2f) }
-        }
+
 
         // 与引擎当前拼音 preedit 配合：仅用于估算下一个合法拼音字母，不取代引擎候选排序。
         private val PINYIN_SYLLABLES = """
@@ -216,7 +240,9 @@ internal class TouchAccuracyLearner(context: Context) {
         fun reset(context: Context) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val enabled = prefs.getBoolean(KEY_ENABLED, true)
-            prefs.edit().clear().putBoolean(KEY_ENABLED, enabled).apply()
+            val resetVersion = prefs.getLong(KEY_RESET_VERSION, 0L) + 1L
+            prefs.edit().clear().putBoolean(KEY_ENABLED, enabled)
+                .putLong(KEY_RESET_VERSION, resetVersion).apply()
         }
     }
 }
