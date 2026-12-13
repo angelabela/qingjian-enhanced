@@ -546,7 +546,13 @@ class CandidateStrip(
         transitionOldImage = null
         transitionOldCandidates = emptyList()
         if (entryEffect in 0..6) {
-            candidateAnimator.update(springTargets(image), effect = entryEffect, animateNew = animateCandidateDiff)
+            candidateAnimator.update(
+                springTargets(image),
+                effect = entryEffect,
+                animateNew = animateCandidateDiff,
+                // 连续联想不受快速解码帧抑制错峰；每个新词依次进入，避免整组同时闪现。
+                forceStagger = preedit.isEmpty(),
+            )
         } else candidateAnimator.clear()
         if (entryEffect == 7) {
             steadicamAnimator.update(
