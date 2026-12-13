@@ -256,7 +256,7 @@ class CandidateStrip(
     private fun springTargets(frame: StripImage): List<CandidateAnimator.Target> {
         val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
         val glossByCandidate = HashMap<Int, MutableList<SpringGlossVisual>>()
-        if (showGloss) frame.hits.filter { it.sense != null } else emptyList().groupBy { it.candidate to it.sense!! }
+        (if (showGloss) frame.hits.filter { it.sense != null } else emptyList()).groupBy { it.candidate to it.sense!! }
             .forEach { (key, hits) ->
                 val candidateIndex = key.first
                 val sense = candidates.getOrNull(candidateIndex)?.let { glossesOf(it).getOrNull(key.second) } ?: return@forEach
@@ -1039,7 +1039,7 @@ class CandidateStrip(
 
             // 释义的 hit 矩形就是 Canvas 实际绘制的布局来源。复用同一套分段规则、
             // 垂直避让和字号缩放，计算释义字形边界，再与候选字形做 union。
-            val senseHits = frame.hits.filter { it.candidate == index && it.sense != null }
+            val senseHits = if (showGloss) frame.hits.filter { it.candidate == index && it.sense != null } else emptyList()
                 .groupBy { it.sense!! }
             val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
             val glossMetrics = glossPaint.fontMetrics
@@ -1047,7 +1047,7 @@ class CandidateStrip(
             // wordRect(index) 已经应用了 candidatesTop==0 时的垂直居中偏移；
             // 释义 hit 需要偏移一次以匹配 draw()，但不能在这里再偏移第二次。
             senseHits.forEach { (senseIndex, hits) ->
-                val sense = candidate.senses.getOrNull(senseIndex) ?: return@forEach
+                val sense = glossesOf(candidate).getOrNull(senseIndex) ?: return@forEach
                 val pos = sense.pos?.trim().orEmpty()
                 val gloss = sense.text.trim()
                 if (pos.isEmpty() && gloss.isEmpty()) return@forEach
@@ -1294,12 +1294,12 @@ class CandidateStrip(
         // 释义由 Candidate.senses 提供文本，Rust hit rect 只提供布局位置。
         // 一个 sense 可能被布局成「词性+译文」两个 hit，也可能只有一个合并 hit；
         // 先按 sense 分组，再按实际 hit 数量决定合并或拆分，避免只有词性、英文释义丢失。
-        if (showGloss) image.hits.filter { it.sense != null } else emptyList()
+        (if (showGloss) image.hits.filter { it.sense != null } else emptyList())
             .groupBy { it.candidate to it.sense!! }
             .forEach { (key, hits) ->
                 val candidateIndex = key.first
                 val senseIndex = key.second
-                val sense = candidates.getOrNull(candidateIndex)?.senses?.getOrNull(senseIndex) ?: return@forEach
+                val sense = candidates.getOrNull(candidateIndex)?.let { glossesOf(it).getOrNull(senseIndex) } ?: return@forEach
                 val pos = sense.pos?.trim().orEmpty()
                 val gloss = sense.text.trim()
                 if (pos.isEmpty() && gloss.isEmpty()) return@forEach
