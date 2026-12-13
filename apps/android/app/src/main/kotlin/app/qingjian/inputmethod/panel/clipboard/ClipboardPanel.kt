@@ -306,6 +306,10 @@ class ClipboardPanel(
     private var categoryExpanded = false
     private var categoryExpandProgress = 0f
     private var categoryExpandAnimator: ValueAnimator? = null
+    private var categoryAppearStartedAt = 0L
+    private var categoryAnimationSignature: List<String> = emptyList()
+    private var categoryFloatPhase = 0f
+    private var categoryFloatAnimator: ValueAnimator? = null
     private var activeClipCategory: String? = null
     private val categoryRect = RectF()
     private val categoryChipRects = ArrayList<Pair<String, RectF>>()
@@ -412,6 +416,24 @@ class ClipboardPanel(
 
     private fun animateCategoryExpansion(expanded: Boolean) {
         categoryExpandAnimator?.cancel()
+        if (expanded) {
+            categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
+            categoryFloatAnimator?.cancel()
+            categoryFloatAnimator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
+                duration = 2_800L
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = android.view.animation.LinearInterpolator()
+                addUpdateListener {
+                    categoryFloatPhase = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        } else {
+            categoryFloatAnimator?.cancel()
+            categoryFloatAnimator = null
+            categoryFloatPhase = 0f
+        }
         categoryExpandAnimator = ValueAnimator.ofFloat(categoryExpandProgress, if (expanded) 1f else 0f).apply {
             duration = 620L
             interpolator = android.view.animation.DecelerateInterpolator(1.15f)
@@ -1385,31 +1407,53 @@ class ClipboardPanel(
         p.style = Paint.Style.FILL
         categoryChipRects.clear()
         if (!categoryExpanded || categoryExpandProgress <= 0.01f) return
+        val categories = availableClipCategories()
+        val signature = categories.map { it.first }
+        if (signature != categoryAnimationSignature) {
+            categoryAnimationSignature = signature
+            categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
+        }
+        val now = android.os.SystemClock.uptimeMillis()
         var x = categoryRect.right + ink.dp(6f)
         var row = 0
         val rightLimit = deleteBackwardBounds().left - ink.dp(6f)
         val rowHeight = ink.dp(36f)
-        availableClipCategories().forEach { (id, label) ->
+        categories.forEachIndexed { index, (id, label) ->
             val chipWidth = ink.measure(label, 10.5f) + ink.dp(18f)
             if (x + chipWidth > rightLimit && x > categoryRect.right + ink.dp(7f)) {
                 row++
                 x = categoryRect.right + ink.dp(6f)
             }
-            if (x + chipWidth > rightLimit) return@forEach
-            val animatedWidth = chipWidth * categoryExpandProgress
-            val chipTop = categoryRect.top + row * rowHeight + ink.dp(3f)
-            val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f))
+            if (x + chipWidth > rightLimit) return@forEachIndexed
+            // 每个分类错开 86ms 进入，单个胶囊再完成 250ms 的上浮、缩放和渐显。
+            val elapsed = now - categoryAppearStartedAt - index * CATEGORY_STAGGER_MS
+            val raw = (elapsed / CATEGORY_ITEM_REVEAL_MS.toFloat()).coerceIn(0f, 1f)
+            val reveal = raw * raw * (3f - 2f * raw)
+            val progress = minOf(categoryExpandProgress, reveal)
+            if (progress <= 0.001f) {
+                categoryChipRects += id to RectF(x, categoryRect.top + row * rowHeight, x, categoryRect.top + row * rowHeight)
+                x += chipWidth + ink.dp(5f)
+                return@forEachIndexed
+            }
+            val floatY = kotlin.math.sin(categoryFloatPhase + index * 0.82f) * ink.dp(1.35f)
+            val chipTop = categoryRect.top + row * rowHeight + ink.dp(3f) + ink.dp(7f) * (1f - progress) + floatY
+            val animatedWidth = chipWidth * progress
+            val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f) * (0.92f + 0.08f * progress))
             categoryChipRects += id to rect
-            val chipSave = canvas.saveLayer(rect, null)
+            val chipSave = canvas.saveLayerAlpha(rect, (255f * progress).toInt().coerceIn(0, 255))
             val chipClip = canvas.save()
             val radius = minOf(rect.height() / 2f, rect.width() / 2f)
             categoryChipClipPath.reset()
             categoryChipClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-            // 标签内部只允许椭圆胶囊形状参与绘制，椭圆与矩形边界之间保持真正透明。
-            canvas.clipPath(categoryChipClipPath)
+            // 胶囊阴影在裁切前绘制，形成与剪贴板卡片分离的轻微悬浮层次。
             drawFloatingControl(canvas, rect, active = activeClipCategory == id)
-            if (categoryExpandProgress > 0.78f) ink.text(canvas, label, 10.5f, if (activeClipCategory == id) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(1f))
-            if (categoryExpandProgress < 0.999f) drawDiagonalFadeMask(canvas, rect, categoryExpandProgress)
+            canvas.clipPath(categoryChipClipPath)
+            if (progress > 0.72f) {
+                ink.text(canvas, label, 10.5f,
+                    if (activeClipCategory == id) palette.onBrand else palette.text,
+                    rect.centerX(), rect.centerY() + ink.dp(1f))
+            }
+            if (progress < 0.999f) drawDiagonalFadeMask(canvas, rect, progress)
             canvas.restoreToCount(chipClip)
             canvas.restoreToCount(chipSave)
             x += chipWidth + ink.dp(5f)
@@ -2802,6 +2846,8 @@ class ClipboardPanel(
         private const val PREVIEW_BAR_DP = 60f
         private const val SWIPE_DELETE_DP = 64f
         private const val SWIPE_DIRECTION_RATIO = 1.25f
+        private const val CATEGORY_STAGGER_MS = 86L
+        private const val CATEGORY_ITEM_REVEAL_MS = 250L
         private const val DELETE_REPEAT_INTERVAL_MS = 55L
         private val PREVIEW_BUTTONS = listOf("关闭", "发送")
 
