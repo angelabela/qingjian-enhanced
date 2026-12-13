@@ -19,6 +19,22 @@ import kotlin.random.Random
  *   5. 也可以从按键“背面”（远离打字者的上边缘）钻出来：先探出触角、头部张望一会儿，
  *      再慢慢爬出来，同时按键背面被顶起；backChance 控制背面钻出的占比，钻入时同理
  */
+/**
+ * 供麻雀等外部行为控制器读取的猎物快照。坐标始终使用 KeyboardView 局部坐标。
+ * index 仅在当前 CritterField 实例生命周期内有效，不允许外部直接修改动物数组。
+ */
+internal enum class CritterPreyType { ANT, CENTIPEDE }
+
+internal data class CritterPreySnapshot(
+    val type: CritterPreyType,
+    val index: Int,
+    val x: Float,
+    val y: Float,
+    val angle: Float,
+    val radius: Float,
+    val distance: Float,
+)
+
 class CritterField(
     private val dp: Float,
     private val antCount: Int = 5
@@ -355,6 +371,50 @@ class CritterField(
     }
 
     // ───────── 对外接口 ─────────
+
+    /**
+     * 查询指定位置附近可被麻雀观察/追踪的猎物。
+     * 只读内部状态，不改变蚂蚁、蜈蚣、蛇的行为，也不会抢占它们现有的捕食状态。
+     * 返回最近目标；捕捉必须通过后续受控 API 完成，不能从外部修改私有数组。
+     */
+    fun findBirdPrey(x: Float, y: Float, maxDistance: Float): CritterPreySnapshot? {
+        if (!enabled || !active || maxDistance <= 0f) return null
+        var best: CritterPreySnapshot? = null
+        var bestDistance = maxDistance
+        for (i in 0 until antCount) {
+            val state = aState[i]
+            if (aVanish[i] || state == A_WAIT || state == A_EMERGE ||
+                state == A_BURROW || state == A_LEAVE || state == A_EATEN) continue
+            val dx = aX[i] - x
+            val dy = aY[i] - y
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestDistance * bestDistance) {
+                val d = kotlin.math.sqrt(d2)
+                bestDistance = d
+                best = CritterPreySnapshot(
+                    CritterPreyType.ANT, i, aX[i], aY[i], aAng[i],
+                    max(2.5f * dp, antSizeDp * dp * 0.34f), d
+                )
+            }
+        }
+        if (centipedeTargetable() && !cVanish) {
+            val start = cDrawFrom.coerceIn(0, N_TOT - 1)
+            for (i in start until N_TOT) {
+                val dx = segX[i] - x
+                val dy = segY[i] - y
+                val d2 = dx * dx + dy * dy
+                if (d2 < bestDistance * bestDistance) {
+                    val d = kotlin.math.sqrt(d2)
+                    bestDistance = d
+                    best = CritterPreySnapshot(
+                        CritterPreyType.CENTIPEDE, i, segX[i], segY[i], segA[i],
+                        max(3f * dp, centipedeLenDp * dp / N_SEG * 0.34f), d
+                    )
+                }
+            }
+        }
+        return best
+    }
 
     /** 键盘布局变化后调用：识别哪些按键下面可以钻出/钻进虫子 */
     fun setKeys(list: List<RectF>) {
