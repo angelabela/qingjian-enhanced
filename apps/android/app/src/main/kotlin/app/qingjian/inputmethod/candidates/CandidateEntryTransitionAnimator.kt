@@ -125,6 +125,15 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
 
     private var activeEffect: Int = EFFECT_BLUR_FADE
 
+    /** 当前候选文字在共享元素转场中的实际绘制矩形；选中框据此复用同一轨迹。 */
+    fun visualRect(index: Int, now: Long = SystemClock.uptimeMillis()): RectF? {
+        val track = tracks[index] ?: return null
+        track.startIfNeeded(now)
+        if (track.rawProgress(now) >= 1f) return null
+        val current = if (track.matchedElement) currentRect(track, now, scratch) else track.toRect
+        return RectF(current)
+    }
+
     fun setEffect(effect: Int) {
         val next = effect.coerceIn(EFFECT_BLUR_FADE, EFFECT_SHARED_ELEMENT)
         // CandidateStrip.paint 可能因重绘重复设置同一个效果；相同配置不能清空正在播放的轨迹。
