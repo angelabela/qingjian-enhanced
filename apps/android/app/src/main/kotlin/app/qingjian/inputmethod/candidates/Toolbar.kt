@@ -812,7 +812,7 @@ class Toolbar(
         if (configuredTextColor != adaptiveKeyTextColor) setAdaptiveColors(adaptiveBackgroundColors)
         val iconColors = animatedColors(SystemClock.uptimeMillis())
             ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
-        // 与面板表头共用同一款毛笔笔触 Logo；首次显示时播放逐笔写入和轻弹簧收势。
+        // 与面板表头共用同一款品牌标记；首次显示时播放弹簧入场动画。
         val safeLogoSize = (barHeight - 6f * density).coerceAtLeast(16f * density)
         val logoSize = minOf(30f * density, safeLogoSize)
         val logoCentre = (logoSlot / 2).coerceAtLeast(logoSize / 2f + 2f * density)
@@ -828,7 +828,7 @@ class Toolbar(
         panelLogo.draw(canvas, logoCentre, cy, logoSize,
             panelLogoAnimation.progress(logoNow), panelLogoAnimation.sx.value, panelLogoAnimation.sy.value)
         if (!panelLogoAnimation.update(logoDt, logoNow)) logoLastFrame = 0L
-        // 麻雀有独立的呼吸、眨眼和羽毛动作；图标可见时持续推进共享时间轴。
+        // 图标可见时持续推进共享的入场动画时间轴。
         requestInvalidate()
 
         val liquidGlassEnabled = Settings.preferences(context).getBoolean(Settings.KEY_LIQUID_GLASS_ICONS, true)
