@@ -201,6 +201,50 @@ class CandidateStrip(
         return SelectionVisualTransform(transform.centerX, transform.offsetY, transform.scale)
     }
 
+    /**
+     * 将选中框映射到当前文字入场动画的真实视觉位置。
+     * 弹簧、Steadicam、共享元素三类动画必须共用文字绘制的变换，不能再让选中框独立追踪。
+     */
+    fun selectionVisualRect(index: Int, source: RectF, now: Long = android.os.SystemClock.uptimeMillis()): RectF? {
+        val candidate = candidates.getOrNull(index) ?: return null
+        val anchor = springSelectionAnchorRect(index) ?: return null
+        val result = RectF(source)
+        when (entryEffect) {
+            in 0..6 -> {
+                val transform = springSelectionTransform(index) ?: return null
+                val scale = transform.scale.coerceIn(0.5f, 1.15f)
+                result.set(
+                    transform.centerX + (source.left - anchor.centerX()) * scale,
+                    anchor.centerY() + transform.offsetY + (source.top - anchor.centerY()) * scale,
+                    transform.centerX + (source.right - anchor.centerX()) * scale,
+                    anchor.centerY() + transform.offsetY + (source.bottom - anchor.centerY()) * scale,
+                )
+            }
+            7 -> {
+                val transform = steadicamAnimator.selectionTransform(index, candidate.text, now) ?: return null
+                result.set(
+                    anchor.centerX() + transform.translateX + (source.left - anchor.centerX()) * transform.scale,
+                    anchor.centerY() + transform.translateY + (source.top - anchor.centerY()) * transform.scale,
+                    anchor.centerX() + transform.translateX + (source.right - anchor.centerX()) * transform.scale,
+                    anchor.centerY() + transform.translateY + (source.bottom - anchor.centerY()) * transform.scale,
+                )
+            }
+            10 -> {
+                val moving = entryAnimator.visualRect(index, now) ?: return null
+                val scaleX = (moving.width() / anchor.width().coerceAtLeast(1f)).coerceIn(0.5f, 2f)
+                val scaleY = (moving.height() / anchor.height().coerceAtLeast(1f)).coerceIn(0.5f, 2f)
+                result.set(
+                    moving.centerX() + (source.left - anchor.centerX()) * scaleX,
+                    moving.centerY() + (source.top - anchor.centerY()) * scaleY,
+                    moving.centerX() + (source.right - anchor.centerX()) * scaleX,
+                    moving.centerY() + (source.bottom - anchor.centerY()) * scaleY,
+                )
+            }
+            else -> return null
+        }
+        return result
+    }
+
     private val candidateAnimator = CandidateAnimator(density)
     private val steadicamAnimator = CandidateSteadicamAnimator(density)
     private val entryAnimator = CandidateEntryTransitionAnimator(density)
