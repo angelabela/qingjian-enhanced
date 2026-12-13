@@ -629,7 +629,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 prefs.edit().putBoolean(KEY_CRITTERS, !critters).apply()
             }
             notifyChanged()
-        } else if (contentY >= critterPresetTop() && contentY < critterAntCountTop()) {
+        } else if (critterExpanded && contentY >= critterPresetTop() && contentY < critterAntCountTop()) {
             val chip = critterPresetChipWidth()
             val relativeX = x - critterPresetStartX()
             val step = chip + ink.dp(4f)
@@ -639,9 +639,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 prefs.edit().putString(KEY_CRITTER_PRESET, value).apply()
                 notifyChanged()
             }
-        } else if (contentY >= critterAntCountTop() && contentY < critterCentipedeCountTop()) {
+        } else if (critterExpanded && contentY >= critterAntCountTop() && contentY < critterCentipedeCountTop()) {
             adjustCritterCount(x, KEY_CRITTER_ANT_COUNT, critterAntCount, 1, 12)
-        } else if (contentY >= critterCentipedeCountTop() && contentY < stretchTop()) {
+        } else if (critterExpanded && contentY >= critterCentipedeCountTop() && contentY < stretchTop()) {
             adjustCritterCount(x, KEY_CRITTER_CENTIPEDE_COUNT, critterCentipedeCount, 0, 3)
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
