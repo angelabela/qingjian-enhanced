@@ -93,10 +93,11 @@ internal class CandidateAnimator(private val density: Float) {
         fusion: Boolean = false,
         effect: Int = 6,
         animateNew: Boolean = true,
+        forceStagger: Boolean = false,
     ) {
         val interval = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
-        if (interval >= 0L && interval < 80L) staggerDisabledUntil = now + 240L
-        val useStagger = now >= staggerDisabledUntil
+        if (interval >= 0L && interval < 80L && !forceStagger) staggerDisabledUntil = now + 240L
+        val useStagger = forceStagger || now >= staggerDisabledUntil
         lastUpdateAt = now
 
         val seen = HashMap<String, Int>()
@@ -119,7 +120,9 @@ internal class CandidateAnimator(private val density: Float) {
             cell.targetScale = 1f
             cell.exiting = false
             // 只有真正新增的词参与错开；旧词即使正在淡出后被复用，也不会重新排队入场。
-            cell.delayUntil = if (isNew && animateNew && useStagger) now + enterOrdinal * 24L else now
+            cell.delayUntil = if (isNew && animateNew && useStagger) {
+                now + enterOrdinal * if (forceStagger) 42L else 24L
+            } else now
             if (isNew && animateNew) enterOrdinal++
             next[key] = cell
         }
