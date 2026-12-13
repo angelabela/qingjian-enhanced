@@ -28,7 +28,7 @@ class DownloadLocationPickerActivity : Activity() {
         if (requestCode == REQUEST_TREE && resultCode == RESULT_OK) {
             val uri: Uri? = data?.data
             if (uri != null) {
-                val flags = data.flags and
+                val flags = (data?.flags ?: 0) and
                     (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
                 getSharedPreferences(DownloadProStorage.PREFERENCES, MODE_PRIVATE)
