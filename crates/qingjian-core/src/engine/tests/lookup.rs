@@ -600,9 +600,9 @@ fn fuzzy_matching_expands_every_syllable_position_together() {
     let texts: Vec<_> = items.iter().map(|item| item.text).collect();
 
     // 两个音节分别模糊、只有首音节模糊、完全原样三种结果都应保留。
-    assert!(texts.contains(&"理想"));
-    assert!(texts.contains(&"礼先"));
-    assert!(texts.contains(&"你先"));
+    assert!(texts.iter().any(|text| text == "理想"));
+    assert!(texts.iter().any(|text| text == "礼先"));
+    assert!(texts.iter().any(|text| text == "你先"));
 }
 
 // Regression: fuzzy expansion must not stop after the first syllable position.
