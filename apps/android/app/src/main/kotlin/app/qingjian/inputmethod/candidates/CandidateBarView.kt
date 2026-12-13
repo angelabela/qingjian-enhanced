@@ -1192,27 +1192,10 @@ class CandidateBarView(
         // 弹簧波浪期间，高亮框同步跟随当前候选的平移与缩放，避免先出现固定框、文字再追上来。
         // 选中框必须跟随当前候选实际绘制的弹簧位移/缩放。
         // 不论是默认首选还是用户横滑预选，都使用同一变换，避免文字移动而选中框留在原位。
-        if (index in strip.candidates.indices) {
-            strip.springSelectionTransform(index)?.let { transform ->
-                // 候选正文与释义共用正文格子的弹簧锚点；不能以合并后的双行高亮框中心缩放，
-                // 否则释义行会把中心向下拉，导致选中框夹在正文和英文释义之间。
-                val anchor = strip.springSelectionAnchorRect(index)
-                val baseCenterX = anchor?.centerX() ?: rect.centerX()
-                val baseCenterY = anchor?.centerY() ?: rect.centerY()
-                val dy = transform.offsetY
-                val scale = transform.scale.coerceIn(0.5f, 1.15f)
-                rect.set(
-                    transform.centerX + (rect.left - baseCenterX) * scale,
-                    baseCenterY + dy + (rect.top - baseCenterY) * scale,
-                    transform.centerX + (rect.right - baseCenterX) * scale,
-                    baseCenterY + dy + (rect.bottom - baseCenterY) * scale,
-                )
-            }
-        }
-        // 候选入场弹簧正在移动文字时，选中框直接使用同一目标矩形。
-        // 不能再叠加第二套横向弹簧，否则高亮会落后于字词并出现错位。
-        val springEntryActive = strip.springSelectionTransform(index) != null && strip.isEntryTransitionActive
-        if (springEntryActive) {
+        // 复用当前候选文字动画的真实变换：弹簧、Steadicam、共享元素转场均不另算坐标。
+        strip.selectionVisualRect(index, rect)?.let(rect::set)
+        // 任一文字入场动画运行期间都暂停选中框自己的横向弹簧，防止两套动画互相追赶。
+        if (strip.isEntryTransitionActive) {
             selectionFrameMotion.reset()
         } else {
             // 入场完成后恢复胶囊同款不对称双弹簧，保留用户滑动选词的柔性跟随。
