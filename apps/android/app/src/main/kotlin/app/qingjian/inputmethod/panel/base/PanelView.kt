@@ -35,69 +35,175 @@ import app.qingjian.inputmethod.theme.Palette
  * 下面由子类画。拖动交给手指落下处的那块 [ScrollState]（横或竖），没拖动就算点。
  */
 
-/** Canvas 毛笔撇画 Logo：中心线采样与逐点宽度，所有缓冲区长期复用。 */
-private class PanelBrushStroke(private val samples: Int = 48) {
-    private val x0 = 13.9f; private val y0 = 4.8f
-    private val x1 = 12.6f; private val y1 = 11.5f
-    private val x2 = 8.9f; private val y2 = 20.0f
-    private val maxW = 3.4f
-    private val cx = FloatArray(samples + 1)
-    private val cy = FloatArray(samples + 1)
-    private val w = FloatArray(samples + 1)
-    private val nx = FloatArray(samples + 1)
-    private val ny = FloatArray(samples + 1)
-    private val left = FloatArray((samples + 1) * 2)
-    private val right = FloatArray((samples + 1) * 2)
-    init {
-        for (i in 0..samples) {
-            val t = i / samples.toFloat(); val u = 1f - t
-            cx[i] = u*u*x0 + 2*u*t*x1 + t*t*x2
-            cy[i] = u*u*y0 + 2*u*t*y1 + t*t*y2
-            val tx = 2*u*(x1-x0) + 2*t*(x2-x1)
-            val ty = 2*u*(y1-y0) + 2*t*(y2-y1)
-            val len = hypot(tx, ty).coerceAtLeast(1e-4f)
-            nx[i] = -ty/len; ny[i] = tx/len
-            val head = (t/0.12f).coerceAtMost(1f)
-            w[i] = maxW * sqrt(head) * (1f-t).pow(0.85f)
-        }
-    }
-    fun build(out: Path, progress: Float, widthK: Float) {
-        out.rewind()
-        val p = progress.coerceIn(0f, 1f)
-        val n = (samples*p).toInt().coerceIn(1, samples)
-        val frac = samples*p-n
-        val total = if (n < samples) n+1 else n
-        for (i in 0..total) {
-            val partial = i == total && n < samples
-            val idx = if (partial) n else i.coerceAtMost(samples)
-            val prev = (idx-1).coerceAtLeast(0)
-            val f = if (partial) frac else 1f
-            val px = if (partial) cx[prev]+(cx[idx]-cx[prev])*f else cx[idx]
-            val py = if (partial) cy[prev]+(cy[idx]-cy[prev])*f else cy[idx]
-            val ww = (if (partial) w[prev]+(w[idx]-w[prev])*f else w[idx])*widthK*0.5f
-            left[i*2] = px+nx[idx]*ww; left[i*2+1] = py+ny[idx]*ww
-            right[i*2] = px-nx[idx]*ww; right[i*2+1] = py-ny[idx]*ww
-        }
-        out.moveTo(left[0], left[1])
-        for (i in 1..total) out.lineTo(left[i*2], left[i*2+1])
-        for (i in total downTo 0) out.lineTo(right[i*2], right[i*2+1])
-        out.close()
-    }
-}
+/**
+ * Canvas 程序绘制的麻雀 Logo。
+ *
+ * 采用多层羽片、胸腹渐层、翼覆羽/飞羽、眼环与喙部结构，不依赖位图素材。
+ * 两个 Logo 实例共用 SystemClock 时间轴，因此工具栏与面板标题中的麻雀动作同步。
+ * 所有 Paint、Path、RectF 均长期复用，绘制帧内不创建对象。
+ */
 internal class PanelLogoIcon {
-    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFAF1DC.toInt() }
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF14695C.toInt(); strokeJoin = Paint.Join.ROUND }
-    private val stroke = PanelBrushStroke()
-    private val path = Path()
-    private val rect = RectF(1.5f, 1.5f, 22.5f, 22.5f)
-    private fun ease(x: Float) = 1f-(1f-x)*(1f-x)*(1f-x)
+    private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bellyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFF0D8B2.toInt() }
+    private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF8B4B2D.toInt() }
+    private val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF63351F.toInt() }
+    private val wingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF98603B.toInt() }
+    private val featherPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 0.72f; color = 0xFF553421.toInt() }
+    private val featherLight = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 0.55f; color = 0xFFD4A477.toInt() }
+    private val darkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF241A16.toInt() }
+    private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF100D0B.toInt() }
+    private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFFFF3D8.toInt() }
+    private val beakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFF40312A.toInt() }
+    private val legPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; strokeWidth = 1.05f; color = 0xFF8D5940.toInt() }
+    private val twigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 1.25f; color = 0xFF79543A.toInt() }
+    private val bodyPath = Path()
+    private val bellyPath = Path()
+    private val wingPath = Path()
+    private val tailPath = Path()
+    private val headPath = Path()
+    private val maskPath = Path()
+    private val beakPath = Path()
+    private val featherPath = Path()
+    private val scratchPath = Path()
+    private val tmpRect = RectF()
+
+    private fun drawFeather(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, bend: Float, paint: Paint) {
+        featherPath.rewind()
+        featherPath.moveTo(x0, y0)
+        featherPath.quadTo((x0 + x1) * 0.5f + bend, (y0 + y1) * 0.5f, x1, y1)
+        c.drawPath(featherPath, paint)
+    }
+
     fun draw(c: Canvas, x: Float, y: Float, size: Float, t: Float, sx: Float, sy: Float) {
-        val scale = size/24f
-        c.save(); c.translate(x,y); c.scale(scale*sx,scale*sy); c.translate(-12f,-12f)
-        c.drawRoundRect(rect,5f,5f,bg)
-        val write = ease((t/0.85f).coerceIn(0f,1f))
-        stroke.build(path,write,0.55f+0.45f*write)
-        c.drawPath(path,ink)
+        val now = android.os.SystemClock.uptimeMillis()
+        val sec = now / 1000f
+        val breathe = kotlin.math.sin(sec * 2.15f) * 0.012f
+        val headTurn = kotlin.math.sin(sec * 0.73f) * 1.35f
+        val blinkPhase = now % 5100L
+        val blink = if (blinkPhase in 4380L..4510L) {
+            val q = ((blinkPhase - 4380L) / 130f)
+            kotlin.math.sin(q * Math.PI).toFloat()
+        } else 0f
+        val preen = (kotlin.math.sin(sec * 0.31f + 1.4f) > 0.992f)
+        val flap = kotlin.math.max(0f, kotlin.math.sin(sec * 1.7f - 1.2f)).let { it * it }
+        val scale = size / 48f
+
+        c.save()
+        c.translate(x, y)
+        c.scale(scale * sx, scale * sy)
+        c.translate(-24f, -24f)
+
+        // 栖枝与脚爪：让麻雀看起来是停栖在面板边缘，而不是悬浮的图标。
+        c.drawLine(9f, 39.4f, 39.5f, 39.4f, twigPaint)
+        c.drawLine(15f, 39.4f, 11.5f, 42f, twigPaint)
+        c.drawLine(33f, 39.4f, 36.5f, 42f, twigPaint)
+        c.drawLine(20.7f, 34.8f, 20.3f, 38.7f, legPaint)
+        c.drawLine(20.3f, 38.7f, 17.5f, 39.5f, legPaint)
+        c.drawLine(20.3f, 38.7f, 22.6f, 39.5f, legPaint)
+        c.drawLine(29.1f, 34.8f, 29.4f, 38.7f, legPaint)
+        c.drawLine(29.4f, 38.7f, 26.9f, 39.5f, legPaint)
+        c.drawLine(29.4f, 38.7f, 31.8f, 39.5f, legPaint)
+
+        // 尾羽分层：外侧深褐、内侧暖棕，并有细羽轴。
+        tailPath.rewind()
+        tailPath.moveTo(17.2f, 28.4f)
+        tailPath.cubicTo(13.5f, 30.3f, 8.1f, 34.3f, 5.4f, 37.2f)
+        tailPath.cubicTo(11.4f, 36.9f, 17.1f, 34.4f, 21.2f, 31.2f)
+        tailPath.close()
+        c.drawPath(tailPath, capPaint)
+        drawFeather(c, 17.8f, 30.1f, 7.8f, 35.8f, 0.6f, featherLight)
+        drawFeather(c, 18.4f, 30.8f, 10.1f, 35.6f, 0.2f, featherPaint)
+
+        // 身体轮廓和暖灰褐色背部。
+        bodyPath.rewind()
+        bodyPath.moveTo(13.1f, 27.1f)
+        bodyPath.cubicTo(13.1f, 20.2f, 18.3f, 15.9f, 25.5f, 16.5f)
+        bodyPath.cubicTo(33.2f, 17.0f, 37.2f, 22.3f, 35.5f, 29.1f)
+        bodyPath.cubicTo(34.2f, 34.6f, 28.5f, 36.7f, 22.4f, 35.1f)
+        bodyPath.cubicTo(17.2f, 34.4f, 14.2f, 31.9f, 13.1f, 27.1f)
+        bodyPath.close()
+        bodyPaint.color = 0xFF9B6847.toInt()
+        c.save()
+        c.scale(1f + breathe, 1f - breathe, 24f, 27f)
+        c.drawPath(bodyPath, bodyPaint)
+
+        // 腹部浅色羽区，边缘以曲线自然融入身体。
+        bellyPath.rewind()
+        bellyPath.moveTo(19.2f, 25.4f)
+        bellyPath.cubicTo(22.5f, 23.1f, 29.4f, 24.0f, 33.3f, 27.0f)
+        bellyPath.cubicTo(33.0f, 32.8f, 28.4f, 35.3f, 23.0f, 33.7f)
+        bellyPath.cubicTo(19.8f, 32.7f, 18.3f, 29.2f, 19.2f, 25.4f)
+        bellyPath.close()
+        c.drawPath(bellyPath, bellyPaint)
+
+        // 翼部轻微抖动，飞羽围绕肩关节抬起。
+        c.save()
+        c.rotate(-flap * 13f, 23f, 23f)
+        wingPath.rewind()
+        wingPath.moveTo(17.0f, 22.5f)
+        wingPath.cubicTo(18.1f, 17.2f, 23.0f, 16.0f, 28.4f, 19.0f)
+        wingPath.cubicTo(32.4f, 21.1f, 33.6f, 25.4f, 31.1f, 29.2f)
+        wingPath.cubicTo(27.7f, 31.7f, 21.0f, 30.0f, 17.0f, 22.5f)
+        wingPath.close()
+        c.drawPath(wingPath, wingPaint)
+        // 翼覆羽逐片叠压，羽轴由深浅两层表现体积。
+        drawFeather(c, 19.1f, 21.1f, 28.7f, 26.9f, -1.1f, featherLight)
+        drawFeather(c, 18.5f, 23.1f, 27.2f, 28.5f, -0.6f, featherPaint)
+        drawFeather(c, 20.0f, 25.2f, 25.8f, 29.1f, -0.4f, featherLight)
+        drawFeather(c, 21.5f, 19.4f, 30.5f, 24.7f, -1.0f, featherPaint)
+        c.restore()
+
+        // 颈侧栗色斑与喉部黑斑（树麻雀的典型识别特征）。
+        maskPath.rewind()
+        maskPath.moveTo(28.8f, 22.0f)
+        maskPath.cubicTo(31.7f, 22.0f, 33.6f, 24.0f, 33.1f, 27.3f)
+        maskPath.cubicTo(31.8f, 29.0f, 29.8f, 29.4f, 28.1f, 27.8f)
+        maskPath.close()
+        c.drawPath(maskPath, darkPaint)
+
+        // 头部独立转动，偶尔低头整理胸前羽毛。
+        c.save()
+        c.rotate(headTurn + if (preen) 17f else 0f, 29f, 15.4f)
+        headPath.rewind()
+        headPath.moveTo(21.2f, 18.5f)
+        headPath.cubicTo(19.7f, 13.1f, 22.7f, 8.2f, 28.1f, 7.8f)
+        headPath.cubicTo(33.2f, 7.5f, 36.2f, 11.2f, 35.3f, 16.0f)
+        headPath.cubicTo(34.7f, 20.4f, 30.7f, 22.7f, 26.3f, 21.3f)
+        headPath.cubicTo(24.1f, 20.9f, 22.3f, 20.0f, 21.2f, 18.5f)
+        headPath.close()
+        c.drawPath(headPath, headPaint)
+        // 栗色头顶。
+        tmpRect.set(21.4f, 7.7f, 35.4f, 15.3f)
+        c.drawOval(tmpRect, capPaint)
+        // 白色脸颊与黑色脸斑。
+        tmpRect.set(30.2f, 14.0f, 35.0f, 19.3f)
+        c.drawOval(tmpRect, bellyPaint)
+        tmpRect.set(31.1f, 14.8f, 34.2f, 18.6f)
+        c.drawOval(tmpRect, darkPaint)
+        // 粗短锥形喙。
+        beakPath.rewind()
+        beakPath.moveTo(35.1f, 15.2f)
+        beakPath.lineTo(41.0f, 16.9f)
+        beakPath.lineTo(35.0f, 18.0f)
+        beakPath.close()
+        c.drawPath(beakPath, beakPaint)
+        // 眼睛随眨眼压扁，保留小高光。
+        val eyeH = 1.15f * (1f - blink * 0.94f).coerceAtLeast(0.06f)
+        tmpRect.set(30.1f, 12.6f - eyeH, 32.5f, 12.6f + eyeH)
+        c.drawOval(tmpRect, eyePaint)
+        tmpRect.set(30.65f, 12.0f - blink * 0.5f, 31.35f, 12.65f)
+        c.drawOval(tmpRect, shinePaint)
+        // 头顶羽片纹理。
+        drawFeather(c, 23.1f, 10.4f, 28.2f, 9.1f, 0.1f, featherLight)
+        drawFeather(c, 25.0f, 12.0f, 30.4f, 10.7f, 0.2f, featherPaint)
+        c.restore()
+
+        // 背部细羽纹理与肩部高光。
+        drawFeather(c, 17.2f, 22.0f, 23.4f, 18.2f, -0.5f, featherLight)
+        drawFeather(c, 16.8f, 24.0f, 21.8f, 20.5f, -0.4f, featherPaint)
+        drawFeather(c, 18.2f, 30.7f, 23.0f, 32.3f, 0.2f, featherLight)
+
+        c.restore()
         c.restore()
     }
 }
