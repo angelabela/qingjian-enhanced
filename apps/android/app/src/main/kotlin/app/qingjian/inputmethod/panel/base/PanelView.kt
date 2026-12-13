@@ -74,7 +74,7 @@ internal class PanelLogoIcon {
         c.drawPath(featherPath, paint)
     }
 
-    fun draw(c: Canvas, x: Float, y: Float, size: Float, t: Float, sx: Float, sy: Float) {
+    fun draw(c: Canvas, x: Float, y: Float, size: Float, t: Float, sx: Float, sy: Float, flying: Boolean = false, wingBeat: Float = 0f) {
         val now = android.os.SystemClock.uptimeMillis()
         val sec = now / 1000f
         val breathe = kotlin.math.sin(sec * 2.15f) * 0.012f
@@ -85,7 +85,8 @@ internal class PanelLogoIcon {
             kotlin.math.sin(q * Math.PI).toFloat()
         } else 0f
         val preen = (kotlin.math.sin(sec * 0.31f + 1.4f) > 0.992f)
-        val flap = kotlin.math.max(0f, kotlin.math.sin(sec * 1.7f - 1.2f)).let { it * it }
+        val flap = if (flying) (0.5f + 0.5f * kotlin.math.sin(wingBeat)).coerceIn(0f, 1f)
+            else kotlin.math.max(0f, kotlin.math.sin(sec * 1.7f - 1.2f)).let { it * it }
         val scale = size / 48f
 
         c.save()
@@ -93,16 +94,18 @@ internal class PanelLogoIcon {
         c.scale(scale * sx, scale * sy)
         c.translate(-24f, -24f)
 
-        // 栖枝与脚爪：让麻雀看起来是停栖在面板边缘，而不是悬浮的图标。
-        c.drawLine(9f, 39.4f, 39.5f, 39.4f, twigPaint)
-        c.drawLine(15f, 39.4f, 11.5f, 42f, twigPaint)
-        c.drawLine(33f, 39.4f, 36.5f, 42f, twigPaint)
-        c.drawLine(20.7f, 34.8f, 20.3f, 38.7f, legPaint)
-        c.drawLine(20.3f, 38.7f, 17.5f, 39.5f, legPaint)
-        c.drawLine(20.3f, 38.7f, 22.6f, 39.5f, legPaint)
-        c.drawLine(29.1f, 34.8f, 29.4f, 38.7f, legPaint)
-        c.drawLine(29.4f, 38.7f, 26.9f, 39.5f, legPaint)
-        c.drawLine(29.4f, 38.7f, 31.8f, 39.5f, legPaint)
+        if (!flying) {
+            // 栖枝与脚爪只用于工具栏静态栖息状态；飞行时收起脚爪并移除树枝。
+            c.drawLine(9f, 39.4f, 39.5f, 39.4f, twigPaint)
+            c.drawLine(15f, 39.4f, 11.5f, 42f, twigPaint)
+            c.drawLine(33f, 39.4f, 36.5f, 42f, twigPaint)
+            c.drawLine(20.7f, 34.8f, 20.3f, 38.7f, legPaint)
+            c.drawLine(20.3f, 38.7f, 17.5f, 39.5f, legPaint)
+            c.drawLine(20.3f, 38.7f, 22.6f, 39.5f, legPaint)
+            c.drawLine(29.1f, 34.8f, 29.4f, 38.7f, legPaint)
+            c.drawLine(29.4f, 38.7f, 26.9f, 39.5f, legPaint)
+            c.drawLine(29.4f, 38.7f, 31.8f, 39.5f, legPaint)
+        }
 
         // 尾羽分层：外侧深褐、内侧暖棕，并有细羽轴。
         tailPath.rewind()
