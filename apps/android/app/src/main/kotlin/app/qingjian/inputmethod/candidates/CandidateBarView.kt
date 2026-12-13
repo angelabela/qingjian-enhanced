@@ -648,7 +648,7 @@ class CandidateBarView(
                 }
             }
             pendingEmptyCandidateFrame = delayed
-            postDelayed(delayed, 120L)
+            postDelayed(delayed, 320L)
             return
         }
         pendingEmptyCandidateFrame?.let(::removeCallbacks)
@@ -1195,9 +1195,15 @@ class CandidateBarView(
                 )
             }
         }
-        // 选中框的左右边缘采用胶囊同款不对称双弹簧；仅替换视觉矩形。
-        val movingRect = selectionFrameMotion.update(rect)
-        rect.set(movingRect)
+        // 候选入场弹簧正在移动文字时，选中框直接使用同一目标矩形。
+        // 不能再叠加第二套横向弹簧，否则高亮会落后于字词并出现错位。
+        val springEntryActive = strip.springSelectionTransform(index) != null && strip.isEntryTransitionActive
+        if (springEntryActive) {
+            selectionFrameMotion.reset()
+        } else {
+            // 入场完成后恢复胶囊同款不对称双弹簧，保留用户滑动选词的柔性跟随。
+            rect.set(selectionFrameMotion.update(rect))
+        }
         // View 的滚动变换会统一作用于 onDraw 画布；这里仅补候选内容的左内边距，
         // 不能再次减 scrollX，否则滚动时选中框会比候选文字多移动一倍。
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
