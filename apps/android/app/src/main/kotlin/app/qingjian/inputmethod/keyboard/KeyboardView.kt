@@ -841,9 +841,19 @@ class KeyboardView(
         }
         val requestedCentipedes = keyEffectPrefs.getInt("keyboard_key_critter_centipede_count", 1).coerceIn(0, 3)
         critterField.centipedeEnabled = requestedCentipedes > 0
+        val antSize = keyEffectPrefs.getInt("keyboard_key_critter_ant_size_dp", 14).coerceIn(6, 24).toFloat()
+        val centipedeSize = keyEffectPrefs.getInt("keyboard_key_critter_centipede_size_dp", 74).coerceIn(40, 180).toFloat()
+        val spiderSize = keyEffectPrefs.getInt("keyboard_key_critter_spider_size", 100).coerceIn(50, 200) / 100f
+        val snakeSize = keyEffectPrefs.getInt("keyboard_key_critter_snake_size_dp", 120).coerceIn(60, 280).toFloat()
+        critterField.antSizeDp = antSize
+        critterField.centipedeLenDp = centipedeSize
+        critterField.snakeLenDp = snakeSize
+        critterField.spider.sizeScale = spiderSize
         critterField.spiderEnabled = true
         extraCentipedeFields.forEachIndexed { index, field ->
             field.centipedeEnabled = index + 1 < requestedCentipedes
+            field.centipedeLenDp = centipedeSize
+            field.antSizeDp = antSize
             field.autoArea = false
             field.spiderEnabled = false
             // SnakeArt 的追猎蛇只由主场景持有；附加场景只负责额外蜈蚣，避免重复生成追猎蛇。
