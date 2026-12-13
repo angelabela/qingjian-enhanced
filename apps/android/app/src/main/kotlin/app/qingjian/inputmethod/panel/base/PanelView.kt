@@ -897,7 +897,9 @@ abstract class PanelView(
             logoLastFrame = now
             val logoSize = ink.dp(30f)
             panelLogo.draw(canvas, ink.dp(29f), cy, logoSize, panelLogoAnimation.progress(now), panelLogoAnimation.sx.value, panelLogoAnimation.sy.value)
-            if (panelLogoAnimation.update(dt,now)) postInvalidateOnAnimation() else logoLastFrame = 0L
+            if (!panelLogoAnimation.update(dt,now)) logoLastFrame = 0L
+            // 与候选栏共用麻雀动作时间轴，保持眨眼、呼吸和转头持续同步。
+            postInvalidateOnAnimation()
         } else ink.icon(canvas, leftIcon, ink.dp(BACK_WIDTH_DP) / 2, cy, 24f, palette.brand)
         tabs?.let {
             it.setBounds(ink.dp(BACK_WIDTH_DP), headerCard.top, width - ink.dp(BACK_WIDTH_DP), headerCard.bottom)
