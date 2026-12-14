@@ -43,6 +43,7 @@ import java.net.URL
 import java.net.URLEncoder
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
@@ -231,7 +232,11 @@ class NetworkEmojiPanel(
             return
         }
         val keyword = queryText.toString().trim().take(120)
-        val searchTerm = if (keyword.isBlank()) "动态表情" else "动态表情 $keyword"
+        // Bing 的 GIF 筛选由 qft=filterui:photo-animatedgif 控制，查询词必须保持原词，
+        // 不能额外拼接“动态表情”，否则会改变用户原本的搜索意图。
+        val isBing = runCatching { URL(template).host.endsWith("bing.com", ignoreCase = true) }.getOrDefault(false)
+        val searchTerm = if (isBing) keyword.ifBlank { "动态表情" }
+            else if (keyword.isBlank()) "动态表情" else "动态表情 $keyword"
         worker.execute {
             val loaded = runCatching {
                 val searchUrl = buildSearchUrl(template, searchTerm)
@@ -252,21 +257,43 @@ class NetworkEmojiPanel(
         }
     }
 
-    /** 模板可用 {query} 或 {keyword}；不带占位符时自动追加 q= 参数。 */
+    /** 模板可用 {query}/{keyword}；已有 q 参数时替换而不是重复追加。 */
     private fun buildSearchUrl(template: String, term: String): String {
         val encoded = URLEncoder.encode(term, "UTF-8")
         val expanded = when {
             template.contains("{query}") -> template.replace("{query}", encoded)
             template.contains("{keyword}") -> template.replace("{keyword}", encoded)
-            template.endsWith("?") || template.endsWith("&") -> template + "q=" + encoded
-            template.contains("?") -> template + "&q=" + encoded
-            else -> template + "?q=" + encoded
+            else -> {
+                val base = template.substringBefore('#')
+                val fragment = template.substringAfter('#', "").takeIf { template.contains('#') }
+                val parts = base.split('?', limit = 2)
+                val path = parts[0]
+                val params = parts.getOrNull(1).orEmpty().split('&').filter { it.isNotBlank() }
+                val replaced = params.mapNotNull { item ->
+                    val key = item.substringBefore('=').lowercase()
+                    when (key) {
+                        "q" -> "q=$encoded"
+                        else -> item
+                    }
+                }.toMutableList()
+                if (replaced.none { it.substringBefore('=').equals("q", true) }) replaced += "q=$encoded"
+                val rebuilt = path + "?" + replaced.joinToString("&")
+                if (fragment != null) "$rebuilt#$fragment" else rebuilt
+            }
         }
         val parsed = URL(expanded)
         require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank()) {
             "搜索网址必须是有效的 HTTPS 地址"
         }
-        return parsed.toString()
+        return if (parsed.host.endsWith("bing.com", ignoreCase = true)) {
+            // Bing 页面本身的 GIF 标签对应 qft 过滤器；async 端点直接返回已筛选的结果卡片，
+            // 不需要启动浏览器再模拟点击标签，也不依赖页面 JavaScript 执行。
+            val path = parsed.path.replace("/images/search", "/images/async")
+            val query = parsed.query.orEmpty()
+            val withFilter = if (Regex("(^|&)qft=", RegexOption.IGNORE_CASE).containsMatchIn(query)) query
+                else query + (if (query.isBlank()) "" else "&") + "qft=%2Bfilterui%3Aphoto-animatedgif"
+            URL(parsed.protocol, parsed.host, parsed.port, path + "?" + withFilter).toString()
+        } else parsed.toString()
     }
 
     private fun readSearchPage(address: String): String {
@@ -312,6 +339,7 @@ class NetworkEmojiPanel(
     private fun parseImageResults(document: String, pageUrl: String): List<ImageResult> {
         val doc = Jsoup.parse(document, pageUrl)
         val host = runCatching { URL(pageUrl).host.lowercase() }.getOrDefault("default")
+        if (host.endsWith("bing.com")) return parseBingImageResults(doc, pageUrl)
         val prefs = context.getSharedPreferences("network_emoji_adaptive", Context.MODE_PRIVATE)
         val prefix = "image_signature:$host:"
         val signature = mapOf(
@@ -406,6 +434,44 @@ class NetworkEmojiPanel(
         return found.keys.sortedByDescending { relevanceScores[it] ?: 0 }
             .take(MAX_RESULTS)
             .mapNotNull(found::get)
+    }
+
+    /** Bing 的图片结果不是普通 img.src：原图地址保存在 a.iusc 的 m JSON 属性里。 */
+    private fun parseBingImageResults(
+        doc: org.jsoup.nodes.Document,
+        pageUrl: String,
+    ): List<ImageResult> {
+        val results = LinkedHashMap<String, ImageResult>()
+        doc.select("a.iusc[m], a[m*='murl']").forEach { anchor ->
+            val metadata = runCatching { JSONObject(anchor.attr("m")) }.getOrNull() ?: return@forEach
+            val original = metadata.optString("murl").replace("\\/", "/").trim()
+            val thumbnail = metadata.optString("turl").replace("\\/", "/").trim()
+            val sourcePage = metadata.optString("purl").ifBlank { pageUrl }
+            val title = metadata.optString("t").ifBlank { anchor.attr("aria-label") }.ifBlank { "动态表情" }
+            val resolved = runCatching { URL(URL(pageUrl), original).toString() }.getOrNull() ?: return@forEach
+            if (!resolved.startsWith("https://", true) || isDecorativeImageUrl(resolved)) return@forEach
+            val thumb = runCatching { URL(URL(pageUrl), thumbnail).toString() }.getOrNull()
+                ?.takeIf { it.startsWith("https://", true) }.orEmpty()
+            val id = resolved.hashCode().toUInt().toString(16)
+            results.putIfAbsent(resolved, ImageResult(
+                id, title, resolved, thumb.ifBlank { resolved }, "Bing 图片", "来源网页", sourcePage,
+                imageExtension(resolved), 0L,
+            ))
+        }
+        // Bing async 结果在部分地区会把 m 元数据包进脚本节点；对 murl 再做一次兜底提取。
+        if (results.isEmpty()) {
+            MURL_REGEX.findAll(doc.html()).forEach { match ->
+                val raw = match.groupValues.getOrNull(1).orEmpty().replace("\\/", "/")
+                val resolved = runCatching { URL(URL(pageUrl), raw).toString() }.getOrNull() ?: return@forEach
+                if (!resolved.startsWith("https://", true)) return@forEach
+                val id = resolved.hashCode().toUInt().toString(16)
+                results.putIfAbsent(resolved, ImageResult(
+                    id, "动态表情", resolved, resolved, "Bing 图片", "来源网页", pageUrl,
+                    imageExtension(resolved), 0L,
+                ))
+            }
+        }
+        return results.values.take(MAX_RESULTS)
     }
 
     private fun addExtractedImageUrl(
