@@ -216,7 +216,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             dropdownRows.forEachIndexed { index, row ->
                 val rowTop = row.first - offset
                 elements += AccessibilityElement(
-                    "\${row.second}，当前\${critterDropdownDisplay(index, row.third)}，\${if (critterDropdown == index) "已展开" else "收起"}",
+                    "${row.second}，当前${critterDropdownDisplay(index, row.third)}，${if (critterDropdown == index) "已展开" else "收起"}",
                     RectF(card.left + ink.dp(10f), rowTop + ink.dp(3f), card.right - ink.dp(10f), rowTop + ink.dp(42f)),
                     selected = critterDropdown == index,
                 )
@@ -231,7 +231,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                         val x = card.left + ink.dp(14f) + col * (chipWidth + gap)
                         val y = rowTop + ink.dp(42f) + line * ink.dp(28f)
                         elements += AccessibilityElement(
-                            "\${row.second}：\${critterDropdownDisplay(index, option)}",
+                            "${row.second}：${critterDropdownDisplay(index, option)}",
                             RectF(x, y, x + chipWidth, y + ink.dp(24f)),
                             selected = option == row.third,
                         )
@@ -510,10 +510,10 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     }
 
     private fun critterDropdownDisplay(index: Int, value: Int): String = when (index) {
-        0 -> "\${value}只"
-        1 -> "\${value}dp"
-        2 -> "\${value}条"
-        else -> "\${value}%"
+        0 -> "${value}只"
+        1 -> "${value}dp"
+        2 -> "${value}条"
+        else -> "${value}%"
     }
 
     private fun setCritterDropdownValue(index: Int, value: Int) {
