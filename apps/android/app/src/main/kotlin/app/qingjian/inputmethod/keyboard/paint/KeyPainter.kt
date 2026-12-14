@@ -305,8 +305,8 @@ class KeyPainter(
                 val top = key.initial.ifEmpty { key.hint }
                 val topColor = if (keySkin == Settings.KeySkin.ORIGINAL && key.initial.isNotEmpty()) palette.brand else secondaryColor
                 text(canvas, top, 10f, topColor, bounds.centerX(), bounds.top + bounds.height() * 0.2f)
-                text(canvas, label, 19f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.76f else bounds.top + bounds.height() * 0.5f)
-                fitted(canvas, key.finals, 9f, secondaryColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.93f else bounds.top + bounds.height() * 0.8f, bounds.width() * 0.92f)
+                text(canvas, label, 19f, labelColor, bounds.centerX(), bounds.top + bounds.height() * 0.5f)
+                fitted(canvas, key.finals, 9f, secondaryColor, bounds.centerX(), bounds.top + bounds.height() * 0.8f, bounds.width() * 0.92f)
             }
 
             key is Key.Letter && key.hint.isNotEmpty() -> {
@@ -322,7 +322,7 @@ class KeyPainter(
             // 中英键：角上写按一下会切到哪种语言，长按换
             key == Key.Language && languageHint.isNotEmpty() -> {
                 text(canvas, languageHint, 10f, secondaryColor, bounds.right - bounds.width() * 0.22f, bounds.top + bounds.height() * 0.24f)
-                text(canvas, label, 17f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.centerY())
+                text(canvas, label, 17f, labelColor, bounds.centerX(), bounds.centerY())
             }
 
             key is Key.Digit -> {
