@@ -731,6 +731,7 @@ class QingjianInputMethodService :
     override fun onCreate() {
         super.onCreate()
         AppLog.info("ime create")
+        KeySounds.preload(this)
         engine = Engine(this) {
             composer.onEngineReady()
             cloud.sync()
