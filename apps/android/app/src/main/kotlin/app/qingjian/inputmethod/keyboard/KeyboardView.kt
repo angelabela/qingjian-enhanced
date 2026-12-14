@@ -1055,8 +1055,13 @@ class KeyboardView(
         )
     }
 
-    fun setInputContext(preedit: String, chinese: Boolean, learningAllowed: Boolean) {
-        touchAccuracy.setInputContext(preedit, chinese, learningAllowed)
+    fun setInputContext(
+        preedit: String,
+        chinese: Boolean,
+        learningAllowed: Boolean,
+        nextKeyProbabilities: Map<Char, Float> = emptyMap(),
+    ) {
+        touchAccuracy.setInputContext(preedit, chinese, learningAllowed, nextKeyProbabilities)
     }
 
     fun setRows(rows: List<List<Key>>, side: Boolean = false) {
