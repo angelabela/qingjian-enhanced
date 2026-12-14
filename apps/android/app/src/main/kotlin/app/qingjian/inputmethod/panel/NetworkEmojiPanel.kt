@@ -86,7 +86,7 @@ class NetworkEmojiPanel(
             if (newValue !== oldValue) {
                 (oldValue as? AnimatedImageDrawable)?.apply {
                     stop()
-                    callback = null
+                    setCallback(null)
                 }
             }
         }
@@ -485,7 +485,7 @@ class NetworkEmojiPanel(
                     (drawable as? AnimatedImageDrawable)?.stop()
                     return@post
                 }
-                drawable.callback = this
+                drawable.setCallback(this)
                 if (drawable is AnimatedImageDrawable) {
                     drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                     drawable.start()
@@ -537,7 +537,7 @@ class NetworkEmojiPanel(
         val oldBounds = android.graphics.Rect(old)
         drawable.setBounds(left, top, (left + drawWidth).roundToInt(), (top + drawHeight).roundToInt())
         drawable.draw(canvas)
-        drawable.bounds = oldBounds
+        drawable.setBounds(oldBounds)
     }
 
     private fun downloadOriginal(item: ImageResult) {
