@@ -868,6 +868,11 @@ class KeyPainter(
         fill.style = Paint.Style.FILL
         val radius = metrics.radius
         when (keyVisualStyle) {
+            5 -> {
+                // 弹簧卡通只改变键帽的弹性形变，键面仍使用当前主题底色。
+                fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+            }
             6 -> {
                 val q = jellyPoints
                 if (q != null && q.size >= 8) {
