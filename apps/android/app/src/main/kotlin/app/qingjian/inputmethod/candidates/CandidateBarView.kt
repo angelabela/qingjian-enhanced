@@ -1035,9 +1035,7 @@ class CandidateBarView(
         ) {
             idleFadeStartedAt = 0L
             idleHandler.removeCallbacks(hideIdleCandidates)
-            if (event.actionMasked == MotionEvent.ACTION_UP && !suppressIdleFadeForCurrentCandidates) {
-                idleHandler.postDelayed(hideIdleCandidates, 5_000L)
-            }
+            // 自动联想候选不因用户浏览/滑动后等待 5 秒而淡出。
         }
         if (toolbarShown && !resizing && !popup.showing) {
             if (toolbar.isCompactVoiceActive) {
