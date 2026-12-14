@@ -76,7 +76,7 @@ class NetworkEmojiPanel(
     }
     private val worker = Executors.newFixedThreadPool(4)
     private val requestSequence = AtomicInteger()
-    private val drawableCache = object : LruCache<String, Drawable>(12 * 1024) {
+    private val drawableCache = object : LruCache<String, Drawable>(24 * 1024) {
         override fun sizeOf(key: String, value: Drawable): Int = when (value) {
             is BitmapDrawable -> (value.bitmap.byteCount / 1024).coerceAtLeast(1)
             is AnimatedImageDrawable -> 512
@@ -365,7 +365,8 @@ class NetworkEmojiPanel(
         val hasSignature = signature.values.any { it.isNotBlank() }
         // 不读取 OG/Twitter 页面封面图：它们通常是网站横幅或控件素材，不是搜索结果表情。
         // 除 img 外，也读取懒加载属性、CSS 背景图和内嵌动画资源；不少站点把原 GIF 藏在 data-* 中。
-        val elements = doc.select("img, picture source, [style*=background-image], [data-gif], [data-animated], [data-original], [data-original-src]")
+        // Bing Images 把原始 GIF 地址放在结果卡片的 data-m JSON 中，img.src 通常只是静态缩略图。
+        val elements = doc.select("img, picture source, [data-m], [style*=background-image], [data-gif], [data-animated], [data-original], [data-original-src]")
             .toMutableList()
         if (hasSignature) elements.sortByDescending { adaptiveImageScore(it, signature) }
 
@@ -374,6 +375,11 @@ class NetworkEmojiPanel(
         var learned: Element? = null
         for (element in elements) {
             val candidates = buildList {
+                // 先取 Bing data-m 里的 murl 原图，再看 img.src 缩略图；否则 GIF 分类会只显示静态首帧。
+                val bingMetadata = element.attr("data-m")
+                MURL_REGEX.findAll(bingMetadata).forEach { match ->
+                    match.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }?.let(::add)
+                }
                 listOf("data-gif-url", "data-animated-src", "data-animation", "data-anim",
                     "data-original-url", "data-src-original", "data-original", "data-objurl",
                     "data-gif", "data-animated", "data-original-src", "data-full-src",
