@@ -190,7 +190,7 @@ class WaterSurface(private val dp: Float) {
         acc += dt
         val step = 1f / STEP_HZ
         var n = 0
-        while (acc >= step && n < 4) { stepWave(); couple(); acc -= step; n++ }
+        while (acc >= step && n < 4) { stepWave(); couple(step); acc -= step; n++ }
         if (n == 4) acc = 0f
 
         updateKeys(dt)
@@ -214,7 +214,7 @@ class WaterSurface(private val dp: Float) {
     }
 
     /** 按键上下运动会推动水：往下沉就把脚下的水压下去，往上浮就把水带起来 */
-    private fun couple() {
+    private fun couple(dt: Float) {
         for (i in 0 until kN) {
             if (abs(kv[i]) > 6f * dp) {
                 val r = kRect[i]
