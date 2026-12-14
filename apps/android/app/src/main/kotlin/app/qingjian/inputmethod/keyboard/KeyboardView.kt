@@ -1394,13 +1394,6 @@ class KeyboardView(
                     canvas.scale(1f + (1f - sq) * 0.5f, sq, slot.bounds.centerX(), slot.bounds.bottom)
                 }
             }
-            if (waterRippleEnabled) {
-                rippleKeyStates[slot]?.let { rippleState ->
-                    val q = rippleState.scale.value.coerceIn(0.72f, 1.08f)
-                    canvas.translate(0f, rippleState.dy.value)
-                    canvas.scale(1f + (1f - q) * 0.4f, q, slot.bounds.centerX(), slot.bounds.bottom)
-                }
-            }
             if (jellyMotion != null) {
                 painter.setJellyPoints(jellyMotion.points)
                 val breathScale = if (jellyBreathingEnabled && isShown && pressed.values.none { it === slot })
