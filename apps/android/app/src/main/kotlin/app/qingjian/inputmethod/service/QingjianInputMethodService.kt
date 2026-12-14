@@ -959,13 +959,17 @@ class QingjianInputMethodService :
         val targetChanged = previousEditorPackage != null &&
             (previousEditorPackage != nextEditorPackage || (previousFieldId != null && previousFieldId != nextFieldId))
         val editorClass = attribute.inputType and android.text.InputType.TYPE_MASK_CLASS
-        val isTextFormField = editorClass == android.text.InputType.TYPE_CLASS_TEXT
+        val isFormEditor = editorClass == android.text.InputType.TYPE_CLASS_TEXT ||
+            editorClass == android.text.InputType.TYPE_CLASS_NUMBER ||
+            editorClass == android.text.InputType.TYPE_CLASS_PHONE ||
+            editorClass == android.text.InputType.TYPE_CLASS_DATETIME
         // WebView/网页表单中的多个 HTML 输入框可能共用同一个 fieldId，
         // Tab、回车或脚本切焦点也不一定设置 IME_ACTION_NEXT。
-        // 同一应用的文本字段切换统一复用当前输入视图；EditorInfo 与 Composer 仍按新字段更新。
+        // 同一应用的文本、数字、电话和日期字段切换统一复用当前输入视图；
+        // EditorInfo 与 Composer 仍按新字段更新，不沿用上一个输入框的输入模式。
         sameAppFieldHandoffPending = previousEditorPackage != null &&
             previousEditorPackage == nextEditorPackage &&
-            (previousFieldId != nextFieldId || isTextFormField)
+            (previousFieldId != nextFieldId || isFormEditor)
         if (targetChanged || attribute.wantsPrivacy() || attribute.wantsPasswordSuggestions()) {
             panel?.clearFloatingCandidates()
         }
