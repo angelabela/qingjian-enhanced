@@ -89,7 +89,11 @@ class ClipboardPanel(
     override val hasHeader get() = false
     private val pageAddButton = RectF()
     private val pageAddHit = RectF()
-    private var clips: List<ClipItem> = ClipboardStore.list(context, actions.clipboardLimit)
+    // 首帧不在 UI 线程同步读取 Rust 剪贴板存储；列表在后台加载完成后再填充。
+    private var clips: List<ClipItem> = emptyList()
+    private var clipLoading = !showingPhrases
+    private var clipLoadGeneration = 0
+    private var pendingClipLoad: java.util.concurrent.Future<*>? = null
     private var searchQuery = ""
     private data class ClipSearchEntry(val sourceIndex: Int, val text: String, val alternatives: Array<String>) {
         fun find(query: String): Int {
@@ -525,12 +529,31 @@ class ClipboardPanel(
     }
 
     init {
-        if (!showingPhrases) {
-            rebuildTimelineIndices()
-            // post 到构造完成后再启动索引任务，避免访问后续声明的布局缓存尚未初始化。
-            post { if (clipIndexGeneration == 0) rebuildClipSearchIndex() }
-        }
         activeInstance = WeakReference(this)
+        val generation = ++clipLoadGeneration
+        pendingClipLoad = CLIPBOARD_LOAD_EXECUTOR.submit {
+            val loadedClips = if (!showingPhrases) {
+                runCatching { ClipboardStore.list(context, actions.clipboardLimit) }.getOrDefault(emptyList())
+            } else emptyList()
+            val loadedPage = if (showingPhrases) {
+                runCatching { ClipboardStore.phrases(context) }
+                    .getOrElse { PhrasePage(listOf(PhraseRules.defaultGroup), emptyList()) }
+            } else null
+            post {
+                if (generation != clipLoadGeneration || !isAttachedToWindow) return@post
+                if (showingPhrases) {
+                    page = loadedPage ?: PhrasePage(listOf(PhraseRules.defaultGroup), emptyList())
+                    groups.labels = visiblePhraseGroups
+                    groups.selected = visiblePhraseGroups.indexOf(lastGroup).coerceAtLeast(0)
+                    arrange()
+                    invalidate()
+                    notifyAccessibilityContentChanged()
+                } else {
+                    clipLoading = false
+                    applyClipSnapshot(loadedClips, force = true)
+                }
+            }
+        }
     }
     private val searchRect = RectF()
     private val floatingControlPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -559,7 +582,7 @@ class ClipboardPanel(
             postDelayed(this, 520L)
         }
     }
-    private var page: PhrasePage = ClipboardStore.phrases(context)
+    private var page: PhrasePage = PhrasePage(listOf(PhraseRules.defaultGroup), emptyList())
 
     // 自动记忆短语只供输入引擎召回，不作为用户管理的常用语展示。
     private val visiblePhraseGroups get() = page.groups.filterNot { it == AUTO_MEMORY_GROUP }
@@ -2779,36 +2802,46 @@ class ClipboardPanel(
         }
     }
 
-    /** 系统剪贴板变化或连续粘贴后刷新记录；不重建面板并保留当前列表滚动位置。 */
-    fun refreshClips() {
-        if (showingPhrases) return
-        val latest = ClipboardStore.list(context, actions.clipboardLimit)
-        // ClipItem 是普通 class（没有 equals/hashCode）；每次从 Rust 读取都会产生新实例。
-        // 直接比较 List 会永远判定为变化，导致焦点切换/重复剪贴板通知时整页重新排版闪烁。
+    /** 把快照应用到当前面板；Rust 读取与 JSON 解析均已在后台完成。 */
+    private fun applyClipSnapshot(latest: List<ClipItem>, force: Boolean = false) {
         val sameSnapshot = latest.size == clips.size && latest.indices.all { index ->
             val fresh = latest[index]
             val current = clips[index]
-            fresh.text == current.text &&
-                fresh.image == current.image &&
+            fresh.text == current.text && fresh.image == current.image &&
                 fresh.copiedAtSeconds == current.copiedAtSeconds
         }
-        if (sameSnapshot) return
+        if (sameSnapshot && !force) return
         clearAccessibilityElementFocusForContentReplacement()
-        // 记录变化不等于用户离开当前列表：保留滚动偏移、展开卡片和展开动画。
-        // 若最新剪贴板在列表头部插入新记录，按旧记录对象重新定位展开项。
         val expandedItem = clips.getOrNull(expanded)
         clips = latest
+        visibleClipIndices = clips.indices.toList()
         expanded = expandedItem?.let(latest::indexOf) ?: -1
         if (expanded < 0) {
             expansionAnimator?.cancel()
             expansionAnimator = null
             expansionProgress = 0f
         }
+        rebuildTimelineIndices()
         rebuildClipSearchIndex()
         layouts.clear()
         arrange()
         invalidate()
         notifyAccessibilityContentChanged()
+    }
+
+    /** 系统剪贴板变化或连续粘贴后异步刷新；读取不会阻塞面板打开和输入线程。 */
+    fun refreshClips() {
+        if (showingPhrases) return
+        val generation = ++clipLoadGeneration
+        pendingClipLoad?.cancel(true)
+        pendingClipLoad = CLIPBOARD_LOAD_EXECUTOR.submit {
+            val latest = runCatching { ClipboardStore.list(context, actions.clipboardLimit) }.getOrDefault(emptyList())
+            post {
+                if (generation != clipLoadGeneration || !isAttachedToWindow) return@post
+                clipLoading = false
+                applyClipSnapshot(latest)
+            }
+        }
     }
 
     private fun reloadPhrases(page: PhrasePage) {
@@ -2824,6 +2857,9 @@ class ClipboardPanel(
     }
 
     companion object {
+        private val CLIPBOARD_LOAD_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "qingjian-clipboard-load").apply { isDaemon = true }
+        }
         private val CLIPBOARD_SEARCH_EXECUTOR = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "qingjian-clipboard-search").apply { isDaemon = true }
         }
