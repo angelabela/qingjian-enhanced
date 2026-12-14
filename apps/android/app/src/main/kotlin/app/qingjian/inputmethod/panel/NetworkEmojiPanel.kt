@@ -317,7 +317,8 @@ class NetworkEmojiPanel(
         )
         val hasSignature = signature.values.any { it.isNotBlank() }
         // 不读取 OG/Twitter 页面封面图：它们通常是网站横幅或控件素材，不是搜索结果表情。
-        val elements = doc.select("img, picture source")
+        // 除 img 外，也读取懒加载属性、CSS 背景图和内嵌动画资源；不少站点把原 GIF 藏在 data-* 中。
+        val elements = doc.select("img, picture source, [style*=background-image], [data-gif], [data-animated], [data-original], [data-original-src]")
             .toMutableList()
         if (hasSignature) elements.sortByDescending { adaptiveImageScore(it, signature) }
 
@@ -326,8 +327,10 @@ class NetworkEmojiPanel(
         var learned: Element? = null
         for (element in elements) {
             val candidates = buildList {
-                listOf("data-objurl", "data-original", "data-gif", "data-animated",
-                    "data-original-src", "data-full", "data-url", "data-murl",
+                listOf("data-gif-url", "data-animated-src", "data-animation", "data-anim",
+                    "data-original-url", "data-src-original", "data-original", "data-objurl",
+                    "data-gif", "data-animated", "data-original-src", "data-full-src",
+                    "data-full", "data-hires", "data-image-url", "data-url", "data-murl",
                     "data-src", "data-lazy-src", "data-thumburl", "data-image", "src", "content").forEach { key ->
                     element.attr(key).takeIf { it.isNotBlank() }?.let(::add)
                 }
@@ -347,6 +350,9 @@ class NetworkEmojiPanel(
                     addAll(srcset.split(',').map { it.trim().substringBefore(' ') }
                         .filter { it.isNotBlank() })
                 }
+                // 部分表情站点不使用 img，而是把 GIF/动画 WebP 放在 CSS background-image。
+                Regex("""url\((?:['"])?([^)'"]+)(?:['"])?\)""", RegexOption.IGNORE_CASE)
+                    .findAll(element.attr("style")).forEach { add(it.groupValues[1]) }
             }
             val title = element.attr("alt").ifBlank { element.attr("title") }
                 .ifBlank { element.parent()?.text()?.take(80).orEmpty() }
@@ -370,15 +376,13 @@ class NetworkEmojiPanel(
         // JSON image-search APIs commonly embed the original URL as murl (Bing and several mirrors).
         MURL_REGEX.findAll(document).forEach { match ->
             val decoded = match.groupValues.getOrNull(1).orEmpty()
-                .replace("\\/", "/").replace("&amp;", "&")
-            val resolved = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: return@forEach
-            if (!resolved.startsWith("https://", ignoreCase = true) || isDecorativeImageUrl(resolved)) return@forEach
-            val extension = imageExtension(resolved)
-            val id = resolved.hashCode().toUInt().toString(16)
-            found.putIfAbsent(resolved, ImageResult(
-                id, "动态表情", resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
-            ))
-            relevanceScores[resolved] = maxOf(relevanceScores[resolved] ?: Int.MIN_VALUE, imageUrlRelevanceScore(resolved))
+                .replace("\\/", "/").replace("&amp;", "&").replace("\\u0026", "&")
+            addExtractedImageUrl(decoded, pageUrl, found, relevanceScores)
+        }
+        // 搜索站点常把原图 URL 序列化在 script/JSON 中，而不是放进 img.src。
+        ANIMATED_URL_REGEX.findAll(document).forEach { match ->
+            val decoded = match.value.replace("\\/", "/").replace("&amp;", "&").replace("\\u0026", "&")
+            addExtractedImageUrl(decoded, pageUrl, found, relevanceScores)
         }
 
         learned?.let { element ->
@@ -395,6 +399,25 @@ class NetworkEmojiPanel(
         return found.keys.sortedByDescending { relevanceScores[it] ?: 0 }
             .take(MAX_RESULTS)
             .mapNotNull(found::get)
+    }
+
+    private fun addExtractedImageUrl(
+        raw: String,
+        pageUrl: String,
+        found: LinkedHashMap<String, ImageResult>,
+        scores: HashMap<String, Int>,
+    ) {
+        val cleaned = raw.trim().removeSurrounding("\"").removeSurrounding("'")
+            .replace("\\/", "/").replace("&amp;", "&").replace("\\u0026", "&")
+            .trimEnd(',', ';', ')', ']', '}', '.')
+        val resolved = runCatching { URL(URL(pageUrl), cleaned).toString() }.getOrNull() ?: return
+        if (!resolved.startsWith("https://", ignoreCase = true) || isDecorativeImageUrl(resolved)) return
+        val extension = imageExtension(resolved)
+        val id = resolved.hashCode().toUInt().toString(16)
+        found.putIfAbsent(resolved, ImageResult(
+            id, "动态表情", resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
+        ))
+        scores[resolved] = maxOf(scores[resolved] ?: Int.MIN_VALUE, imageUrlRelevanceScore(resolved) + 100)
     }
 
     private fun imageRelevanceScore(element: Element, address: String): Int {
@@ -415,12 +438,14 @@ class NetworkEmojiPanel(
 
     private fun imageUrlRelevanceScore(address: String): Int {
         val extension = imageExtension(address)
-        return when (extension) {
-            "gif" -> 45
-            "webp" -> 28
-            "apng" -> 40
-            else -> 0
-        } + if (Regex("(emoji|emoticon|sticker|smiley|表情|贴纸)", RegexOption.IGNORE_CASE)
+        val urlText = address.lowercase()
+        val formatScore = when (extension) {
+            "gif" -> 180
+            "webp" -> 100
+            "apng" -> 160
+            else -> if (Regex("[?&](format|fm|type)=((animated-)?gif|webp|apng)", RegexOption.IGNORE_CASE).containsMatchIn(urlText)) 150 else 0
+        }
+        return formatScore + if (Regex("(emoji|emoticon|sticker|smiley|表情|贴纸)", RegexOption.IGNORE_CASE)
             .containsMatchIn(address)
         ) 80 else 0
     }
@@ -431,7 +456,9 @@ class NetworkEmojiPanel(
 
     private fun isAnimatedImageUrl(address: String): Boolean {
         val ext = imageExtension(address)
-        return ext == "gif" || ext == "webp" || ext == "apng"
+        val queryDeclaresAnimation = Regex("[?&](format|fm|type)=((animated-)?gif|webp|apng)", RegexOption.IGNORE_CASE)
+            .containsMatchIn(address)
+        return ext == "gif" || ext == "webp" || ext == "apng" || queryDeclaresAnimation
     }
 
     /** 排除网页导航、控件和装饰图；保留搜索结果卡片中的真实表情资源。 */
@@ -446,7 +473,8 @@ class NetworkEmojiPanel(
 
         fun smallDimension(name: String): Boolean {
             val value = element.attr(name).trim().removeSuffix("px").toFloatOrNull() ?: return false
-            return value in 1f..63f
+            // 48px 左右的真实表情缩略图很常见，不能把它们误判成工具小图标。
+            return value in 1f..23f
         }
         if (smallDimension("width") || smallDimension("height")) return true
 
@@ -545,7 +573,8 @@ class NetworkEmojiPanel(
                         (sourceWidth * scale).roundToInt().coerceAtLeast(1),
                         (sourceHeight * scale).roundToInt().coerceAtLeast(1),
                     )
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    // AnimatedImageDrawable 需要默认解码分配器；强制 SOFTWARE 会让部分设备退化成静态首帧。
+                    decoder.allocator = ImageDecoder.ALLOCATOR_DEFAULT
                 }
             }.getOrNull()
             if (decoded != null) return decoded
@@ -742,6 +771,10 @@ class NetworkEmojiPanel(
         private val IMAGE_TAG_REGEX = Regex("""<img\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val ATTRIBUTE_REGEX = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
         private val MURL_REGEX = Regex("""["']murl["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        private val ANIMATED_URL_REGEX = Regex(
+            """https?:\\?/\\?/[^"'\s<>]+?\.(?:gif|webp|apng)(?:\?[^"'\s<>]*)?""",
+            RegexOption.IGNORE_CASE,
+        )
     }
 
 /** 轻量 GIF 播放器：不把 GIF 首帧误当成静态 Bitmap；通过 Drawable.Callback 请求下一帧。 */

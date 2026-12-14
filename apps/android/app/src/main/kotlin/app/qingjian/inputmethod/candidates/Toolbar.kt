@@ -90,9 +90,9 @@ private class SlidingPill(
     val centerX: Float get() = (left + right) / 2f
     private val rect = RectF()
     private val glass = GlassCapsule(dp).apply {
-        tint = (0x38 shl 24) or (themeColor and 0x00FFFFFF)
-        // Keep the capsule translucent even on API 21–30, where realtime backdrop blur is unavailable.
-        bodyAlpha = if (blur != null) 154 else 184
+        // 选中胶囊不再铺主题色底；只保留真实背景放大/折射、边缘高光与动态光斑。
+        tint = 0
+        bodyAlpha = 0
     }
     private val fast = 520f
     private val slow = 240f
@@ -137,8 +137,9 @@ private class SlidingPill(
     }
 
     fun setTintColor(color: Int) {
-        glass.tint = if (color == 0) (0x38 shl 24) or (themeColor and 0x00FFFFFF)
-            else (0x38 shl 24) or (color and 0x00FFFFFF)
+        // 兼容旧调用入口，但选中胶囊始终保持无色透明透镜。
+        glass.tint = 0
+        glass.bodyAlpha = 0
         invalidate()
     }
 

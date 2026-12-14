@@ -19,6 +19,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val card = RectF()
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) }
     private var activeSlider = -1
+    /** 当前展开的生物下拉项：-1 表示全部收起。 */
+    private var critterDropdown = -1
     private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
     private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).let { if (it in KEY_STYLE_VALUES) it else 0 }
     private val keyVisualStyleIndex get() = KEY_STYLE_VALUES.indexOf(keyVisualStyle).coerceAtLeast(0)
@@ -75,15 +77,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun critterPresetTop() = crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun critterPresetChipWidth(): Float = ((card.width() - ink.dp(142f)) / 3f).coerceAtLeast(ink.dp(42f))
     private fun critterPresetStartX(): Float = card.right - ink.dp(12f) - critterPresetChipWidth() * 3f - ink.dp(8f)
+    private fun critterDropdownExtra(index: Int) = if (critterDropdown == index) ink.dp(56f) else 0f
     private fun critterAntCountTop() = critterPresetTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun critterAntSizeTop() = critterAntCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun critterCentipedeCountTop() = critterAntSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun critterCentipedeSizeTop() = critterCentipedeCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun critterSpiderSizeTop() = critterCentipedeSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun critterSnakeSizeTop() = critterSpiderSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterAntSizeTop() = critterAntCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP) + critterDropdownExtra(0)
+    private fun critterCentipedeCountTop() = critterAntSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP) + critterDropdownExtra(1)
+    private fun critterSpiderSizeTop() = critterCentipedeCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP) + critterDropdownExtra(2)
     private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 12)
     private val critterCentipedeCount get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_COUNT, 1).coerceIn(0, 3)
-    private fun stretchTop() = if (critterExpanded) critterSnakeSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun stretchTop() = if (critterExpanded) critterSpiderSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP) + critterDropdownExtra(3)
         else crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -206,25 +207,37 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                     selected = critterPreset == item.first,
                 )
             }
-            fun addCritterSlider(rowTop: Float, label: String, value: Int, minValue: Int, maxValue: Int, key: String, unit: String) {
-                val cy = rowTop - offset + ink.dp(35f)
+            val dropdownRows = listOf(
+                Triple(critterAntCountTop(), "蚂蚁数量", critterAntCount),
+                Triple(critterAntSizeTop(), "蚂蚁大小", critterAntSize),
+                Triple(critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount),
+                Triple(critterSpiderSizeTop(), "蜘蛛大小", critterSpiderSize),
+            )
+            dropdownRows.forEachIndexed { index, row ->
+                val rowTop = row.first - offset
                 elements += AccessibilityElement(
-                    "$label，$value$unit",
-                    RectF(trackLeft, cy - ink.dp(14f), trackRight, cy + ink.dp(14f)),
-                    rangeMin = minValue.toFloat(), rangeMax = maxValue.toFloat(),
-                    rangeCurrent = value.toFloat(),
-                    onSetProgress = { progress ->
-                        prefs.edit().putInt(key, progress.toInt().coerceIn(minValue, maxValue)).apply()
-                        notifyChanged()
-                    },
+                    "\${row.second}，当前\${critterDropdownDisplay(index, row.third)}，\${if (critterDropdown == index) "已展开" else "收起"}",
+                    RectF(card.left + ink.dp(10f), rowTop + ink.dp(3f), card.right - ink.dp(10f), rowTop + ink.dp(42f)),
+                    selected = critterDropdown == index,
                 )
+                if (critterDropdown == index) {
+                    val options = critterDropdownOptions(index)
+                    val columns = 5
+                    val gap = ink.dp(4f)
+                    val chipWidth = (card.width() - ink.dp(28f) - gap * (columns - 1)) / columns
+                    options.forEachIndexed { optionIndex, option ->
+                        val col = optionIndex % columns
+                        val line = optionIndex / columns
+                        val x = card.left + ink.dp(14f) + col * (chipWidth + gap)
+                        val y = rowTop + ink.dp(42f) + line * ink.dp(28f)
+                        elements += AccessibilityElement(
+                            "\${row.second}：\${critterDropdownDisplay(index, option)}",
+                            RectF(x, y, x + chipWidth, y + ink.dp(24f)),
+                            selected = option == row.third,
+                        )
+                    }
+                }
             }
-            addCritterSlider(critterAntCountTop(), "蚂蚁数量", critterAntCount, 1, 12, KEY_CRITTER_ANT_COUNT, "只")
-            addCritterSlider(critterAntSizeTop(), "蚂蚁大小", critterAntSize, 6, 24, KEY_CRITTER_ANT_SIZE_DP, "dp")
-            addCritterSlider(critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount, 0, 3, KEY_CRITTER_CENTIPEDE_COUNT, "条")
-            addCritterSlider(critterCentipedeSizeTop(), "蜈蚣长度", critterCentipedeSize, 40, 180, KEY_CRITTER_CENTIPEDE_SIZE_DP, "dp")
-            addCritterSlider(critterSpiderSizeTop(), "蜘蛛大小", critterSpiderSize, 50, 200, KEY_CRITTER_SPIDER_SIZE, "%")
-            addCritterSlider(critterSnakeSizeTop(), "蛇长度", critterSnakeSize, 60, 280, KEY_CRITTER_SNAKE_SIZE_DP, "dp")
         }
         fun addColors(rowTop: Float, label: String, colors: IntArray, selected: Int) {
             val step = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / colors.size)
@@ -325,12 +338,10 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.text(canvas, if (critterExpanded) "⌃" else "⌄", 17f, palette.brand, expandBounds.centerX(), expandBounds.centerY() + ink.dp(5f))
         if (critterExpanded) {
             drawCritterPreset(canvas, critterPresetTop())
-            drawCritterSlider(canvas, critterAntCountTop(), "蚂蚁数量", critterAntCount, 1, 12, "只")
-            drawCritterSlider(canvas, critterAntSizeTop(), "蚂蚁大小", critterAntSize, 6, 24, "dp")
-            drawCritterSlider(canvas, critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount, 0, 3, "条")
-            drawCritterSlider(canvas, critterCentipedeSizeTop(), "蜈蚣长度", critterCentipedeSize, 40, 180, "dp")
-            drawCritterSlider(canvas, critterSpiderSizeTop(), "蜘蛛大小", critterSpiderSize, 50, 200, "%")
-            drawCritterSlider(canvas, critterSnakeSizeTop(), "蛇长度", critterSnakeSize, 60, 280, "dp")
+            drawCritterDropdown(canvas, 0, critterAntCountTop(), "蚂蚁数量", critterAntCount)
+            drawCritterDropdown(canvas, 1, critterAntSizeTop(), "蚂蚁大小", critterAntSize)
+            drawCritterDropdown(canvas, 2, critterCentipedeCountTop(), "蜈蚣数量", critterCentipedeCount)
+            drawCritterDropdown(canvas, 3, critterSpiderSizeTop(), "蜘蛛大小", critterSpiderSize)
         }
         drawToggle(canvas, stretchTop(), "滑动拉伸键", keyStretch, "手指滑动时沿方向拉长、另一方向按面积补偿收缩，松手后弹簧回弹")
         drawToggle(canvas, neonTop(), "霓虹发光键（连击变色）", neon, "预渲染彩色光晕；连续输入升温变色，连击时迸发火花")
@@ -491,22 +502,83 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
     }
 
-    private fun drawCritterSlider(canvas: Canvas, rowTop: Float, label: String, value: Int, minValue: Int, maxValue: Int, unit: String) {
-        val labelY = rowTop + ink.dp(14f)
-        ink.textStart(canvas, label, 10.5f, palette.text, card.left + ink.dp(14f), labelY, card.right - ink.dp(72f))
-        ink.text(canvas, "$value$unit", 10.5f, palette.brand, card.right - ink.dp(28f), labelY)
-        val left = card.left + ink.dp(18f)
-        val right = card.right - ink.dp(18f)
-        val trackY = rowTop + ink.dp(35f)
-        val fraction = ((value - minValue).toFloat() / (maxValue - minValue).coerceAtLeast(1)).coerceIn(0f, 1f)
-        ink.fill.color = palette.functionalKey
-        ink.fill.strokeWidth = ink.dp(3f)
-        ink.fill.strokeCap = Paint.Cap.ROUND
-        canvas.drawLine(left, trackY, right, trackY, ink.fill)
-        ink.fill.color = palette.brand
-        val x = left + (right - left) * fraction
-        canvas.drawLine(left, trackY, x, trackY, ink.fill)
-        canvas.drawCircle(x, trackY, ink.dp(5f), ink.fill)
+    private fun critterDropdownOptions(index: Int): IntArray = when (index) {
+        0 -> intArrayOf(1, 2, 3, 4, 5, 6, 8, 10, 12)
+        1 -> intArrayOf(6, 8, 10, 12, 14, 16, 18, 20, 24)
+        2 -> intArrayOf(0, 1, 2, 3)
+        else -> intArrayOf(50, 75, 100, 125, 150, 175, 200)
+    }
+
+    private fun critterDropdownDisplay(index: Int, value: Int): String = when (index) {
+        0 -> "\${value}只"
+        1 -> "\${value}dp"
+        2 -> "\${value}条"
+        else -> "\${value}%"
+    }
+
+    private fun setCritterDropdownValue(index: Int, value: Int) {
+        val key = when (index) {
+            0 -> KEY_CRITTER_ANT_COUNT
+            1 -> KEY_CRITTER_ANT_SIZE_DP
+            2 -> KEY_CRITTER_CENTIPEDE_COUNT
+            else -> KEY_CRITTER_SPIDER_SIZE
+        }
+        prefs.edit().putInt(key, value).apply()
+    }
+
+    private fun drawCritterDropdown(canvas: Canvas, index: Int, rowTop: Float, label: String, value: Int) {
+        val cy = rowTop + ink.dp(22f)
+        ink.textStart(canvas, label, 11f, palette.text,
+            card.left + ink.dp(14f), cy + ink.dp(4f), card.right - ink.dp(112f))
+        val valueBounds = RectF(card.right - ink.dp(104f), cy - ink.dp(15f), card.right - ink.dp(14f), cy + ink.dp(15f))
+        ink.round(canvas, valueBounds, 9f, if (critterDropdown == index) palette.brand else palette.functionalKey)
+        ink.text(canvas, critterDropdownDisplay(index, value) + if (critterDropdown == index) "  ⌃" else "  ⌄",
+            10f, if (critterDropdown == index) palette.onBrand else palette.text,
+            valueBounds.centerX(), valueBounds.centerY() + ink.dp(3f))
+        if (critterDropdown != index) return
+        val options = critterDropdownOptions(index)
+        val columns = 5
+        val gap = ink.dp(4f)
+        val chipWidth = (card.width() - ink.dp(28f) - gap * (columns - 1)) / columns
+        options.forEachIndexed { optionIndex, option ->
+            val col = optionIndex % columns
+            val line = optionIndex / columns
+            val left = card.left + ink.dp(14f) + col * (chipWidth + gap)
+            val top = rowTop + ink.dp(42f) + line * ink.dp(28f)
+            val bounds = RectF(left, top, left + chipWidth, top + ink.dp(24f))
+            val selected = option == value
+            ink.round(canvas, bounds, 7f, if (selected) palette.brand else palette.functionalKey)
+            ink.text(canvas, critterDropdownDisplay(index, option), 8.5f,
+                if (selected) palette.onBrand else palette.text, bounds.centerX(), bounds.centerY() + ink.dp(2.5f))
+        }
+    }
+
+    private fun handleCritterDropdownTap(x: Float, contentY: Float): Boolean {
+        val rows = floatArrayOf(critterAntCountTop(), critterAntSizeTop(), critterCentipedeCountTop(), critterSpiderSizeTop())
+        for (index in rows.indices) {
+            val rowTop = rows[index]
+            if (critterDropdown == index && contentY >= rowTop + ink.dp(42f) && contentY <= rowTop + ink.dp(98f)) {
+                val options = critterDropdownOptions(index)
+                val columns = 5
+                val gap = ink.dp(4f)
+                val chipWidth = (card.width() - ink.dp(28f) - gap * (columns - 1)) / columns
+                val col = ((x - card.left - ink.dp(14f)) / (chipWidth + gap)).toInt()
+                val line = ((contentY - rowTop - ink.dp(42f)) / ink.dp(28f)).toInt()
+                val optionIndex = line * columns + col
+                if (col in 0 until columns && optionIndex in options.indices) {
+                    setCritterDropdownValue(index, options[optionIndex])
+                    critterDropdown = -1
+                    notifyChanged()
+                }
+                return true
+            }
+            if (contentY >= rowTop && contentY < rowTop + ink.dp(42f)) {
+                critterDropdown = if (critterDropdown == index) -1 else index
+                notifyChanged()
+                return true
+            }
+        }
+        return false
     }
 
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
@@ -590,6 +662,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             notifyChanged()
         } else if (contentY >= crittersTop() && contentY < critterPresetTop()) {
             if (x >= card.right - ink.dp(100f) && x <= card.right - ink.dp(56f)) {
+                critterDropdown = -1
                 prefs.edit().putBoolean(KEY_CRITTER_EXPANDED, !critterExpanded).apply()
             } else {
                 prefs.edit().putBoolean(KEY_CRITTERS, !critters).apply()
@@ -605,6 +678,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 prefs.edit().putString(KEY_CRITTER_PRESET, value).apply()
                 notifyChanged()
             }
+        } else if (critterExpanded && handleCritterDropdownTap(x, contentY)) {
+            // 生物数量与大小使用紧凑下拉选项，不再使用滑动条。
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
             notifyChanged()
@@ -714,12 +789,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 kotlin.math.abs(contentY - alphaTrackY()) <= ink.dp(15f) -> 0
                 kotlin.math.abs(contentY - borderTrackY()) <= ink.dp(12f) -> 1
                 kotlin.math.abs(contentY - backgroundTrackY()) <= ink.dp(12f) -> 2
-                critterExpanded && kotlin.math.abs(contentY - (critterAntCountTop() + ink.dp(35f))) <= ink.dp(14f) -> 3
-                critterExpanded && kotlin.math.abs(contentY - (critterAntSizeTop() + ink.dp(35f))) <= ink.dp(14f) -> 4
-                critterExpanded && kotlin.math.abs(contentY - (critterCentipedeCountTop() + ink.dp(35f))) <= ink.dp(14f) -> 5
-                critterExpanded && kotlin.math.abs(contentY - (critterCentipedeSizeTop() + ink.dp(35f))) <= ink.dp(14f) -> 6
-                critterExpanded && kotlin.math.abs(contentY - (critterSpiderSizeTop() + ink.dp(35f))) <= ink.dp(14f) -> 7
-                critterExpanded && kotlin.math.abs(contentY - (critterSnakeSizeTop() + ink.dp(35f))) <= ink.dp(14f) -> 8
                 else -> -1
             }
             if (activeSlider >= 0) {
@@ -751,12 +820,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         when (slider) {
             0 -> setAlphaFromX(x)
             1, 2 -> setColorHue(slider, fraction * 360f)
-            3 -> prefs.edit().putInt(KEY_CRITTER_ANT_COUNT, (1 + fraction * 11f).toInt().coerceIn(1, 12)).apply()
-            4 -> prefs.edit().putInt(KEY_CRITTER_ANT_SIZE_DP, (6 + fraction * 18f).toInt().coerceIn(6, 24)).apply()
-            5 -> prefs.edit().putInt(KEY_CRITTER_CENTIPEDE_COUNT, (fraction * 3f).toInt().coerceIn(0, 3)).apply()
-            6 -> prefs.edit().putInt(KEY_CRITTER_CENTIPEDE_SIZE_DP, (40 + fraction * 140f).toInt().coerceIn(40, 180)).apply()
-            7 -> prefs.edit().putInt(KEY_CRITTER_SPIDER_SIZE, (50 + fraction * 150f).toInt().coerceIn(50, 200)).apply()
-            8 -> prefs.edit().putInt(KEY_CRITTER_SNAKE_SIZE_DP, (60 + fraction * 220f).toInt().coerceIn(60, 280)).apply()
         }
     }
 
