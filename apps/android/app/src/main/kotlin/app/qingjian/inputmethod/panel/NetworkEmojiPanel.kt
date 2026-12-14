@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
+import android.graphics.Movie
 import android.graphics.RectF
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
@@ -19,6 +20,7 @@ import android.text.Selection
 import android.text.SpannableStringBuilder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputConnection
@@ -78,14 +80,13 @@ class NetworkEmojiPanel(
         override fun sizeOf(key: String, value: Drawable): Int = when (value) {
             is BitmapDrawable -> (value.bitmap.byteCount / 1024).coerceAtLeast(1)
             is AnimatedImageDrawable -> 512
+            is AnimatedMovieDrawable -> 512
             else -> 256
         }
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: Drawable, newValue: Drawable?) {
             if (newValue !== oldValue) {
-                (oldValue as? AnimatedImageDrawable)?.apply {
-                    stop()
-                    setCallback(null)
-                }
+                (oldValue as? AnimatedImageDrawable)?.apply { stop(); setCallback(null) }
+                (oldValue as? AnimatedMovieDrawable)?.apply { stop(); setCallback(null) }
             }
         }
     }
@@ -320,6 +321,12 @@ class NetworkEmojiPanel(
                     "data-src", "data-lazy-src", "data-thumburl", "data-image", "src", "content").forEach { key ->
                     element.attr(key).takeIf { it.isNotBlank() }?.let(::add)
                 }
+                element.parents().firstOrNull { it.normalName() == "a" }?.attr("href")
+                    ?.takeIf { href ->
+                        val ext = imageExtension(href)
+                        ext == "gif" || ext == "webp" || ext == "apng" ||
+                            Regex("(emoji|emoticon|sticker|smiley|表情|贴纸)", RegexOption.IGNORE_CASE).containsMatchIn(href)
+                    }?.let(::add)
                 element.attr("srcset").takeIf { it.isNotBlank() }?.let { srcset ->
                     addAll(srcset.split(',').map { it.trim().substringBefore(' ') }
                         .filter { it.isNotBlank() })
@@ -487,12 +494,16 @@ class NetworkEmojiPanel(
             mainHandler.post {
                 if (sequence != requestSequence.get() || detached) {
                     (drawable as? AnimatedImageDrawable)?.stop()
+                    (drawable as? AnimatedMovieDrawable)?.stop()
                     return@post
                 }
                 drawable.setCallback(this)
-                if (drawable is AnimatedImageDrawable) {
-                    drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                    drawable.start()
+                when (drawable) {
+                    is AnimatedImageDrawable -> {
+                        drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                        drawable.start()
+                    }
+                    is AnimatedMovieDrawable -> drawable.start()
                 }
                 drawableCache.put(item.id, drawable)
                 invalidatePanel()
@@ -501,6 +512,12 @@ class NetworkEmojiPanel(
     }
 
     private fun decodePreviewDrawable(bytes: ByteArray): Drawable? {
+        // GIF 使用 Movie 逐帧播放，避免部分设备/解码器把 GIF 降级成只含首帧的 BitmapDrawable。
+        if (bytes.size >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
+                String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a")) {
+            val movie = runCatching { Movie.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            if (movie != null && movie.duration() > 0) return AnimatedMovieDrawable(movie)
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             val decoded = runCatching {
                 ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
@@ -709,4 +726,48 @@ class NetworkEmojiPanel(
         private val ATTRIBUTE_REGEX = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
         private val MURL_REGEX = Regex("""["']murl["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     }
+
+/** 轻量 GIF 播放器：不把 GIF 首帧误当成静态 Bitmap；通过 Drawable.Callback 请求下一帧。 */
+private class AnimatedMovieDrawable(private val movie: Movie) : Drawable(), Runnable {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    private var startedAt = 0L
+    private var running = false
+
+    fun start() {
+        if (running) return
+        running = true
+        startedAt = SystemClock.uptimeMillis()
+        scheduleSelf(this, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
+        invalidateSelf()
+    }
+
+    fun stop() {
+        running = false
+        unscheduleSelf(this)
+    }
+
+    override fun run() { if (running) invalidateSelf() }
+
+    override fun draw(canvas: Canvas) {
+        if (!running) start()
+        val duration = movie.duration().coerceAtLeast(1)
+        movie.setTime(((SystemClock.uptimeMillis() - startedAt) % duration).toInt())
+        val b = bounds
+        if (b.width() <= 0 || b.height() <= 0) return
+        val save = canvas.save()
+        canvas.translate(b.left.toFloat(), b.top.toFloat())
+        canvas.scale(b.width() / movie.width().toFloat(), b.height() / movie.height().toFloat())
+        movie.draw(canvas, 0f, 0f, paint)
+        canvas.restoreToCount(save)
+        if (running) scheduleSelf(this, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
+    }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter; invalidateSelf() }
+    @Deprecated("Deprecated in Android")
+    override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+
+    private companion object { const val FRAME_DELAY_MS = 33L }
+}
+
 }
