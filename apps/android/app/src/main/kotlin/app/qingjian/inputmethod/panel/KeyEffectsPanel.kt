@@ -33,6 +33,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val firefly get() = prefs.getBoolean(KEY_FIREFLY, false)
     private val dandelion get() = prefs.getBoolean(KEY_FIREFLY_DANDELION, false)
     private val fallingPetals get() = prefs.getBoolean(KEY_FIREFLY_PETALS, false)
+    private val plants get() = prefs.getBoolean(KEY_PLANTS, false)
     private val critters get() = prefs.getBoolean(KEY_CRITTERS, false)
     private val critterPreset get() = prefs.getString(KEY_CRITTER_PRESET, "NORMAL") ?: "NORMAL"
     private val critterExpanded get() = prefs.getBoolean(KEY_CRITTER_EXPANDED, false)
@@ -75,7 +76,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val fireflyButterflyCount get() = prefs.getInt(KEY_FIREFLY_BUTTERFLY_COUNT, 4).coerceIn(1, 12)
     private fun dandelionTop() = fireflyCountTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun fallingPetalsTop() = dandelionTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun crittersTop() = fallingPetalsTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun plantsTop() = fallingPetalsTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun crittersTop() = plantsTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun critterPresetTop() = crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun critterPresetChipWidth(): Float = ((card.width() - ink.dp(142f)) / 3f).coerceAtLeast(ink.dp(42f))
     private fun critterPresetStartX(): Float = card.right - ink.dp(12f) - critterPresetChipWidth() * 3f - ink.dp(8f)
@@ -170,6 +172,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(pressGlowTop(), "按下发光效果", pressGlow),
             Triple(dandelionTop(), "蒲公英种子", dandelion),
             Triple(fallingPetalsTop(), "飘落花瓣", fallingPetals),
+            Triple(plantsTop(), "植物和花朵", plants),
             Triple(crittersTop(), "蚂蚁与蜈蚣", critters),
             Triple(clickBurstTop(), "按键点击效果", clickBurstEnabled),
         ).forEach { (rowTop, label, enabled) ->
@@ -346,6 +349,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawFireflyCount(canvas, fireflyCountTop())
         drawToggle(canvas, dandelionTop(), "蒲公英种子", dandelion, "少量带冠毛的种子随风飘过，阵风时轻轻上扬")
         drawToggle(canvas, fallingPetalsTop(), "飘落花瓣", fallingPetals, "花瓣缓慢旋转、左右轻摆并自然飘落")
+        drawToggle(canvas, plantsTop(), "植物和花朵", plants, "草丛从按键边缘生长，包含雏菊、波斯菊、蒲公英和郁金香")
         drawToggle(canvas, crittersTop(), "蚂蚁与蜈蚣", critters, "蚂蚁、蜈蚣和蜘蛛在整个面板活动；可切换温和、普通、狂野预设")
         val expandBounds = RectF(card.right - ink.dp(96f), crittersTop() + ink.dp(6f), card.right - ink.dp(60f), crittersTop() + ink.dp(40f))
         ink.text(canvas, if (critterExpanded) "⌃" else "⌄", 17f, palette.brand, expandBounds.centerX(), expandBounds.centerY() + ink.dp(5f))
@@ -685,8 +689,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= dandelionTop() && contentY < fallingPetalsTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY_DANDELION, !dandelion).apply()
             notifyChanged()
-        } else if (contentY >= fallingPetalsTop() && contentY < crittersTop()) {
+        } else if (contentY >= fallingPetalsTop() && contentY < plantsTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY_PETALS, !fallingPetals).apply()
+            notifyChanged()
+        } else if (contentY >= plantsTop() && contentY < crittersTop()) {
+            prefs.edit().putBoolean(KEY_PLANTS, !plants).apply()
             notifyChanged()
         } else if (contentY >= crittersTop() && contentY < critterPresetTop()) {
             if (x >= card.right - ink.dp(100f) && x <= card.right - ink.dp(56f)) {
@@ -890,6 +897,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_FIREFLY_BUTTERFLY_COUNT = "keyboard_key_firefly_butterfly_count"
         const val KEY_FIREFLY_DANDELION = "keyboard_key_firefly_dandelion"
         const val KEY_FIREFLY_PETALS = "keyboard_key_firefly_petals"
+        const val KEY_PLANTS = "keyboard_key_plants"
         const val KEY_CRITTERS = "keyboard_key_critters"
         const val KEY_CRITTER_EXPANDED = "keyboard_key_critter_expanded"
         const val KEY_CRITTER_PRESET = "keyboard_key_critter_preset"

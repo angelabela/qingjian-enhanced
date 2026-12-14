@@ -177,6 +177,9 @@ class KeyboardView(
     private var waterLastFrame = 0L
     // 萤火虫是独立粒子层，不读取其他键帽效果状态。
     private val fireflyField = FireflyKeyboard(resources.displayMetrics.density)
+    // 植物与花朵独立开关；顶部草丛绘制在键帽后，底部草丛绘制在键帽前。
+    private val plantField = PlantField(resources.displayMetrics.density)
+    private var plantLastFrame = 0L
     // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
     private val critterDp = resources.displayMetrics.density
     private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
@@ -883,6 +886,8 @@ class KeyboardView(
         critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
         updateSpiderOverlayArea()
         critterField.setKeys(localKeys)
+        plantField.area.set(0f, 0f, width.toFloat(), height.toFloat())
+        plantField.setKeys(localKeys)
         extraCentipedeFields.forEach { field ->
             field.area.set(0f, 0f, width.toFloat(), height.toFloat())
             field.setKeys(localKeys)
@@ -1287,6 +1292,13 @@ class KeyboardView(
         critterLastFrame = now
         var crittersMoving = critterField.update(critterDt)
         for (field in extraCentipedeFields) crittersMoving = field.update(critterDt) || crittersMoving
+        val plantsEnabled = keyEffectPrefs.getBoolean("keyboard_key_plants", false)
+        plantField.enabled = true
+        plantField.active = plantsEnabled
+        val plantDt = if (plantLastFrame == 0L) 0.016f
+            else ((now - plantLastFrame) / 1000f).coerceIn(0f, 0.05f)
+        val plantsMoving = plantField.update(plantDt)
+        plantLastFrame = if (plantsMoving) now else 0L
         val iterator = pressGlowStates.entries.iterator()
         while (iterator.hasNext()) {
             val state = iterator.next().value
@@ -1430,6 +1442,8 @@ class KeyboardView(
             waterSurface.drawWater(canvas)
             waterSurface.drawKeyContact(canvas)
         }
+        // 顶排背面草丛先画，随后由键帽自然遮住根部。
+        plantField.drawBack(canvas)
         for (slot in drawSlots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
@@ -1554,6 +1568,8 @@ class KeyboardView(
             critterField.draw(canvas)
             for (field in extraCentipedeFields) field.draw(canvas)
         }
+        // 底排前沿草丛和花瓣位于按键/虫子前方。
+        plantField.drawFront(canvas)
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
         if (clickBurstEnabled) keyClickBurst.draw(canvas)
@@ -1588,6 +1604,11 @@ class KeyboardView(
             postInvalidateDelayed(33L)
         } else if (!crittersMoving) {
             critterLastFrame = 0L
+        }
+        if (isShown && plantsMoving) {
+            postInvalidateDelayed(33L)
+        } else if (!plantsMoving) {
+            plantLastFrame = 0L
         }
         if (isShown && cartoonSpringEnabled && cartoonMoving) {
             postInvalidateOnAnimation()
@@ -1818,6 +1839,12 @@ class KeyboardView(
                     keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
                 ) {
                     fireflyField.onDown(event.getX(index) + fireflyOverlayOffsetX, event.getY(index) + fireflyOverlayOffsetY)
+                    postInvalidateOnAnimation()
+                }
+                if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
+                    keyEffectPrefs.getBoolean("keyboard_key_plants", false)
+                ) {
+                    plantField.onPress(event.getX(index), event.getY(index))
                     postInvalidateOnAnimation()
                 }
                 if (keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false) &&
