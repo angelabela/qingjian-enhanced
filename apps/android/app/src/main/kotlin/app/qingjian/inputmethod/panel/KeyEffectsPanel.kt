@@ -132,7 +132,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             elements += AccessibilityElement(
                 "按键风格 " + label + (if (index == keyVisualStyleIndex) "，已选中" else ""),
                 RectF(x, topY, x + styleStep - ink.dp(3f), topY + ink.dp(32f)),
-                selected = index == keyVisualStyle,
+                selected = index == keyVisualStyleIndex,
             )
         }
         val presetStep = (card.width() - ink.dp(28f)) / 5f
@@ -422,7 +422,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             val left = card.left + ink.dp(14f) + col * step
             val top = rowTop + ink.dp(25f + row * 36f)
             val bounds = RectF(left, top, left + step - ink.dp(3f), top + ink.dp(32f))
-            val selected = index == keyVisualStyle
+            val selected = index == keyVisualStyleIndex
             ink.round(canvas, bounds, 8f, if (selected) palette.brand else palette.functionalKey)
             ink.text(canvas, label, 9.5f, if (selected) palette.onBrand else palette.text,
                 bounds.centerX(), bounds.centerY())
