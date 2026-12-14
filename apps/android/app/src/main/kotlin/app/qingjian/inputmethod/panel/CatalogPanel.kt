@@ -201,7 +201,6 @@ class CatalogPanel(
         emojiSectionName = NETWORK_EMOJI_CATEGORY
         animatedContentCategory = -1
         categoryContentAlpha = 1f
-        categoryAnimator?.cancel()
         categoryFadeAnimator?.cancel()
         val current = networkResultsPanel
         if (current == null) ensureNetworkResultsPanel(query)
@@ -700,7 +699,6 @@ class CatalogPanel(
         if (!emojiWorkspace || index !in categories.labels.indices) return
         val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
         if (index == networkIndex) {
-            val alreadySelected = categories.selected == index
             moveEmojiCategoryIndicator(index)
             emojiSection = index
             emojiSectionName = NETWORK_EMOJI_CATEGORY
