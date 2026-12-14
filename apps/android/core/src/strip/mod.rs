@@ -28,7 +28,16 @@ const CANDIDATE_SIZE: f32 = 19.0;
 /// 只拦截明确的控制前缀与不可显示控制字符，不按普通单词的字母内容猜测。
 fn displayable_candidate(candidate: &FrameCandidate) -> bool {
     let text = candidate.text.trim();
-    if text.is_empty() || text.chars().any(char::is_control) {
+    if text.is_empty() || text.chars().any(|ch| {
+        ch.is_control() || matches!(
+            ch,
+            '\u{00AD}' | '\u{034F}' |
+            '\u{200B}' | '\u{200E}' | '\u{200F}' |
+            '\u{202A}'..='\u{202E}' |
+            '\u{2060}'..='\u{206F}' |
+            '\u{FEFF}'
+        )
+    }) {
         return false;
     }
     if text.starts_with(':') {
