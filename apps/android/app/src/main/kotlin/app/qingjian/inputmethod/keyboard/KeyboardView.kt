@@ -1438,6 +1438,7 @@ class KeyboardView(
                     painter.drawKey(
                         waveCanvas, slot, down = down,
                         pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
+                        cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
                         neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
                         neonTextBoost = neonState?.glow?.v ?: 0f,
                         styleOneTimeSec = styleOneTimeSec,
@@ -1447,6 +1448,7 @@ class KeyboardView(
             } else {
                 painter.drawKey(
                     canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
+                    cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
                     neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
                     neonTextBoost = neonState?.glow?.v ?: 0f,
                     styleOneTimeSec = styleOneTimeSec,
@@ -2026,7 +2028,7 @@ class KeyboardView(
                     slot?.key == Key.Backspace -> {
                         timer.removeCallbacks(repeatBackspace)
                         if (!backspaceRepeatStarted) {
-                            slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
+                            if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
                             accuracyPoint?.let { point ->
                                 slot?.let {
                                     touchAccuracy.recordBackspace(
@@ -2048,7 +2050,7 @@ class KeyboardView(
                             slot?.let { touchAccuracy.recordOtherTap(point.first, point.second, it.bounds) }
                         } ?: touchAccuracy.clearSequence()
                         tapFeedback()
-                        slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
+                        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
                         slot?.key?.let(listener::onKey)
                     }
                     slot != null -> {
@@ -2063,7 +2065,7 @@ class KeyboardView(
                                 touchAccuracy.recordOtherTap(point.first, point.second, slot.bounds)
                             } ?: touchAccuracy.clearSequence()
                         }
-                        cartoonStarBurst.emit(slot.bounds.centerX(), slot.bounds.top)
+                        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) cartoonStarBurst.emit(slot.bounds.centerX(), slot.bounds.top)
                         listener.onKey(slot.key)
                     }
                 }
