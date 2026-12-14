@@ -8,7 +8,6 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapDrawable
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
-import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
@@ -73,7 +72,6 @@ class NetworkEmojiPanel(
     private val resultScroll = scrollable(horizontal = false, friction = 0.012f) { x, y ->
         resultsBounds.contains(x, y)
     }
-    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val worker = Executors.newFixedThreadPool(4)
     private val requestSequence = AtomicInteger()
     private val drawableCache = object : LruCache<String, Drawable>(12 * 1024) {
@@ -423,26 +421,26 @@ class NetworkEmojiPanel(
         if (smallDimension("width") || smallDimension("height")) return true
 
         val semantic = Regex("(emoji|emoticon|sticker|smiley|表情|贴纸|gif)", RegexOption.IGNORE_CASE)
-        val description = buildString {
-            append(element.attr("alt")).append(' ')
-            append(element.attr("title")).append(' ')
-            append(element.attr("class")).append(' ')
-            append(element.attr("id")).append(' ')
-            append(element.attr("data-testid")).append(' ')
-            append(element.parent()?.attr("class").orEmpty()).append(' ')
-            append(rawUrl)
-        }
+        val semanticDescription = listOf(
+            element.attr("alt"), element.attr("title"), element.attr("class"),
+            element.attr("id"), element.attr("data-testid"), element.parent()?.attr("class").orEmpty(),
+        ).joinToString(" ")
+        val description = "$semanticDescription $rawUrl"
+        val hardDecorative = Regex("(logo|avatar|favicon|sprite|banner|advert|captcha)", RegexOption.IGNORE_CASE)
+        if (hardDecorative.containsMatchIn(description)) return true
         val decorative = Regex(
-            "(logo|avatar|favicon|sprite|toolbar|button|control|arrow|close|menu|loading|placeholder|banner|advert|captcha|search[-_]?icon|widget|badge|nav[-_]?icon|(^|[-_\\s])icon($|[-_\\s]))",
+            "(toolbar|button|control|arrow|close|menu|loading|placeholder|search[-_]?icon|widget|badge|nav[-_]?icon|(^|[-_\\s])icon($|[-_\\s]))",
             RegexOption.IGNORE_CASE,
         )
-        return decorative.containsMatchIn(description) && !semantic.containsMatchIn(description)
+        return decorative.containsMatchIn(description) && !semantic.containsMatchIn(semanticDescription)
     }
 
     private fun isDecorativeImageUrl(address: String): Boolean {
         val path = runCatching { URL(address).path.lowercase() }.getOrDefault(address.lowercase())
+        val hardBlocked = Regex("(logo|avatar|favicon|sprite|banner|advert|captcha)", RegexOption.IGNORE_CASE)
+        if (hardBlocked.containsMatchIn(path)) return true
         val blocked = Regex(
-            "(logo|avatar|favicon|sprite|toolbar|button|control|arrow|close|menu|loading|placeholder|banner|advert|captcha|search[-_]?icon|widget|badge|(^|[-_\\s])icon($|[-_\\s]))",
+            "(toolbar|button|control|arrow|close|menu|loading|placeholder|search[-_]?icon|widget|badge|(^|[-_\\s])icon($|[-_\\s]))",
             RegexOption.IGNORE_CASE,
         )
         val allowed = Regex("(emoji|emoticon|sticker|smiley|gif)", RegexOption.IGNORE_CASE)
