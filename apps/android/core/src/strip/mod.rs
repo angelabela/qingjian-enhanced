@@ -31,11 +31,11 @@ fn displayable_candidate(candidate: &FrameCandidate) -> bool {
     if text.is_empty() || text.chars().any(|ch| {
         ch.is_control() || matches!(
             ch,
-            '\u{00AD}' | '\u{034F}' |
+            '\u{00AD}' | '\u{034F}' | '\u{061C}' | '\u{180E}' |
             '\u{200B}' | '\u{200E}' | '\u{200F}' |
             '\u{202A}'..='\u{202E}' |
             '\u{2060}'..='\u{206F}' |
-            '\u{FEFF}'
+            '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}'
         )
     }) {
         return false;
