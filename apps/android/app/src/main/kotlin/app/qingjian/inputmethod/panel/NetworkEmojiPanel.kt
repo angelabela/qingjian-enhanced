@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.RectF
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import java.nio.ByteBuffer
