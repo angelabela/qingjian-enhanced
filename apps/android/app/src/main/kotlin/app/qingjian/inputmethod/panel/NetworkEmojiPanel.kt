@@ -374,12 +374,15 @@ class NetworkEmojiPanel(
         val relevanceScores = HashMap<String, Int>()
         var learned: Element? = null
         for (element in elements) {
+            // Bing 将原图 murl 放在结果卡片上，卡片内的 img.src 通常是静态缩略图。
+            // 同时检查祖先卡片，避免遍历到子 img 时又把静态缩略图加入结果列表。
+            val bingCard = if (element.hasAttr("data-m")) element
+                else element.parents().firstOrNull { it.hasAttr("data-m") }
+            val bingOriginalUrls = MURL_REGEX.findAll(bingCard?.attr("data-m").orEmpty())
+                .mapNotNull { it.groupValues.getOrNull(1)?.takeIf { url -> url.isNotBlank() } }
+                .toSet()
             val candidates = buildList {
-                // 先取 Bing data-m 里的 murl 原图，再看 img.src 缩略图；否则 GIF 分类会只显示静态首帧。
-                val bingMetadata = element.attr("data-m")
-                MURL_REGEX.findAll(bingMetadata).forEach { match ->
-                    match.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }?.let(::add)
-                }
+                addAll(bingOriginalUrls)
                 listOf("data-gif-url", "data-animated-src", "data-animation", "data-anim",
                     "data-original-url", "data-src-original", "data-original", "data-objurl",
                     "data-gif", "data-animated", "data-original-src", "data-full-src",
@@ -411,6 +414,8 @@ class NetworkEmojiPanel(
                 .ifBlank { element.parent()?.text()?.take(80).orEmpty() }
                 .ifBlank { "动态表情" }
             for (raw in candidates) {
+                // 对 Bing 动图卡片只保留 murl 原图，绝不把同一卡片的静态缩略图混入网格。
+                if (bingOriginalUrls.isNotEmpty() && raw !in bingOriginalUrls) continue
                 val decoded = raw.replace("\\/", "/").replace("&amp;", "&").trim()
                 if (isDecorativeImage(element, decoded) && !isAnimatedImageUrl(decoded)) continue
                 val resolved = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: continue
