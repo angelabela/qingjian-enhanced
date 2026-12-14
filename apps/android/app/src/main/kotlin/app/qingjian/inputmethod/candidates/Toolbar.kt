@@ -564,10 +564,6 @@ class Toolbar(
         }
     }
 
-    /**
-     * 根据主题主色/辅助色与局部背景计算图标色。
-     * 选中项按玻璃胶囊合成后的近似底色计算，避免胶囊覆盖后对比度骤降。
-     */
     /** 工具栏胶囊中的图标保留各自固定配色，不再随系统主题、键帽文字或背景采样变色。 */
     private fun fixedIconColor(tool: ToolbarTool?): Int = when (tool) {
         ToolbarTool.EMOJI -> 0xFF95664C.toInt()
@@ -618,9 +614,7 @@ class Toolbar(
     /** 新采样色从当前显示色继续缓动，避免背景每次采样都重置动画造成跳色。 */
     fun setAdaptiveColors(backgroundColors: IntArray?) {
         adaptiveBackgroundColors = backgroundColors?.copyOf()
-        val selectedIndex = tools.indexOfFirst(::isToolActive)
         val next = IntArray(tools.size + 1) { index ->
-            val background = backgroundColors?.getOrElse(index) { palette.surface } ?: palette.surface
             fixedIconColor(tools.getOrNull(index))
         }
         val diagnostic = buildString {
