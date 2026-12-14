@@ -159,6 +159,7 @@ class KeyboardView(
     // 弹簧卡通仅做键帽挤压、拉伸和回弹，不加载任何卡通角色素材。
     private val cartoonKeyMotions = java.util.IdentityHashMap<KeySlot, CartoonKeyMotion>()
     private val cartoonDrawSlotBuffer = ArrayList<KeySlot>()
+    private val cartoonStarBurst = CartoonStarBurst(resources.displayMetrics.density)
     private var cartoonLastFrame = 0L
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
     // 滑动拉伸只作用于键帽绘制矩阵；不改变键位 bounds 和触摸命中。
@@ -1276,6 +1277,7 @@ class KeyboardView(
             jellyKeyMotions.clear()
         }
         var cartoonMoving = false
+        var cartoonSparksMoving = false
         if (cartoonSpringEnabled) {
             val dt = if (cartoonLastFrame == 0L) 0.016f
                 else ((now - cartoonLastFrame) / 1000f).coerceIn(0f, 0.032f)
@@ -1284,9 +1286,11 @@ class KeyboardView(
                 val motion = cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }
                 if (motion.update(dt)) cartoonMoving = true
             }
+            cartoonSparksMoving = cartoonStarBurst.update(dt)
         } else {
             cartoonLastFrame = 0L
             cartoonKeyMotions.clear()
+            cartoonStarBurst.clear()
         }
         val waterRippleEnabled = keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
         waterSurface.enabled = waterRippleEnabled
@@ -1447,6 +1451,7 @@ class KeyboardView(
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
+        if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
         if (neonEnabled) neonSparks.draw(canvas)
         if (isShown && neonEnabled && (neonMoving || neonSparksMoving)) {
             postInvalidateOnAnimation()
@@ -1479,9 +1484,9 @@ class KeyboardView(
         } else if (!crittersMoving) {
             critterLastFrame = 0L
         }
-        if (isShown && cartoonSpringEnabled && cartoonMoving) {
+        if (isShown && cartoonSpringEnabled && (cartoonMoving || cartoonSparksMoving)) {
             postInvalidateOnAnimation()
-        } else if (!cartoonMoving) {
+        } else if (!cartoonMoving && !cartoonSparksMoving) {
             cartoonLastFrame = 0L
         }
         if (isShown && jellyEnabled && (jellyMoving || jellyBreathingEnabled)) {
@@ -1986,6 +1991,7 @@ class KeyboardView(
                     slot?.key == Key.Backspace -> {
                         timer.removeCallbacks(repeatBackspace)
                         if (!backspaceRepeatStarted) {
+                            slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
                             accuracyPoint?.let { point ->
                                 slot?.let {
                                     touchAccuracy.recordBackspace(
@@ -2007,6 +2013,7 @@ class KeyboardView(
                             slot?.let { touchAccuracy.recordOtherTap(point.first, point.second, it.bounds) }
                         } ?: touchAccuracy.clearSequence()
                         tapFeedback()
+                        slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
                         slot?.key?.let(listener::onKey)
                     }
                     slot != null -> {
@@ -2021,6 +2028,7 @@ class KeyboardView(
                                 touchAccuracy.recordOtherTap(point.first, point.second, slot.bounds)
                             } ?: touchAccuracy.clearSequence()
                         }
+                        cartoonStarBurst.emit(slot.bounds.centerX(), slot.bounds.top)
                         listener.onKey(slot.key)
                     }
                 }
