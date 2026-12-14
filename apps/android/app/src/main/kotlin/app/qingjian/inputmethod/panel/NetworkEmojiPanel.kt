@@ -373,9 +373,10 @@ class NetworkEmojiPanel(
 
     /** 排除网页导航、控件和装饰图；保留搜索结果卡片中的真实表情资源。 */
     private fun isDecorativeImage(element: Element, rawUrl: String): Boolean {
-        if (element.normalName() == "source" &&
-            element.parent()?.normalName() in setOf("video", "audio")
-        ) return true
+        val parentTag = element.parent()?.normalName()
+        if (element.normalName() == "source" && (parentTag == "video" || parentTag == "audio")) return true
+        if (element.parents().any { it.normalName() == "header" || it.normalName() == "nav" || it.normalName() == "footer" }) return true
+        if (rawUrl.startsWith("data:image/svg", ignoreCase = true)) return true
         if (element.attr("aria-hidden").equals("true", ignoreCase = true) ||
             element.attr("role").lowercase() in setOf("presentation", "none")
         ) return true
