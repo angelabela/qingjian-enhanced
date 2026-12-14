@@ -28,6 +28,15 @@ impl Handle {
         Some(frame)
     }
 
+    /// 取回后台神经候选重排结果；候选顺序变化时同步刷新 Rust 布局帧。
+    pub fn poll_rescoring(&mut self) -> Option<Frame> {
+        let frame = self.session.poll_rescoring()?;
+        if let Some(strip) = &mut self.strip {
+            strip.show(&frame);
+        }
+        Some(frame)
+    }
+
     /// 跑一个会话操作，顺手让画笔记下这一帧；之前先收释义兜底的结果，这一帧的译词就用得上。
     pub fn operate(&mut self, operate: impl FnOnce(&mut Session) -> Frame) -> Frame {
         self.session.poll_glosses();
