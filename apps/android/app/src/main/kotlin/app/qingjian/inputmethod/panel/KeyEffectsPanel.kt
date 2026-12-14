@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.view.MotionEvent
 import app.qingjian.inputmethod.background.DynamicBackgroundActivity
+import app.qingjian.inputmethod.keyboard.KeySounds
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.PanelMetrics
 
@@ -707,12 +708,15 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (critterExpanded && handleCritterStepperTap(x, contentY)) {
             // 生物数量和大小统一使用与白天蝴蝶相同的减号/数值/加号控件。
         } else if (contentY >= clickBurstTop() && contentY < clickBurstShapeTop()) {
-            prefs.edit().putBoolean(KEY_CLICK_BURST, !clickBurstEnabled).apply()
+            val enabled = !clickBurstEnabled
+            prefs.edit().putBoolean(KEY_CLICK_BURST, enabled).apply()
+            if (enabled) KeySounds.prepareClickBurst(context)
             notifyChanged()
         } else if (clickBurstEnabled && contentY >= clickBurstShapeTop() && contentY < stretchTop()) {
             val step = (card.width() - ink.dp(28f)) / 5f
             val index = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 4)
             prefs.edit().putInt(KEY_CLICK_BURST_SHAPE, index).apply()
+            KeySounds.prepareClickBurst(context)
             notifyChanged()
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
