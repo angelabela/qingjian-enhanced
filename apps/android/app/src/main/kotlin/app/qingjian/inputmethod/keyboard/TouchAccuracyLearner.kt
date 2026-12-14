@@ -62,14 +62,25 @@ internal class TouchAccuracyLearner(context: Context) {
         if (!allowed || !enabled()) clearSequence()
     }
 
+    /** 样本不足时保持原始命中区；达到门槛后逐步释放学习结果，避免新用户被少量误触带偏。 */
+    private fun learningConfidence(): Float {
+        val samples = prefs.getInt(KEY_SAMPLE_COUNT, 0)
+        return ((samples - MIN_CONFIDENCE_SAMPLES).toFloat() /
+            (FULL_CONFIDENCE_SAMPLES - MIN_CONFIDENCE_SAMPLES)).coerceIn(0f, 1f)
+    }
+
     fun hitOffsetX(): Float {
         syncState()
-        return if (enabled() && learningAllowed) prefs.getFloat(KEY_OFFSET_X, 0f).coerceIn(-MAX_OFFSET, MAX_OFFSET) else 0f
+        return if (enabled() && learningAllowed) {
+            prefs.getFloat(KEY_OFFSET_X, 0f) * learningConfidence()
+        } else 0f
     }
 
     fun hitOffsetY(): Float {
         syncState()
-        return if (enabled() && learningAllowed) prefs.getFloat(KEY_OFFSET_Y, 0f).coerceIn(-MAX_OFFSET, MAX_OFFSET) else 0f
+        return if (enabled() && learningAllowed) {
+            prefs.getFloat(KEY_OFFSET_Y, 0f) * learningConfidence()
+        } else 0f
     }
 
     /** 返回命中区域每侧扩张量；只扩大当前上下文里概率较高的字母键。 */
@@ -81,7 +92,8 @@ internal class TouchAccuracyLearner(context: Context) {
         val probabilityExpansion = ((probability - 0.07f) / 0.93f).coerceIn(0f, 1f) * MAX_PROBABILITY_EXPANSION
         val correctionCount = prefs.getInt("correction_$key", 0).coerceIn(0, 24)
         val correctionExpansion = correctionCount / 24f * MAX_CORRECTION_EXPANSION
-        val scale = (probabilityExpansion + correctionExpansion).coerceAtMost(MAX_TOTAL_EXPANSION)
+        val scale = (probabilityExpansion + correctionExpansion)
+            .coerceAtMost(MAX_TOTAL_EXPANSION) * learningConfidence()
         return bounds.width() * scale to bounds.height() * scale
     }
 
@@ -231,6 +243,8 @@ internal class TouchAccuracyLearner(context: Context) {
         private const val CORRECTION_WINDOW_MS = 1_800L
         private const val TRANSITION_WINDOW_MS = 2_500L
         private const val MAX_TRANSITIONS = 10_000
+        private const val MIN_CONFIDENCE_SAMPLES = 12
+        private const val FULL_CONFIDENCE_SAMPLES = 48
 
 
 
