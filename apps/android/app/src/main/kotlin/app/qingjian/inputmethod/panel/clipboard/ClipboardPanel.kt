@@ -2816,17 +2816,15 @@ class ClipboardPanel(
         clearAccessibilityElementFocusForContentReplacement()
         val expandedItem = clips.getOrNull(expanded)
         clips = latest
-        visibleClipIndices = clips.indices.toList()
         expanded = expandedItem?.let(latest::indexOf) ?: -1
         if (expanded < 0) {
             expansionAnimator?.cancel()
             expansionAnimator = null
             expansionProgress = 0f
         }
-        rebuildTimelineIndices()
+        // rebuildClipSearchIndex 已重建可见索引、日期分组、布局缓存并触发 arrange；
+        // 不在这里重复做一遍整页排版，减少首次打开和刷新时的主线程工作。
         rebuildClipSearchIndex()
-        layouts.clear()
-        arrange()
         invalidate()
         notifyAccessibilityContentChanged()
     }
