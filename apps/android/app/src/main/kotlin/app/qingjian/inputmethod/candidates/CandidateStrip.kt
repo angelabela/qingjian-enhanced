@@ -596,7 +596,22 @@ class CandidateStrip(
         }
         val currentTexts = candidates.filterNot { it.structured }.map { it.text }
         if (image.candidateTexts != currentTexts) {
-            AppLog.warn("[QJ_CANDIDATE_DIAG] layout_rejected reason=text_snapshot frame=${image.frameId} expectedCount=${currentTexts.size} actualCount=${image.candidateTexts.size}")
+            // 只记录哈希与位置，不输出候选原文；用于区分同数量下的内容变化与顺序变化。
+            val firstDiff = (0 until minOf(currentTexts.size, image.candidateTexts.size))
+                .firstOrNull { currentTexts[it] != image.candidateTexts[it] }
+            val expectedHash = currentTexts.hashCode().toUInt().toString(16)
+            val actualHash = image.candidateTexts.hashCode().toUInt().toString(16)
+            val expectedAt = firstDiff?.let { currentTexts[it].hashCode().toUInt().toString(16) } ?: "-"
+            val actualAt = firstDiff?.let { image.candidateTexts[it].hashCode().toUInt().toString(16) } ?: "-"
+            val structuredCount = candidates.count { it.structured }
+            val cloudCount = candidates.count { it.cloud }
+            AppLog.warn(
+                "[QJ_CANDIDATE_DIAG] layout_rejected reason=text_snapshot frame=${image.frameId} " +
+                    "expectedCount=${currentTexts.size} actualCount=${image.candidateTexts.size} " +
+                    "expectedHash=$expectedHash actualHash=$actualHash firstDiff=${firstDiff ?: -1} " +
+                    "expectedItemHash=$expectedAt actualItemHash=$actualAt " +
+                    "structuredCount=$structuredCount cloudCount=$cloudCount"
+            )
             return false
         }
         val expectedLocalCandidates = candidates.indices.filter {
