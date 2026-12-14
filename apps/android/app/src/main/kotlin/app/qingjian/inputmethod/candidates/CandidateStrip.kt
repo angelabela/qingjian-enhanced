@@ -532,10 +532,14 @@ class CandidateStrip(
     /** Replace the current layout snapshot and reject stale asynchronous frames. */
     /** 与 Rust strip::displayable_candidate 保持完全一致，所有布局路径共用此准入规则。 */
     private fun isDisplayableCandidate(candidate: Candidate): Boolean {
-        // 结构化词条由本机记忆库明确标记，允许混合大小写/数字/分隔符；普通脏候选仍按规则过滤。
-        if (candidate.structured) return true
         val value = candidate.text.trim()
-        if (value.isEmpty() || value.any { Character.isISOControl(it) }) return false
+        if (value.isEmpty() || value.codePoints().anyMatch { codePoint ->
+                Character.isISOControl(codePoint) ||
+                    (Character.getType(codePoint) == Character.FORMAT.toInt() && codePoint != 0x200D)
+            }
+        ) return false
+        // 结构化词条允许混合大小写/数字/分隔符，但不能携带零宽空格、方向控制符等隐形占位字符。
+        if (candidate.structured) return true
         if (value.startsWith(':')) return false
         var digits = 0
         while (digits < value.length && value[digits] in '0'..'9') digits++
