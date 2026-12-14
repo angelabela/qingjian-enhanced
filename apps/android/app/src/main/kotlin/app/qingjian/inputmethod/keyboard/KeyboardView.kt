@@ -156,6 +156,10 @@ class KeyboardView(
     }
     private val floatingKeyMotions = java.util.IdentityHashMap<KeySlot, FloatingKeyMotion>()
     private var floatingLastFrame = 0L
+    // 弹簧卡通仅做键帽挤压、拉伸和回弹，不加载任何卡通角色素材。
+    private val cartoonKeyMotions = java.util.IdentityHashMap<KeySlot, CartoonKeyMotion>()
+    private val cartoonDrawSlotBuffer = ArrayList<KeySlot>()
+    private var cartoonLastFrame = 0L
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
     // 滑动拉伸只作用于键帽绘制矩阵；不改变键位 bounds 和触摸命中。
     private val keyStretchMotions = java.util.IdentityHashMap<KeySlot, KeyStretchMotion>()
@@ -254,6 +258,7 @@ class KeyboardView(
         }
         val released = pressed.remove(pointer)
         if (released != null) {
+            cartoonKeyMotions[released]?.up()
             jellyKeyMotions[released]?.up()
             neonKeyStates[released]?.up()
             if (neonKeyStates.containsKey(released)) postInvalidateOnAnimation()
@@ -927,7 +932,7 @@ class KeyboardView(
         activeKeyBackgroundColor = background
         painter.setCustomKeyColors(border, background)
         painter.setBorderlessKeys(keyEffectPrefs.getBoolean("keyboard_key_borderless", false))
-        painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).let { if (it in intArrayOf(0, 2, 3, 4, 6, 7)) it else 0 })
+        painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).let { if (it in intArrayOf(0, 2, 3, 4, 5, 6, 7)) it else 0 })
         painter.setStyleOnePreset(keyEffectPrefs.getInt("keyboard_key_style_one_preset", 0))
         painter.setKeyStyleEffects(
             edgeGlow = false,
@@ -1213,6 +1218,7 @@ class KeyboardView(
             if (alpha <= 0 || !glowEnabled) iterator.remove()
         }
         val keyVisualStyle = keyEffectPrefs.getInt("keyboard_key_visual_style", 0)
+        val cartoonSpringEnabled = keyVisualStyle == 5
         val jellyEnabled = keyVisualStyle == 6
         val dropEnabled = keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
         val neonEnabled = keyEffectPrefs.getBoolean("keyboard_key_neon", false)
@@ -1269,6 +1275,19 @@ class KeyboardView(
             jellyLastFrame = 0L
             jellyKeyMotions.clear()
         }
+        var cartoonMoving = false
+        if (cartoonSpringEnabled) {
+            val dt = if (cartoonLastFrame == 0L) 0.016f
+                else ((now - cartoonLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            cartoonLastFrame = now
+            for (slot in slots) {
+                val motion = cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }
+                if (motion.update(dt)) cartoonMoving = true
+            }
+        } else {
+            cartoonLastFrame = 0L
+            cartoonKeyMotions.clear()
+        }
         val waterRippleEnabled = keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
         waterSurface.enabled = waterRippleEnabled
         val waterDt = if (waterLastFrame == 0L) 0.016f
@@ -1301,9 +1320,18 @@ class KeyboardView(
             wave.wave.update(dtMs)
         }
         val activeFloatingSlots = if (simulatedFloatEnabled) pressed.values.distinct() else emptyList()
-        val drawSlots: List<KeySlot> = if (activeFloatingSlots.isEmpty()) slots else
-            slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
+        val drawSlots: List<KeySlot> = when {
+            cartoonSpringEnabled -> {
+                // 将按下的键放到绘制队列末尾，弹簧形变时不会被相邻键盖住。
+                cartoonDrawSlotBuffer.clear()
+                for (slot in slots) if (pressed.values.none { it === slot }) cartoonDrawSlotBuffer.add(slot)
+                for (slot in slots) if (pressed.values.any { it === slot }) cartoonDrawSlotBuffer.add(slot)
+                cartoonDrawSlotBuffer
+            }
+            activeFloatingSlots.isEmpty() -> slots
+            else -> slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
                 slots.filter { slot -> activeFloatingSlots.any { it === slot } }
+        }
         if (waterRippleEnabled) {
             waterSurface.drawWater(canvas)
             waterSurface.drawKeyContact(canvas)
@@ -1333,6 +1361,13 @@ class KeyboardView(
             if (burrowTilt > 0.01f) canvas.rotate(-burrowTilt * 2.2f, slot.bounds.centerX(), slot.bounds.top)
             else if (burrowTilt < -0.01f) canvas.rotate(-burrowTilt * 2.2f, slot.bounds.centerX(), slot.bounds.bottom)
             if (burrowLift > 0.05f) canvas.translate(0f, -burrowLift)
+            val cartoonMotion = if (cartoonSpringEnabled) cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() } else null
+            if (cartoonMotion != null) {
+                canvas.translate(slot.bounds.centerX(), slot.bounds.bottom)
+                canvas.rotate(cartoonMotion.rot.value)
+                canvas.scale(cartoonMotion.sx.value, cartoonMotion.sy.value)
+                canvas.translate(-slot.bounds.centerX(), -slot.bounds.bottom)
+            }
             val jellyMotion = if (jellyEnabled) jellyKeyMotions.getOrPut(slot) {
                 JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
             } else null
@@ -1443,6 +1478,11 @@ class KeyboardView(
             postInvalidateDelayed(33L)
         } else if (!crittersMoving) {
             critterLastFrame = 0L
+        }
+        if (isShown && cartoonSpringEnabled && cartoonMoving) {
+            postInvalidateOnAnimation()
+        } else if (!cartoonMoving) {
+            cartoonLastFrame = 0L
         }
         if (isShown && jellyEnabled && (jellyMoving || jellyBreathingEnabled)) {
             // 30fps is visually smooth for a 1.2% scale pulse and avoids a 60fps idle loop.
@@ -1704,6 +1744,11 @@ class KeyboardView(
                     postInvalidateOnAnimation()
                 }
                 when (keyEffectPrefs.getInt("keyboard_key_visual_style", 0)) {
+                    5 -> {
+                        cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }
+                            .down(slot.bounds, event.getX(index))
+                        postInvalidateOnAnimation()
+                    }
                     6 -> {
                         jellyKeyMotions.getOrPut(slot) {
                             JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
