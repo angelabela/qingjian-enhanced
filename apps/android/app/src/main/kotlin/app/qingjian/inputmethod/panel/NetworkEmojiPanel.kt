@@ -307,11 +307,13 @@ class NetworkEmojiPanel(
         if (hasSignature) elements.sortByDescending { adaptiveImageScore(it, signature) }
 
         val found = LinkedHashMap<String, ImageResult>()
+        val relevanceScores = HashMap<String, Int>()
         var learned: Element? = null
         for (element in elements) {
             val candidates = buildList {
-                listOf("data-objurl", "data-original", "data-src", "data-lazy-src",
-                    "data-thumburl", "data-image", "src", "content").forEach { key ->
+                listOf("data-objurl", "data-original", "data-gif", "data-animated",
+                    "data-original-src", "data-full", "data-url", "data-murl",
+                    "data-src", "data-lazy-src", "data-thumburl", "data-image", "src", "content").forEach { key ->
                     element.attr(key).takeIf { it.isNotBlank() }?.let(::add)
                 }
                 element.attr("srcset").takeIf { it.isNotBlank() }?.let { srcset ->
@@ -336,7 +338,9 @@ class NetworkEmojiPanel(
                 found.putIfAbsent(resolved, ImageResult(
                     id, title, resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
                 ))
-                if (learned == null) learned = element
+                val score = imageRelevanceScore(element, resolved)
+                relevanceScores[resolved] = maxOf(relevanceScores[resolved] ?: Int.MIN_VALUE, score)
+                if (learned == null && score >= 10) learned = element
             }
         }
 
@@ -351,6 +355,7 @@ class NetworkEmojiPanel(
             found.putIfAbsent(resolved, ImageResult(
                 id, "动态表情", resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
             ))
+            relevanceScores[resolved] = maxOf(relevanceScores[resolved] ?: Int.MIN_VALUE, imageUrlRelevanceScore(resolved))
         }
 
         learned?.let { element ->
@@ -364,7 +369,37 @@ class NetworkEmojiPanel(
                 .putString(prefix + "alt", element.attr("alt").take(96))
                 .apply()
         }
-        return found.values.take(MAX_RESULTS)
+        return found.keys.sortedByDescending { relevanceScores[it] ?: 0 }
+            .take(MAX_RESULTS)
+            .mapNotNull(found::get)
+    }
+
+    private fun imageRelevanceScore(element: Element, address: String): Int {
+        val semanticText = listOf(
+            element.attr("alt"), element.attr("title"), element.attr("class"),
+            element.attr("id"), element.attr("data-testid"),
+            element.parent()?.attr("class").orEmpty(), element.parent()?.text().orEmpty(),
+        ).joinToString(" ")
+        val semantic = Regex("(emoji|emoticon|sticker|smiley|表情|贴纸)", RegexOption.IGNORE_CASE)
+        var score = imageUrlRelevanceScore(address)
+        if (semantic.containsMatchIn(semanticText)) score += 100
+        if (element.hasAttr("data-original") || element.hasAttr("data-objurl") ||
+            element.hasAttr("data-gif") || element.hasAttr("data-animated")
+        ) score += 20
+        if (element.normalName() == "img") score += 5
+        return score
+    }
+
+    private fun imageUrlRelevanceScore(address: String): Int {
+        val extension = imageExtension(address)
+        return when (extension) {
+            "gif" -> 45
+            "webp" -> 28
+            "apng" -> 40
+            else -> 0
+        } + if (Regex("(emoji|emoticon|sticker|smiley|表情|贴纸)", RegexOption.IGNORE_CASE)
+            .containsMatchIn(address)
+        ) 80 else 0
     }
 
     private fun imageExtension(address: String): String =
@@ -383,7 +418,7 @@ class NetworkEmojiPanel(
 
         fun smallDimension(name: String): Boolean {
             val value = element.attr(name).trim().removeSuffix("px").toFloatOrNull() ?: return false
-            return value in 1f..47f
+            return value in 1f..63f
         }
         if (smallDimension("width") || smallDimension("height")) return true
 
