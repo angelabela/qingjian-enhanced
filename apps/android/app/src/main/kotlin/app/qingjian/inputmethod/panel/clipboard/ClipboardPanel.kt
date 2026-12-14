@@ -1291,10 +1291,12 @@ class ClipboardPanel(
         // 列表底层保持面板底色，与剪贴板页一致；每张 surface 卡片因此能清楚分离。
         // 不要在常用语列表整块铺 surface，否则卡片和底板同色，会视觉上融合成一整片。
         if (count == 0) {
-            ink.text(
-                canvas, if (showingPhrases) "这组还没有常用语，点右下角 + 加一条" else "复制的文字和图片会出现在这里",
-                14f, palette.gloss, width / 2f, list.top + ink.dp(60f),
-            )
+            val emptyMessage = when {
+                showingPhrases -> "这组还没有常用语，点右下角 + 加一条"
+                clipLoading -> "正在读取剪贴板…"
+                else -> "复制的文字和图片会出现在这里"
+            }
+            ink.text(canvas, emptyMessage, 14f, palette.gloss, width / 2f, list.top + ink.dp(60f))
         }
         // 所有卡片先绘制到同一图层，再统一施加列表顶部渐隐遮罩。
         // 这样相邻卡片、卡片间距和文字共用同一条连续 alpha 曲线，不会逐项出现遮罩接缝。
