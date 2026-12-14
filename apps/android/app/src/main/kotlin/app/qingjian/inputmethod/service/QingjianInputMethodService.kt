@@ -961,13 +961,12 @@ class QingjianInputMethodService :
         val editorClass = attribute.inputType and android.text.InputType.TYPE_MASK_CLASS
         val imeAction = attribute.imeOptions and EditorInfo.IME_MASK_ACTION
         val isTextFormField = editorClass == android.text.InputType.TYPE_CLASS_TEXT
-        // WebView/网页表单中的多个 HTML 输入框可能共用同一个 fieldId。
-        // IME_ACTION_NEXT 明确表示“前往下一个字段”，同一应用内应复用现有输入视图，
-        // 不因 fieldId 未变化就误判为全新的键盘会话。
+        // WebView/网页表单中的多个 HTML 输入框可能共用同一个 fieldId，
+        // Tab、回车或脚本切焦点也不一定设置 IME_ACTION_NEXT。
+        // 同一应用的文本字段切换统一复用当前输入视图；EditorInfo 与 Composer 仍按新字段更新。
         sameAppFieldHandoffPending = previousEditorPackage != null &&
             previousEditorPackage == nextEditorPackage &&
-            (previousFieldId != nextFieldId ||
-                (isTextFormField && imeAction == EditorInfo.IME_ACTION_NEXT))
+            (previousFieldId != nextFieldId || isTextFormField)
         if (targetChanged || attribute.wantsPrivacy() || attribute.wantsPasswordSuggestions()) {
             panel?.clearFloatingCandidates()
         }
