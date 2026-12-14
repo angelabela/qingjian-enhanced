@@ -143,10 +143,14 @@ internal class TouchAccuracyLearner(context: Context) {
         if (correction != null && now - correction.at in 0..CORRECTION_WINDOW_MS &&
             areAdjacent(correction, key, bounds)
         ) {
-            val dx = (correction.x - bounds.centerX()) / bounds.width().coerceAtLeast(1f)
-            val dy = (correction.y - bounds.centerY()) / bounds.height().coerceAtLeast(1f)
+            val dx = (correction.x - correction.centerX) / correction.width.coerceAtLeast(1f)
+            val dy = (correction.y - correction.centerY) / correction.height.coerceAtLeast(1f)
             updateOffset(dx, dy, CORRECTION_ALPHA)
-            prefs.edit().putInt("correction_$key", (prefs.getInt("correction_$key", 0) + 1).coerceAtMost(24)).apply()
+            val correctedKey = correction.key
+            prefs.edit().putInt(
+                "correction_$correctedKey",
+                (prefs.getInt("correction_$correctedKey", 0) + 1).coerceAtMost(24),
+            ).apply()
         }
         pendingCorrection = null
 
