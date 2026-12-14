@@ -377,10 +377,6 @@ class CandidateBarView(
     // 防止同一候选快照被上游重复回调时再次关闭弹层、重置滚动并触发重复布局。
     private var lastShownPreedit: String? = null
     private var lastShownCandidates: List<Candidate>? = null
-    /** 无拼音连续联想的中间空帧只允许短暂等待，避免候选栏闪成工具栏。 */
-    private var pendingEmptyCandidateFrame: Runnable? = null
-    private var applyingDebouncedEmptyFrame = false
-
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleFadeStartedAt = 0L
@@ -624,35 +620,8 @@ class CandidateBarView(
 
     /** 拼音行右侧的提示（删候选的结果）由渲染器从 Rust 那边的帧里取，这里只要拼音和候选。 */
     fun show(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
-        if (preedit.isNotEmpty() || candidates.isNotEmpty()) {
-            pendingEmptyCandidateFrame?.let(::removeCallbacks)
-            pendingEmptyCandidateFrame = null
-        }
+        // 空候选快照立即生效：退格清除最后一个拼音字母/汉字时不做 320ms 延迟。
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
-
-        // 只合并“无拼音候选组内部”的瞬时空帧。
-        // 从拼音回退到空状态属于用户明确的退格结果，必须立即清除，不能再等待 320ms。
-        val wasAlreadyUncomposedWithCandidates =
-            lastShownPreedit?.isEmpty() == true && lastShownCandidates?.isNotEmpty() == true
-        if (!applyingDebouncedEmptyFrame && preedit.isEmpty() && candidates.isEmpty() &&
-            wasAlreadyUncomposedWithCandidates
-        ) {
-            pendingEmptyCandidateFrame?.let(::removeCallbacks)
-            val delayed = Runnable {
-                pendingEmptyCandidateFrame = null
-                applyingDebouncedEmptyFrame = true
-                try {
-                    show("", emptyList(), animateCandidates)
-                } finally {
-                    applyingDebouncedEmptyFrame = false
-                }
-            }
-            pendingEmptyCandidateFrame = delayed
-            postDelayed(delayed, 320L)
-            return
-        }
-        pendingEmptyCandidateFrame?.let(::removeCallbacks)
-        pendingEmptyCandidateFrame = null
 
         if (lastShownPreedit != preedit || lastShownCandidates != candidates) {
             // 新的候选组才重新进入闲置计时；仅浏览/滚动同一组候选不会触发自动消失。
@@ -1527,8 +1496,6 @@ class CandidateBarView(
     }
 
     override fun onDetachedFromWindow() {
-        pendingEmptyCandidateFrame?.let(::removeCallbacks)
-        pendingEmptyCandidateFrame = null
         removeCallbacks(deferredRepaint)
         removeCallbacks(startNoticeFade)
         removeCallbacks(finishNoticeFade)
