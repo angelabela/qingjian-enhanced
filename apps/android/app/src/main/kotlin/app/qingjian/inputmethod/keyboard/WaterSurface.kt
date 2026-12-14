@@ -28,8 +28,8 @@ class WaterSurface(private val dp: Float) {
     var cellDp = 3.2f                           // 网格大小：越小越细腻，越耗性能
     var damping = 0.992f                        // 每步衰减，越小波纹消失得越快
     var rain = false                             // 偶尔落下小雨滴，水面不会死寂
-    var bobDp = 0.35f                              // 水面起伏带动按键上下的幅度
-    var tiltK = 0.35f                              // 水面坡度带动按键倾斜的幅度
+    var bobDp = 0.65f                              // 水面起伏带动按键上下的幅度
+    var tiltK = 0.60f                              // 水面坡度带动按键倾斜的幅度
     var keyRadiusDp = 10f                       // 按键圆角（画接触阴影和水线用）
 
     private companion object {
@@ -84,25 +84,25 @@ class WaterSurface(private val dp: Float) {
     fun onKeyDown(i: Int, pressure: Float = 1f) {
         if (i < 0 || i >= kN) return
         pressed[i] = true
-        kv[i] += 55f * dp * pressure
+        kv[i] += 82f * dp * pressure
         kRing[i] = 1f
         val r = kRect[i]
-        addBump(r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.45f, -0.75f * pressure)
+        addBump(r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.45f, -1.35f * pressure)
     }
 
     /** 手指松开：按键弹回水面，再激起一圈小波 */
     fun onKeyUp(i: Int) {
         if (i < 0 || i >= kN) return
         pressed[i] = false
-        kv[i] -= 28f * dp
+        kv[i] -= 42f * dp
         kRing[i] = 0.7f
         val r = kRect[i]
-        addBump(r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.4f, 0.38f)
+        addBump(r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.4f, 0.68f)
     }
 
     /** 手指点在水面上（按键之外）：泛起一圈较小的涟漪 */
     fun onTouch(x: Float, y: Float, strength: Float = 0.5f) {
-        addBump(x, y, 9f * dp, -0.35f * strength)
+        addBump(x, y, 9f * dp, -0.58f * strength)
     }
 
     /** 点 (x, y) 落在第几个按键上，没有返回 -1 */
@@ -115,8 +115,8 @@ class WaterSurface(private val dp: Float) {
     fun applyKeyTransform(c: Canvas, i: Int) {
         if (i < 0 || i >= kN) return
         val r = kRect[i]
-        val rot = (deg(atan(kSx[i] * tiltK)) * 0.45f).coerceIn(-3f, 3f)
-        val sy = (1f + kSy[i] * 0.12f * tiltK).coerceIn(0.97f, 1.03f)
+        val rot = (deg(atan(kSx[i] * tiltK)) * 0.55f).coerceIn(-5f, 5f)
+        val sy = (1f + kSy[i] * 0.12f * tiltK).coerceIn(0.95f, 1.05f)
         c.translate(0f, ky[i])
         c.rotate(rot, r.centerX(), r.centerY())
         c.scale(1f, sy, r.centerX(), r.centerY())
@@ -218,7 +218,7 @@ class WaterSurface(private val dp: Float) {
         for (i in 0 until kN) {
             if (abs(kv[i]) > 6f * dp) {
                 val r = kRect[i]
-                addBump(r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.35f, -kv[i] / dp * 0.001f)
+                addBump(r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.35f, -kv[i] / dp * 0.0012f)
             }
         }
     }
@@ -236,12 +236,12 @@ class WaterSurface(private val dp: Float) {
             val sy = (hD - hU) / (2f * oy)
             kSx[i] += (sx - kSx[i]) * min(1f, 12f * dt)
             kSy[i] += (sy - kSy[i]) * min(1f, 12f * dt)
-            val swell = 0.12f * sin(clock * 1.1f + cx * 0.008f + cy * 0.012f)     // 水面缓慢的起伏，按键轻轻晃
-            val target = -(hLoc * bobDp + swell * bobDp) * dp + (if (pressed[i]) 1.2f * dp else 0f)
-            val acc2 = -190f * (ky[i] - target) - 14f * kv[i]            // 浮力 + 阻尼的弹簧
+            val swell = 0.18f * sin(clock * 1.1f + cx * 0.008f + cy * 0.012f)     // 水面缓慢的起伏，按键轻轻晃
+            val target = -(hLoc * bobDp + swell * bobDp) * dp + (if (pressed[i]) 1.8f * dp else 0f)
+            val acc2 = -205f * (ky[i] - target) - 12f * kv[i]            // 浮力 + 阻尼的弹簧
             kv[i] += acc2 * dt
             ky[i] += kv[i] * dt
-            kRing[i] = max(0f, kRing[i] - 1.6f * dt)
+            kRing[i] = max(0f, kRing[i] - 1.4f * dt)
         }
     }
 
