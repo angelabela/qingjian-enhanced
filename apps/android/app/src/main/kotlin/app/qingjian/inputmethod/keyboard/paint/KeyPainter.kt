@@ -55,6 +55,24 @@ class KeyPainter(
     private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val styleOneMatrix = Matrix()
     private val styleOneGlowBounds = RectF()
+    private val cartoonShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
+    private val cartoonSidePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cartoonFacePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cartoonOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 2.5f * density
+        color = 0xFF5A3420.toInt()
+    }
+    private val cartoonShinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.4f * density
+        color = 0xAAFFFFFF.toInt()
+    }
+    private val cartoonFaceBounds = RectF()
+    private val cartoonSideBounds = RectF()
+    private var cartoonPressAmount = 0f
     private val waveBasePath = Path()
     private val waveEdgePath = Path()
     private val wavePathMeasure = PathMeasure()
@@ -231,12 +249,14 @@ class KeyPainter(
         pressGlowAlpha: Int = 0, pressGlowColor: Int = palette.brand,
         neonTextColor: Int = 0,
         neonTextBoost: Float = 0f,
+        cartoonPress: Float = if (down) 1f else 0f,
         styleOneTimeSec: Float = 0f,
         styleOnePress: Float = 0f,
     ) {
         val key = slot.key
         val bounds = slot.bounds
         val brand = key is Key.Enter
+        cartoonPressAmount = cartoonPress.coerceIn(0f, 1.15f)
         val baseFill = keyFillColor(key, down, brand)
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f))
@@ -874,9 +894,25 @@ class KeyPainter(
         val radius = metrics.radius
         when (keyVisualStyle) {
             5 -> {
-                // 弹簧卡通只改变键帽的弹性形变，键面仍使用当前主题底色。
-                fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
-                canvas.drawRoundRect(bounds, radius, radius, fill)
+                // 与 2989 工作流一致：厚实侧壁、奶油色键面、深色轮廓与按压时收拢的投影。
+                val press = cartoonPressAmount.coerceIn(0f, 1f)
+                val depth = 5f * density * (1f - press)
+                cartoonShadowPaint.alpha = (0x33 * (1f - 0.6f * press)).toInt().coerceIn(0, 0x33)
+                val shadowWidth = bounds.width() * (0.46f - 0.06f * press)
+                canvas.drawOval(bounds.centerX() - shadowWidth, bounds.bottom - density,
+                    bounds.centerX() + shadowWidth, bounds.bottom + 5f * density, cartoonShadowPaint)
+                cartoonSideBounds.set(bounds.left, bounds.top + depth, bounds.right, bounds.bottom)
+                cartoonSidePaint.color = scaleAlpha(0xFFE8B98A.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(cartoonSideBounds, radius, radius, cartoonSidePaint)
+                cartoonOutlinePaint.strokeWidth = 2.5f * density
+                canvas.drawRoundRect(cartoonSideBounds, radius, radius, cartoonOutlinePaint)
+                cartoonFaceBounds.set(bounds.left, bounds.top, bounds.right, bounds.bottom - depth)
+                cartoonFacePaint.color = scaleSurfaceAlpha(0xFFFFF4E6.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(cartoonFaceBounds, radius, radius, cartoonFacePaint)
+                canvas.drawRoundRect(cartoonFaceBounds, radius, radius, cartoonOutlinePaint)
+                cartoonShinePaint.strokeWidth = 2.4f * density
+                canvas.drawLine(cartoonFaceBounds.left + 10f * density, cartoonFaceBounds.top + 8f * density,
+                    cartoonFaceBounds.left + 22f * density, cartoonFaceBounds.top + 8f * density, cartoonShinePaint)
             }
             6 -> {
                 val q = jellyPoints
