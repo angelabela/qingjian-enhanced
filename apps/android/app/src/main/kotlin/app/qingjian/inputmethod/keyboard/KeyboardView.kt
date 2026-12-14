@@ -1424,6 +1424,14 @@ class KeyboardView(
                 canvas.translate(0f, depth)
                 canvas.scale(0.965f, 0.965f, slot.bounds.centerX(), slot.bounds.centerY())
             }
+            if (styleOneEnabled) {
+                val press = (styleOnePressMotions[slot]?.value ?: if (down) 1f else 0f).coerceIn(0f, 1f)
+                if (press > 0.001f) {
+                    canvas.translate(0f, 1.8f * metrics.density * press)
+                    val scale = 1f - 0.035f * press
+                    canvas.scale(scale, scale, slot.bounds.centerX(), slot.bounds.centerY())
+                }
+            }
             if (neonState != null) neonPainter.drawGlow(canvas, slot.bounds, neonState, comboState)
             if (slotWave != null) {
                 slotWave.wave.draw(canvas) { waveCanvas ->
