@@ -285,7 +285,23 @@ class NetworkEmojiPanel(
                 expanded = withoutFragment + separator + "q=" + encoded + fragment
             }
         }
-        val parsed = URL(expanded)
+        var parsed = URL(expanded)
+        // Bing 图片搜索的 GIF 分类对应 photo-animatedgif 筛选参数。
+        // 普通图片搜索模板也自动补上它，等同于进入网页里的 GIF 标签。
+        if (parsed.host.contains("bing.com", ignoreCase = true) &&
+            parsed.path.contains("/images/search", ignoreCase = true)
+        ) {
+            val query = parsed.query.orEmpty()
+            val qft = query.split('&').firstOrNull {
+                it.substringBefore('=').equals("qft", ignoreCase = true)
+            }?.substringAfter('=', "").orEmpty()
+            val decodedQft = runCatching { java.net.URLDecoder.decode(qft, "UTF-8") }.getOrDefault(qft)
+            if (!decodedQft.contains("photo-animatedgif", ignoreCase = true)) {
+                val separator = if (query.isBlank()) "?" else "&"
+                expanded += separator + "qft=%2Bfilterui%3Aphoto-animatedgif"
+                parsed = URL(expanded)
+            }
+        }
         require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank()) {
             "搜索网址必须是有效的 HTTPS 地址"
         }
@@ -562,9 +578,9 @@ class NetworkEmojiPanel(
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
             // 直接按图片真实数据解码；API 28+ 使用 ImageDecoder 保留 GIF/动画 WebP/APNG 帧。
-            val bytes = runCatching { readUrlBytes(item.url, MAX_PREVIEW_BYTES, item.attribution) }.getOrNull()
-                ?: item.thumbnail.takeIf { it.startsWith("https://") }?.let { thumbnail ->
-                    runCatching { readUrlBytes(thumbnail, MAX_PREVIEW_BYTES, item.attribution) }.getOrNull()
+            val bytes = readPreviewBytes(item.url, item.attribution)
+                ?: item.thumbnail.takeIf { it.startsWith("https://") && it != item.url }?.let { thumbnail ->
+                    readPreviewBytes(thumbnail, item.attribution)
                 }
             val drawable = bytes?.let(::decodePreviewDrawable) ?: return@execute
             mainHandler.post {
@@ -585,6 +601,13 @@ class NetworkEmojiPanel(
                 invalidatePanel()
             }
         }
+    }
+
+    /** 部分图片站拒绝 Bing 作为 Referer；无 Referer 再试一次，避免整组缩略图只有少数能加载。 */
+    private fun readPreviewBytes(address: String, referer: String?): ByteArray? {
+        val withReferer = runCatching { readUrlBytes(address, MAX_PREVIEW_BYTES, referer) }.getOrNull()
+        if (withReferer != null) return withReferer
+        return runCatching { readUrlBytes(address, MAX_PREVIEW_BYTES, null) }.getOrNull()
     }
 
     private fun decodePreviewDrawable(bytes: ByteArray): Drawable? {
@@ -815,6 +838,9 @@ class NetworkEmojiPanel(
 /** 轻量 GIF 播放器：不把 GIF 首帧误当成静态 Bitmap；通过 Drawable.Callback 请求下一帧。 */
 private class AnimatedMovieDrawable(private val movie: Movie) : Drawable(), Runnable {
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+
+    override fun getIntrinsicWidth(): Int = movie.width().coerceAtLeast(1)
+    override fun getIntrinsicHeight(): Int = movie.height().coerceAtLeast(1)
     private var startedAt = 0L
     private var running = false
 
