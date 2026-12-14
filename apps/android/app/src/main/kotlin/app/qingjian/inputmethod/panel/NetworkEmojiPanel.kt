@@ -14,11 +14,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import java.nio.ByteBuffer
-import com.github.penfeizhou.animation.FrameAnimationDrawable
-import com.github.penfeizhou.animation.apng.APNGDrawable
-import com.github.penfeizhou.animation.gif.GifDrawable
-import com.github.penfeizhou.animation.loader.ByteBufferLoader
-import com.github.penfeizhou.animation.webp.WebPDrawable
 import android.text.Editable
 import android.text.Html
 import android.text.Selection
@@ -43,7 +38,6 @@ import java.net.URL
 import java.net.URLEncoder
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
-import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
@@ -87,14 +81,12 @@ class NetworkEmojiPanel(
             is BitmapDrawable -> (value.bitmap.byteCount / 1024).coerceAtLeast(1)
             is AnimatedImageDrawable -> 512
             is AnimatedMovieDrawable -> 512
-            is FrameAnimationDrawable<*> -> 512
             else -> 256
         }
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: Drawable, newValue: Drawable?) {
             if (newValue !== oldValue) {
                 (oldValue as? AnimatedImageDrawable)?.apply { stop(); setCallback(null) }
                 (oldValue as? AnimatedMovieDrawable)?.apply { stop(); setCallback(null) }
-                (oldValue as? FrameAnimationDrawable<*>)?.apply { stop(); setCallback(null) }
             }
         }
     }
@@ -232,11 +224,7 @@ class NetworkEmojiPanel(
             return
         }
         val keyword = queryText.toString().trim().take(120)
-        // Bing 的 GIF 筛选由 qft=filterui:photo-animatedgif 控制，查询词必须保持原词，
-        // 不能额外拼接“动态表情”，否则会改变用户原本的搜索意图。
-        val isBing = runCatching { URL(template).host.endsWith("bing.com", ignoreCase = true) }.getOrDefault(false)
-        val searchTerm = if (isBing) keyword.ifBlank { "动态表情" }
-            else if (keyword.isBlank()) "动态表情" else "动态表情 $keyword"
+        val searchTerm = if (keyword.isBlank()) "动态表情" else "动态表情 $keyword"
         worker.execute {
             val loaded = runCatching {
                 val searchUrl = buildSearchUrl(template, searchTerm)
@@ -257,43 +245,21 @@ class NetworkEmojiPanel(
         }
     }
 
-    /** 模板可用 {query}/{keyword}；已有 q 参数时替换而不是重复追加。 */
+    /** 模板可用 {query} 或 {keyword}；不带占位符时自动追加 q= 参数。 */
     private fun buildSearchUrl(template: String, term: String): String {
         val encoded = URLEncoder.encode(term, "UTF-8")
         val expanded = when {
             template.contains("{query}") -> template.replace("{query}", encoded)
             template.contains("{keyword}") -> template.replace("{keyword}", encoded)
-            else -> {
-                val base = template.substringBefore('#')
-                val fragment = template.substringAfter('#', "").takeIf { template.contains('#') }
-                val parts = base.split('?', limit = 2)
-                val path = parts[0]
-                val params = parts.getOrNull(1).orEmpty().split('&').filter { it.isNotBlank() }
-                val replaced = params.mapNotNull { item ->
-                    val key = item.substringBefore('=').lowercase()
-                    when (key) {
-                        "q" -> "q=$encoded"
-                        else -> item
-                    }
-                }.toMutableList()
-                if (replaced.none { it.substringBefore('=').equals("q", true) }) replaced += "q=$encoded"
-                val rebuilt = path + "?" + replaced.joinToString("&")
-                if (fragment != null) "$rebuilt#$fragment" else rebuilt
-            }
+            template.endsWith("?") || template.endsWith("&") -> template + "q=" + encoded
+            template.contains("?") -> template + "&q=" + encoded
+            else -> template + "?q=" + encoded
         }
         val parsed = URL(expanded)
         require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank()) {
             "搜索网址必须是有效的 HTTPS 地址"
         }
-        return if (parsed.host.endsWith("bing.com", ignoreCase = true)) {
-            // Bing 页面本身的 GIF 标签对应 qft 过滤器；async 端点直接返回已筛选的结果卡片，
-            // 不需要启动浏览器再模拟点击标签，也不依赖页面 JavaScript 执行。
-            val path = parsed.path.replace("/images/search", "/images/async")
-            val query = parsed.query.orEmpty()
-            val withFilter = if (Regex("(^|&)qft=", RegexOption.IGNORE_CASE).containsMatchIn(query)) query
-                else query + (if (query.isBlank()) "" else "&") + "qft=%2Bfilterui%3Aphoto-animatedgif"
-            URL(parsed.protocol, parsed.host, parsed.port, path + "?" + withFilter).toString()
-        } else parsed.toString()
+        return parsed.toString()
     }
 
     private fun readSearchPage(address: String): String {
@@ -339,7 +305,6 @@ class NetworkEmojiPanel(
     private fun parseImageResults(document: String, pageUrl: String): List<ImageResult> {
         val doc = Jsoup.parse(document, pageUrl)
         val host = runCatching { URL(pageUrl).host.lowercase() }.getOrDefault("default")
-        if (host.endsWith("bing.com")) return parseBingImageResults(doc, pageUrl)
         val prefs = context.getSharedPreferences("network_emoji_adaptive", Context.MODE_PRIVATE)
         val prefix = "image_signature:$host:"
         val signature = mapOf(
@@ -434,45 +399,6 @@ class NetworkEmojiPanel(
         return found.keys.sortedByDescending { relevanceScores[it] ?: 0 }
             .take(MAX_RESULTS)
             .mapNotNull(found::get)
-    }
-
-    /** Bing 的图片结果不是普通 img.src：原图地址保存在 a.iusc 的 m JSON 属性里。 */
-    private fun parseBingImageResults(
-        doc: org.jsoup.nodes.Document,
-        pageUrl: String,
-    ): List<ImageResult> {
-        val results = LinkedHashMap<String, ImageResult>()
-        doc.select("a.iusc[m], a[m*='murl']").forEach { anchor ->
-            val metadata = runCatching { JSONObject(anchor.attr("m")) }.getOrNull() ?: return@forEach
-            val original = metadata.optString("murl").replace("\\/", "/").trim()
-            if (original.isBlank()) return@forEach
-            val thumbnail = metadata.optString("turl").replace("\\/", "/").trim()
-            val sourcePage = metadata.optString("purl").ifBlank { pageUrl }
-            val title = metadata.optString("t").ifBlank { anchor.attr("aria-label") }.ifBlank { "动态表情" }
-            val resolved = runCatching { URL(URL(pageUrl), original).toString() }.getOrNull() ?: return@forEach
-            if (!resolved.startsWith("https://", true) || isDecorativeImageUrl(resolved)) return@forEach
-            val thumb = runCatching { URL(URL(pageUrl), thumbnail).toString() }.getOrNull()
-                ?.takeIf { it.startsWith("https://", true) }.orEmpty()
-            val id = resolved.hashCode().toUInt().toString(16)
-            results.putIfAbsent(resolved, ImageResult(
-                id, title, resolved, thumb.ifBlank { resolved }, "Bing 图片", "来源网页", sourcePage,
-                imageExtension(resolved), 0L,
-            ))
-        }
-        // Bing async 结果在部分地区会把 m 元数据包进脚本节点；对 murl 再做一次兜底提取。
-        if (results.isEmpty()) {
-            MURL_REGEX.findAll(doc.html()).forEach { match ->
-                val raw = match.groupValues.getOrNull(1).orEmpty().replace("\\/", "/")
-                val resolved = runCatching { URL(URL(pageUrl), raw).toString() }.getOrNull() ?: return@forEach
-                if (!resolved.startsWith("https://", true)) return@forEach
-                val id = resolved.hashCode().toUInt().toString(16)
-                results.putIfAbsent(resolved, ImageResult(
-                    id, "动态表情", resolved, resolved, "Bing 图片", "来源网页", pageUrl,
-                    imageExtension(resolved), 0L,
-                ))
-            }
-        }
-        return results.values.take(MAX_RESULTS)
     }
 
     private fun addExtractedImageUrl(
@@ -604,7 +530,7 @@ class NetworkEmojiPanel(
 
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
-            // 优先按图片真实字节使用 APNG4Android；ImageDecoder 仅作为静态图片与平台动画格式的回退。
+            // 直接按图片真实数据解码；API 28+ 使用 ImageDecoder 保留 GIF/动画 WebP/APNG 帧。
             val bytes = runCatching { readUrlBytes(item.url, MAX_PREVIEW_BYTES) }.getOrNull()
                 ?: item.thumbnail.takeIf { it.startsWith("https://") }?.let { thumbnail ->
                     runCatching { readUrlBytes(thumbnail, MAX_PREVIEW_BYTES) }.getOrNull()
@@ -614,26 +540,15 @@ class NetworkEmojiPanel(
                 if (sequence != requestSequence.get() || detached) {
                     (drawable as? AnimatedImageDrawable)?.stop()
                     (drawable as? AnimatedMovieDrawable)?.stop()
-                    (drawable as? FrameAnimationDrawable<*>)?.stop()
-                    drawable.setCallback(null)
                     return@post
                 }
                 drawable.setCallback(previewDrawableCallback)
-                if (drawable is FrameAnimationDrawable<*>) {
-                    // 先把专用解码器限制到缩略图尺寸，避免首次播放时按原图全分辨率分配帧缓冲。
-                    val target = dp(120f).roundToInt().coerceAtLeast(1)
-                    drawable.setBounds(0, 0, target, target)
-                }
                 when (drawable) {
                     is AnimatedImageDrawable -> {
                         drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                         drawable.start()
                     }
                     is AnimatedMovieDrawable -> drawable.start()
-                    is FrameAnimationDrawable<*> -> {
-                        drawable.setLoopLimit(0)
-                        drawable.start()
-                    }
                 }
                 drawableCache.put(item.id, drawable)
                 invalidatePanel()
@@ -642,21 +557,11 @@ class NetworkEmojiPanel(
     }
 
     private fun decodePreviewDrawable(bytes: ByteArray): Drawable? {
-        // 项目已集成 APNG4Android 3.0.5：统一使用专用帧序列解码器处理 GIF、Animated WebP、APNG。
-        // 不能只看 URL 后缀，部分 CDN 会把动画资源伪装成 .png/.jpg；这里按文件签名与容器帧块判断。
-        if (isGifBytes(bytes)) {
-            runCatching { GifDrawable(NetworkEmojiByteBufferLoader(bytes)).apply { setLoopLimit(0) } }
-                .getOrNull()?.let { return it }
+        // GIF 使用 Movie 逐帧播放，避免部分设备/解码器把 GIF 降级成只含首帧的 BitmapDrawable。
+        if (bytes.size >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
+                String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a")) {
             val movie = runCatching { Movie.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
             if (movie != null && movie.duration() > 0) return AnimatedMovieDrawable(movie)
-        }
-        if (isAnimatedWebpBytes(bytes)) {
-            runCatching { WebPDrawable(NetworkEmojiByteBufferLoader(bytes)).apply { setLoopLimit(0) } }
-                .getOrNull()?.let { return it }
-        }
-        if (isAnimatedPngBytes(bytes)) {
-            runCatching { APNGDrawable(NetworkEmojiByteBufferLoader(bytes)).apply { setLoopLimit(0) } }
-                .getOrNull()?.let { return it }
         }
         if (Build.VERSION.SDK_INT >= 28) {
             val decoded = runCatching {
@@ -695,12 +600,11 @@ class NetworkEmojiPanel(
         val drawHeight = sourceHeight * scale
         val left = (target.centerX() - drawWidth / 2f).roundToInt()
         val top = (target.centerY() - drawHeight / 2f).roundToInt()
-        val oldBounds = android.graphics.Rect(drawable.bounds)
+        val old = drawable.bounds
+        val oldBounds = android.graphics.Rect(old)
         drawable.setBounds(left, top, (left + drawWidth).roundToInt(), (top + drawHeight).roundToInt())
         drawable.draw(canvas)
-        // APNG4Android 在 setBounds() 中计算解码采样尺寸与帧矩阵；恢复空 bounds 会把帧矩阵重置为零，
-        // 后台解码帧虽然持续回调，实际绘制却可能变成静态/空白。动画 Drawable 保留当前显示 bounds。
-        if (drawable !is FrameAnimationDrawable<*>) drawable.setBounds(oldBounds)
+        drawable.setBounds(oldBounds)
     }
 
     private fun downloadOriginal(item: ImageResult) {
@@ -738,58 +642,15 @@ class NetworkEmojiPanel(
     }
 
     private fun detectImageType(bytes: ByteArray): String? = when {
-        isGifBytes(bytes) -> "gif"
+        bytes.size >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
+            String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a") -> "gif"
         bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
             String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "webp"
         bytes.size >= 8 && bytes[0] == 0x89.toByte() &&
-            String(bytes, 1, 3, Charsets.US_ASCII) == "PNG" -> if (isAnimatedPngBytes(bytes)) "apng" else "png"
+            String(bytes, 1, 3, Charsets.US_ASCII) == "PNG" -> "png"
         bytes.size >= 3 && bytes[0] == 0xFF.toByte() &&
             bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() -> "jpg"
         else -> null
-    }
-
-    private fun isGifBytes(bytes: ByteArray): Boolean = bytes.size >= 6 &&
-        (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
-            String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a")
-
-    private fun isAnimatedWebpBytes(bytes: ByteArray): Boolean =
-        bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-            String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" &&
-            hasWebpChunk(bytes, "ANIM", "ANMF")
-
-    private fun hasWebpChunk(bytes: ByteArray, vararg names: String): Boolean {
-        var offset = 12
-        while (offset + 8 <= bytes.size) {
-            val name = String(bytes, offset, 4, Charsets.US_ASCII)
-            if (names.any { it == name }) return true
-            val chunkSize = (bytes[offset + 4].toLong() and 0xFF) or
-                ((bytes[offset + 5].toLong() and 0xFF) shl 8) or
-                ((bytes[offset + 6].toLong() and 0xFF) shl 16) or
-                ((bytes[offset + 7].toLong() and 0xFF) shl 24)
-            val next = offset.toLong() + 8L + chunkSize + (chunkSize and 1L)
-            if (next <= offset || next > bytes.size) break
-            offset = next.toInt()
-        }
-        return false
-    }
-
-    private fun isAnimatedPngBytes(bytes: ByteArray): Boolean = hasPngChunk(bytes, "acTL")
-
-    private fun hasPngChunk(bytes: ByteArray, vararg names: String): Boolean {
-        if (bytes.size < 8) return false
-        var offset = 8
-        while (offset + 8 <= bytes.size) {
-            val name = String(bytes, offset + 4, 4, Charsets.US_ASCII)
-            if (names.any { it == name }) return true
-            val chunkSize = ((bytes[offset].toLong() and 0xFF) shl 24) or
-                ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
-                ((bytes[offset + 2].toLong() and 0xFF) shl 8) or
-                (bytes[offset + 3].toLong() and 0xFF)
-            val next = offset.toLong() + 12L + chunkSize
-            if (next <= offset || next > bytes.size) break
-            offset = next.toInt()
-        }
-        return false
     }
 
     private fun readUrlBytes(address: String, maxBytes: Int): ByteArray {
@@ -915,12 +776,6 @@ class NetworkEmojiPanel(
             RegexOption.IGNORE_CASE,
         )
     }
-
-
-/** Byte-backed loader so the animated decoders consume the exact downloaded bytes, not a static thumbnail URL. */
-private class NetworkEmojiByteBufferLoader(private val data: ByteArray) : ByteBufferLoader() {
-    override fun getByteBuffer(): ByteBuffer = ByteBuffer.wrap(data).asReadOnlyBuffer()
-}
 
 /** 轻量 GIF 播放器：不把 GIF 首帧误当成静态 Bitmap；通过 Drawable.Callback 请求下一帧。 */
 private class AnimatedMovieDrawable(private val movie: Movie) : Drawable(), Runnable {
