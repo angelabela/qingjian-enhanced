@@ -5,9 +5,15 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapDrawable
 import android.graphics.Canvas
+import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import java.nio.ByteBuffer
 import android.text.Editable
 import android.text.Html
 import android.text.Selection
@@ -70,10 +76,19 @@ class NetworkEmojiPanel(
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val worker = Executors.newFixedThreadPool(4)
     private val requestSequence = AtomicInteger()
-    private val bitmapCache = object : LruCache<String, Bitmap>(12 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
-        override fun entryRemoved(evicted: Boolean, key: String, oldValue: Bitmap, newValue: Bitmap?) {
-            if (newValue !== oldValue) oldValue.takeUnless { it.isRecycled }?.recycle()
+    private val drawableCache = object : LruCache<String, Drawable>(12 * 1024) {
+        override fun sizeOf(key: String, value: Drawable): Int = when (value) {
+            is BitmapDrawable -> (value.bitmap.byteCount / 1024).coerceAtLeast(1)
+            is AnimatedImageDrawable -> 512
+            else -> 256
+        }
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: Drawable, newValue: Drawable?) {
+            if (newValue !== oldValue) {
+                (oldValue as? AnimatedImageDrawable)?.apply {
+                    stop()
+                    callback = null
+                }
+            }
         }
     }
 
@@ -153,18 +168,9 @@ class NetworkEmojiPanel(
                 cellLeft + dp(4f), cellTop + dp(2f),
                 cellLeft + cellWidth - dp(4f), cellTop + dp(64f),
             )
-            val bitmap = bitmapCache.get(item.id)
-            if (bitmap != null && !bitmap.isRecycled) {
-                val scale = min(image.width() / bitmap.width, image.height() / bitmap.height)
-                val drawW = bitmap.width * scale
-                val drawH = bitmap.height * scale
-                val target = RectF(
-                    image.centerX() - drawW / 2f,
-                    image.centerY() - drawH / 2f,
-                    image.centerX() + drawW / 2f,
-                    image.centerY() + drawH / 2f,
-                )
-                canvas.drawBitmap(bitmap, null, target, imagePaint)
+            val drawable = drawableCache.get(item.id)
+            if (drawable != null) {
+                drawPreviewDrawable(canvas, drawable, image)
             } else {
                 ink.text(canvas, "…", 18f, palette.gloss, image.centerX(), image.centerY() + dp(5f))
             }
@@ -195,7 +201,7 @@ class NetworkEmojiPanel(
         val sequence = requestSequence.incrementAndGet()
         resultItems.clear()
         resultScroll.reset()
-        bitmapCache.evictAll()
+        drawableCache.evictAll()
         invalidatePanel()
         val template = app.qingjian.inputmethod.settings.NetworkEmojiPreferences.searchUrl(context).trim()
         if (template.isBlank()) {
@@ -295,7 +301,8 @@ class NetworkEmojiPanel(
             "alt" to prefs.getString(prefix + "alt", "").orEmpty(),
         )
         val hasSignature = signature.values.any { it.isNotBlank() }
-        val elements = doc.select("img, source, meta[property=og:image], meta[name=twitter:image]")
+        // 不读取 OG/Twitter 页面封面图：它们通常是网站横幅或控件素材，不是搜索结果表情。
+        val elements = doc.select("img, picture source")
             .toMutableList()
         if (hasSignature) elements.sortByDescending { adaptiveImageScore(it, signature) }
 
@@ -321,10 +328,10 @@ class NetworkEmojiPanel(
                 .ifBlank { "动态表情" }
             for (raw in candidates) {
                 val decoded = raw.replace("\\/", "/").replace("&amp;", "&").trim()
+                if (isDecorativeImage(element, decoded)) continue
                 val resolved = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: continue
                 if (!resolved.startsWith("https://", ignoreCase = true)) continue
-                val extension = runCatching { URL(resolved).path.substringAfterLast('.', "").lowercase() }
-                    .getOrDefault("").takeIf { it in SUPPORTED_TYPES } ?: "jpg"
+                val extension = imageExtension(resolved)
                 val id = resolved.hashCode().toUInt().toString(16)
                 found.putIfAbsent(resolved, ImageResult(
                     id, title, resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
@@ -338,9 +345,8 @@ class NetworkEmojiPanel(
             val decoded = match.groupValues.getOrNull(1).orEmpty()
                 .replace("\\/", "/").replace("&amp;", "&")
             val resolved = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: return@forEach
-            if (!resolved.startsWith("https://", ignoreCase = true)) return@forEach
-            val extension = runCatching { URL(resolved).path.substringAfterLast('.', "").lowercase() }
-                .getOrDefault("").takeIf { it in SUPPORTED_TYPES } ?: "jpg"
+            if (!resolved.startsWith("https://", ignoreCase = true) || isDecorativeImageUrl(resolved)) return@forEach
+            val extension = imageExtension(resolved)
             val id = resolved.hashCode().toUInt().toString(16)
             found.putIfAbsent(resolved, ImageResult(
                 id, "动态表情", resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
@@ -359,6 +365,52 @@ class NetworkEmojiPanel(
                 .apply()
         }
         return found.values.take(MAX_RESULTS)
+    }
+
+    private fun imageExtension(address: String): String =
+        runCatching { URL(address).path.substringAfterLast('.', "").lowercase() }
+            .getOrDefault("").takeIf { it in SUPPORTED_TYPES }.orEmpty()
+
+    /** 排除网页导航、控件和装饰图；保留搜索结果卡片中的真实表情资源。 */
+    private fun isDecorativeImage(element: Element, rawUrl: String): Boolean {
+        if (element.normalName() == "source" &&
+            element.parent()?.normalName() in setOf("video", "audio")
+        ) return true
+        if (element.attr("aria-hidden").equals("true", ignoreCase = true) ||
+            element.attr("role").lowercase() in setOf("presentation", "none")
+        ) return true
+
+        fun smallDimension(name: String): Boolean {
+            val value = element.attr(name).trim().removeSuffix("px").toFloatOrNull() ?: return false
+            return value in 1f..47f
+        }
+        if (smallDimension("width") || smallDimension("height")) return true
+
+        val semantic = Regex("(emoji|emoticon|sticker|smiley|表情|贴纸|gif)", RegexOption.IGNORE_CASE)
+        val description = buildString {
+            append(element.attr("alt")).append(' ')
+            append(element.attr("title")).append(' ')
+            append(element.attr("class")).append(' ')
+            append(element.attr("id")).append(' ')
+            append(element.attr("data-testid")).append(' ')
+            append(element.parent()?.attr("class").orEmpty()).append(' ')
+            append(rawUrl)
+        }
+        val decorative = Regex(
+            "(logo|avatar|favicon|sprite|toolbar|button|control|arrow|close|menu|loading|placeholder|banner|advert|captcha|search[-_]?icon|widget|badge|nav[-_]?icon)",
+            RegexOption.IGNORE_CASE,
+        )
+        return decorative.containsMatchIn(description) && !semantic.containsMatchIn(description)
+    }
+
+    private fun isDecorativeImageUrl(address: String): Boolean {
+        val path = runCatching { URL(address).path.lowercase() }.getOrDefault(address.lowercase())
+        val blocked = Regex(
+            "(logo|avatar|favicon|sprite|toolbar|button|control|arrow|close|menu|loading|placeholder|banner|advert|captcha|search[-_]?icon|widget|badge)",
+            RegexOption.IGNORE_CASE,
+        )
+        val allowed = Regex("(emoji|emoticon|sticker|smiley|gif)", RegexOption.IGNORE_CASE)
+        return blocked.containsMatchIn(path) && !allowed.containsMatchIn(path)
     }
 
     /** Scrapling-style fuzzy relocation score: tolerate class and wrapper changes instead of exact CSS paths. */
@@ -386,35 +438,70 @@ class NetworkEmojiPanel(
 
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
-            // Prefer the original source image for the visible result; fall back to the provider thumbnail only when it is too large or unavailable.
+            // 直接按图片真实数据解码；API 28+ 使用 ImageDecoder 保留 GIF/动画 WebP/APNG 帧。
             val bytes = runCatching { readUrlBytes(item.url, MAX_PREVIEW_BYTES) }.getOrNull()
                 ?: item.thumbnail.takeIf { it.startsWith("https://") }?.let { thumbnail ->
                     runCatching { readUrlBytes(thumbnail, MAX_PREVIEW_BYTES) }.getOrNull()
                 }
-            val bitmap = bytes?.let(::decodePreview)
-            if (bitmap == null) return@execute
+            val drawable = bytes?.let(::decodePreviewDrawable) ?: return@execute
             mainHandler.post {
                 if (sequence != requestSequence.get() || detached) {
-                    bitmap.recycle()
+                    (drawable as? AnimatedImageDrawable)?.stop()
                     return@post
                 }
-                bitmapCache.put(item.id, bitmap)
+                drawable.callback = this
+                if (drawable is AnimatedImageDrawable) {
+                    drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                    drawable.start()
+                }
+                drawableCache.put(item.id, drawable)
                 invalidatePanel()
             }
         }
     }
 
-    private fun decodePreview(bytes: ByteArray): Bitmap? {
+    private fun decodePreviewDrawable(bytes: ByteArray): Drawable? {
+        if (Build.VERSION.SDK_INT >= 28) {
+            val decoded = runCatching {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                    val sourceWidth = info.size.width.coerceAtLeast(1)
+                    val sourceHeight = info.size.height.coerceAtLeast(1)
+                    val scale = min(1f, dp(120f) / maxOf(sourceWidth, sourceHeight).toFloat())
+                    decoder.setTargetSize(
+                        (sourceWidth * scale).roundToInt().coerceAtLeast(1),
+                        (sourceHeight * scale).roundToInt().coerceAtLeast(1),
+                    )
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val target = dp(120f).roundToInt().coerceAtLeast(1)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= target && bounds.outHeight / (sample * 2) >= target) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
-        })
+        }) ?: return null
+        return BitmapDrawable(resources, bitmap)
+    }
+
+    private fun drawPreviewDrawable(canvas: Canvas, drawable: Drawable, target: RectF) {
+        val sourceWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: target.width().toInt().coerceAtLeast(1)
+        val sourceHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: target.height().toInt().coerceAtLeast(1)
+        val scale = min(target.width() / sourceWidth, target.height() / sourceHeight)
+        val drawWidth = sourceWidth * scale
+        val drawHeight = sourceHeight * scale
+        val left = (target.centerX() - drawWidth / 2f).roundToInt()
+        val top = (target.centerY() - drawHeight / 2f).roundToInt()
+        val old = drawable.bounds
+        val oldBounds = android.graphics.Rect(old)
+        drawable.setBounds(left, top, (left + drawWidth).roundToInt(), (top + drawHeight).roundToInt())
+        drawable.draw(canvas)
+        drawable.bounds = oldBounds
     }
 
     private fun downloadOriginal(item: ImageResult) {
@@ -431,7 +518,8 @@ class NetworkEmojiPanel(
                 directory.listFiles()?.filter {
                     it.name.startsWith("qj-network-") && it.lastModified() < cleanupBefore
                 }?.forEach { it.delete() }
-                val extension = item.filetype.takeIf { it in SUPPORTED_TYPES } ?: "jpg"
+                val extension = detectImageType(bytes) ?: item.filetype.takeIf { it in SUPPORTED_TYPES }
+                    ?: error("无法识别图片格式")
                 val file = File(directory, "qj-network-${System.currentTimeMillis()}.${extension}")
                 FileOutputStream(file).use { it.write(bytes) }
                 file
@@ -448,6 +536,18 @@ class NetworkEmojiPanel(
                 }
             }
         }
+    }
+
+    private fun detectImageType(bytes: ByteArray): String? = when {
+        bytes.size >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
+            String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a") -> "gif"
+        bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "webp"
+        bytes.size >= 8 && bytes[0] == 0x89.toByte() &&
+            String(bytes, 1, 3, Charsets.US_ASCII) == "PNG" -> "png"
+        bytes.size >= 3 && bytes[0] == 0xFF.toByte() &&
+            bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() -> "jpg"
+        else -> null
     }
 
     private fun readUrlBytes(address: String, maxBytes: Int): ByteArray {
@@ -547,7 +647,7 @@ class NetworkEmojiPanel(
         detached = true
         requestSequence.incrementAndGet()
         worker.shutdownNow()
-        bitmapCache.evictAll()
+        drawableCache.evictAll()
     }
 
     override fun onDetachedFromWindow() {
@@ -558,7 +658,7 @@ class NetworkEmojiPanel(
     companion object {
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
-        private const val MAX_RESULTS = 20
+        private const val MAX_RESULTS = 24
         private const val MAX_PREVIEW_BYTES = 8 * 1024 * 1024
         private const val MAX_SEARCH_PAGE_BYTES = 3 * 1024 * 1024
         private const val MAX_ORIGINAL_BYTES = 20 * 1024 * 1024
