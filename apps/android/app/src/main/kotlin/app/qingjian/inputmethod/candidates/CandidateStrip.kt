@@ -193,6 +193,8 @@ class CandidateStrip(
     private var pinyinLastX = 0f
     private var pinyinLastBaseline = 0f
     private var pinyinLastPositionValid = false
+    /** 每个布局帧只记录一次候选绘制诊断；仅输出长度/哈希/几何，不输出用户候选原文。 */
+    private var lastCandidateDrawDiagnosticFrame = Long.MIN_VALUE
     data class SelectionVisualTransform(val centerX: Float, val offsetY: Float, val scale: Float)
 
     /** 当前候选的选中框同步使用弹簧位移/缩放；仅供绘制，不参与命中区域。 */
@@ -1230,6 +1232,8 @@ class CandidateStrip(
         // 选中/首选高亮统一由 CandidateBarView 绘制，确保同一时刻只有一个高亮层。
         // 候选文字、拼音、释义全部由独立样式引擎覆盖绘制；Rust 只提供几何与命中区域。
         var animatedEmojiCount = 0
+        val logCandidateDrawFrame = image.frameId != lastCandidateDrawDiagnosticFrame
+        if (logCandidateDrawFrame) lastCandidateDrawDiagnosticFrame = image.frameId
         candidates.forEachIndexed { index, candidate ->
             val word = image.wordRect(index) ?: return@forEachIndexed
             val occurrence = springOccurrences.getOrDefault(candidate.text, 0)
@@ -1242,6 +1246,30 @@ class CandidateStrip(
             }
             val revealSave = canvas.save()
             val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
+            val maxTextWidth = minOf(contentViewWidth / 3f, 180f * density)
+            if (logCandidateDrawFrame) {
+                val paint = textStyles.paint(role)
+                val measuredWidth = paint.measureText(candidate.text)
+                val displayText = if (measuredWidth > minOf(
+                        (candidateRect.width() - 2f * density).coerceAtLeast(1f), maxTextWidth,
+                    )) TextUtils.ellipsize(
+                        candidate.text, paint,
+                        minOf((candidateRect.width() - 2f * density).coerceAtLeast(1f), maxTextWidth),
+                        TextUtils.TruncateAt.END,
+                    ).toString() else candidate.text
+                val alpha = if (entryEffect in 0..6) {
+                    candidateAnimator.transform(candidate.text, occurrence)?.alpha?.let { (it * 255f).roundToInt() }
+                        ?: candidateRevealAlpha(index)
+                } else candidateRevealAlpha(index)
+                Log.i(
+                    "QJ_CANDIDATE_DRAW_DIAG",
+                    "frame=${image.frameId} preeditLen=${preedit.length} preeditHash=${preedit.hashCode()} " +
+                        "index=$index textLen=${candidate.text.length} textHash=${candidate.text.hashCode()} " +
+                        "displayLen=${displayText.length} displayHash=${displayText.hashCode()} " +
+                        "rect=${candidateRect.toShortString()} measuredW=${"%.1f".format(java.util.Locale.US, measuredWidth)} " +
+                        "limitW=${"%.1f".format(java.util.Locale.US, maxTextWidth)} alpha=$alpha cloud=${candidate.cloud}",
+                )
+            }
             val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) {
                 springTransforms[index] = springTransform
@@ -1254,7 +1282,6 @@ class CandidateStrip(
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
             if (!animated) {
-                val maxTextWidth = minOf(contentViewWidth / 3f, 180f * density)
                 val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
                 )
