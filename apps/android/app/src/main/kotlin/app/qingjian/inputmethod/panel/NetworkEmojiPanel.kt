@@ -433,7 +433,7 @@ class NetworkEmojiPanel(
             append(rawUrl)
         }
         val decorative = Regex(
-            "(logo|avatar|favicon|sprite|toolbar|button|control|arrow|close|menu|loading|placeholder|banner|advert|captcha|search[-_]?icon|widget|badge|nav[-_]?icon)",
+            "(logo|avatar|favicon|sprite|toolbar|button|control|arrow|close|menu|loading|placeholder|banner|advert|captcha|search[-_]?icon|widget|badge|nav[-_]?icon|(^|[-_\\s])icon($|[-_\\s]))",
             RegexOption.IGNORE_CASE,
         )
         return decorative.containsMatchIn(description) && !semantic.containsMatchIn(description)
@@ -442,7 +442,7 @@ class NetworkEmojiPanel(
     private fun isDecorativeImageUrl(address: String): Boolean {
         val path = runCatching { URL(address).path.lowercase() }.getOrDefault(address.lowercase())
         val blocked = Regex(
-            "(logo|avatar|favicon|sprite|toolbar|button|control|arrow|close|menu|loading|placeholder|banner|advert|captcha|search[-_]?icon|widget|badge)",
+            "(logo|avatar|favicon|sprite|toolbar|button|control|arrow|close|menu|loading|placeholder|banner|advert|captcha|search[-_]?icon|widget|badge|(^|[-_\\s])icon($|[-_\\s]))",
             RegexOption.IGNORE_CASE,
         )
         val allowed = Regex("(emoji|emoticon|sticker|smiley|gif)", RegexOption.IGNORE_CASE)
@@ -700,7 +700,7 @@ class NetworkEmojiPanel(
         private const val MAX_ORIGINAL_BYTES = 20 * 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val READ_TIMEOUT_MS = 15_000
-        private val SUPPORTED_TYPES = setOf("jpg", "jpeg", "png", "gif", "webp")
+        private val SUPPORTED_TYPES = setOf("jpg", "jpeg", "png", "apng", "gif", "webp")
         private val IMAGE_TAG_REGEX = Regex("""<img\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val ATTRIBUTE_REGEX = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
         private val MURL_REGEX = Regex("""["']murl["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
