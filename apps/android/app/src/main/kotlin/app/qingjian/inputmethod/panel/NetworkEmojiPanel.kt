@@ -14,6 +14,11 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import java.nio.ByteBuffer
+import com.github.penfeizhou.animation.FrameAnimationDrawable
+import com.github.penfeizhou.animation.apng.APNGDrawable
+import com.github.penfeizhou.animation.gif.GifDrawable
+import com.github.penfeizhou.animation.loader.ByteBufferLoader
+import com.github.penfeizhou.animation.webp.WebPDrawable
 import android.text.Editable
 import android.text.Html
 import android.text.Selection
@@ -81,12 +86,14 @@ class NetworkEmojiPanel(
             is BitmapDrawable -> (value.bitmap.byteCount / 1024).coerceAtLeast(1)
             is AnimatedImageDrawable -> 512
             is AnimatedMovieDrawable -> 512
+            is FrameAnimationDrawable<*> -> 512
             else -> 256
         }
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: Drawable, newValue: Drawable?) {
             if (newValue !== oldValue) {
                 (oldValue as? AnimatedImageDrawable)?.apply { stop(); setCallback(null) }
                 (oldValue as? AnimatedMovieDrawable)?.apply { stop(); setCallback(null) }
+                (oldValue as? FrameAnimationDrawable<*>)?.apply { stop(); setCallback(null) }
             }
         }
     }
@@ -540,6 +547,7 @@ class NetworkEmojiPanel(
                 if (sequence != requestSequence.get() || detached) {
                     (drawable as? AnimatedImageDrawable)?.stop()
                     (drawable as? AnimatedMovieDrawable)?.stop()
+                    (drawable as? FrameAnimationDrawable<*>)?.stop()
                     return@post
                 }
                 drawable.setCallback(previewDrawableCallback)
@@ -549,6 +557,10 @@ class NetworkEmojiPanel(
                         drawable.start()
                     }
                     is AnimatedMovieDrawable -> drawable.start()
+                    is FrameAnimationDrawable<*> -> {
+                        drawable.setLoopLimit(0)
+                        drawable.start()
+                    }
                 }
                 drawableCache.put(item.id, drawable)
                 invalidatePanel()
@@ -557,11 +569,21 @@ class NetworkEmojiPanel(
     }
 
     private fun decodePreviewDrawable(bytes: ByteArray): Drawable? {
-        // GIF 使用 Movie 逐帧播放，避免部分设备/解码器把 GIF 降级成只含首帧的 BitmapDrawable。
-        if (bytes.size >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
-                String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a")) {
+        // 项目已集成 APNG4Android 3.0.5：统一使用专用帧序列解码器处理 GIF、Animated WebP、APNG。
+        // 不能只看 URL 后缀，部分 CDN 会把动画资源伪装成 .png/.jpg；这里按文件签名与容器帧块判断。
+        if (isGifBytes(bytes)) {
+            runCatching { GifDrawable(NetworkEmojiByteBufferLoader(bytes)).apply { setLoopLimit(0) } }
+                .getOrNull()?.let { return it }
             val movie = runCatching { Movie.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
             if (movie != null && movie.duration() > 0) return AnimatedMovieDrawable(movie)
+        }
+        if (isAnimatedWebpBytes(bytes)) {
+            runCatching { WebPDrawable(NetworkEmojiByteBufferLoader(bytes)).apply { setLoopLimit(0) } }
+                .getOrNull()?.let { return it }
+        }
+        if (isAnimatedPngBytes(bytes)) {
+            runCatching { APNGDrawable(NetworkEmojiByteBufferLoader(bytes)).apply { setLoopLimit(0) } }
+                .getOrNull()?.let { return it }
         }
         if (Build.VERSION.SDK_INT >= 28) {
             val decoded = runCatching {
@@ -642,15 +664,58 @@ class NetworkEmojiPanel(
     }
 
     private fun detectImageType(bytes: ByteArray): String? = when {
-        bytes.size >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
-            String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a") -> "gif"
+        isGifBytes(bytes) -> "gif"
         bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
             String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "webp"
         bytes.size >= 8 && bytes[0] == 0x89.toByte() &&
-            String(bytes, 1, 3, Charsets.US_ASCII) == "PNG" -> "png"
+            String(bytes, 1, 3, Charsets.US_ASCII) == "PNG" -> if (isAnimatedPngBytes(bytes)) "apng" else "png"
         bytes.size >= 3 && bytes[0] == 0xFF.toByte() &&
             bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() -> "jpg"
         else -> null
+    }
+
+    private fun isGifBytes(bytes: ByteArray): Boolean = bytes.size >= 6 &&
+        (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
+            String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a")
+
+    private fun isAnimatedWebpBytes(bytes: ByteArray): Boolean =
+        bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" &&
+            hasWebpChunk(bytes, "ANIM", "ANMF")
+
+    private fun hasWebpChunk(bytes: ByteArray, vararg names: String): Boolean {
+        var offset = 12
+        while (offset + 8 <= bytes.size) {
+            val name = String(bytes, offset, 4, Charsets.US_ASCII)
+            if (names.any { it == name }) return true
+            val chunkSize = (bytes[offset + 4].toLong() and 0xFF) or
+                ((bytes[offset + 5].toLong() and 0xFF) shl 8) or
+                ((bytes[offset + 6].toLong() and 0xFF) shl 16) or
+                ((bytes[offset + 7].toLong() and 0xFF) shl 24)
+            val next = offset.toLong() + 8L + chunkSize + (chunkSize and 1L)
+            if (next <= offset || next > bytes.size) break
+            offset = next.toInt()
+        }
+        return false
+    }
+
+    private fun isAnimatedPngBytes(bytes: ByteArray): Boolean = hasPngChunk(bytes, "acTL")
+
+    private fun hasPngChunk(bytes: ByteArray, vararg names: String): Boolean {
+        if (bytes.size < 8) return false
+        var offset = 8
+        while (offset + 8 <= bytes.size) {
+            val name = String(bytes, offset + 4, 4, Charsets.US_ASCII)
+            if (names.any { it == name }) return true
+            val chunkSize = ((bytes[offset].toLong() and 0xFF) shl 24) or
+                ((bytes[offset + 1].toLong() and 0xFF) shl 16) or
+                ((bytes[offset + 2].toLong() and 0xFF) shl 8) or
+                (bytes[offset + 3].toLong() and 0xFF)
+            val next = offset.toLong() + 12L + chunkSize
+            if (next <= offset || next > bytes.size) break
+            offset = next.toInt()
+        }
+        return false
     }
 
     private fun readUrlBytes(address: String, maxBytes: Int): ByteArray {
@@ -776,6 +841,12 @@ class NetworkEmojiPanel(
             RegexOption.IGNORE_CASE,
         )
     }
+
+
+/** Byte-backed loader so the animated decoders consume the exact downloaded bytes, not a static thumbnail URL. */
+private class NetworkEmojiByteBufferLoader(private val data: ByteArray) : ByteBufferLoader() {
+    override fun getByteBuffer(): ByteBuffer = ByteBuffer.wrap(data).asReadOnlyBuffer()
+}
 
 /** 轻量 GIF 播放器：不把 GIF 首帧误当成静态 Bitmap；通过 Drawable.Callback 请求下一帧。 */
 private class AnimatedMovieDrawable(private val movie: Movie) : Drawable(), Runnable {
