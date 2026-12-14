@@ -27,14 +27,17 @@ object KeySounds {
         val prefs = Settings.preferences(context)
         if (!prefs.getBoolean(Settings.KEY_KEY_SOUND, false)) return
         ensurePool(context.applicationContext) ?: return
-        if (prefs.getBoolean(KEY_CLICK_BURST, false)) scheduleBurstSamples(context.applicationContext)
+        val effectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+        if (effectPrefs.getBoolean(KEY_CLICK_BURST, false)) scheduleBurstSamples(context.applicationContext)
     }
 
     fun play(context: Context, key: Key) {
         val prefs = Settings.preferences(context)
         if (!prefs.getBoolean(Settings.KEY_KEY_SOUND, false)) return
-        if (prefs.getBoolean(KEY_CLICK_BURST, false)) {
-            val shape = prefs.getInt(KEY_CLICK_BURST_SHAPE, 0).coerceIn(0, 4)
+        // 点击粒子效果设置保存在 dynamic_background；声音总开关/普通音色仍在 settings。
+        val effectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+        if (effectPrefs.getBoolean(KEY_CLICK_BURST, false)) {
+            val shape = effectPrefs.getInt(KEY_CLICK_BURST_SHAPE, 0).coerceIn(0, 4)
             if (playBurst(context.applicationContext, shape)) return
         }
         val style = Settings.KeySoundStyle.of(prefs.getString(Settings.KEY_KEY_SOUND_STYLE, null))
