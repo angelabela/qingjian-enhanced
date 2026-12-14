@@ -245,15 +245,39 @@ class NetworkEmojiPanel(
         }
     }
 
-    /** 模板可用 {query} 或 {keyword}；不带占位符时自动追加 q= 参数。 */
+    /**
+     * 自动识别用户网址中的搜索占位符或常见查询参数（q、wd、query、keyword 等），
+     * 保留其它筛选参数（例如 Bing 的 qft/form），不再强制把搜索词塞进 q。
+     */
     private fun buildSearchUrl(template: String, term: String): String {
         val encoded = URLEncoder.encode(term, "UTF-8")
-        val expanded = when {
-            template.contains("{query}") -> template.replace("{query}", encoded)
-            template.contains("{keyword}") -> template.replace("{keyword}", encoded)
-            template.endsWith("?") || template.endsWith("&") -> template + "q=" + encoded
-            template.contains("?") -> template + "&q=" + encoded
-            else -> template + "?q=" + encoded
+        val placeholder = Regex("""\{(?:query|keyword|q|wd|word|search|term|text|searchTerms)\}|%s|%QUERY%""", RegexOption.IGNORE_CASE)
+        var expanded = placeholder.replace(template, encoded)
+        if (!placeholder.containsMatchIn(template)) {
+            val hashAt = expanded.indexOf('#')
+            val fragment = if (hashAt >= 0) expanded.substring(hashAt) else ""
+            val withoutFragment = if (hashAt >= 0) expanded.substring(0, hashAt) else expanded
+            val queryAt = withoutFragment.indexOf('?')
+            val base = if (queryAt >= 0) withoutFragment.substring(0, queryAt) else withoutFragment
+            val query = if (queryAt >= 0) withoutFragment.substring(queryAt + 1) else ""
+            val params = query.split('&').filter { it.isNotEmpty() }.toMutableList()
+            val searchKeys = setOf("q", "query", "keyword", "keywords", "kw", "wd", "word", "text", "search", "s", "term", "k")
+            val searchIndex = params.indexOfFirst { parameter ->
+                val key = runCatching {
+                    java.net.URLDecoder.decode(parameter.substringBefore('='), "UTF-8")
+                }.getOrDefault(parameter.substringBefore('=')).lowercase()
+                key in searchKeys
+            }.takeIf { it >= 0 } ?: params.indexOfFirst { parameter ->
+                parameter.contains('=') && parameter.substringAfter('=', "").isBlank()
+            }
+            if (searchIndex >= 0) {
+                val key = params[searchIndex].substringBefore('=')
+                params[searchIndex] = "$key=$encoded"
+                expanded = base + "?" + params.joinToString("&") + fragment
+            } else {
+                val separator = if (query.isEmpty()) "?" else "&"
+                expanded = withoutFragment + separator + "q=" + encoded + fragment
+            }
         }
         val parsed = URL(expanded)
         require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank()) {
