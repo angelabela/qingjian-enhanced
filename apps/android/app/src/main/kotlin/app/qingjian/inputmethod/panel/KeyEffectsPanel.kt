@@ -35,6 +35,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val critters get() = prefs.getBoolean(KEY_CRITTERS, false)
     private val critterPreset get() = prefs.getString(KEY_CRITTER_PRESET, "NORMAL") ?: "NORMAL"
     private val critterExpanded get() = prefs.getBoolean(KEY_CRITTER_EXPANDED, false)
+    private val clickBurstEnabled get() = prefs.getBoolean(KEY_CLICK_BURST, false)
+    private val clickBurstShape get() = prefs.getInt(KEY_CLICK_BURST_SHAPE, 0).coerceIn(0, 4)
     private val critterAntSize get() = prefs.getInt(KEY_CRITTER_ANT_SIZE_DP, 14).coerceIn(6, 24)
     private val critterCentipedeSize get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_SIZE_DP, 74).coerceIn(40, 180)
     private val critterSpiderSize get() = prefs.getInt(KEY_CRITTER_SPIDER_SIZE, 100).coerceIn(50, 200)
@@ -85,8 +87,10 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun critterSnakeSizeTop() = critterControlTop(5)
     private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 12)
     private val critterCentipedeCount get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_COUNT, 1).coerceIn(0, 3)
-    private fun stretchTop() = if (critterExpanded) critterSnakeSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun clickBurstTop() = if (critterExpanded) critterSnakeSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
         else crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun clickBurstShapeTop() = clickBurstTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun stretchTop() = clickBurstShapeTop() + if (clickBurstEnabled) ink.dp(PanelMetrics.CONTROL_ROW_DP) else 0f
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -166,6 +170,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(dandelionTop(), "蒲公英种子", dandelion),
             Triple(fallingPetalsTop(), "飘落花瓣", fallingPetals),
             Triple(crittersTop(), "蚂蚁与蜈蚣", critters),
+            Triple(clickBurstTop(), "按键点击效果", clickBurstEnabled),
         ).forEach { (rowTop, label, enabled) ->
             elements += AccessibilityElement(
                 "$label，${if (enabled) "已开启" else "已关闭"}",
@@ -230,6 +235,19 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                         setCritterControlValue(index, progress.toInt())
                         notifyChanged()
                     },
+                )
+            }
+        }
+        if (clickBurstEnabled) {
+            val step = (card.width() - ink.dp(28f)) / 5f
+            CLICK_BURST_LABELS.forEachIndexed { index, label ->
+                val leftX = card.left + ink.dp(14f) + index * step
+                val selected = index == clickBurstShape
+                elements += AccessibilityElement(
+                    "按键点击效果：$label${if (selected) "，已选中" else ""}",
+                    RectF(leftX, clickBurstShapeTop() - offset + ink.dp(5f),
+                        leftX + step - ink.dp(3f), clickBurstShapeTop() - offset + ink.dp(49f)),
+                    selected = selected,
                 )
             }
         }
@@ -339,6 +357,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             drawCritterStepper(canvas, 4, critterSpiderSizeTop(), "蜘蛛大小")
             drawCritterStepper(canvas, 5, critterSnakeSizeTop(), "蛇长度")
         }
+        drawToggle(canvas, clickBurstTop(), "按键点击效果", clickBurstEnabled, "按键抬起时迸出所选图案")
+        if (clickBurstEnabled) drawClickBurstChoices(canvas, clickBurstShapeTop())
         drawToggle(canvas, stretchTop(), "滑动拉伸键", keyStretch, "手指滑动时沿方向拉长、另一方向按面积补偿收缩，松手后弹簧回弹")
         drawToggle(canvas, neonTop(), "霓虹发光键（连击变色）", neon, "预渲染彩色光晕；连续输入升温变色，连击时迸发火花")
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
@@ -509,16 +529,16 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         1 -> 170
         else -> 200
     }
-    private fun critterControlStep(index: Int) = if (index == 0 || index == 2) 1 else 10
+    private fun critterControlStep(index: Int) = 1
     private fun percentFromDp(value: Int, base: Int, min: Int = 50, max: Int = 200): Int =
         ((value * 100f / base) + 0.5f).toInt().coerceIn(min, max)
     private fun critterControlValue(index: Int): Int = when (index) {
         0 -> critterAntCount
-        1 -> percentFromDp(critterAntSize, 14, 50, 170)
+        1 -> prefs.getInt(KEY_CRITTER_ANT_SIZE_PERCENT, percentFromDp(critterAntSize, 14, 50, 170)).coerceIn(50, 170)
         2 -> critterCentipedeCount
-        3 -> percentFromDp(critterCentipedeSize, 74)
+        3 -> prefs.getInt(KEY_CRITTER_CENTIPEDE_SIZE_PERCENT, percentFromDp(critterCentipedeSize, 74)).coerceIn(50, 200)
         4 -> critterSpiderSize
-        else -> percentFromDp(critterSnakeSize, 120)
+        else -> prefs.getInt(KEY_CRITTER_SNAKE_SIZE_PERCENT, percentFromDp(critterSnakeSize, 120)).coerceIn(50, 200)
     }
     private fun critterControlDisplay(index: Int, value: Int): String = when (index) {
         0 -> "${value}只"
@@ -530,11 +550,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         val editor = prefs.edit()
         when (index) {
             0 -> editor.putInt(KEY_CRITTER_ANT_COUNT, value)
-            1 -> editor.putInt(KEY_CRITTER_ANT_SIZE_DP, ((14 * value + 50) / 100).coerceIn(6, 24))
+            1 -> editor.putInt(KEY_CRITTER_ANT_SIZE_PERCENT, value)
+                .putInt(KEY_CRITTER_ANT_SIZE_DP, ((14 * value + 50) / 100).coerceIn(6, 24))
             2 -> editor.putInt(KEY_CRITTER_CENTIPEDE_COUNT, value)
-            3 -> editor.putInt(KEY_CRITTER_CENTIPEDE_SIZE_DP, ((74 * value + 50) / 100).coerceIn(40, 180))
+            3 -> editor.putInt(KEY_CRITTER_CENTIPEDE_SIZE_PERCENT, value)
+                .putInt(KEY_CRITTER_CENTIPEDE_SIZE_DP, ((74 * value + 50) / 100).coerceIn(40, 180))
             4 -> editor.putInt(KEY_CRITTER_SPIDER_SIZE, value)
-            else -> editor.putInt(KEY_CRITTER_SNAKE_SIZE_DP, ((120 * value + 50) / 100).coerceIn(60, 280))
+            else -> editor.putInt(KEY_CRITTER_SNAKE_SIZE_PERCENT, value)
+                .putInt(KEY_CRITTER_SNAKE_SIZE_DP, ((120 * value + 50) / 100).coerceIn(60, 280))
         }
         editor.apply()
     }
@@ -569,6 +592,20 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             return true
         }
         return false
+    }
+
+    private fun drawClickBurstChoices(canvas: Canvas, rowTop: Float) {
+        val step = (card.width() - ink.dp(28f)) / 5f
+        CLICK_BURST_LABELS.forEachIndexed { index, label ->
+            val left = card.left + ink.dp(14f) + index * step
+            val bounds = RectF(left, rowTop + ink.dp(5f), left + step - ink.dp(3f), rowTop + ink.dp(49f))
+            val selected = index == clickBurstShape
+            ink.round(canvas, bounds, 8f, if (selected) palette.brand else palette.functionalKey)
+            ink.text(canvas, CLICK_BURST_GLYPHS[index], 16f,
+                if (selected) palette.onBrand else palette.text, bounds.centerX(), bounds.top + ink.dp(17f))
+            ink.text(canvas, label, 8.5f,
+                if (selected) palette.onBrand else palette.text, bounds.centerX(), bounds.bottom - ink.dp(7f))
+        }
     }
 
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
@@ -669,6 +706,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             }
         } else if (critterExpanded && handleCritterStepperTap(x, contentY)) {
             // 生物数量和大小统一使用与白天蝴蝶相同的减号/数值/加号控件。
+        } else if (contentY >= clickBurstTop() && contentY < clickBurstShapeTop()) {
+            prefs.edit().putBoolean(KEY_CLICK_BURST, !clickBurstEnabled).apply()
+            notifyChanged()
+        } else if (clickBurstEnabled && contentY >= clickBurstShapeTop() && contentY < stretchTop()) {
+            val step = (card.width() - ink.dp(28f)) / 5f
+            val index = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 4)
+            prefs.edit().putInt(KEY_CLICK_BURST_SHAPE, index).apply()
+            notifyChanged()
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
             notifyChanged()
@@ -850,6 +895,13 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_CRITTER_CENTIPEDE_SIZE_DP = "keyboard_key_critter_centipede_size_dp"
         const val KEY_CRITTER_SPIDER_SIZE = "keyboard_key_critter_spider_size"
         const val KEY_CRITTER_SNAKE_SIZE_DP = "keyboard_key_critter_snake_size_dp"
+        const val KEY_CRITTER_ANT_SIZE_PERCENT = "keyboard_key_critter_ant_size_percent"
+        const val KEY_CRITTER_CENTIPEDE_SIZE_PERCENT = "keyboard_key_critter_centipede_size_percent"
+        const val KEY_CRITTER_SNAKE_SIZE_PERCENT = "keyboard_key_critter_snake_size_percent"
+        const val KEY_CLICK_BURST = "keyboard_key_click_burst"
+        const val KEY_CLICK_BURST_SHAPE = "keyboard_key_click_burst_shape"
+        val CLICK_BURST_GLYPHS = arrayOf("★", "♥", "❀", "❄", "♪")
+        val CLICK_BURST_LABELS = arrayOf("星星", "爱心", "花瓣", "雪花", "音符")
         const val KEY_STRETCH = "keyboard_key_stretch"
         const val KEY_NEON = "keyboard_key_neon"
         const val KEY_SIMULATED_FLOAT = "keyboard_key_simulated_float"
