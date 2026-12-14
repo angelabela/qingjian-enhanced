@@ -958,8 +958,16 @@ class QingjianInputMethodService :
         val editingInternalEditor = editingOwnScanPrefix || editingClipboardSearch
         val targetChanged = previousEditorPackage != null &&
             (previousEditorPackage != nextEditorPackage || (previousFieldId != null && previousFieldId != nextFieldId))
-        sameAppFieldHandoffPending = previousEditorPackage == nextEditorPackage &&
-            previousFieldId != null && previousFieldId != nextFieldId
+        val editorClass = attribute.inputType and android.text.InputType.TYPE_MASK_CLASS
+        val imeAction = attribute.imeOptions and EditorInfo.IME_MASK_ACTION
+        val isTextFormField = editorClass == android.text.InputType.TYPE_CLASS_TEXT
+        // WebView/网页表单中的多个 HTML 输入框可能共用同一个 fieldId。
+        // IME_ACTION_NEXT 明确表示“前往下一个字段”，同一应用内应复用现有输入视图，
+        // 不因 fieldId 未变化就误判为全新的键盘会话。
+        sameAppFieldHandoffPending = previousEditorPackage != null &&
+            previousEditorPackage == nextEditorPackage &&
+            (previousFieldId != nextFieldId ||
+                (isTextFormField && imeAction == EditorInfo.IME_ACTION_NEXT))
         if (targetChanged || attribute.wantsPrivacy() || attribute.wantsPasswordSuggestions()) {
             panel?.clearFloatingCandidates()
         }
