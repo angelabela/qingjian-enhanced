@@ -28,6 +28,7 @@ internal class TouchAccuracyLearner(context: Context) {
     private var lastTap: TapSample? = null
     private var pendingCorrection: TapSample? = null
     private var inputPrefix: String = ""
+    private var engineNextKeyProbabilities: Map<Char, Float> = emptyMap()
     private var chineseInput: Boolean = true
     private var learningAllowed: Boolean = true
     private var observedResetVersion = prefs.getLong(KEY_RESET_VERSION, 0L)
@@ -43,9 +44,19 @@ internal class TouchAccuracyLearner(context: Context) {
         }
     }
 
-    fun setInputContext(preedit: String, chinese: Boolean, allowed: Boolean) {
+    fun setInputContext(
+        preedit: String,
+        chinese: Boolean,
+        allowed: Boolean,
+        nextKeyProbabilities: Map<Char, Float> = emptyMap(),
+    ) {
         syncState()
         inputPrefix = preedit.lowercase().filter { it in 'a'..'z' }.takeLast(8)
+        engineNextKeyProbabilities = if (chinese && allowed) {
+            nextKeyProbabilities.filterKeys { it in 'a'..'z' }
+        } else {
+            emptyMap()
+        }
         chineseInput = chinese
         learningAllowed = allowed
         if (!allowed || !enabled()) clearSequence()
@@ -90,7 +101,13 @@ internal class TouchAccuracyLearner(context: Context) {
             val total = prefs.getInt("pair_total_$previous", 0)
             if (total <= 0) 0f else prefs.getInt("pair_${previous}_$key", 0).toFloat() / total
         } else 0f
-        return max(pinyinProbability, learnedProbability).coerceIn(0f, 1f)
+        val engineProbability = engineNextKeyProbabilities[key] ?: 0f
+        val contextualProbability = if (engineNextKeyProbabilities.isNotEmpty()) {
+            engineProbability * 0.75f + learnedProbability * 0.25f
+        } else {
+            max(pinyinProbability, learnedProbability)
+        }
+        return contextualProbability.coerceIn(0f, 1f)
     }
 
     private fun activePinyinPrefix(value: String): String? {
