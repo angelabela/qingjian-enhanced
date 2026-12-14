@@ -384,6 +384,8 @@ class CandidateBarView(
     private var suppressIdleFadeForCurrentCandidates = false
     private val idleFadeDurationMs = 1_100L
     private var repaintPosted = false
+    /** 帧快照与当前候选短暂不同步时，最多跨数个显示帧重试；不做无限重绘。 */
+    private var layoutRetryCount = 0
     private val deferredRepaint = Runnable {
         repaintPosted = false
         if (isAttachedToWindow) repaint()
@@ -667,6 +669,7 @@ class CandidateBarView(
         // 连续词语联想没有拼音 preedit；上游在后台预测/补充结果时可能标记为不动画。
         // 只要无拼音状态下候选组确实变化，就沿用候选栏当前入场效果，避免新词突然替换。
         val animateUncomposedPrediction = preedit.isEmpty() && candidates.isNotEmpty()
+        layoutRetryCount = 0
         strip.show(
             preedit,
             candidates,
@@ -890,7 +893,16 @@ class CandidateBarView(
         if (elapsedMs >= 8f) {
             Log.w("QJ_INPUT_PERF", "renderStrip_ms=" + String.format(java.util.Locale.US, "%.2f", elapsedMs))
         }
-        strip.paint(image)
+        val accepted = strip.paint(image)
+        if (accepted) {
+            layoutRetryCount = 0
+        } else if (isAttachedToWindow && layoutRetryCount < MAX_LAYOUT_RETRIES) {
+            layoutRetryCount++
+            Log.w("QJ_CANDIDATE_DIAG",
+                "layout_retry attempt=$layoutRetryCount/$MAX_LAYOUT_RETRIES preeditLen=${strip.preeditLength} candidates=${strip.candidates.size}")
+            // Rust 端可能正处于上一输入帧；下一显示帧重新取最新快照，避免候选栏永久停留在回退布局。
+            scheduleRepaint()
+        }
         invalidate()
     }
 
@@ -1534,6 +1546,7 @@ class CandidateBarView(
 
     private companion object {
         const val NOTICE_MS = 5000L
+        const val MAX_LAYOUT_RETRIES = 4
         const val FIRST_CANDIDATE_PULSE_PERIOD_MS = 620L
         // 边缘流影单独使用 2.5 倍周期：速度降为原来的 40%，呼吸节奏不变。
         const val EDGE_FLOW_PERIOD_MS = 1550L

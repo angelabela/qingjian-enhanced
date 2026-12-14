@@ -576,21 +576,26 @@ class CandidateStrip(
         return !(hasAsciiLetter && ((hasAsciiDigit && hasSeparator) || trailingFragment || embeddedDigitRun))
     }
 
-    fun paint(image: StripImage?) {
-        if (image != null && image.frameId < lastAcceptedFrameId) return
-        if (image == null || image.width <= 0 || image.height <= 0) {
+    /** 返回 false 表示当前候选快照尚未取得匹配布局；调用方应在后续动画帧有限重试。 */
+    fun paint(image: StripImage?): Boolean {
+        if (image != null && image.frameId < lastAcceptedFrameId) return false
+        if (image == null) {
             this.image = null
-            return
+            return isEmpty
+        }
+        if (image.width <= 0 || image.height <= 0) {
+            this.image = null
+            return false
         }
         // frame_id 只表示 Rust 内部先后；候选帧与布局异步抵达时，还必须确认内容本身相同。
         if (image.preedit != preedit) {
             Log.w("QJ_CANDIDATE_DIAG", "layout_rejected reason=preedit frame=${image.frameId} expected=$preedit actual=${image.preedit}")
-            return
+            return false
         }
         val currentTexts = candidates.filterNot { it.structured }.map { it.text }
         if (image.candidateTexts != currentTexts) {
             Log.w("QJ_CANDIDATE_DIAG", "layout_rejected reason=text_snapshot frame=${image.frameId} expectedCount=${currentTexts.size} actualCount=${image.candidateTexts.size}")
-            return
+            return false
         }
         val expectedLocalCandidates = candidates.indices.filter {
             !candidates[it].cloud && !candidates[it].structured && isDisplayableCandidate(candidates[it])
@@ -599,11 +604,14 @@ class CandidateStrip(
             val filtered = candidates.indices.filter { !isDisplayableCandidate(candidates[it]) }
                 .joinToString("|") { index -> "$index:${candidates[index].text}" }
             Log.e("QJ_CANDIDATE_DIAG", "layout_rejected reason=index_map frame=${image.frameId} expected=${expectedLocalCandidates.joinToString(",")} actual=${image.candidateIndices.joinToString(",")} filtered=[$filtered]")
-            return
+            return false
         }
-        if (awaitingCandidateFrame && image.frameId <= lastAcceptedFrameId) return
+        if (awaitingCandidateFrame && image.frameId <= lastAcceptedFrameId) return false
         // 本地候选缺少主矩形属于布局协议错误，不能降级伪装成云候选补充项。
-        if (expectedLocalCandidates.any { image.wordRect(it) == null }) return
+        if (expectedLocalCandidates.any { image.wordRect(it) == null }) {
+            Log.e("QJ_CANDIDATE_DIAG", "layout_rejected reason=missing_word_rect frame=${image.frameId}")
+            return false
+        }
         val hadFallbackAnimations = fallbackAnimationsPrepared
         this.image = image
         transitionOldImage = null
@@ -651,6 +659,7 @@ class CandidateStrip(
         cachedExtraWidths = null
         cachedExtraLayout = null
         cachedExtraLayout = null
+        return true
     }
 
     /** Transparent backgrounds are handled by the parent surface. */
