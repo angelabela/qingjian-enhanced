@@ -837,7 +837,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_STYLE_ONE_PRESET = "keyboard_key_style_one_preset"
         val KEY_STYLE_VALUES = intArrayOf(0, 2, 3, 4, 5, 6, 7)
         val KEY_STYLE_LABELS = arrayOf("原始", "五彩", "新拟态", "机械", "弹簧卡通", "果冻", "样式一")
-        val STYLE_ONE_PRESET_LABELS = arrayOf("极简材质", "柔和玻璃", "霓虹赛博", "泡泡柔粉", "经典凸起")
+        val STYLE_ONE_PRESET_LABELS = arrayOf("液态玻璃", "全息棱镜", "极光辉光", "悬浮 3D", "赛博霓虹")
         const val KEY_FROSTED = "keyboard_key_frosted"
         const val KEY_EDGE_GLOW = "keyboard_key_edge_glow"
         const val KEY_3D = "keyboard_key_3d"
