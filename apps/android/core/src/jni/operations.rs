@@ -255,10 +255,23 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_pollRescoring<'
     _this: JObject<'local>,
     handle: jlong,
 ) -> jstring {
-    let Some(frame) = with_session(handle, Session::poll_rescoring).flatten() else {
+    if handle == 0 {
         return std::ptr::null_mut();
-    };
-    env.new_string(frame.to_json())
-        .map(JString::into_raw)
-        .unwrap_or(std::ptr::null_mut())
+    }
+    // SAFETY: 句柄来自 create；Kotlin 侧只在主线程调用，销毁后不再使用。
+    let handle = unsafe { &mut *(handle as *mut crate::handle::Handle) };
+    let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        handle.poll_rescoring().map(|frame| frame.to_json())
+    }));
+    match polled {
+        Ok(Some(json)) => env
+            .new_string(json)
+            .map(JString::into_raw)
+            .unwrap_or(std::ptr::null_mut()),
+        Ok(None) => std::ptr::null_mut(),
+        Err(_) => {
+            tracing::error!("取神经候选重排结果时 panic");
+            std::ptr::null_mut()
+        }
+    }
 }
