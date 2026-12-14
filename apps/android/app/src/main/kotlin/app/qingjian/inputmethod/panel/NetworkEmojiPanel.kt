@@ -262,20 +262,26 @@ class NetworkEmojiPanel(
             val query = if (queryAt >= 0) withoutFragment.substring(queryAt + 1) else ""
             val params = query.split('&').filter { it.isNotEmpty() }.toMutableList()
             val searchKeys = setOf("q", "query", "keyword", "keywords", "kw", "wd", "word", "text", "search", "s", "term", "k")
-            val searchIndex = params.indexOfFirst { parameter ->
-                val key = runCatching {
+            val decodedKeys = params.map { parameter ->
+                runCatching {
                     java.net.URLDecoder.decode(parameter.substringBefore('='), "UTF-8")
                 }.getOrDefault(parameter.substringBefore('=')).lowercase()
-                key in searchKeys
-            }.takeIf { it >= 0 } ?: params.indexOfFirst { parameter ->
-                parameter.contains('=') && parameter.substringAfter('=', "").isBlank()
             }
+            val searchIndex = decodedKeys.indexOfFirst { key ->
+                key in searchKeys || Regex("(search|query|keyword|word|term|text)").containsMatchIn(key)
+            }.takeIf { it >= 0 } ?: params.indices.singleOrNull { index ->
+                params[index].contains('=') && params[index].substringAfter('=', "").isBlank()
+            } ?: -1
             if (searchIndex >= 0) {
                 val key = params[searchIndex].substringBefore('=')
                 params[searchIndex] = "$key=$encoded"
                 expanded = base + "?" + params.joinToString("&") + fragment
             } else {
-                val separator = if (query.isEmpty()) "?" else "&"
+                val separator = when {
+                    queryAt < 0 -> "?"
+                    withoutFragment.endsWith("?") || withoutFragment.endsWith("&") -> ""
+                    else -> "&"
+                }
                 expanded = withoutFragment + separator + "q=" + encoded + fragment
             }
         }
