@@ -196,7 +196,7 @@ class CatalogPanel(
         if (!emojiWorkspace) return
         val index = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
         if (index < 0) return
-        categories.selected = index
+        moveEmojiCategoryIndicator(index)
         emojiSection = index
         emojiSectionName = NETWORK_EMOJI_CATEGORY
         animatedContentCategory = -1
@@ -609,6 +609,56 @@ class CatalogPanel(
         canvas.restore()
     }
 
+    /** 网络分类也必须同步滚动分类条和选中胶囊，不能只改 selected 索引。 */
+    private fun moveEmojiCategoryIndicator(index: Int) {
+        if (!emojiWorkspace || index !in categories.labels.indices || emojiFloatingTabs.isEmpty) {
+            categories.selected = index
+            return
+        }
+        val widths = categories.labels.map { ink.measure(it, 14f, bold = true) + ink.dp(26f) }
+        val edgeInset = ink.dp(10f)
+        val available = (emojiFloatingTabs.width() - edgeInset * 2f).coerceAtLeast(1f)
+        val maximum = (widths.sum() - available).coerceAtLeast(0f)
+        emojiCategoryScroll.max = maximum
+
+        val oldIndex = categories.selected.coerceIn(0, (widths.size - 1).coerceAtLeast(0))
+        val oldOffset = emojiCategoryScroll.offset
+        val targetStart = widths.take(index).sum()
+        val targetEnd = targetStart + widths[index]
+        val targetOffset = when {
+            targetStart < oldOffset -> targetStart
+            targetEnd > oldOffset + available -> targetEnd - available
+            else -> oldOffset
+        }.coerceIn(0f, maximum)
+        val fromIndicator = if (categoryIndicatorX.isNaN()) {
+            emojiFloatingTabs.left + edgeInset + widths.take(oldIndex).sum() - oldOffset
+        } else categoryIndicatorX
+        val toIndicator = emojiFloatingTabs.left + edgeInset + targetStart - targetOffset
+
+        categoryAnimator?.cancel()
+        categories.selected = index
+        if (oldIndex == index && kotlin.math.abs(oldOffset - targetOffset) < 0.5f) {
+            categoryIndicatorX = toIndicator
+            invalidate()
+            return
+        }
+        val fromOffset = oldOffset
+        var lastOffset = fromOffset
+        categoryAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener { animator ->
+                val fraction = animator.animatedValue as Float
+                val desiredOffset = fromOffset + (targetOffset - fromOffset) * fraction
+                emojiCategoryScroll.drag(desiredOffset - lastOffset)
+                lastOffset = desiredOffset
+                categoryIndicatorX = fromIndicator + (toIndicator - fromIndicator) * fraction
+                invalidate()
+            }
+            start()
+        }
+    }
+
     /** 内容先淡出，再切换数据源，最后淡入；快速连续切换时从当前显示分类平滑接续。 */
     private fun animateEmojiContent(index: Int, currentIndex: Int) {
         if (!emojiWorkspace || index !in categories.labels.indices) return
@@ -651,16 +701,15 @@ class CatalogPanel(
         val networkIndex = categories.labels.indexOf(NETWORK_EMOJI_CATEGORY)
         if (index == networkIndex) {
             val alreadySelected = categories.selected == index
-            categories.selected = index
+            moveEmojiCategoryIndicator(index)
             emojiSection = index
             emojiSectionName = NETWORK_EMOJI_CATEGORY
             animatedContentCategory = -1
             categoryContentAlpha = 1f
-            categoryAnimator?.cancel()
             categoryFadeAnimator?.cancel()
             val current = networkResultsPanel
             if (current == null) ensureNetworkResultsPanel()
-            else if (alreadySelected) current.search() else current.search()
+            else current.search()
             invalidate()
             return
         }
