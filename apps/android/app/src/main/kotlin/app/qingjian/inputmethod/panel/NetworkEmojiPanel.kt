@@ -297,8 +297,9 @@ class NetworkEmojiPanel(
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "Qingjian-InputMethod/1.0")
-        connection.setRequestProperty("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+        connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,image/avif,image/webp,*/*;q=0.8")
+        connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
         try {
             val code = connection.responseCode
             if (code !in 200..299) error("HTTP $code")
@@ -561,9 +562,9 @@ class NetworkEmojiPanel(
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
             // 直接按图片真实数据解码；API 28+ 使用 ImageDecoder 保留 GIF/动画 WebP/APNG 帧。
-            val bytes = runCatching { readUrlBytes(item.url, MAX_PREVIEW_BYTES) }.getOrNull()
+            val bytes = runCatching { readUrlBytes(item.url, MAX_PREVIEW_BYTES, item.attribution) }.getOrNull()
                 ?: item.thumbnail.takeIf { it.startsWith("https://") }?.let { thumbnail ->
-                    runCatching { readUrlBytes(thumbnail, MAX_PREVIEW_BYTES) }.getOrNull()
+                    runCatching { readUrlBytes(thumbnail, MAX_PREVIEW_BYTES, item.attribution) }.getOrNull()
                 }
             val drawable = bytes?.let(::decodePreviewDrawable) ?: return@execute
             mainHandler.post {
@@ -683,14 +684,18 @@ class NetworkEmojiPanel(
         else -> null
     }
 
-    private fun readUrlBytes(address: String, maxBytes: Int): ByteArray {
+    private fun readUrlBytes(address: String, maxBytes: Int, referer: String? = null): ByteArray {
         require(address.startsWith("https://")) { "只允许 HTTPS 图片地址" }
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "Qingjian-InputMethod/1.0")
-        connection.setRequestProperty("Accept", "image/*")
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+        connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+        connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
+        referer?.takeIf { it.startsWith("https://", ignoreCase = true) }?.let {
+            connection.setRequestProperty("Referer", it)
+        }
         try {
             val code = connection.responseCode
             if (code !in 200..299) error("HTTP $code")
