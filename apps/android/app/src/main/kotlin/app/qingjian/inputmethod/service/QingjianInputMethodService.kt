@@ -959,7 +959,6 @@ class QingjianInputMethodService :
         val targetChanged = previousEditorPackage != null &&
             (previousEditorPackage != nextEditorPackage || (previousFieldId != null && previousFieldId != nextFieldId))
         val editorClass = attribute.inputType and android.text.InputType.TYPE_MASK_CLASS
-        val imeAction = attribute.imeOptions and EditorInfo.IME_MASK_ACTION
         val isTextFormField = editorClass == android.text.InputType.TYPE_CLASS_TEXT
         // WebView/网页表单中的多个 HTML 输入框可能共用同一个 fieldId，
         // Tab、回车或脚本切焦点也不一定设置 IME_ACTION_NEXT。
