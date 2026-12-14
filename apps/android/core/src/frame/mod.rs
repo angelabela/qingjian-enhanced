@@ -4,6 +4,7 @@ mod sense;
 mod voice;
 
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 pub use self::candidate::FrameCandidate;
 pub use self::sense::FrameSense;
@@ -41,6 +42,9 @@ pub struct Frame {
 
     /// 这段组句在单字模式（#848）：候选只有单字，展开面板的「单字」标签亮着。
     pub single_chars: bool,
+
+    /// 根据当前引擎候选读音推导的下一拼音字母概率；不等同于神经网络 logits。
+    pub next_key_probabilities: BTreeMap<String, f32>,
 }
 
 impl Frame {
@@ -51,7 +55,7 @@ impl Frame {
         serde_json::to_string(self).unwrap_or_else(|error| {
             tracing::error!(%error, "帧序列化失败");
             String::from(
-                r#"{"commit":"","replace":0,"preedit":"","preedit_cursor":0,"notice":"","pinyin_choices":[],"candidates":[],"expression":false,"single_chars":false}"#,
+                r#"{"commit":"","replace":0,"preedit":"","preedit_cursor":0,"notice":"","pinyin_choices":[],"candidates":[],"expression":false,"single_chars":false,"next_key_probabilities":{}}"#,
             )
         })
     }
