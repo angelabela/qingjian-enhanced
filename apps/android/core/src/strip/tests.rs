@@ -189,6 +189,7 @@ fn pinned_syllables_are_their_own_underlined_segment() {
         candidates: Vec::new(),
         expression: false,
         single_chars: false,
+        next_key_probabilities: Default::default(),
     };
     let preedit = preedit(&frame);
     let parts: Vec<(&str, PreeditStyle)> = preedit
