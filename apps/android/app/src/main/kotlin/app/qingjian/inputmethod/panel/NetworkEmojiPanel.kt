@@ -92,6 +92,16 @@ class NetworkEmojiPanel(
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    // 嵌入 Emoji 分类时本面板不在真实 View 树内，直接用主线程 Handler 驱动 Drawable 帧调度。
+    private val previewDrawableCallback = object : Drawable.Callback {
+        override fun invalidateDrawable(who: Drawable) { invalidatePanel() }
+        override fun scheduleDrawable(who: Drawable, what: Runnable, whenMillis: Long) {
+            mainHandler.postAtTime(what, whenMillis)
+        }
+        override fun unscheduleDrawable(who: Drawable, what: Runnable) {
+            mainHandler.removeCallbacks(what)
+        }
+    }
     @Volatile private var detached = false
 
     override val enterLabel: String get() = ""
@@ -504,7 +514,7 @@ class NetworkEmojiPanel(
                     (drawable as? AnimatedMovieDrawable)?.stop()
                     return@post
                 }
-                drawable.setCallback(this)
+                drawable.setCallback(previewDrawableCallback)
                 when (drawable) {
                     is AnimatedImageDrawable -> {
                         drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
