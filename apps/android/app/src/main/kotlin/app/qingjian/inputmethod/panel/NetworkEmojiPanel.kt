@@ -537,7 +537,7 @@ class NetworkEmojiPanel(
 
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
-            // 直接按图片真实数据解码；API 28+ 使用 ImageDecoder 保留 GIF/动画 WebP/APNG 帧。
+            // 优先按图片真实字节使用 APNG4Android；ImageDecoder 仅作为静态图片与平台动画格式的回退。
             val bytes = runCatching { readUrlBytes(item.url, MAX_PREVIEW_BYTES) }.getOrNull()
                 ?: item.thumbnail.takeIf { it.startsWith("https://") }?.let { thumbnail ->
                     runCatching { readUrlBytes(thumbnail, MAX_PREVIEW_BYTES) }.getOrNull()
@@ -548,9 +548,15 @@ class NetworkEmojiPanel(
                     (drawable as? AnimatedImageDrawable)?.stop()
                     (drawable as? AnimatedMovieDrawable)?.stop()
                     (drawable as? FrameAnimationDrawable<*>)?.stop()
+                    drawable.setCallback(null)
                     return@post
                 }
                 drawable.setCallback(previewDrawableCallback)
+                if (drawable is FrameAnimationDrawable<*>) {
+                    // 先把专用解码器限制到缩略图尺寸，避免首次播放时按原图全分辨率分配帧缓冲。
+                    val target = dp(120f).roundToInt().coerceAtLeast(1)
+                    drawable.setBounds(0, 0, target, target)
+                }
                 when (drawable) {
                     is AnimatedImageDrawable -> {
                         drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
