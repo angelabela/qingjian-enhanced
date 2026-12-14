@@ -622,11 +622,12 @@ class NetworkEmojiPanel(
         val drawHeight = sourceHeight * scale
         val left = (target.centerX() - drawWidth / 2f).roundToInt()
         val top = (target.centerY() - drawHeight / 2f).roundToInt()
-        val old = drawable.bounds
-        val oldBounds = android.graphics.Rect(old)
+        val oldBounds = android.graphics.Rect(drawable.bounds)
         drawable.setBounds(left, top, (left + drawWidth).roundToInt(), (top + drawHeight).roundToInt())
         drawable.draw(canvas)
-        drawable.setBounds(oldBounds)
+        // APNG4Android 在 setBounds() 中计算解码采样尺寸与帧矩阵；恢复空 bounds 会把帧矩阵重置为零，
+        // 后台解码帧虽然持续回调，实际绘制却可能变成静态/空白。动画 Drawable 保留当前显示 bounds。
+        if (drawable !is FrameAnimationDrawable<*>) drawable.setBounds(oldBounds)
     }
 
     private fun downloadOriginal(item: ImageResult) {
