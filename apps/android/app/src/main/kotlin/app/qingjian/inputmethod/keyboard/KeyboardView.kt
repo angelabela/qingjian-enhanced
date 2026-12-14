@@ -1449,6 +1449,8 @@ class KeyboardView(
                     canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
                     neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
                     neonTextBoost = neonState?.glow?.v ?: 0f,
+                    styleOneTimeSec = styleOneTimeSec,
+                    styleOnePress = styleOnePressMotions[slot]?.value ?: if (down) 1f else 0f,
                 )
             }
             if (neonState != null) neonPainter.drawCore(canvas, slot.bounds, neonState, comboState)
@@ -1525,7 +1527,7 @@ class KeyboardView(
         }
         if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateDelayed(32L)
         val waveAnimating = activeWaveKey?.wave?.isAnimating == true
-        if (isShown && (waveAnimating || styleOneMoving)) {
+        if (isShown && (waveAnimating || styleOneMoving || styleOneEnabled)) {
             postInvalidateOnAnimation()
         } else if (!waveAnimating && activeWaveKey != null) {
             activeWaveKey = null
