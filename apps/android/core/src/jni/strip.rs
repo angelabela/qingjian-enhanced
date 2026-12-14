@@ -42,12 +42,18 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_renderStrip<'lo
             return std::ptr::null_mut();
         }
     };
-    // 视口里看得见的候选与译文记成「看到过」（生词本的次数）
-    let visible: Vec<_> = meta
+    // 布局命中区使用重排后的显示下标；记「看到过」时还原为 Session 原始候选下标。
+    let visible_hits: Vec<_> = meta
         .hits
         .iter()
         .filter(|hit| hit.x + hit.width <= visible_width as f32)
+        .filter_map(|hit| {
+            let mut original = hit.clone();
+            original.candidate = strip.original_candidate_index(hit.candidate)?;
+            Some(original)
+        })
         .collect();
+    let visible: Vec<_> = visible_hits.iter().collect();
     handle.session.note_displayed(&visible);
     let Ok(json) = serde_json::to_string(&meta) else {
         return std::ptr::null_mut();

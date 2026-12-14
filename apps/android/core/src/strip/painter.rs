@@ -64,6 +64,8 @@ pub struct StripPainter {
     base_candidate_texts: Vec<String>,
     base_rows: Vec<qingjian_render::Row>,
     base_emoji: Vec<usize>,
+    /// 显示下标到 Session 原始候选下标；用于保留「看到过」统计的原始索引语义。
+    display_to_original: Vec<usize>,
 
 }
 
@@ -91,6 +93,7 @@ impl StripPainter {
             base_candidate_texts: Vec::new(),
             base_rows: Vec::new(),
             base_emoji: Vec::new(),
+            display_to_original: Vec::new(),
         })
     }
 
@@ -175,6 +178,7 @@ impl StripPainter {
         self.base_candidate_texts = self.candidate_texts.clone();
         self.base_rows = self.content.rows.clone();
         self.base_emoji = self.emoji.clone();
+        self.display_to_original = (0..self.candidate_texts.len()).collect();
         self.cache = None;
     }
 
@@ -206,6 +210,7 @@ impl StripPainter {
         self.emoji = order.iter().enumerate()
             .filter_map(|(display_index, &original_index)| self.base_emoji.contains(&original_index).then_some(display_index))
             .collect();
+        self.display_to_original = order.to_vec();
         self.frame_id = self.frame_id.saturating_add(1);
         let mut signature = DefaultHasher::new();
         self.candidate_texts.hash(&mut signature);
@@ -213,6 +218,11 @@ impl StripPainter {
         self.content_signature = signature.finish();
         self.cache = None;
         true
+    }
+
+    /// 把重排后的显示下标还原为 Session 原始候选下标。
+    pub fn original_candidate_index(&self, display_index: usize) -> Option<usize> {
+        self.display_to_original.get(display_index).copied()
     }
 
     /// 画最新一帧。`scale` 是 dp → 像素的倍数（`displayMetrics.density`）。
