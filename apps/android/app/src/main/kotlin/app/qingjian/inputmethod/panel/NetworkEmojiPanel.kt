@@ -127,6 +127,12 @@ class NetworkEmojiPanel(
         if (embedded) onEmbeddedContentChanged?.invoke()
     }
 
+    /** AnimatedImageDrawable 通过 Drawable.Callback 驱动逐帧刷新；同步通知真正绘制它的 Emoji 宿主。 */
+    override fun invalidateDrawable(who: Drawable) {
+        super.invalidateDrawable(who)
+        if (embedded) onEmbeddedContentChanged?.invoke()
+    }
+
     private fun dp(value: Float) = value * density
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
