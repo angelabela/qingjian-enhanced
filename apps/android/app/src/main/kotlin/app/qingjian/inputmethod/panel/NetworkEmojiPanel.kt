@@ -642,7 +642,7 @@ class NetworkEmojiPanel(
         val sequence = requestSequence.get()
         worker.execute {
             val result = runCatching {
-                val bytes = readUrlBytes(item.url, MAX_ORIGINAL_BYTES)
+                val bytes = readUrlBytes(item.url, MAX_ORIGINAL_BYTES, item.attribution)
                 val imageBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, imageBounds)
                 if (imageBounds.outWidth <= 0 || imageBounds.outHeight <= 0) error("下载内容不是有效图片")
@@ -685,7 +685,7 @@ class NetworkEmojiPanel(
     }
 
     private fun readUrlBytes(address: String, maxBytes: Int, referer: String? = null): ByteArray {
-        require(address.startsWith("https://")) { "只允许 HTTPS 图片地址" }
+        require(address.startsWith("https://", ignoreCase = true)) { "只允许 HTTPS 图片地址" }
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
