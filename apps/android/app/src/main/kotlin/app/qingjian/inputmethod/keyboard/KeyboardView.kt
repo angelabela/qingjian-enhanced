@@ -1090,6 +1090,7 @@ class KeyboardView(
         this.side.enabled = side
         pressed.clear()
         accuracyDownPoints.clear()
+        touchAccuracy.clearSequence()
         neonKeyStates.clear()
         neonLastFrame = 0L
         floatingKeyMotions.clear()
@@ -2519,6 +2520,7 @@ class KeyboardView(
         keyStretchTouches.clear()
         pressed.clear()
         accuracyDownPoints.clear()
+        touchAccuracy.clearSequence()
         fireflyField.onUp()
         updateFloatingTargets()
         pressGlowStates.clear()
