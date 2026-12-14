@@ -4,8 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.MotionEvent
@@ -19,19 +17,12 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     : PanelView(context, palette, actions, headerHeight) {
     private val prefs = context.getSharedPreferences(DynamicBackgroundActivity.PREFS, Context.MODE_PRIVATE)
     private val card = RectF()
-    private val cartoonPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val cartoonThemeBitmaps: List<Bitmap?> by lazy {
-        CARTOON_THEME_FILES.map { file -> runCatching {
-            context.assets.open("key_cartoon/$file.png").use { input ->
-                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = 4 })
-            }
-        }.getOrNull() }
-    }
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) }
     private var activeSlider = -1
     private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
-    private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).coerceIn(0, 6)
-    private val cartoonTheme get() = prefs.getInt(KEY_CARTOON_THEME, 0).coerceIn(0, 9)
+    private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).let { if (it in KEY_STYLE_VALUES) it else 0 }
+    private val keyVisualStyleIndex get() = KEY_STYLE_VALUES.indexOf(keyVisualStyle).coerceAtLeast(0)
+    private val styleOnePreset get() = prefs.getInt(KEY_STYLE_ONE_PRESET, 0).coerceIn(0, 4)
     private val frosted get() = prefs.getBoolean(KEY_FROSTED, false)
     private val floatingKeys get() = prefs.getBoolean(KEY_FLOATING_KEYS, false)
     private val keyHighlight get() = prefs.getBoolean(KEY_KEY_HIGHLIGHT, false)
@@ -64,8 +55,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun alphaTop() = top() + ink.dp(4f)
     private fun alphaTrackY() = alphaTop() + ink.dp(40f)
     private fun keyStyleTop() = alphaTop() + ink.dp(60f)
-    private fun cartoonThemeTop() = keyStyleTop() + ink.dp(112f)
-    private fun frostedTop() = cartoonThemeTop() + ink.dp(110f)
+    private fun styleOnePresetTop() = keyStyleTop() + ink.dp(112f)
+    private fun frostedTop() = styleOnePresetTop() + ink.dp(110f)
     private fun floatingKeysTop() = frostedTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun keyHighlightTop() = floatingKeysTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun physicalPressTop() = keyHighlightTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -139,21 +130,19 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             val x = card.left + ink.dp(14f) + col * styleStep
             val topY = keyStyleTop() - offset + ink.dp(25f + row * 36f)
             elements += AccessibilityElement(
-                "按键风格 " + label + (if (index == keyVisualStyle) "，已选中" else ""),
+                "按键风格 " + label + (if (index == keyVisualStyleIndex) "，已选中" else ""),
                 RectF(x, topY, x + styleStep - ink.dp(3f), topY + ink.dp(32f)),
                 selected = index == keyVisualStyle,
             )
         }
-        val themeStep = (card.width() - ink.dp(28f)) / 5f
-        CARTOON_THEME_LABELS.forEachIndexed { index, label ->
-            val row = index / 5
-            val col = index % 5
-            val leftX = card.left + ink.dp(14f) + col * themeStep
-            val topY = cartoonThemeTop() - offset + ink.dp(25f + row * 34f)
+        val presetStep = (card.width() - ink.dp(28f)) / 5f
+        STYLE_ONE_PRESET_LABELS.forEachIndexed { index, label ->
+            val leftX = card.left + ink.dp(14f) + index * presetStep
+            val topY = styleOnePresetTop() - offset + ink.dp(25f)
             elements += AccessibilityElement(
-                "卡通角色 " + label + if (index == cartoonTheme) "，已选中" else "",
-                RectF(leftX, topY, leftX + themeStep - ink.dp(3f), topY + ink.dp(30f)),
-                selected = index == cartoonTheme,
+                "样式一：$label" + if (index == styleOnePreset) "，已选中" else "",
+                RectF(leftX, topY, leftX + presetStep - ink.dp(3f), topY + ink.dp(48f)),
+                selected = index == styleOnePreset,
             )
         }
         listOf(
@@ -318,7 +307,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         canvas.drawLine(left, trackY, progressX, trackY, ink.fill)
         canvas.drawCircle(progressX, trackY, ink.dp(6f), ink.fill)
         drawKeyStyleChoice(canvas, keyStyleTop())
-        drawCartoonThemeChoice(canvas, cartoonThemeTop())
+        drawStyleOnePresetChoice(canvas, styleOnePresetTop())
         drawToggle(canvas, frostedTop(), "按键磨砂效果", frosted, "开启后键帽增加柔和玻璃雾面")
         drawToggle(canvas, floatingKeysTop(), "所有按键浮动效果", floatingKeys, "所有键帽悬浮于面板上方，增加柔和投影")
         drawToggle(canvas, keyHighlightTop(), "添加按键高光", keyHighlight, "在键帽上沿增加柔和反光，不影响按压发光")
@@ -440,26 +429,16 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
     }
 
-    private fun drawCartoonThemeChoice(canvas: Canvas, rowTop: Float) {
-        ink.textStart(canvas, "卡通角色（10选1）", 12f, palette.text,
+    private fun drawStyleOnePresetChoice(canvas: Canvas, rowTop: Float) {
+        ink.textStart(canvas, "样式一预设", 12f, palette.text,
             card.left + ink.dp(14f), rowTop + ink.dp(15f), card.right - ink.dp(12f))
         val step = (card.width() - ink.dp(28f)) / 5f
-        CARTOON_THEME_LABELS.forEachIndexed { index, label ->
-            val row = index / 5
-            val col = index % 5
-            val left = card.left + ink.dp(14f) + col * step
-            val top = rowTop + ink.dp(25f + row * 34f)
-            val bounds = RectF(left, top, left + step - ink.dp(3f), top + ink.dp(30f))
-            val selected = index == cartoonTheme
-            ink.round(canvas, bounds, 7f, if (selected) palette.brand else palette.functionalKey)
-            cartoonThemeBitmaps.getOrNull(index)?.let { bitmap ->
-                val iconSize = ink.dp(18f)
-                val iconBounds = RectF(bounds.centerX() - iconSize * 0.5f, bounds.top + ink.dp(1f),
-                    bounds.centerX() + iconSize * 0.5f, bounds.top + ink.dp(19f))
-                canvas.drawBitmap(bitmap, null, iconBounds, cartoonPreviewPaint)
-            }
-            ink.text(canvas, label, 8.5f, if (selected) palette.onBrand else palette.text,
-                bounds.centerX(), bounds.bottom - ink.dp(4f))
+        STYLE_ONE_PRESET_LABELS.forEachIndexed { index, label ->
+            val left = card.left + ink.dp(14f) + index * step
+            val bounds = RectF(left, rowTop + ink.dp(25f), left + step - ink.dp(3f), rowTop + ink.dp(73f))
+            val selected = index == styleOnePreset
+            ink.round(canvas, bounds, 8f, if (selected) palette.brand else palette.functionalKey)
+            ink.text(canvas, label, 8.5f, if (selected) palette.onBrand else palette.text, bounds.centerX(), bounds.centerY())
         }
     }
 
@@ -545,18 +524,17 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         if (isRightIcon(x, y)) { actions.openSettings(); return }
         if (!card.contains(x, y)) return
         val contentY = y + scroll.offset
-        if (contentY >= keyStyleTop() && contentY < cartoonThemeTop()) {
+        if (contentY >= keyStyleTop() && contentY < styleOnePresetTop()) {
             val step = (card.width() - ink.dp(28f)) / 4f
             val col = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 3)
             val row = ((contentY - keyStyleTop() - ink.dp(25f)) / ink.dp(36f)).toInt().coerceIn(0, 1)
-            val index = (row * 4 + col).coerceIn(0, KEY_STYLE_LABELS.lastIndex)
-            prefs.edit().putInt(KEY_VISUAL_STYLE, index).apply()
+            val index = (row * 4 + col).coerceIn(0, KEY_STYLE_VALUES.lastIndex)
+            prefs.edit().putInt(KEY_VISUAL_STYLE, KEY_STYLE_VALUES[index]).apply()
             notifyChanged()
-        } else if (contentY >= cartoonThemeTop() && contentY < frostedTop()) {
+        } else if (contentY >= styleOnePresetTop() && contentY < frostedTop()) {
             val step = (card.width() - ink.dp(28f)) / 5f
-            val col = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 4)
-            val row = ((contentY - cartoonThemeTop() - ink.dp(25f)) / ink.dp(34f)).toInt().coerceIn(0, 1)
-            prefs.edit().putInt(KEY_CARTOON_THEME, row * 5 + col).apply()
+            val index = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 4)
+            prefs.edit().putInt(KEY_STYLE_ONE_PRESET, index).apply()
             notifyChanged()
         } else if (contentY >= frostedTop() && contentY < floatingKeysTop()) {
             prefs.edit().putBoolean(KEY_FROSTED, !frosted).apply()
@@ -793,10 +771,10 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private companion object {
         const val KEY_ALPHA = "keyboard_key_alpha"
         const val KEY_VISUAL_STYLE = "keyboard_key_visual_style"
-        const val KEY_CARTOON_THEME = "keyboard_key_cartoon_theme"
-        val KEY_STYLE_LABELS = arrayOf("原始", "卡通按键", "五彩按键", "新拟态按键", "机械按键", "弹簧卡通", "果冻呼吸")
-        val CARTOON_THEME_LABELS = arrayOf("猫咪", "小狗", "小熊", "熊猫", "企鹅", "兔子", "机器人", "狐狸", "猫头鹰", "小龙")
-        val CARTOON_THEME_FILES = arrayOf("cat", "dog", "bear", "panda", "penguin", "rabbit", "robot", "fox", "owl", "dragon")
+        const val KEY_STYLE_ONE_PRESET = "keyboard_key_style_one_preset"
+        val KEY_STYLE_VALUES = intArrayOf(0, 2, 3, 4, 6, 7)
+        val KEY_STYLE_LABELS = arrayOf("原始", "五彩", "新拟态", "机械", "果冻", "样式一")
+        val STYLE_ONE_PRESET_LABELS = arrayOf("极简材质", "柔和玻璃", "霓虹赛博", "泡泡柔粉", "经典凸起")
         const val KEY_FROSTED = "keyboard_key_frosted"
         const val KEY_EDGE_GLOW = "keyboard_key_edge_glow"
         const val KEY_3D = "keyboard_key_3d"
