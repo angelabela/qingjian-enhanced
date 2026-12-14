@@ -17,6 +17,8 @@ data class Frame(
     val expression: Boolean,
     /** 这段组句在单字模式：候选只有单字，展开面板的「单字」标签亮着。 */
     val singleChars: Boolean = false,
+    /** Rust 引擎候选读音推导出的下一拼音字母概率。 */
+    val nextKeyProbabilities: Map<Char, Float> = emptyMap(),
 ) {
     companion object {
         val EMPTY = Frame("", 0, "", "", emptyList(), emptyList(), false)
@@ -41,10 +43,22 @@ data class Frame(
                 )
             }
             val choices = root.getJSONArray("pinyin_choices")
+            val probabilityJson = root.optJSONObject("next_key_probabilities")
+            val nextKeyProbabilities = buildMap {
+                if (probabilityJson != null) {
+                    val keys = probabilityJson.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        if (key.length == 1 && key[0] in 'a'..'z') {
+                            put(key[0], probabilityJson.optDouble(key, 0.0).toFloat().coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            }
             return Frame(
                 root.getString("commit"), root.optInt("replace"), root.getString("preedit"), root.getString("notice"),
                 List(choices.length(), choices::getString), candidates, root.optBoolean("expression"),
-                root.optBoolean("single_chars"),
+                root.optBoolean("single_chars"), nextKeyProbabilities,
             )
         }
 
