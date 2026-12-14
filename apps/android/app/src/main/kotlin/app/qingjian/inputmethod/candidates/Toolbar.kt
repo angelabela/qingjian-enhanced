@@ -568,9 +568,24 @@ class Toolbar(
      * 根据主题主色/辅助色与局部背景计算图标色。
      * 选中项按玻璃胶囊合成后的近似底色计算，避免胶囊覆盖后对比度骤降。
      */
-    private fun adaptiveIconColor(background: Int, selected: Boolean = false): Int {
-        // 图标色严格跟随键帽主文字；不因背景亮度、选中态或滚动采样擅自切换黑白。
-        return adaptiveKeyTextColor
+    /** 工具栏胶囊中的图标保留各自固定配色，不再随系统主题、键帽文字或背景采样变色。 */
+    private fun fixedIconColor(tool: ToolbarTool?): Int = when (tool) {
+        ToolbarTool.EMOJI -> 0xFF95664C.toInt()
+        ToolbarTool.KEYBOARDS -> 0xFF579FEA.toInt()
+        ToolbarTool.VOICE -> 0xFF398FE0.toInt()
+        ToolbarTool.SYMBOLS -> 0xFFFFA66F.toInt()
+        ToolbarTool.CLIPBOARD -> 0xFF398FE0.toInt()
+        ToolbarTool.DOWNLOAD_PRO -> 0xFF269B70.toInt()
+        ToolbarTool.TRANSLATE -> 0xFF55A9EA.toInt()
+        ToolbarTool.AI_EXPRESSION -> 0xFF9C83E9.toInt()
+        ToolbarTool.AI_CHAT -> 0xFF65BFE6.toInt()
+        ToolbarTool.PHRASES -> 0xFFF19AB7.toInt()
+        ToolbarTool.WIFI -> 0xFF397FCB.toInt()
+        ToolbarTool.RESIZE -> 0xFF9C83E9.toInt()
+        ToolbarTool.SWITCH_INPUT_METHOD -> 0xFF65BFA6.toInt()
+        ToolbarTool.SETTINGS -> 0xFF9CA9C8.toInt()
+        ToolbarTool.SCAN -> 0xFFA88BEF.toInt()
+        null -> 0xFF9AA8C8.toInt()
     }
 
     private fun blendColor(background: Int, foreground: Int, amount: Float): Int {
@@ -606,7 +621,7 @@ class Toolbar(
         val selectedIndex = tools.indexOfFirst(::isToolActive)
         val next = IntArray(tools.size + 1) { index ->
             val background = backgroundColors?.getOrElse(index) { palette.surface } ?: palette.surface
-            adaptiveIconColor(background, selected = index == selectedIndex)
+            fixedIconColor(tools.getOrNull(index))
         }
         val diagnostic = buildString {
             append("backgrounds=")
@@ -808,10 +823,8 @@ class Toolbar(
             pinVoiceToLeadingEdge(viewWidth)
         }
         val cy = barHeight / 2
-        val configuredTextColor = Settings.preferences(context).getInt(Settings.KEY_KEYBOARD_TEXT_COLOR, 0).takeIf { it != 0 } ?: palette.text
-        if (configuredTextColor != adaptiveKeyTextColor) setAdaptiveColors(adaptiveBackgroundColors)
         val iconColors = animatedColors(SystemClock.uptimeMillis())
-            ?: IntArray(tools.size + 1) { adaptiveIconColor(palette.surface) }
+            ?: IntArray(tools.size + 1) { fixedIconColor(tools.getOrNull(it)) }
         // 与面板表头共用同一款品牌标记；首次显示时播放弹簧入场动画。
         val safeLogoSize = (barHeight - 6f * density).coerceAtLeast(16f * density)
         val logoSize = minOf(30f * density, safeLogoSize)
@@ -901,7 +914,7 @@ class Toolbar(
             val save = canvas.save()
             pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
-            val iconColor = iconColors.getOrElse(selectedIndex) { adaptiveIconColor(palette.surface) }
+            val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
             canvas.save()
             canvas.scale(1.035f, 1.035f, selectedCx, selectedCy)
             if (ToolbarMotionIcons.supports(tool)) {
@@ -937,7 +950,7 @@ class Toolbar(
                     relative > voiceRelative -> baseCx + voiceEffectWidth
                     else -> baseCx
                 }
-                val iconColor = iconColors.getOrElse(index) { adaptiveIconColor(palette.surface) }
+                val iconColor = iconColors.getOrElse(index) { fixedIconColor(tool) }
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
@@ -993,7 +1006,7 @@ class Toolbar(
         edgeFadePaint.xfermode = null
         canvas.restoreToCount(contentLayer)
         canvas.restore()
-        val hideColor = iconColors.getOrElse(tools.size) { adaptiveIconColor(palette.surface) }
+        val hideColor = iconColors.getOrElse(tools.size) { fixedIconColor(null) }
         if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, backdrop, viewWidth, hideColor)
         else {
             stroke.shader = null
