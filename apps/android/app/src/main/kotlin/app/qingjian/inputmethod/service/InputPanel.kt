@@ -904,7 +904,7 @@ class InputPanel(
     // 翻译条 / Wi-Fi 编辑层只改变 main 的顶部高度，不重建 KeyboardView。
     private var editorHeightAnimator: android.animation.ValueAnimator? = null
 
-    private fun animateFloatingEditorHeight(editor: View, expand: Boolean) {
+    private fun animateFloatingEditorHeight(editor: View, expand: Boolean, removeWhenCollapsed: Boolean = false) {
         editorHeightAnimator?.cancel()
         val params = editor.layoutParams as? LinearLayout.LayoutParams
             ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -930,6 +930,8 @@ class InputPanel(
                     if (editor.parent === main && expand) {
                         params.height = ViewGroup.LayoutParams.WRAP_CONTENT
                         editor.layoutParams = params
+                    } else if (editor.parent === main && removeWhenCollapsed) {
+                        main.removeView(editor)
                     }
                     if (editorHeightAnimator === this@apply) editorHeightAnimator = null
                 }
@@ -1690,7 +1692,7 @@ class InputPanel(
         // 编辑条必须放在 Stack 的 main 内容层中；高度动画只改变顶部编辑层，不替换键盘实例。
         val previous = main.getChildAt(0)?.takeIf { it is FloatingEditor }
         if (editor == null) {
-            previous?.let { animateFloatingEditorHeight(it, expand = false) }
+            previous?.let { animateFloatingEditorHeight(it, expand = false, removeWhenCollapsed = true) }
             return
         }
         if (previous != null && previous !== editor) {
