@@ -1262,7 +1262,7 @@ class CandidateStrip(
                         ?: candidateRevealAlpha(index)
                 } else candidateRevealAlpha(index)
                 AppLog.info(
-                    "[QJ_CANDIDATE_DRAW_DIAG]
+                    "[QJ_CANDIDATE_DRAW_DIAG] " +
                     "frame=${image.frameId} preeditLen=${preedit.length} preeditHash=${preedit.hashCode()} " +
                         "index=$index textLen=${candidate.text.length} textHash=${candidate.text.hashCode()} " +
                         "displayLen=${displayText.length} displayHash=${displayText.hashCode()} " +

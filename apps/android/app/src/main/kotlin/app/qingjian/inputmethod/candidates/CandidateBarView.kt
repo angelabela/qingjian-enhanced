@@ -898,7 +898,7 @@ class CandidateBarView(
             layoutRetryCount = 0
         } else if (isAttachedToWindow && layoutRetryCount < MAX_LAYOUT_RETRIES) {
             layoutRetryCount++
-            AppLog.warn("[QJ_CANDIDATE_DIAG]
+            AppLog.warn("[QJ_CANDIDATE_DIAG] " +
                 "layout_retry attempt=$layoutRetryCount/$MAX_LAYOUT_RETRIES preeditLen=${strip.preeditLength} candidates=${strip.candidates.size}")
             // Rust 端可能正处于上一输入帧；下一显示帧重新取最新快照，避免候选栏永久停留在回退布局。
             scheduleRepaint()
