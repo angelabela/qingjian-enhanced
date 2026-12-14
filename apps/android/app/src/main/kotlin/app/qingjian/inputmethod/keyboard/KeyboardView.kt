@@ -114,8 +114,6 @@ class KeyboardView(
     private val keyEffectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
     @Volatile private var keyImageLoadSequence = 0
     private var loadedKeyImage: Bitmap? = null
-    private var loadedCartoonTheme = -1
-    private var loadedCartoonBitmap: Bitmap? = null
     private val borderColors = intArrayOf(0, 0xFF5B8CFF.toInt(), 0xFF28D7C5.toInt(), 0xFFFFB45B.toInt(), 0xFFFF6B9A.toInt())
     private val backgroundColors = intArrayOf(0, 0x403B82F6, 0x4030CDB8, 0x40FFB45B, 0x40A78BFA)
     private val borderColor = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
@@ -142,7 +140,6 @@ class KeyboardView(
     private val pressed = HashMap<Int, KeySlot>()
     private val touchAccuracy = TouchAccuracyLearner(context)
     private val accuracyDownPoints = HashMap<Int, Pair<Float, Float>>()
-    private val cartoonDrawSlotBuffer = ArrayList<KeySlot>()
     private class MotionSpring(var value: Float = 0f, var target: Float = 0f) {
         var velocity = 0f
         var damping = 22f
@@ -159,7 +156,6 @@ class KeyboardView(
     }
     private val floatingKeyMotions = java.util.IdentityHashMap<KeySlot, FloatingKeyMotion>()
     private var floatingLastFrame = 0L
-    private val cartoonKeyMotions = java.util.IdentityHashMap<KeySlot, CartoonKeyMotion>()
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
     // 滑动拉伸只作用于键帽绘制矩阵；不改变键位 bounds 和触摸命中。
     private val keyStretchMotions = java.util.IdentityHashMap<KeySlot, KeyStretchMotion>()
@@ -196,8 +192,6 @@ class KeyboardView(
     private var jellyBreathingEnabled = true
     private val jellyDp = resources.displayMetrics.density
 
-    private val cartoonStarBurst = CartoonStarBurst(resources.displayMetrics.density)
-    private var cartoonLastFrame = 0L
 
     /** 根据所有当前按下的键重新叠加排斥目标，支持快速多点触控。 */
     private fun updateFloatingTargets() {
@@ -260,7 +254,6 @@ class KeyboardView(
         }
         val released = pressed.remove(pointer)
         if (released != null) {
-            cartoonKeyMotions[released]?.up()
             jellyKeyMotions[released]?.up()
             neonKeyStates[released]?.up()
             if (neonKeyStates.containsKey(released)) postInvalidateOnAnimation()
@@ -934,9 +927,8 @@ class KeyboardView(
         activeKeyBackgroundColor = background
         painter.setCustomKeyColors(border, background)
         painter.setBorderlessKeys(keyEffectPrefs.getBoolean("keyboard_key_borderless", false))
-        painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).coerceIn(0, 6))
-        val cartoonTheme = keyEffectPrefs.getInt("keyboard_key_cartoon_theme", 0).coerceIn(0, 9)
-        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 1) loadCartoonKeyBitmap(cartoonTheme)
+        painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).let { if (it in intArrayOf(0, 2, 3, 4, 6, 7)) it else 0 })
+        painter.setStyleOnePreset(keyEffectPrefs.getInt("keyboard_key_style_one_preset", 0))
         painter.setKeyStyleEffects(
             edgeGlow = false,
             threeDimensional = false,
@@ -944,23 +936,6 @@ class KeyboardView(
             keyHighlight = keyEffectPrefs.getBoolean("keyboard_key_highlight", false),
         )
         invalidate()
-    }
-
-    private fun loadCartoonKeyBitmap(theme: Int) {
-        if (loadedCartoonTheme == theme && loadedCartoonBitmap?.isRecycled == false) return
-        val names = arrayOf("cat", "dog", "bear", "panda", "penguin", "rabbit", "robot", "fox", "owl", "dragon")
-        val decoded = runCatching {
-            context.assets.open("key_cartoon/${names[theme.coerceIn(0, names.lastIndex)]}.png").use { input ->
-                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply {
-                    inSampleSize = 2
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                })
-            }
-        }.getOrNull()
-        loadedCartoonBitmap?.takeUnless { it.isRecycled }?.recycle()
-        loadedCartoonBitmap = decoded
-        loadedCartoonTheme = theme
-        painter.setCartoonBitmap(decoded)
     }
 
     private fun loadCustomKeyBackgroundImage() {
@@ -1238,7 +1213,6 @@ class KeyboardView(
             if (alpha <= 0 || !glowEnabled) iterator.remove()
         }
         val keyVisualStyle = keyEffectPrefs.getInt("keyboard_key_visual_style", 0)
-        val cartoonSpringEnabled = keyVisualStyle == 5
         val jellyEnabled = keyVisualStyle == 6
         val dropEnabled = keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
         val neonEnabled = keyEffectPrefs.getBoolean("keyboard_key_neon", false)
@@ -1295,22 +1269,6 @@ class KeyboardView(
             jellyLastFrame = 0L
             jellyKeyMotions.clear()
         }
-        var cartoonMoving = false
-        var cartoonSparksMoving = false
-        if (cartoonSpringEnabled) {
-            val dt = if (cartoonLastFrame == 0L) 0.016f
-                else ((now - cartoonLastFrame) / 1000f).coerceIn(0f, 0.032f)
-            cartoonLastFrame = now
-            for (slot in slots) {
-                val motion = cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }
-                if (motion.update(dt)) cartoonMoving = true
-            }
-            cartoonSparksMoving = cartoonStarBurst.update(dt)
-        } else {
-            cartoonLastFrame = 0L
-            cartoonKeyMotions.clear()
-            cartoonStarBurst.clear()
-        }
         val waterRippleEnabled = keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
         waterSurface.enabled = waterRippleEnabled
         val waterDt = if (waterLastFrame == 0L) 0.016f
@@ -1343,13 +1301,7 @@ class KeyboardView(
             wave.wave.update(dtMs)
         }
         val activeFloatingSlots = if (simulatedFloatEnabled) pressed.values.distinct() else emptyList()
-        val drawSlots: List<KeySlot> = if (cartoonSpringEnabled) {
-            // Reuse a single buffer so the animated draw loop does not allocate filtered lists.
-            cartoonDrawSlotBuffer.clear()
-            for (slot in slots) if (pressed.values.none { it === slot }) cartoonDrawSlotBuffer.add(slot)
-            for (slot in slots) if (pressed.values.any { it === slot }) cartoonDrawSlotBuffer.add(slot)
-            cartoonDrawSlotBuffer
-        } else if (activeFloatingSlots.isEmpty()) slots else
+        val drawSlots: List<KeySlot> = if (activeFloatingSlots.isEmpty()) slots else
             slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
                 slots.filter { slot -> activeFloatingSlots.any { it === slot } }
         if (waterRippleEnabled) {
@@ -1402,13 +1354,6 @@ class KeyboardView(
             } else {
                 painter.setJellyPoints(null)
             }
-            val cartoonMotion = if (cartoonSpringEnabled) cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() } else null
-            if (cartoonMotion != null) {
-                canvas.translate(slot.bounds.centerX(), slot.bounds.bottom)
-                canvas.rotate(cartoonMotion.rot.value)
-                canvas.scale(cartoonMotion.sx.value, cartoonMotion.sy.value)
-                canvas.translate(-slot.bounds.centerX(), -slot.bounds.bottom)
-            }
             val floatMotion = if (simulatedFloatEnabled) floatingKeyMotions.getOrPut(slot) { FloatingKeyMotion() } else null
             if (floatMotion != null) {
                 canvas.translate(floatMotion.ox.value, floatMotion.oy.value)
@@ -1428,7 +1373,6 @@ class KeyboardView(
                     painter.drawKey(
                         waveCanvas, slot, down = down,
                         pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
-                        cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
                         neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
                         neonTextBoost = neonState?.glow?.v ?: 0f,
                     )
@@ -1436,7 +1380,6 @@ class KeyboardView(
             } else {
                 painter.drawKey(
                     canvas, slot, down = down, pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
-                    cartoonPress = cartoonMotion?.press?.value ?: if (down) 1f else 0f,
                     neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
                     neonTextBoost = neonState?.glow?.v ?: 0f,
                 )
@@ -1469,7 +1412,6 @@ class KeyboardView(
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
-        if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
         if (neonEnabled) neonSparks.draw(canvas)
         if (isShown && neonEnabled && (neonMoving || neonSparksMoving)) {
             postInvalidateOnAnimation()
@@ -1507,11 +1449,6 @@ class KeyboardView(
             postInvalidateDelayed(33L)
         } else if (!jellyMoving) {
             jellyLastFrame = 0L
-        }
-        if (isShown && cartoonSpringEnabled && (cartoonMoving || cartoonSparksMoving)) {
-            postInvalidateOnAnimation()
-        } else if (!cartoonMoving && !cartoonSparksMoving) {
-            cartoonLastFrame = 0L
         }
         if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateDelayed(32L)
         val waveAnimating = activeWaveKey?.wave?.isAnimating == true
@@ -1767,10 +1704,6 @@ class KeyboardView(
                     postInvalidateOnAnimation()
                 }
                 when (keyEffectPrefs.getInt("keyboard_key_visual_style", 0)) {
-                    5 -> {
-                        cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }.down(slot.bounds, event.getX(index))
-                        postInvalidateOnAnimation()
-                    }
                     6 -> {
                         jellyKeyMotions.getOrPut(slot) {
                             JellyKeyMotion(slot.bounds.centerX() * 0.006f + slot.bounds.centerY() * 0.01f)
@@ -2017,9 +1950,6 @@ class KeyboardView(
                             } ?: touchAccuracy.clearSequence()
                             listener.onKey(Key.Backspace)
                         } else touchAccuracy.clearSequence()
-                        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
-                            slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
-                        }
                         backspaceRepeatStarted = false
                     }
                     openClipboard -> listener.onOpenClipboard()
@@ -2032,9 +1962,6 @@ class KeyboardView(
                             slot?.let { touchAccuracy.recordOtherTap(point.first, point.second, it.bounds) }
                         } ?: touchAccuracy.clearSequence()
                         tapFeedback()
-                        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
-                            slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
-                        }
                         slot?.key?.let(listener::onKey)
                     }
                     slot != null -> {
@@ -2048,9 +1975,6 @@ class KeyboardView(
                             else -> accuracyPoint?.let { point ->
                                 touchAccuracy.recordOtherTap(point.first, point.second, slot.bounds)
                             } ?: touchAccuracy.clearSequence()
-                        }
-                        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) {
-                            cartoonStarBurst.emit(slot.bounds.centerX(), slot.bounds.top)
                         }
                         listener.onKey(slot.key)
                     }
