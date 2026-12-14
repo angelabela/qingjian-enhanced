@@ -913,7 +913,7 @@ class KeyPainter(
                 fill.setShadowLayer(4f * density, 2f * density, 2f * density, scaleAlpha(Color.BLACK, 0.3f))
                 canvas.drawRoundRect(bounds, radius, radius, fill)
                 fill.clearShadowLayer()
-                fill.color = scaleSurfaceAlpha(base, keyBackgroundAlpha)
+                fill.color = scaleAlpha(base, keyBackgroundAlpha)
                 canvas.drawRoundRect(bounds, radius, radius, fill)
                 if (!borderlessKeys) {
                     fill.style = Paint.Style.STROKE
@@ -985,7 +985,7 @@ class KeyPainter(
             1 -> if (down) 0x60FFFFFF else 0x80FFFFFF.toInt()
             2 -> if (down) 0xFF1B2A3A.toInt() else 0xFF0D1B2A.toInt()
             3 -> if (down) 0xFFFF9AAB.toInt() else 0xFFFFB6C1.toInt()
-            else -> 0xFF3A3A3A.toInt()
+            else -> if (down) 0xFF2A2A2A.toInt() else 0xFF3A3A3A.toInt()
         }
         val radius = when (styleOnePreset) {
             0 -> 12f * density
@@ -1062,6 +1062,9 @@ class KeyPainter(
         ink.shader = null
         ink.style = Paint.Style.FILL
         ink.clearShadowLayer()
+        if (keyVisualStyle == 7 && styleOnePreset == 2) {
+            ink.setShadowLayer(12f * density, 0f, 0f, 0xFF00F5FF.toInt())
+        }
         ink.isFakeBoldText = fontWeight.weight >= 600
         val baseline = cy - (ink.descent() + ink.ascent()) / 2
         // 标点字体常带不对称 side-bearing：按真实墨迹边界做光学居中，
