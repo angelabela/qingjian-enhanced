@@ -62,6 +62,7 @@ private object DownloadProSession {
     var statusText: String = "粘贴视频网址后点击搜索"
     var fileSize: Long = 0L
     var lastResult: String = ""
+    var audioOnly: Boolean = false
 }
 
 /**
@@ -81,6 +82,7 @@ class DownloadProPanel(
     }
     private var parsedInfo: VideoInfo? = null
     private var parsedReady = false
+    private var audioOnly = false
     private var douyinDownloadUrl: String? = null
     private var douyinPreviewUrl: String? = null
     private var douyinTitle: String? = null
@@ -570,6 +572,7 @@ class DownloadProPanel(
     private fun resetParsedState() {
         DownloadProSession.parsedInfo = null
         DownloadProSession.parsedReady = false
+        DownloadProSession.audioOnly = false
         DownloadProSession.douyinDownloadUrl = null
         DownloadProSession.douyinPreviewUrl = null
         DownloadProSession.douyinTitle = null
@@ -583,6 +586,7 @@ class DownloadProPanel(
         destroyDouyinWebView()
         parsedInfo = null
         parsedReady = false
+        audioOnly = false
         xDownloadUrl = null
         xTitle = null
         douyinDownloadUrl = null
@@ -719,6 +723,7 @@ class DownloadProPanel(
                     } else {
                         val parsed = info ?: error("没有取得可用视频信息")
                         parsedInfo = parsed
+                        audioOnly = reflectedVideoCodec(parsed).equals("none", ignoreCase = true)
                         val duration = parsed.duration.coerceAtLeast(0)
                         val durationText = "%02d:%02d".format(duration / 60, duration % 60)
                         val resolution = if (parsed.width > 0 && parsed.height > 0) "${parsed.width}×${parsed.height}" else parsed.resolution ?: "未知"
@@ -731,7 +736,24 @@ class DownloadProPanel(
                         progressBar.visibility = View.GONE
                         progressInfoText.visibility = View.GONE
                         infoText.visibility = View.VISIBLE
-                        if (!parsed.url.isNullOrBlank()) {
+                        if (audioOnly) {
+                            // 纯音频没有视频画面：保留统一的信息/操作区域，但不启动 VideoView。
+                            runCatching { videoView.stopPlayback() }
+                            videoArea.visibility = View.GONE
+                            controlsRow.visibility = View.VISIBLE
+                            previewContainer.visibility = View.VISIBLE
+                            playOverlay.visibility = View.GONE
+                            seekBar.isEnabled = false
+                            currentTimeText.text = "音频"
+                            totalTimeText.text = durationText
+                            downloadButton.text = "下载音乐"
+                            downloadButton.visibility = View.VISIBLE
+                            audioButton.visibility = View.GONE
+                            statusText.text = "已识别为音乐文件；可直接下载并保存到音乐目录"
+                        } else if (!parsed.url.isNullOrBlank()) {
+                            videoArea.visibility = View.VISIBLE
+                            controlsRow.visibility = View.GONE
+                            downloadButton.text = "下载"
                             previewContainer.visibility = View.VISIBLE
                             playOverlay.visibility = View.GONE
                             seekBar.isEnabled = false
@@ -743,6 +765,7 @@ class DownloadProPanel(
                             adjustVideoViewSize()
                             statusText.text = "解析成功；预览准备完成后显示播放按钮，可下载视频"
                         } else {
+                            videoArea.visibility = View.VISIBLE
                             previewContainer.visibility = View.GONE
                             playOverlay.visibility = View.GONE
                             seekBar.isEnabled = false
@@ -753,6 +776,7 @@ class DownloadProPanel(
                     DownloadProSession.url = url
                     DownloadProSession.parsedInfo = parsedInfo
                     DownloadProSession.parsedReady = true
+                    DownloadProSession.audioOnly = audioOnly
                     DownloadProSession.douyinDownloadUrl = douyinDownloadUrl
                     DownloadProSession.douyinPreviewUrl = douyinPreviewUrl
                     DownloadProSession.douyinTitle = douyinTitle
@@ -1254,8 +1278,15 @@ class DownloadProPanel(
                 val request = YoutubeDLRequest(url).apply {
                     addOption("--no-playlist")
                     addOption("--no-mtime")
-                    addOption("-f", "bestvideo*+bestaudio/best")
-                    addOption("--merge-output-format", "mp4")
+                    if (audioOnly) {
+                        addOption("-f", "bestaudio/best")
+                        addOption("-x")
+                        addOption("--audio-format", "mp3")
+                        addOption("--audio-quality", "0")
+                    } else {
+                        addOption("-f", "bestvideo*+bestaudio/best")
+                        addOption("--merge-output-format", "mp4")
+                    }
                     addOption("-o", File(outputDir, "%(id)s.%(ext)s").absolutePath)
                 }
                 YoutubeDL.getInstance().execute(request, PROCESS_ID) { progress, _, line ->
@@ -1270,7 +1301,7 @@ class DownloadProPanel(
                     ?.filter { it.isFile && it.length() > 0L }
                     ?.maxByOrNull { it.lastModified() }
                     ?: error("下载完成但没有找到视频文件")
-                val savedPath = saveVideoToDestination(file)
+                val savedPath = if (audioOnly) saveAudioToDestination(file) else saveVideoToDestination(file)
                 val savedSize = file.length()
                 file.delete()
                 outputDir.deleteRecursively()
@@ -1283,7 +1314,7 @@ class DownloadProPanel(
                     downloadButton.isEnabled = true
                     busy = false
                     DownloadProSession.lastResult = resultText
-                    DownloadProSession.statusText = "视频下载完成"
+                    DownloadProSession.statusText = if (audioOnly) "音乐下载完成" else "视频下载完成"
                     Toast.makeText(context, resultText, Toast.LENGTH_LONG).show()
                 }
             } catch (error: Exception) {
@@ -1701,6 +1732,7 @@ class DownloadProPanel(
         urlInput.setText(state.url)
         parsedInfo = state.parsedInfo
         parsedReady = state.parsedReady
+        audioOnly = state.audioOnly
         douyinDownloadUrl = state.douyinDownloadUrl
         douyinPreviewUrl = state.douyinPreviewUrl
         douyinTitle = state.douyinTitle
@@ -1721,7 +1753,20 @@ class DownloadProPanel(
         infoText.visibility = View.VISIBLE
         previewContainer.visibility = View.VISIBLE
         downloadButton.visibility = View.VISIBLE
-        audioButton.visibility = View.VISIBLE
+        if (audioOnly) {
+            videoArea.visibility = View.GONE
+            controlsRow.visibility = View.VISIBLE
+            playOverlay.visibility = View.GONE
+            seekBar.isEnabled = false
+            currentTimeText.text = "音频"
+            totalTimeText.text = parsedInfo?.duration?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "未知"
+            downloadButton.text = "下载音乐"
+            audioButton.visibility = View.GONE
+        } else {
+            videoArea.visibility = View.VISIBLE
+            downloadButton.text = "下载"
+            audioButton.visibility = View.VISIBLE
+        }
         if (state.lastResult.isNotBlank()) {
             progressInfoText.text = state.lastResult
             progressInfoText.visibility = View.VISIBLE
@@ -1743,6 +1788,17 @@ class DownloadProPanel(
         } else {
             previewContainer.visibility = View.GONE
         }
+    }
+
+    private fun reflectedVideoCodec(info: VideoInfo): String {
+        val names = listOf("vcodec", "videoCodec", "video_codec")
+        for (name in names) {
+            val getter = "get" + name.replaceFirstChar { it.uppercase() }
+            val value = runCatching { info.javaClass.methods.firstOrNull { it.name.equals(getter, ignoreCase = true) }?.invoke(info) }.getOrNull()
+                ?: runCatching { info.javaClass.fields.firstOrNull { it.name.equals(name, ignoreCase = true) }?.get(info) }.getOrNull()
+            if (value != null) return value.toString()
+        }
+        return ""
     }
 
     private fun reflectedVideoSize(info: VideoInfo): Long {
