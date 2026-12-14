@@ -445,6 +445,7 @@ class NetworkEmojiPanel(
         doc.select("a.iusc[m], a[m*='murl']").forEach { anchor ->
             val metadata = runCatching { JSONObject(anchor.attr("m")) }.getOrNull() ?: return@forEach
             val original = metadata.optString("murl").replace("\\/", "/").trim()
+            if (original.isBlank()) return@forEach
             val thumbnail = metadata.optString("turl").replace("\\/", "/").trim()
             val sourcePage = metadata.optString("purl").ifBlank { pageUrl }
             val title = metadata.optString("t").ifBlank { anchor.attr("aria-label") }.ifBlank { "动态表情" }
