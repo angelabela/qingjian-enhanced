@@ -101,6 +101,10 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     private var pinyinChoices: List<String> = emptyList()
 
+    /** 当前帧由 Rust 引擎候选路径推导的下一键字母概率。 */
+    var nextKeyProbabilities: Map<Char, Float> = emptyMap()
+        private set
+
     /** 外部粘贴/整段替换后暂停连续联想，直到用户重新通过键盘输入文字。 */
     private var suppressCompletionsUntilTyping = false
 
@@ -1335,6 +1339,7 @@ class Composer(private val engine: Engine, private val host: Host) {
     }
 
     private fun apply(frame: Frame) {
+        nextKeyProbabilities = frame.nextKeyProbabilities
         val connection = host.connection ?: return
         if (frame.commit.isNotEmpty() && !undoGroupOpen) captureUndoSnapshot()
         var editBefore: InputEditHistory.CursorState? = null
@@ -1474,6 +1479,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         if (!composing || choiceRescorePolls <= 0) return@Runnable
         val frame = engine.pollRescoring()
         if (frame != null && frame.preedit == preedit) {
+            nextKeyProbabilities = frame.nextKeyProbabilities
             candidates = frame.candidates
             host.showComposition(frame.preedit, frame.candidates, animateCandidates = false)
             val elapsed = (SystemClock.elapsedRealtime() - choiceRescoreStartedAt).coerceAtLeast(0L)
