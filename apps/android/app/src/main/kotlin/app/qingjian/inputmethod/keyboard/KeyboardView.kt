@@ -168,9 +168,9 @@ class KeyboardView(
     private var keyStretchLastFrame = 0L
     private val dropKeyMotions = java.util.IdentityHashMap<KeySlot, KeyDropMotion>()
     private var dropLastFrame = 0L
-    private val rippleKeyStates = java.util.IdentityHashMap<KeySlot, RippleKeyState>()
-    private val rippleField = RippleField(resources.displayMetrics.density)
-    private var rippleLastFrame = 0L
+    private var waterSurface = WaterSurface(resources.displayMetrics.density)
+    private val waterPointerKeys = HashMap<Int, Int>()
+    private var waterLastFrame = 0L
     // 萤火虫是独立粒子层，不读取其他键帽效果状态。
     private val fireflyField = FireflyKeyboard(resources.displayMetrics.density)
     // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
@@ -1090,6 +1090,8 @@ class KeyboardView(
         this.side.enabled = side
         pressed.clear()
         accuracyDownPoints.clear()
+        waterPointerKeys.values.forEach(waterSurface::onKeyUp)
+        waterPointerKeys.clear()
         touchAccuracy.clearSequence()
         neonKeyStates.clear()
         neonLastFrame = 0L
@@ -1158,6 +1160,8 @@ class KeyboardView(
         neonLastFrame = 0L
         slots = metrics.layout(rows, side.enabled, width)
         updateFireflyGeometry()
+        waterSurface.area.set(0f, 0f, width.toFloat(), height.toFloat())
+        waterSurface.setKeys(slots.map { it.bounds })
         fireflyLastFrame = 0L
         floatingKeyMotions.clear()
         floatingLastFrame = 0L
@@ -1308,22 +1312,11 @@ class KeyboardView(
             cartoonStarBurst.clear()
         }
         val waterRippleEnabled = keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
-        val rippleTimeSec = now / 1000f
-        var rippleMoving = false
-        if (waterRippleEnabled) {
-            val dt = if (rippleLastFrame == 0L) 0.016f
-                else ((now - rippleLastFrame) / 1000f).coerceIn(0f, 0.032f)
-            rippleLastFrame = now
-            rippleMoving = rippleField.update(rippleTimeSec, slots, rippleKeyStates)
-            for (slot in slots) {
-                val state = rippleKeyStates.getOrPut(slot) { RippleKeyState() }
-                if (state.update(dt)) rippleMoving = true
-            }
-        } else {
-            rippleField.clear()
-            rippleKeyStates.clear()
-            rippleLastFrame = 0L
-        }
+        waterSurface.enabled = waterRippleEnabled
+        val waterDt = if (waterLastFrame == 0L) 0.016f
+            else ((now - waterLastFrame) / 1000f).coerceIn(0f, 0.05f)
+        waterLastFrame = if (waterRippleEnabled) now else 0L
+        val waterMoving = waterRippleEnabled && waterSurface.update(waterDt)
         val physicalPressEnabled = keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
         val clickWaveEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_wave", false)
         val simulatedFloatEnabled = keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)
@@ -1359,6 +1352,10 @@ class KeyboardView(
         } else if (activeFloatingSlots.isEmpty()) slots else
             slots.filterNot { slot -> activeFloatingSlots.any { it === slot } } +
                 slots.filter { slot -> activeFloatingSlots.any { it === slot } }
+        if (waterRippleEnabled) {
+            waterSurface.drawWater(canvas)
+            waterSurface.drawKeyContact(canvas)
+        }
         for (slot in drawSlots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
@@ -1373,6 +1370,7 @@ class KeyboardView(
             // CritterField 的顶键接口按 setKeys() 的顺序使用索引，而不是 RectF。
             // 主场景与附加蜈蚣场景都使用 slots.map(bounds)，因此共享同一个 keyIndex。
             val keyIndex = slots.indexOf(slot)
+            if (waterRippleEnabled) waterSurface.applyKeyTransform(canvas, keyIndex)
             var burrowLift = critterField.keyLift(keyIndex)
             var burrowTilt = critterField.keyTilt(keyIndex)
             for (field in extraCentipedeFields) {
@@ -1458,7 +1456,6 @@ class KeyboardView(
             )
             canvas.restoreToCount(keySave)
         }
-        if (waterRippleEnabled) rippleField.draw(canvas, rippleTimeSec)
         if (fireflyEnabled) {
             val overlayInvalidate = fireflyOverlayInvalidate
             if (overlayInvalidate != null) {
@@ -1491,10 +1488,11 @@ class KeyboardView(
         } else if (!dropMoving) {
             dropLastFrame = 0L
         }
-        if (isShown && waterRippleEnabled && rippleMoving) {
-            postInvalidateOnAnimation()
-        } else if (!rippleMoving) {
-            rippleLastFrame = 0L
+        if (isShown && waterRippleEnabled && waterMoving) {
+            // 水面波动按约 30fps 更新，避免高频全网格渲染挤占按键输入帧预算。
+            postInvalidateDelayed(33L)
+        } else if (!waterRippleEnabled) {
+            waterLastFrame = 0L
         }
         if (isShown && keyStretchEnabled && keyStretchMoving) {
             postInvalidateOnAnimation()
@@ -1735,10 +1733,13 @@ class KeyboardView(
                 if (keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
-                    rippleField.spawn(event.getX(index), event.getY(index),
-                        android.os.SystemClock.uptimeMillis() / 1000f)
-                    rippleLastFrame = 0L
-                    postInvalidateOnAnimation()
+                    val waterKeyIndex = slots.indexOf(slot)
+                    if (waterKeyIndex >= 0) {
+                        waterPointerKeys[pointer] = waterKeyIndex
+                        waterSurface.onKeyDown(waterKeyIndex)
+                        waterLastFrame = 0L
+                        postInvalidateOnAnimation()
+                    }
                 }
                 if (keyEffectPrefs.getBoolean("keyboard_key_neon", false)) {
                     val neon = neonKeyStates.getOrPut(slot) {
@@ -1878,6 +1879,7 @@ class KeyboardView(
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                waterPointerKeys.remove(pointer)?.let(waterSurface::onKeyUp)
                 val accuracyPoint = accuracyDownPoints.remove(pointer)
                 if (pointer == surfaceCandidatePointer) {
                     if (surfaceCandidateMode) listener.onCandidateSwipeEnd(commit = true)
@@ -2520,6 +2522,8 @@ class KeyboardView(
         keyStretchTouches.clear()
         pressed.clear()
         accuracyDownPoints.clear()
+        waterPointerKeys.values.forEach(waterSurface::onKeyUp)
+        waterPointerKeys.clear()
         touchAccuracy.clearSequence()
         fireflyField.onUp()
         updateFloatingTargets()
@@ -2547,6 +2551,9 @@ class KeyboardView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        waterSurface = WaterSurface(resources.displayMetrics.density)
+        waterSurface.area.set(0f, 0f, width.toFloat(), height.toFloat())
+        waterSurface.setKeys(slots.map { it.bounds })
         timer.removeCallbacks(fireflySkinTick)
         fireflySkinTick.run()
     }
@@ -2580,6 +2587,7 @@ class KeyboardView(
         }
 
         stopWaveAnimations()
+        waterSurface.release()
         fireflyField.clear()
         fireflyLastFrame = 0L
         neonPainter.clearCache()
