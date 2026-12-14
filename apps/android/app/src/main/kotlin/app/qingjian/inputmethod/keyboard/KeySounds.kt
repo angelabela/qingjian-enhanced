@@ -44,6 +44,12 @@ object KeySounds {
         if (style == Settings.KeySoundStyle.SYSTEM) playSystem(context, key) else playBundled(context, style)
     }
 
+    /** 特效开关打开或切换形状时提前准备五种独立音效，避免首次点击等待解压。 */
+    fun prepareClickBurst(context: Context) {
+        ensurePool(context.applicationContext) ?: return
+        scheduleBurstSamples(context.applicationContext)
+    }
+
     private fun playBurst(context: Context, shape: Int): Boolean {
         val soundPool = ensurePool(context) ?: return false
         scheduleBurstSamples(context)
