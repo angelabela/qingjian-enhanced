@@ -1,8 +1,14 @@
 package app.qingjian.inputmethod.keyboard
 
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Retargetable damped spring; velocity is retained when a press is interrupted. */
 internal class CartoonSpring(
@@ -70,5 +76,99 @@ internal class CartoonKeyMotion {
         press.step(dt)
         rot.step(dt)
         return !(sx.settled && sy.settled && press.settled && rot.settled)
+    }
+}
+
+/** Fixed-size particle pool; no per-frame object or collection allocation. */
+internal class CartoonStarBurst(private val dp: Float, capacity: Int = 48) {
+    private val x = FloatArray(capacity)
+    private val y = FloatArray(capacity)
+    private val vx = FloatArray(capacity)
+    private val vy = FloatArray(capacity)
+    private val rotation = FloatArray(capacity)
+    private val spin = FloatArray(capacity)
+    private val life = FloatArray(capacity)
+    private val decay = FloatArray(capacity)
+    private val size = FloatArray(capacity)
+    private val colors = IntArray(capacity)
+    private val palette = intArrayOf(
+        0xFFFFC93C.toInt(), 0xFFFF8A5B.toInt(), 0xFFFF6B9A.toInt(), 0xFFFFFFFF.toInt(),
+    )
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * dp
+        strokeJoin = Paint.Join.ROUND
+        color = 0xFF5A3420.toInt()
+    }
+    private val star = Path()
+    private var cursor = 0
+
+    fun clear() { life.fill(0f) }
+
+    fun emit(cx: Float, cy: Float, count: Int = 7) {
+        repeat(count) {
+            val i = cursor
+            cursor = (cursor + 1) % life.size
+            val angle = Math.toRadians(-90.0 + (Math.random() - 0.5) * 120.0)
+            val speed = (180f + Math.random().toFloat() * 260f) * dp
+            x[i] = cx + (Math.random().toFloat() - 0.5f) * 24f * dp
+            y[i] = cy
+            vx[i] = (cos(angle) * speed).toFloat()
+            vy[i] = (sin(angle) * speed).toFloat()
+            rotation[i] = Math.random().toFloat() * 72f
+            spin[i] = (Math.random().toFloat() - 0.5f) * 540f
+            size[i] = (4f + Math.random().toFloat() * 4f) * dp
+            colors[i] = palette[(Math.random() * palette.size).toInt()]
+            life[i] = 1f
+            decay[i] = 1f / (0.45f + Math.random().toFloat() * 0.3f)
+        }
+    }
+
+    fun update(dt: Float): Boolean {
+        var alive = false
+        for (i in life.indices) {
+            if (life[i] <= 0f) continue
+            vy[i] += 900f * dp * dt
+            vx[i] *= (1f - 2.2f * dt)
+            vy[i] *= (1f - 1.2f * dt)
+            x[i] += vx[i] * dt
+            y[i] += vy[i] * dt
+            rotation[i] += spin[i] * dt
+            life[i] -= decay[i] * dt
+            if (life[i] > 0f) alive = true
+        }
+        return alive
+    }
+
+    fun draw(canvas: Canvas) {
+        for (i in life.indices) {
+            val l = life[i]
+            if (l <= 0f) continue
+            val pop = if (l > 0.85f) 1f - (l - 0.85f) / 0.15f else 1f
+            val radius = size[i] * pop * min(1f, l * 3f)
+            if (radius < 0.5f) continue
+            val save = canvas.save()
+            canvas.translate(x[i], y[i])
+            canvas.rotate(rotation[i])
+            buildStar(radius)
+            paint.color = colors[i]
+            canvas.drawPath(star, paint)
+            canvas.drawPath(star, outline)
+            canvas.restoreToCount(save)
+        }
+    }
+
+    private fun buildStar(radius: Float) {
+        star.rewind()
+        val inner = radius * 0.45f
+        for (k in 0 until 10) {
+            val r = if (k % 2 == 0) radius else inner
+            val angle = (-90 + k * 36) * (PI / 180.0)
+            val px = (cos(angle) * r).toFloat()
+            val py = (sin(angle) * r).toFloat()
+            if (k == 0) star.moveTo(px, py) else star.lineTo(px, py)
+        }
+        star.close()
     }
 }
