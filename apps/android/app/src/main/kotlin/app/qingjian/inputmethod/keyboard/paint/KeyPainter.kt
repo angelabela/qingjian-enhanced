@@ -13,6 +13,7 @@ import android.graphics.PathMeasure
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import app.qingjian.inputmethod.keyboard.ShiftState
 import app.qingjian.inputmethod.keyboard.SideColumn
 import app.qingjian.inputmethod.keyboard.layout.Key
@@ -56,29 +57,6 @@ class KeyPainter(
     private val wavePathMeasure = PathMeasure()
     private val wavePosition = FloatArray(2)
     private val waveTangent = FloatArray(2)
-    private val cartoonBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val cartoonFacePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cartoonShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x33000000
-    }
-    private val cartoonSidePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cartoonOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeJoin = Paint.Join.ROUND
-        strokeWidth = 2.5f * density
-        color = 0xFF5A3420.toInt()
-    }
-    private val cartoonShinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeWidth = 2.4f * density
-        color = 0xAAFFFFFF.toInt()
-    }
-    private val cartoonFaceBounds = RectF()
-    private val cartoonSideBounds = RectF()
-    private var cartoonPressAmount = 0f
-    private val cartoonBitmapRect = RectF()
-    private var cartoonBitmap: Bitmap? = null
     private var keyImageShader: BitmapShader? = null
     private val keyImageMatrix = Matrix()
     private var keyImageBitmap: Bitmap? = null
@@ -100,6 +78,7 @@ class KeyPainter(
     private var keyHighlightEnabled = false
     private var borderlessKeys = false
     private var keyVisualStyle = 0
+    private var styleOnePreset = 0
     private var jellyPoints: FloatArray? = null
     private val jellyPath = Path()
     private val gestureClipPath = Path()
@@ -146,10 +125,10 @@ class KeyPainter(
 
     fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = false }
 
-    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 6) }
+    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 7) }
+    fun setStyleOnePreset(preset: Int) { styleOnePreset = preset.coerceIn(0, 4) }
     fun setJellyPoints(points: FloatArray?) { jellyPoints = points }
     fun setBorderlessKeys(enabled: Boolean) { borderlessKeys = enabled }
-    fun setCartoonBitmap(bitmap: Bitmap?) { cartoonBitmap = bitmap?.takeUnless { it.isRecycled } }
 
     fun setCustomKeyColors(borderColor: Int, backgroundColor: Int) {
         customBorderColor = borderColor
@@ -247,19 +226,16 @@ class KeyPainter(
     fun drawKey(
         canvas: Canvas, slot: KeySlot, down: Boolean,
         pressGlowAlpha: Int = 0, pressGlowColor: Int = palette.brand,
-        cartoonPress: Float = if (down) 1f else 0f,
         neonTextColor: Int = 0,
         neonTextBoost: Float = 0f,
     ) {
-        cartoonPressAmount = cartoonPress.coerceIn(0f, 1.15f)
         val key = slot.key
         val bounds = slot.bounds
         val brand = key is Key.Enter
         val baseFill = keyFillColor(key, down, brand)
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
-        drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode())
+        drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down)
         if (keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
-        if (keyVisualStyle == 1) drawCartoonArtwork(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (neonTextColor != 0) {
             fill.shader = null
@@ -300,7 +276,7 @@ class KeyPainter(
         }
 
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
-        val baseLabelColor = if (keyVisualStyle == 5 || keyVisualStyle == 6) {
+        val baseLabelColor = if (keyVisualStyle == 7) styleOnePrimaryColor() else if (keyVisualStyle == 6) {
             0xFF5A3420.toInt()
         } else if (brand) {
             if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
@@ -308,18 +284,20 @@ class KeyPainter(
             customTextColor.takeIf { it != 0 } ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
         }
         val labelColor = if (neonTextColor != 0) blendNeonText(baseLabelColor, neonTextColor, (neonTextBoost - 0.45f).coerceIn(0f, 1f)) else baseLabelColor
+        val previousTypeface = ink.typeface
+        if (keyVisualStyle == 7) ink.typeface = styleOneTypeface()
         ink.color = labelColor
         val label = label(key)
         when {
             key is Key.Space -> Unit
             label.isEmpty() ->
-                KeyIcons.draw(canvas, key, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.80f else bounds.centerY(), 24 * density, ink, shift)
+                KeyIcons.draw(canvas, key, bounds.centerX(), bounds.centerY(), 24 * density, ink, shift)
             // 兼作大写的 `;`：上方小 Shift 图标（上滑出它），中间 `;`，下方韵母
             key is Key.Letter && key.flickShift -> {
                 ink.color = secondaryColor
                 KeyIcons.draw(canvas, Key.Shift, bounds.centerX(), bounds.top + bounds.height() * 0.22f, 13 * density, ink, shift)
-                text(canvas, label, 19f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.76f else bounds.top + bounds.height() * 0.5f)
-                fitted(canvas, key.finals, 9f, secondaryColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.93f else bounds.top + bounds.height() * 0.8f, bounds.width() * 0.92f)
+                text(canvas, label, 19f, labelColor, bounds.centerX(), bounds.top + bounds.height() * 0.5f)
+                fitted(canvas, key.finals, 9f, secondaryColor, bounds.centerX(), bounds.top + bounds.height() * 0.8f, bounds.width() * 0.92f)
             }
 
             // 双拼：上方翘舌声母（没有就印角标），中间字母，下方韵母
@@ -333,12 +311,12 @@ class KeyPainter(
 
             key is Key.Letter && key.hint.isNotEmpty() -> {
                 text(canvas, key.hint, 11f, secondaryColor, bounds.centerX(), bounds.top + bounds.height() * 0.24f)
-                text(canvas, label, 21f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.top + bounds.height() * 0.54f)
+                text(canvas, label, 21f, labelColor, bounds.centerX(), bounds.top + bounds.height() * 0.54f)
             }
 
             // 逗号键同时承载上滑句号：逗号与字母主字对齐，句号提示由 drawGestureHints 放在上方。
             key is Key.Text && key.choices.isNotEmpty() -> {
-                text(canvas, label, 21f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.centerY())
+                text(canvas, label, 21f, labelColor, bounds.centerX(), bounds.centerY())
             }
 
             // 中英键：角上写按一下会切到哪种语言，长按换
@@ -349,7 +327,7 @@ class KeyPainter(
 
             key is Key.Digit -> {
                 text(canvas, key.digit.toString(), 11f, secondaryColor, bounds.centerX(), bounds.top + bounds.height() * 0.24f)
-                text(canvas, label, 18f, labelColor, bounds.centerX(), if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.top + bounds.height() * belowHint)
+                text(canvas, label, 18f, labelColor, bounds.centerX(), bounds.top + bounds.height() * belowHint)
             }
 
             else -> {
@@ -363,8 +341,7 @@ class KeyPainter(
                 text(canvas, label, size, if (key is Key.Space) secondaryColor else labelColor, bounds.centerX(), (if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.centerY() - if (key is Key.Space) 4f * density else 0f))
             }
         }
-
-
+        ink.typeface = previousTypeface
     }
 
     private fun blendNeonText(base: Int, neon: Int, amount: Float): Int {
@@ -547,22 +524,6 @@ class KeyPainter(
         waveEdgePaint.clearShadowLayer()
         waveEdgePaint.style = Paint.Style.FILL
     }
-    /** Draw the selected, downloaded Fluent 3D character art above the key legend. */
-    private fun drawCartoonArtwork(canvas: Canvas, bounds: RectF) {
-        val bitmap = cartoonBitmap?.takeUnless { it.isRecycled } ?: return
-        val maxWidth = bounds.width() * 0.88f
-        val maxHeight = bounds.height() * 0.58f
-        val scale = minOf(maxWidth / bitmap.width, maxHeight / bitmap.height)
-        if (!scale.isFinite() || scale <= 0f) return
-        val width = bitmap.width * scale
-        val height = bitmap.height * scale
-        val left = bounds.centerX() - width * 0.5f
-        val top = bounds.top + bounds.height() * 0.025f
-        cartoonBitmapRect.set(left, top, left + width, top + height)
-        cartoonBitmapPaint.alpha = (242f * keyBackgroundAlpha.coerceIn(0f, 1f)).toInt().coerceIn(0, 242)
-        canvas.drawBitmap(bitmap, null, cartoonBitmapRect, cartoonBitmapPaint)
-    }
-
     /** A-Z 字母按顺序追逐发光，带渐隐光尾；功能键不参与。 */
     private fun drawLetterMarquee(canvas: Canvas, bounds: RectF, letter: Char) {
         // 按真实 QWERTY 键位依次追逐：先 QWERTY 顶排，再 ASDF...、ZXCV...
@@ -801,7 +762,7 @@ class KeyPainter(
     }
 
     private val secondaryColor: Int
-        get() = if (customTextColor != 0) {
+        get() = if (keyVisualStyle == 7) styleOneSecondaryColor() else if (customTextColor != 0) {
             (customTextColor and 0x00FFFFFF) or 0xB0000000.toInt()
         } else if (keySkin == Settings.KeySkin.ORIGINAL) palette.gloss else keySkin.secondary
 
@@ -809,8 +770,8 @@ class KeyPainter(
         if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
 
     /** 带底影与顶部柔和高光的圆角键帽；不改变原有按键形状。 */
-    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int) {
-        if (keyVisualStyle != 0) { drawStyledPlate(canvas, bounds, color, styleSeed); return }
+    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int, down: Boolean) {
+        if (keyVisualStyle != 0) { drawStyledPlate(canvas, bounds, color, styleSeed, down); return }
         // Paint.color 会覆盖 Paint.alpha；之前先设置 alpha、再设置 color，导致滑块值
         // 被颜色赋值重置为 255，按键透明度看起来完全没有变化。
         fill.shader = null
@@ -902,7 +863,7 @@ class KeyPainter(
         jellyPath.close()
     }
 
-    private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int) {
+    private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int, down: Boolean) {
         fill.shader = null
         fill.style = Paint.Style.FILL
         val radius = metrics.radius
@@ -925,40 +886,6 @@ class KeyPainter(
                 } else {
                     fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
                     canvas.drawRoundRect(bounds, radius, radius, fill)
-                }
-            }
-            5 -> {
-                // Thick cartoon sidewall and outlined face; all geometry is reused across frames.
-                val press = cartoonPressAmount.coerceIn(0f, 1f)
-                val depth = 5f * density * (1f - press)
-                cartoonShadowPaint.alpha = (0x33 * (1f - 0.6f * press)).toInt().coerceIn(0, 0x33)
-                val shadowWidth = bounds.width() * (0.46f - 0.06f * press)
-                canvas.drawOval(bounds.centerX() - shadowWidth, bounds.bottom - density,
-                    bounds.centerX() + shadowWidth, bounds.bottom + 5f * density, cartoonShadowPaint)
-                cartoonSideBounds.set(bounds.left, bounds.top + depth, bounds.right, bounds.bottom)
-                cartoonSidePaint.color = scaleAlpha(0xFFE8B98A.toInt(), keyBackgroundAlpha)
-                canvas.drawRoundRect(cartoonSideBounds, radius, radius, cartoonSidePaint)
-                cartoonOutlinePaint.strokeWidth = 2.5f * density
-                canvas.drawRoundRect(cartoonSideBounds, radius, radius, cartoonOutlinePaint)
-                cartoonFaceBounds.set(bounds.left, bounds.top, bounds.right, bounds.bottom - depth)
-                cartoonFacePaint.color = scaleSurfaceAlpha(0xFFFFF4E6.toInt(), keyBackgroundAlpha)
-                canvas.drawRoundRect(cartoonFaceBounds, radius, radius, cartoonFacePaint)
-                canvas.drawRoundRect(cartoonFaceBounds, radius, radius, cartoonOutlinePaint)
-                cartoonShinePaint.strokeWidth = 2.4f * density
-                canvas.drawLine(cartoonFaceBounds.left + 10f * density, cartoonFaceBounds.top + 8f * density,
-                    cartoonFaceBounds.left + 22f * density, cartoonFaceBounds.top + 8f * density, cartoonShinePaint)
-            }
-            1 -> {
-                // The bundled 3D artwork supplies the character; keep the key plate allocation-free.
-                fill.shader = null
-                fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
-                canvas.drawRoundRect(bounds, radius, radius, fill)
-                if (!borderlessKeys) {
-                    fill.style = Paint.Style.STROKE
-                    fill.strokeWidth = 1.2f * density
-                    fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha)
-                    canvas.drawRoundRect(bounds, radius, radius, fill)
-                    fill.style = Paint.Style.FILL
                 }
             }
             2 -> {
@@ -1016,12 +943,92 @@ class KeyPainter(
                 fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.55f)
                 canvas.drawLine(face.left + 3f * density, face.top + density, face.right - 3f * density, face.top + density, fill)
             }
+            7 -> drawStyleOnePlate(canvas, bounds, down)
         }
         if (keyBackgroundFrosted) {
             fill.shader = null
             fill.style = Paint.Style.FILL
             fill.color = scaleAlpha(0x50FFFFFF, keyBackgroundAlpha)
             canvas.drawRoundRect(bounds, radius, radius, fill)
+        }
+    }
+
+
+    private fun styleOnePrimaryColor(): Int = when (styleOnePreset) {
+        0 -> 0xFF202124.toInt()
+        1 -> 0xFF1A1A1A.toInt()
+        2 -> 0xFF00F5FF.toInt()
+        3 -> Color.WHITE
+        else -> Color.WHITE
+    }
+
+    private fun styleOneSecondaryColor(): Int = when (styleOnePreset) {
+        0 -> 0xFF9AA0A6.toInt()
+        1 -> 0xFF666666.toInt()
+        2 -> 0xFF00D4E0.toInt()
+        3 -> Color.WHITE
+        else -> 0xFFCCCCCC.toInt()
+    }
+
+    private fun styleOneTypeface(): Typeface = when (styleOnePreset) {
+        2 -> Typeface.create("sans-serif-medium", Typeface.BOLD)
+        3 -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        else -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun drawStyleOnePlate(canvas: Canvas, bounds: RectF, down: Boolean) {
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        fill.clearShadowLayer()
+        val base = when (styleOnePreset) {
+            0 -> if (down) 0xFFD2D4D8.toInt() else 0xFFE8EAED.toInt()
+            1 -> if (down) 0x60FFFFFF else 0x80FFFFFF.toInt()
+            2 -> if (down) 0xFF1B2A3A.toInt() else 0xFF0D1B2A.toInt()
+            3 -> if (down) 0xFFFF9AAB.toInt() else 0xFFFFB6C1.toInt()
+            else -> 0xFF3A3A3A.toInt()
+        }
+        val radius = when (styleOnePreset) {
+            0 -> 12f * density
+            1 -> 14f * density
+            2 -> 10f * density
+            3 -> bounds.height() * 0.5f
+            else -> 8f * density
+        }
+        if (styleOnePreset == 4 && !down) {
+            fill.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
+                intArrayOf(0xFF5A5A5A.toInt(), 0xFF3A3A3A.toInt(), 0xFF2A2A2A.toInt()),
+                null, Shader.TileMode.CLAMP)
+            fill.alpha = (255f * keyBackgroundAlpha).toInt().coerceIn(0, 255)
+            canvas.drawRoundRect(bounds, radius, radius, fill)
+            fill.shader = null
+            fill.alpha = 255
+            fill.color = scaleAlpha(0x60FFFFFF, keyBackgroundAlpha)
+            fill.strokeWidth = 1.5f * density
+            canvas.drawLine(bounds.left + 4f * density, bounds.top + 3f * density,
+                bounds.right - 4f * density, bounds.top + 3f * density, fill)
+        } else {
+            fill.color = scaleSurfaceAlpha(base, keyBackgroundAlpha)
+            if (styleOnePreset == 1 || styleOnePreset == 3) {
+                fill.setShadowLayer((if (styleOnePreset == 1) 4f else 6f) * density,
+                    0f, 2f * density, 0x40000000)
+            }
+            canvas.drawRoundRect(bounds, radius, radius, fill)
+            fill.clearShadowLayer()
+        }
+        if (styleOnePreset == 1) {
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 1.5f * density
+            fill.color = scaleAlpha(0x40FFFFFF, keyBackgroundAlpha)
+            canvas.drawRoundRect(bounds, radius, radius, fill)
+            fill.style = Paint.Style.FILL
+        } else if (styleOnePreset == 2) {
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 2f * density
+            fill.color = 0xFF00F5FF.toInt()
+            fill.setShadowLayer(8f * density, 0f, 0f, 0xFF00F5FF.toInt())
+            canvas.drawRoundRect(bounds, radius, radius, fill)
+            fill.clearShadowLayer()
+            fill.style = Paint.Style.FILL
         }
     }
 
