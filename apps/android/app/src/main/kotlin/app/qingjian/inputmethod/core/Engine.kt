@@ -11,6 +11,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -393,6 +394,12 @@ class Engine(context: Context, private val onReady: () -> Unit) {
         val height = meta.optInt("height", 0)
         if (width <= 0 || height <= 0 || width > 16384 || height > 4096) return null
         return runCatching { StripImage.parse(meta) }.getOrNull()
+    }
+
+    /** 把 Kotlin 上下文重排同步到 Rust 候选布局；文本快照不匹配时拒绝应用。 */
+    fun reorderStrip(order: List<Int>, expectedTexts: List<String>): Boolean {
+        if (!ready) return false
+        return Native.reorderStrip(handle, JSONArray(order).toString(), JSONArray(expectedTexts).toString())
     }
 
     /** 候选条换主题与字号档（[textScale] 是候选字与译文一起的倍数）；没装好时记着，装好再交。 */

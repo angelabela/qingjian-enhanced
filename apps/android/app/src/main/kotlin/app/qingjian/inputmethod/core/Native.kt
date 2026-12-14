@@ -136,6 +136,7 @@ internal object Native {
 
     /** 画最新一帧的候选条，返回尺寸与可点区域的 JSON；[highlighted] 为负不高亮，[visibleWidth] 以内的候选记成看到过（生词本次数）。画不出来返回 null。 */
     external fun renderStrip(handle: Long, highlighted: Int, scale: Float, dark: Boolean, visibleWidth: Int): String?
+    external fun reorderStrip(handle: Long, orderJson: String, expectedTextsJson: String): Boolean
 
     /** 候选条换主题（内置主题 id）与字号档（[textScale] 是候选字与译文一起的倍数）。 */
     external fun setAppearance(handle: Long, theme: String, textScale: Float, candidateWeight: Int)

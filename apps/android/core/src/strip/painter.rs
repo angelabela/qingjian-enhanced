@@ -59,6 +59,12 @@ pub struct StripPainter {
     content_signature: u64,
     cache: Option<(StripCacheKey, StripMeta)>,
 
+    /// 最近一次引擎原始帧的基准布局；上下文重排始终相对这份顺序应用。
+    base_candidate_indices: Vec<usize>,
+    base_candidate_texts: Vec<String>,
+    base_rows: Vec<qingjian_render::Row>,
+    base_emoji: Vec<usize>,
+
 }
 
 impl StripPainter {
@@ -81,6 +87,10 @@ impl StripPainter {
             candidate_weight: 400,
             content_signature: 0,
             cache: None,
+            base_candidate_indices: Vec::new(),
+            base_candidate_texts: Vec::new(),
+            base_rows: Vec::new(),
+            base_emoji: Vec::new(),
         })
     }
 
@@ -161,6 +171,48 @@ impl StripPainter {
             column_ems: Vec::new(),
             reversed: false,
         };
+        self.base_candidate_indices = self.candidate_indices.clone();
+        self.base_candidate_texts = self.candidate_texts.clone();
+        self.base_rows = self.content.rows.clone();
+        self.base_emoji = self.emoji.clone();
+        self.cache = None;
+    }
+
+    /// 按 Android 的显示顺序重排同一候选帧；校验文本快照，避免把迟到的排序套到新输入。
+    pub fn reorder(&mut self, order: &[usize], expected_texts: &[String]) -> bool {
+        let count = self.base_candidate_texts.len();
+        if self.base_candidate_texts != expected_texts || order.len() != count {
+            return false;
+        }
+        let mut seen = vec![false; count];
+        for &index in order {
+            if index >= count || seen[index] {
+                return false;
+            }
+            seen[index] = true;
+        }
+
+        let mut reordered_rows = Vec::with_capacity(self.base_rows.len());
+        let mut reordered_indices = Vec::with_capacity(self.base_candidate_indices.len());
+        for (display_index, &original_index) in order.iter().enumerate() {
+            if let Some(row_index) = self.base_candidate_indices.iter().position(|&value| value == original_index) {
+                reordered_rows.push(self.base_rows[row_index].clone());
+                reordered_indices.push(display_index);
+            }
+        }
+        self.content.rows = reordered_rows;
+        self.candidate_indices = reordered_indices;
+        self.candidate_texts = order.iter().map(|&index| self.base_candidate_texts[index].clone()).collect();
+        self.emoji = order.iter().enumerate()
+            .filter_map(|(display_index, &original_index)| self.base_emoji.contains(&original_index).then_some(display_index))
+            .collect();
+        self.frame_id = self.frame_id.saturating_add(1);
+        let mut signature = DefaultHasher::new();
+        self.candidate_texts.hash(&mut signature);
+        order.hash(&mut signature);
+        self.content_signature = signature.finish();
+        self.cache = None;
+        true
     }
 
     /// 画最新一帧。`scale` 是 dp → 像素的倍数（`displayMetrics.density`）。

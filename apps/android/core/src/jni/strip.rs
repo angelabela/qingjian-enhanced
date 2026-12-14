@@ -57,6 +57,46 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_renderStrip<'lo
         .unwrap_or(std::ptr::null_mut())
 }
 
+
+/// 将 Android 上下文重排顺序同步到 Rust 布局帧。expected_texts 用于拒绝迟到结果。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_reorderStrip<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    handle: jlong,
+    order_json: JString<'local>,
+    expected_texts_json: JString<'local>,
+) -> jboolean {
+    if handle == 0 {
+        return JNI_FALSE;
+    }
+    let (Ok(order_json), Ok(expected_texts_json)) = (
+        env.get_string(&order_json).map(String::from),
+        env.get_string(&expected_texts_json).map(String::from),
+    ) else {
+        return JNI_FALSE;
+    };
+    let (Ok(order), Ok(expected_texts)) = (
+        serde_json::from_str::<Vec<usize>>(&order_json),
+        serde_json::from_str::<Vec<String>>(&expected_texts_json),
+    ) else {
+        return JNI_FALSE;
+    };
+    // SAFETY: 同 renderStrip；JNI 调用由 Kotlin 主线程串行执行。
+    let handle = unsafe { &mut *(handle as *mut Handle) };
+    let Some(strip) = &mut handle.strip else {
+        return JNI_FALSE;
+    };
+    match catch_unwind(AssertUnwindSafe(|| strip.reorder(&order, &expected_texts))) {
+        Ok(true) => JNI_TRUE,
+        Ok(false) => JNI_FALSE,
+        Err(_) => {
+            tracing::error!("同步候选条重排时 panic");
+            JNI_FALSE
+        }
+    }
+}
+
 /// 把上次 `renderStrip` 画的像素拷进壳的直接缓冲区（预乘 RGBA，`Bitmap.copyPixelsFromBuffer` 直接吃）。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_copyStrip<'local>(

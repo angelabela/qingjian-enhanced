@@ -1514,9 +1514,23 @@ class QingjianInputMethodService :
                         if (rankedStable.size == rankableTexts.size &&
                             order.size == candidates.size && order != candidates.indices.toList()
                         ) {
-                            candidateIndexMap = order
-                            shownCandidates = order.map(candidates::get)
-                            renderShownComposition(preedit, shownCandidates, animateCandidates = false)
+                            // Rust 布局只包含非结构化候选；先把显示顺序压缩成同一份原生候选索引。
+                            val nativeIndexByCandidateIndex = IntArray(candidates.size) { -1 }
+                            var nativeIndex = 0
+                            candidates.forEachIndexed { index, candidate ->
+                                if (!candidate.structured) nativeIndexByCandidateIndex[index] = nativeIndex++
+                            }
+                            val nativeOrder = order.mapNotNull { index ->
+                                nativeIndexByCandidateIndex.getOrNull(index)?.takeIf { it >= 0 }
+                            }
+                            val nativeTexts = candidates.filterNot { it.structured }.map { it.text }
+                            if (nativeOrder.size == nativeTexts.size && engine.reorderStrip(nativeOrder, nativeTexts)) {
+                                candidateIndexMap = order
+                                shownCandidates = order.map(candidates::get)
+                                renderShownComposition(preedit, shownCandidates, animateCandidates = false)
+                            } else {
+                                AppLog.warn("[QJ_CANDIDATE_DIAG] rerank_layout_sync_rejected nativeOrder=${nativeOrder.size} nativeTexts=${nativeTexts.size}")
+                            }
                         }
                     }
                 }
