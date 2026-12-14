@@ -218,7 +218,11 @@ class WaterSurface(private val dp: Float) {
         for (i in 0 until kN) {
             if (abs(kv[i]) > 6f * dp) {
                 val r = kRect[i]
-                addBump(r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.35f, -kv[i] / dp * 0.0012f)
+                // 反向耦合按 dt 积分并限幅，避免每帧重复注入能量形成正反馈。
+                val impulse = (-kv[i] / dp * 0.00008f * dt).coerceIn(-0.012f, 0.012f)
+                if (abs(impulse) > 0.0001f) {
+                    addBump(r.centerX(), r.centerY(), max(r.width(), r.height()) * 0.35f, impulse)
+                }
             }
         }
     }
@@ -232,15 +236,18 @@ class WaterSurface(private val dp: Float) {
             val hL = hAt(cx - ox, cy); val hR = hAt(cx + ox, cy)
             val hU = hAt(cx, cy - oy); val hD = hAt(cx, cy + oy)
             val hLoc = (hC * 2f + hL + hR + hU + hD) / 6f
-            val sx = (hR - hL) / (2f * ox)                              // 水面坡度（dp / px）
-            val sy = (hD - hU) / (2f * oy)
-            kSx[i] += (sx - kSx[i]) * min(1f, 12f * dt)
-            kSy[i] += (sy - kSy[i]) * min(1f, 12f * dt)
+            val sx = ((hR - hL) / (2f * ox)).coerceIn(-0.08f, 0.08f)
+            val sy = ((hD - hU) / (2f * oy)).coerceIn(-0.08f, 0.08f)
+            kSx[i] += (sx - kSx[i]) * min(1f, 10f * dt)
+            kSy[i] += (sy - kSy[i]) * min(1f, 10f * dt)
             val swell = 0.18f * sin(clock * 1.1f + cx * 0.008f + cy * 0.012f)     // 水面缓慢的起伏，按键轻轻晃
-            val target = -(hLoc * bobDp + swell * bobDp) * dp + (if (pressed[i]) 1.8f * dp else 0f)
-            val acc2 = -205f * (ky[i] - target) - 12f * kv[i]            // 浮力 + 阻尼的弹簧
-            kv[i] += acc2 * dt
-            ky[i] += kv[i] * dt
+            // 目标位移与最终位移双重限幅，确保按键始终留在键盘面板范围内。
+            val target = (-(hLoc * bobDp + swell * bobDp) * dp +
+                (if (pressed[i]) 1.2f * dp else 0f)).coerceIn(-2.2f * dp, 2.2f * dp)
+            val acc2 = -190f * (ky[i] - target) - 20f * kv[i]
+            kv[i] = (kv[i] + acc2 * dt).coerceIn(-28f * dp, 28f * dp)
+            ky[i] = (ky[i] + kv[i] * dt).coerceIn(-2.8f * dp, 2.8f * dp)
+            if (abs(ky[i]) >= 2.8f * dp && ky[i] * kv[i] > 0f) kv[i] = 0f
             kRing[i] = max(0f, kRing[i] - 1.4f * dt)
         }
     }
