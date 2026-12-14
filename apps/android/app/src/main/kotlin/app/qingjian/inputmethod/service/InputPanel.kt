@@ -901,6 +901,43 @@ class InputPanel(
         bottomActions?.let { addView(it) }
     }
 
+    // 翻译条 / Wi-Fi 编辑层只改变 main 的顶部高度，不重建 KeyboardView。
+    private var editorHeightAnimator: android.animation.ValueAnimator? = null
+
+    private fun animateFloatingEditorHeight(editor: View, expand: Boolean) {
+        editorHeightAnimator?.cancel()
+        val params = editor.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val width = main.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
+        editor.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val measuredHeight = editor.measuredHeight.coerceAtLeast(1)
+        val start = if (expand) 0 else (editor.height.takeIf { it > 0 } ?: measuredHeight)
+        val end = if (expand) measuredHeight else 0
+        params.height = start
+        editor.layoutParams = params
+        editorHeightAnimator = android.animation.ValueAnimator.ofInt(start, end).apply {
+            duration = 250L
+            interpolator = android.view.animation.DecelerateInterpolator(1.35f)
+            addUpdateListener { animation ->
+                params.height = animation.animatedValue as Int
+                if (editor.parent === main) editor.layoutParams = params
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (editor.parent === main && expand) {
+                        params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        editor.layoutParams = params
+                    }
+                    if (editorHeightAnimator === this@apply) editorHeightAnimator = null
+                }
+            })
+            start()
+        }
+    }
+
     private val videoBottomExtension = if (!floating && (!settings.fullscreenAdapt ||
         (settings.bottomLeft == BottomAction.NONE && settings.bottomRight == BottomAction.NONE))) bottomInset else 0
 
@@ -1650,20 +1687,30 @@ class InputPanel(
 
     /** 编辑条（常用语编辑框、快捷翻译、Wi-Fi、网络表情搜索）摆在键盘上方；[editor] 为 null 收起。 */
     fun showEditor(editor: View?) {
-        // 编辑条必须放在 Stack 的 main 内容层中：视频背景先绘制，编辑条再叠在其上；
-        // 之前放到 root 外层会让编辑条与视频背景脱离，始终露出默认纯色底。
-        main.getChildAt(0)?.takeIf { it is FloatingEditor }?.let(main::removeView)
-        editor?.let {
-            applyFontWeight(it)
+        // 编辑条必须放在 Stack 的 main 内容层中；高度动画只改变顶部编辑层，不替换键盘实例。
+        val previous = main.getChildAt(0)?.takeIf { it is FloatingEditor }
+        if (editor == null) {
+            previous?.let { animateFloatingEditorHeight(it, expand = false) }
+            return
+        }
+        if (previous != null && previous !== editor) {
+            editorHeightAnimator?.cancel()
+            main.removeView(previous)
+        }
+        applyFontWeight(editor)
+        if (editor.parent !== main) {
             main.addView(
-                it,
+                editor,
                 0,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
             )
-            if (it is TranslateBar) {
+            animateFloatingEditorHeight(editor, expand = true)
+        }
+        if (editor is TranslateBar) {
+            val it = editor
                 // 以弹簧位移展开翻译条：先从工具栏上方进入，再自然回到零位；淡入/缩放不参与回弹。
                 it.animate().cancel()
                 it.alpha = 0f
@@ -1682,7 +1729,6 @@ class InputPanel(
                         dampingRatio = 0.72f
                     }
                 }.start()
-            }
         }
     }
 
@@ -1896,6 +1942,9 @@ class InputPanel(
             main.visibility = View.VISIBLE
             keyboard.visibility = View.VISIBLE
             bottomActions?.visibility = View.VISIBLE
+            (main.getChildAt(0)?.takeIf { it is FloatingEditor })?.let {
+                animateFloatingEditorHeight(it, expand = false)
+            }
             main.requestLayout()
         }
         val leaving = listOfNotNull(panelView, outgoingPanelView, voiceView).distinct()
