@@ -531,11 +531,19 @@ class CandidateStrip(
 
     /** Replace the current layout snapshot and reject stale asynchronous frames. */
     /** 与 Rust strip::displayable_candidate 保持完全一致，所有布局路径共用此准入规则。 */
+    private val INVISIBLE_FORMAT_CODEPOINTS = setOf(
+        0x00AD, 0x034F, 0x061C, 0x180E,
+        0x200B, 0x200E, 0x200F,
+        0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+        0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x2065,
+        0x2066, 0x2067, 0x2068, 0x2069, 0x206A, 0x206B, 0x206C, 0x206D, 0x206E, 0x206F,
+        0xFEFF, 0xFFF9, 0xFFFA, 0xFFFB,
+    )
+
     private fun isDisplayableCandidate(candidate: Candidate): Boolean {
         val value = candidate.text.trim()
         if (value.isEmpty() || value.codePoints().anyMatch { codePoint ->
-                Character.isISOControl(codePoint) ||
-                    (Character.getType(codePoint) == Character.FORMAT.toInt() && codePoint != 0x200D)
+                Character.isISOControl(codePoint) || codePoint in INVISIBLE_FORMAT_CODEPOINTS
             }
         ) return false
         // 结构化词条允许混合大小写/数字/分隔符，但不能携带零宽空格、方向控制符等隐形占位字符。
