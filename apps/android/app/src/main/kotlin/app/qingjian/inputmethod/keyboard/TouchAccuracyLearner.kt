@@ -52,7 +52,7 @@ internal class TouchAccuracyLearner(context: Context) {
     ) {
         syncState()
         inputPrefix = preedit.lowercase().filter { it in 'a'..'z' }.takeLast(8)
-        engineNextKeyProbabilities = if (chinese && allowed) {
+        engineNextKeyProbabilities = if (chinese && allowed && inputPrefix.isNotEmpty()) {
             nextKeyProbabilities.filterKeys { it in 'a'..'z' }
         } else {
             emptyMap()
