@@ -158,6 +158,8 @@ class KeyboardView(
     private var floatingLastFrame = 0L
     // 弹簧卡通仅做键帽挤压、拉伸和回弹，不加载任何卡通角色素材。
     private val cartoonKeyMotions = java.util.IdentityHashMap<KeySlot, CartoonKeyMotion>()
+    private val styleOnePressMotions = java.util.IdentityHashMap<KeySlot, CartoonSpring>()
+    private var styleOneLastFrame = 0L
     private val cartoonDrawSlotBuffer = ArrayList<KeySlot>()
     private val cartoonStarBurst = CartoonStarBurst(resources.displayMetrics.density)
     private var cartoonLastFrame = 0L
@@ -260,6 +262,7 @@ class KeyboardView(
         val released = pressed.remove(pointer)
         if (released != null) {
             cartoonKeyMotions[released]?.up()
+            styleOnePressMotions[released]?.target = 0f
             jellyKeyMotions[released]?.up()
             neonKeyStates[released]?.up()
             if (neonKeyStates.containsKey(released)) postInvalidateOnAnimation()
@@ -1220,6 +1223,21 @@ class KeyboardView(
         }
         val keyVisualStyle = keyEffectPrefs.getInt("keyboard_key_visual_style", 0)
         val cartoonSpringEnabled = keyVisualStyle == 5
+        val styleOneEnabled = keyVisualStyle == 7
+        val styleOneTimeSec = now / 1000f
+        var styleOneMoving = false
+        if (styleOneEnabled) {
+            val dt = if (styleOneLastFrame == 0L) 0.016f else ((now - styleOneLastFrame) / 1000f).coerceIn(0f, 0.032f)
+            styleOneLastFrame = now
+            for (slot in slots) {
+                val motion = styleOnePressMotions[slot] ?: continue
+                motion.step(dt)
+                if (!motion.settled) styleOneMoving = true
+            }
+        } else {
+            styleOneLastFrame = 0L
+            styleOnePressMotions.clear()
+        }
         val jellyEnabled = keyVisualStyle == 6
         val dropEnabled = keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
         val neonEnabled = keyEffectPrefs.getBoolean("keyboard_key_neon", false)
@@ -1414,6 +1432,8 @@ class KeyboardView(
                         pressGlowAlpha = slotGlowAlpha, pressGlowColor = glowColor,
                         neonTextColor = neonState?.let { neonPainter.colorFor(it, comboState) } ?: 0,
                         neonTextBoost = neonState?.glow?.v ?: 0f,
+                        styleOneTimeSec = styleOneTimeSec,
+                        styleOnePress = styleOnePressMotions[slot]?.value ?: if (down) 1f else 0f,
                     )
                 }
             } else {
@@ -1497,7 +1517,7 @@ class KeyboardView(
         }
         if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateDelayed(32L)
         val waveAnimating = activeWaveKey?.wave?.isAnimating == true
-        if (isShown && waveAnimating) {
+        if (isShown && (waveAnimating || styleOneMoving)) {
             postInvalidateOnAnimation()
         } else if (!waveAnimating && activeWaveKey != null) {
             activeWaveKey = null
@@ -1684,6 +1704,11 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 7) {
+                    val motion = styleOnePressMotions.getOrPut(slot) { CartoonSpring(0f, 0f, 980f, 42f) }
+                    motion.target = 1f
+                    postInvalidateOnAnimation()
+                }
                 accuracyDownPoints[pointer] = event.getX(index) to event.getY(index)
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
                     keyEffectPrefs.getBoolean("keyboard_key_critters", false)
