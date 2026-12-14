@@ -161,8 +161,9 @@ class KeyboardView(
     private val styleOnePressMotions = java.util.IdentityHashMap<KeySlot, CartoonSpring>()
     private var styleOneLastFrame = 0L
     private val cartoonDrawSlotBuffer = ArrayList<KeySlot>()
-    private val cartoonStarBurst = CartoonStarBurst(resources.displayMetrics.density)
     private var cartoonLastFrame = 0L
+    private val keyClickBurst = BurstFx(resources.displayMetrics.density, capacity = 64)
+    private var burstLastFrame = 0L
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
     // 滑动拉伸只作用于键帽绘制矩阵；不改变键位 bounds 和触摸命中。
     private val keyStretchMotions = java.util.IdentityHashMap<KeySlot, KeyStretchMotion>()
@@ -254,6 +255,22 @@ class KeyboardView(
         lastWaveFrame = 0L
     }
     private val pressGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun emitKeyClickBurst(x: Float, y: Float) {
+        if (!keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)) return
+        val shape = when (keyEffectPrefs.getInt("keyboard_key_click_burst_shape", 0).coerceIn(0, 4)) {
+            1 -> BurstShape.HEART
+            2 -> BurstShape.PETAL
+            3 -> BurstShape.SNOWFLAKE
+            4 -> BurstShape.NOTE
+            else -> BurstShape.STAR
+        }
+        keyClickBurst.shape = shape
+        keyClickBurst.enabled = true
+        keyClickBurst.emit(x, y, count = 6, shapeOverride = shape, centerDeg = -90f, spreadDeg = 360f, power = 0.78f)
+        burstLastFrame = 0L
+        postInvalidateOnAnimation()
+    }
 
     private fun releasePressed(pointer: Int): KeySlot? {
         pressGlowStates[pointer]?.let { state ->
@@ -1164,6 +1181,18 @@ class KeyboardView(
         val configuredGlow = keyEffectPrefs.getInt("keyboard_key_press_glow_color", 0)
         val glowColor = configuredGlow.takeIf { it != 0 } ?: palette.brand
         val now = android.os.SystemClock.uptimeMillis()
+        val clickBurstEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)
+        keyClickBurst.enabled = clickBurstEnabled
+        var clickBurstMoving = false
+        if (clickBurstEnabled) {
+            val burstDt = if (burstLastFrame == 0L) 0.016f
+                else ((now - burstLastFrame) / 1000f).coerceIn(0f, 0.05f)
+            burstLastFrame = now
+            clickBurstMoving = keyClickBurst.update(burstDt)
+        } else {
+            burstLastFrame = 0L
+            keyClickBurst.clear()
+        }
         val fireflyEnabled = keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
         val keyStretchEnabled = keyEffectPrefs.getBoolean("keyboard_key_stretch", false)
         var keyStretchMoving = false
@@ -1295,7 +1324,6 @@ class KeyboardView(
             jellyKeyMotions.clear()
         }
         var cartoonMoving = false
-        var cartoonSparksMoving = false
         if (cartoonSpringEnabled) {
             val dt = if (cartoonLastFrame == 0L) 0.016f
                 else ((now - cartoonLastFrame) / 1000f).coerceIn(0f, 0.032f)
@@ -1304,11 +1332,9 @@ class KeyboardView(
                 val motion = cartoonKeyMotions.getOrPut(slot) { CartoonKeyMotion() }
                 if (motion.update(dt)) cartoonMoving = true
             }
-            cartoonSparksMoving = cartoonStarBurst.update(dt)
         } else {
             cartoonLastFrame = 0L
             cartoonKeyMotions.clear()
-            cartoonStarBurst.clear()
         }
         val waterRippleEnabled = keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
         waterSurface.enabled = waterRippleEnabled
@@ -1483,7 +1509,7 @@ class KeyboardView(
         }
         if (side.enabled) painter.drawSide(canvas, side)
         drawHandwriting(canvas)
-        if (cartoonSpringEnabled) cartoonStarBurst.draw(canvas)
+        if (clickBurstEnabled) keyClickBurst.draw(canvas)
         if (neonEnabled) neonSparks.draw(canvas)
         if (isShown && neonEnabled && (neonMoving || neonSparksMoving)) {
             postInvalidateOnAnimation()
@@ -1516,10 +1542,15 @@ class KeyboardView(
         } else if (!crittersMoving) {
             critterLastFrame = 0L
         }
-        if (isShown && cartoonSpringEnabled && (cartoonMoving || cartoonSparksMoving)) {
+        if (isShown && cartoonSpringEnabled && cartoonMoving) {
             postInvalidateOnAnimation()
-        } else if (!cartoonMoving && !cartoonSparksMoving) {
+        } else if (!cartoonMoving) {
             cartoonLastFrame = 0L
+        }
+        if (isShown && clickBurstEnabled && clickBurstMoving) {
+            postInvalidateOnAnimation()
+        } else if (!clickBurstMoving) {
+            burstLastFrame = 0L
         }
         if (isShown && jellyEnabled && (jellyMoving || jellyBreathingEnabled)) {
             // 30fps is visually smooth for a 1.2% scale pulse and avoids a 60fps idle loop.
@@ -2028,7 +2059,7 @@ class KeyboardView(
                     slot?.key == Key.Backspace -> {
                         timer.removeCallbacks(repeatBackspace)
                         if (!backspaceRepeatStarted) {
-                            if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
+                            emitKeyClickBurst(event.getX(event.actionIndex), event.getY(event.actionIndex))
                             accuracyPoint?.let { point ->
                                 slot?.let {
                                     touchAccuracy.recordBackspace(
@@ -2050,7 +2081,7 @@ class KeyboardView(
                             slot?.let { touchAccuracy.recordOtherTap(point.first, point.second, it.bounds) }
                         } ?: touchAccuracy.clearSequence()
                         tapFeedback()
-                        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) slot?.let { cartoonStarBurst.emit(it.bounds.centerX(), it.bounds.top) }
+                        emitKeyClickBurst(event.getX(event.actionIndex), event.getY(event.actionIndex))
                         slot?.key?.let(listener::onKey)
                     }
                     slot != null -> {
@@ -2065,7 +2096,7 @@ class KeyboardView(
                                 touchAccuracy.recordOtherTap(point.first, point.second, slot.bounds)
                             } ?: touchAccuracy.clearSequence()
                         }
-                        if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 5) cartoonStarBurst.emit(slot.bounds.centerX(), slot.bounds.top)
+                        emitKeyClickBurst(event.getX(event.actionIndex), event.getY(event.actionIndex))
                         listener.onKey(slot.key)
                     }
                 }
