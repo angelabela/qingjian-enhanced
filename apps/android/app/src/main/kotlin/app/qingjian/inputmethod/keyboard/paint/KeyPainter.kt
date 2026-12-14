@@ -13,6 +13,7 @@ import android.graphics.PathMeasure
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.graphics.Typeface
 import app.qingjian.inputmethod.keyboard.ShiftState
 import app.qingjian.inputmethod.keyboard.SideColumn
@@ -52,6 +53,8 @@ class KeyPainter(
     private val depthHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val waveEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val styleOneMatrix = Matrix()
+    private val styleOneGlowBounds = RectF()
     private val waveBasePath = Path()
     private val waveEdgePath = Path()
     private val wavePathMeasure = PathMeasure()
@@ -228,13 +231,15 @@ class KeyPainter(
         pressGlowAlpha: Int = 0, pressGlowColor: Int = palette.brand,
         neonTextColor: Int = 0,
         neonTextBoost: Float = 0f,
+        styleOneTimeSec: Float = 0f,
+        styleOnePress: Float = 0f,
     ) {
         val key = slot.key
         val bounds = slot.bounds
         val brand = key is Key.Enter
         val baseFill = keyFillColor(key, down, brand)
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
-        drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down)
+        drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f))
         if (keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (neonTextColor != 0) {
@@ -770,8 +775,8 @@ class KeyPainter(
         if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
 
     /** 带底影与顶部柔和高光的圆角键帽；不改变原有按键形状。 */
-    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int, down: Boolean = false) {
-        if (keyVisualStyle != 0) { drawStyledPlate(canvas, bounds, color, styleSeed, down); return }
+    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int, down: Boolean = false, styleOneTimeSec: Float = 0f, styleOnePress: Float = if (down) 1f else 0f) {
+        if (keyVisualStyle != 0) { drawStyledPlate(canvas, bounds, color, styleSeed, down, styleOneTimeSec, styleOnePress); return }
         // Paint.color 会覆盖 Paint.alpha；之前先设置 alpha、再设置 color，导致滑块值
         // 被颜色赋值重置为 255，按键透明度看起来完全没有变化。
         fill.shader = null
@@ -863,7 +868,7 @@ class KeyPainter(
         jellyPath.close()
     }
 
-    private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int, down: Boolean) {
+    private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int, down: Boolean, styleOneTimeSec: Float = 0f, styleOnePress: Float = if (down) 1f else 0f) {
         fill.shader = null
         fill.style = Paint.Style.FILL
         val radius = metrics.radius
@@ -948,7 +953,7 @@ class KeyPainter(
                 fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.55f)
                 canvas.drawLine(face.left + 3f * density, face.top + density, face.right - 3f * density, face.top + density, fill)
             }
-            7 -> drawStyleOnePlate(canvas, bounds, down)
+            7 -> drawStyleOnePlate(canvas, bounds, down, styleOneTimeSec, styleOnePress)
         }
         if (keyBackgroundFrosted) {
             fill.shader = null
@@ -960,81 +965,168 @@ class KeyPainter(
 
 
     private fun styleOnePrimaryColor(): Int = when (styleOnePreset) {
-        0 -> 0xFF202124.toInt()
-        1 -> 0xFF1A1A1A.toInt()
-        2 -> 0xFF00F5FF.toInt()
-        3 -> Color.WHITE
-        else -> Color.WHITE
+        0 -> 0xFFF8F8FA.toInt()
+        1 -> 0xFFFFE8A3.toInt()
+        2 -> 0xFFE0F7FA.toInt()
+        3 -> 0xFFF2F2F7.toInt()
+        else -> 0xFF00E5FF.toInt()
     }
 
     private fun styleOneSecondaryColor(): Int = when (styleOnePreset) {
-        0 -> 0xFF9AA0A6.toInt()
-        1 -> 0xFF666666.toInt()
-        2 -> 0xFF00D4E0.toInt()
-        3 -> Color.WHITE
-        else -> 0xFFCCCCCC.toInt()
+        0 -> 0xCCFFFFFF.toInt()
+        1 -> 0xFFFFD700.toInt()
+        2 -> 0xFF80DEEA.toInt()
+        3 -> 0xFFAEAEB2.toInt()
+        else -> 0xFF00B8D4.toInt()
     }
 
     private fun styleOneTypeface(): Typeface = when (styleOnePreset) {
-        2 -> Typeface.create("sans-serif-medium", Typeface.BOLD)
-        3 -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        1, 2, 4 -> Typeface.create("sans-serif-medium", Typeface.BOLD)
         else -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
-    private fun drawStyleOnePlate(canvas: Canvas, bounds: RectF, down: Boolean) {
-        fill.shader = null
-        fill.style = Paint.Style.FILL
-        fill.clearShadowLayer()
-        val base = when (styleOnePreset) {
-            0 -> if (down) 0xFFD2D4D8.toInt() else 0xFFE8EAED.toInt()
-            1 -> if (down) 0x60FFFFFF else 0x80FFFFFF.toInt()
-            2 -> if (down) 0xFF1B2A3A.toInt() else 0xFF0D1B2A.toInt()
-            3 -> if (down) 0xFFFF9AAB.toInt() else 0xFFFFB6C1.toInt()
-            else -> if (down) 0xFF2A2A2A.toInt() else 0xFF3A3A3A.toInt()
-        }
+    /** 五种独立材质：每帧只更新 Shader 参数，按键几何与命中区域完全不变。 */
+    private fun drawStyleOnePlate(canvas: Canvas, bounds: RectF, down: Boolean, timeSec: Float, pressValue: Float) {
+        val p = pressValue.coerceIn(0f, 1f)
+        val cx = bounds.centerX()
+        val cy = bounds.centerY()
+        val w = bounds.width()
+        val h = bounds.height()
         val radius = when (styleOnePreset) {
             0 -> 12f * density
-            1 -> 14f * density
+            1 -> 10f * density
             2 -> 10f * density
-            3 -> bounds.height() * 0.5f
-            else -> 8f * density
+            3 -> 8f * density
+            else -> 10f * density
         }
-        if (styleOnePreset == 4 && !down) {
-            fill.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
-                intArrayOf(0xFF5A5A5A.toInt(), 0xFF3A3A3A.toInt(), 0xFF2A2A2A.toInt()),
-                null, Shader.TileMode.CLAMP)
-            fill.alpha = (255f * keyBackgroundAlpha).toInt().coerceIn(0, 255)
-            canvas.drawRoundRect(bounds, radius, radius, fill)
-            fill.shader = null
-            fill.alpha = 255
-            fill.color = scaleAlpha(0x60FFFFFF, keyBackgroundAlpha)
-            fill.strokeWidth = 1.5f * density
-            canvas.drawLine(bounds.left + 4f * density, bounds.top + 3f * density,
-                bounds.right - 4f * density, bounds.top + 3f * density, fill)
-        } else {
-            fill.color = scaleSurfaceAlpha(base, keyBackgroundAlpha)
-            if (styleOnePreset == 1 || styleOnePreset == 3) {
-                fill.setShadowLayer((if (styleOnePreset == 1) 4f else 6f) * density,
-                    0f, 2f * density, 0x40000000)
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        fill.alpha = 255
+        fill.clearShadowLayer()
+
+        when (styleOnePreset) {
+            // Liquid Glass：半透明玻璃、移动的宽幅高光和细腻折射边缘。
+            0 -> {
+                fill.color = scaleAlpha(0x33000000, 1f - p * 0.45f)
+                fill.setShadowLayer(9f * density * (1f - p * 0.55f), 0f, 3f * density, 0x55000000)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.clearShadowLayer()
+                fill.color = scaleSurfaceAlpha(0xBFFFFFFF.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                val phase = (timeSec * 0.22f % 1f)
+                val shineY = bounds.top + h * (0.08f + phase * 0.72f)
+                fill.shader = LinearGradient(bounds.left, shineY - h * 0.32f, bounds.left, shineY + h * 0.38f,
+                    intArrayOf(0x00FFFFFF, 0xAAFFFFFF.toInt(), 0x44FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.36f, 0.62f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 1.1f * density
+                fill.color = scaleAlpha(0xCCFFFFFF.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
             }
-            canvas.drawRoundRect(bounds, radius, radius, fill)
-            fill.clearShadowLayer()
+            // Holographic Prism：连续旋转的彩虹棱镜，按下时中心出现柔和光爆。
+            1 -> {
+                fill.color = scaleSurfaceAlpha(0xFF141428.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                val sweep = SweepGradient(cx, cy, intArrayOf(
+                    0xFFFF5E7E.toInt(), 0xFFFFD166.toInt(), 0xFF06D6A0.toInt(),
+                    0xFF118AB2.toInt(), 0xFF9B5DE5.toInt(), 0xFFFF5E7E.toInt()
+                ), null)
+                styleOneMatrix.setRotate((timeSec * 25f) % 360f, cx, cy)
+                sweep.setLocalMatrix(styleOneMatrix)
+                fill.shader = sweep
+                fill.alpha = ((150f + p * 70f) * keyBackgroundAlpha).toInt().coerceIn(0, 255)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.alpha = 255
+                if (p > 0.01f) {
+                    fill.shader = RadialGradient(cx, cy, w * (0.18f + p * 0.55f),
+                        intArrayOf(0x77FFFFFF, 0x22FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+                    canvas.drawRoundRect(bounds, radius, radius, fill)
+                    fill.shader = null
+                }
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 1.4f * density
+                fill.color = scaleAlpha(0xEEFFFFFF.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+            }
+            // Aurora Glow：呼吸式青蓝紫极光，能量从键面中心缓慢扩散。
+            2 -> {
+                val breath = 0.94f + 0.06f * kotlin.math.sin(timeSec * 1.1f)
+                val expand = 5f * density * breath
+                styleOneGlowBounds.set(bounds.left - expand, bounds.top - expand, bounds.right + expand, bounds.bottom + expand)
+                fill.shader = RadialGradient(cx, cy, w * 0.92f * breath,
+                    intArrayOf(0x6640E0D0, 0x443FC4FF, 0x337B68EE, 0x115E60CE, 0x00000000),
+                    floatArrayOf(0f, 0.32f, 0.58f, 0.8f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(styleOneGlowBounds, radius + expand, radius + expand, fill)
+                fill.shader = null
+                fill.color = scaleSurfaceAlpha(0xFF0B132B.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = RadialGradient(cx, cy, w * (0.32f + p * 0.58f),
+                    intArrayOf(0x6640E0D0, 0x3340C4FF, 0x007B68EE), null, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 0.8f * density
+                fill.color = scaleAlpha(0x6680DEEA, keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+            }
+            // Floating 3D Depth：底部厚度、柔和投影与顶沿高光，按压时阴影收近。
+            3 -> {
+                val shadowBlur = 12f * density * (1f - p * 0.55f)
+                val shadowDy = 5f * density * (1f - p * 0.62f)
+                styleOneGlowBounds.set(bounds.left, bounds.top + shadowDy, bounds.right, bounds.bottom + shadowDy + 2f * density)
+                fill.color = 0xAA000000.toInt()
+                fill.setShadowLayer(shadowBlur, 0f, shadowDy, 0x99000000.toInt())
+                canvas.drawRoundRect(styleOneGlowBounds, radius, radius, fill)
+                fill.clearShadowLayer()
+                fill.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
+                    intArrayOf(0xFF4A4A4C.toInt(), 0xFF2E2E30.toInt(), 0xFF1A1A1C.toInt()),
+                    floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 1f * density
+                fill.color = scaleAlpha(0x66FFFFFF, 1f - p * 0.65f)
+                canvas.drawLine(bounds.left + 7f * density, bounds.top + 3f * density,
+                    bounds.right - 7f * density, bounds.top + 3f * density, fill)
+                fill.style = Paint.Style.FILL
+            }
+            // Cyber Neon Core：青色脉冲光晕、中心能量核与双层霓虹描边。
+            else -> {
+                val pulse = 0.75f + 0.25f * kotlin.math.sin(timeSec * 2.22f)
+                val glowAlpha = (48f * pulse * (1f + p)).toInt().coerceIn(0, 110)
+                styleOneGlowBounds.set(bounds.left - 2f * density, bounds.top - 2f * density,
+                    bounds.right + 2f * density, bounds.bottom + 2f * density)
+                fill.color = Color.argb(glowAlpha, 0, 229, 255)
+                fill.setShadowLayer(10f * density * pulse, 0f, 0f, 0xFF00E5FF.toInt())
+                canvas.drawRoundRect(styleOneGlowBounds, radius, radius, fill)
+                fill.clearShadowLayer()
+                fill.color = scaleSurfaceAlpha(0xFF050505.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = RadialGradient(cx, cy, w * (0.42f + p * 0.24f),
+                    intArrayOf(0xCC00E5FF.toInt(), 0x6600B8D4, 0x22008C9E, 0x00008C9E),
+                    floatArrayOf(0f, 0.3f, 0.65f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = 2f * density
+                fill.color = scaleAlpha(0xFF00E5FF.toInt(), keyBackgroundAlpha)
+                fill.setShadowLayer(7f * density, 0f, 0f, 0xFF00E5FF.toInt())
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.clearShadowLayer()
+                fill.strokeWidth = 0.7f * density
+                fill.color = scaleAlpha(0x90FFFFFF.toInt(), keyBackgroundAlpha)
+                val inset = 3.5f * density
+                styleOneGlowBounds.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+                canvas.drawRoundRect(styleOneGlowBounds, (radius - inset).coerceAtLeast(1f), (radius - inset).coerceAtLeast(1f), fill)
+                fill.style = Paint.Style.FILL
+            }
         }
-        if (styleOnePreset == 1) {
-            fill.style = Paint.Style.STROKE
-            fill.strokeWidth = 1.5f * density
-            fill.color = scaleAlpha(0x40FFFFFF, keyBackgroundAlpha)
-            canvas.drawRoundRect(bounds, radius, radius, fill)
-            fill.style = Paint.Style.FILL
-        } else if (styleOnePreset == 2) {
-            fill.style = Paint.Style.STROKE
-            fill.strokeWidth = 2f * density
-            fill.color = 0xFF00F5FF.toInt()
-            fill.setShadowLayer(8f * density, 0f, 0f, 0xFF00F5FF.toInt())
-            canvas.drawRoundRect(bounds, radius, radius, fill)
-            fill.clearShadowLayer()
-            fill.style = Paint.Style.FILL
-        }
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        fill.alpha = 255
+        fill.clearShadowLayer()
     }
 
     /** 主键帽底色按滑块百分比设置最终不透明度；100% 始终是完全不透明。 */
