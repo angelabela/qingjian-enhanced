@@ -26,6 +26,8 @@ class CritterField(
     var enabled = true
     var active = true                    // false：淡出并全部离场
     val area = RectF()                   // 活动区域（键盘范围）
+    /** 蜘蛛可跨出键盘绘制范围；为空时沿用普通活动区域。 */
+    val spiderOverlayArea = RectF()
     var antSizeDp = FoodWeb.ANT.sizeDp
     var centipedeLenDp = FoodWeb.CENTIPEDE.sizeDp
     var centipedeEnabled = true
@@ -1859,7 +1861,7 @@ class CritterField(
         spider.enabled = enabled
         spider.active = active && spiderEnabled
         spider.alphaMul = alphaMul * (1f - typingDim * typeDim)
-        spider.area.set(area)
+        spider.area.set(if (spiderOverlayArea.isEmpty) area else spiderOverlayArea)
         spider.update(dt)
     }
 
@@ -2088,6 +2090,13 @@ class CritterField(
     }
 
     // ───────── 绘制 ─────────
+    /** 由 Stack 顶层覆盖层单独绘制蜘蛛，使其能越过 KeyboardView 的 Canvas 裁切。 */
+    fun drawSpiderOverlay(c: Canvas) {
+        if (!enabled || !inited || mix <= 0.01f) return
+        spider.drawGround(c)
+        spider.drawBody(c)
+    }
+
     fun draw(c: Canvas) {
         if (!enabled || !inited || mix <= 0.01f) return
         val a = (255 * mix * alphaMul * (1f - typingDim * typeDim)).toInt().coerceIn(0, 255)    // 打字时变淡，不挡字

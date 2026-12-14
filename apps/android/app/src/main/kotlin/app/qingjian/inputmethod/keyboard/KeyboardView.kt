@@ -187,6 +187,11 @@ class KeyboardView(
     private var fireflyLastFrame = 0L
     private var fireflyWasEnabled = false
     private var fireflyOverlayInvalidate: (() -> Unit)? = null
+    private var spiderOverlayInvalidate: (() -> Unit)? = null
+    private var spiderOverlayOffsetX = 0f
+    private var spiderOverlayOffsetY = 0f
+    private var spiderOverlayWidth = 0
+    private var spiderOverlayHeight = 0
     private var fireflyOverlayOffsetX = 0f
     private var fireflyOverlayOffsetY = 0f
     private var fireflyOverlayWidth = 0
@@ -822,6 +827,45 @@ class KeyboardView(
         updateFireflyGeometry()
     }
 
+    /** 蜘蛛覆盖层与 FireflyOverlay 共用 Stack 坐标，但只绘制键盘上方区域。 */
+    fun setSpiderOverlayGeometry(
+        panelWidth: Int,
+        panelHeight: Int,
+        keyboardOffsetX: Float,
+        keyboardOffsetY: Float,
+        invalidateOverlay: () -> Unit,
+    ) {
+        spiderOverlayWidth = panelWidth
+        spiderOverlayHeight = panelHeight
+        spiderOverlayOffsetX = keyboardOffsetX
+        spiderOverlayOffsetY = keyboardOffsetY
+        spiderOverlayInvalidate = invalidateOverlay
+        updateSpiderOverlayArea()
+    }
+
+    private fun updateSpiderOverlayArea() {
+        if (spiderOverlayWidth > 0 && spiderOverlayHeight > 0) {
+            critterField.spiderOverlayArea.set(
+                -spiderOverlayOffsetX,
+                -spiderOverlayOffsetY,
+                spiderOverlayWidth - spiderOverlayOffsetX,
+                spiderOverlayHeight - spiderOverlayOffsetY,
+            )
+        } else {
+            critterField.spiderOverlayArea.setEmpty()
+        }
+    }
+
+    /** Canvas 属于 Stack；只在键盘上方的候选/工具栏区域补画蜘蛛。 */
+    fun drawSpiderOverlay(canvas: Canvas) {
+        if (spiderOverlayWidth <= 0 || spiderOverlayHeight <= 0 || spiderOverlayOffsetY <= 0f) return
+        canvas.save()
+        canvas.clipRect(0f, 0f, spiderOverlayWidth.toFloat(), spiderOverlayOffsetY)
+        canvas.translate(spiderOverlayOffsetX, spiderOverlayOffsetY)
+        critterField.drawSpiderOverlay(canvas)
+        canvas.restore()
+    }
+
     private fun updateFireflyGeometry() {
         if (fireflyOverlayWidth > 0 && fireflyOverlayHeight > 0) {
             fireflyField.area.set(0f, 0f, fireflyOverlayWidth.toFloat(), fireflyOverlayHeight.toFloat())
@@ -837,6 +881,7 @@ class KeyboardView(
         // 虫子绘制在键盘自身 Canvas，始终使用键盘局部坐标，不跟随萤火虫全屏覆盖层偏移。
         val localKeys = slots.map { android.graphics.RectF(it.bounds) }
         critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
+        updateSpiderOverlayArea()
         critterField.setKeys(localKeys)
         extraCentipedeFields.forEach { field ->
             field.area.set(0f, 0f, width.toFloat(), height.toFloat())
@@ -851,6 +896,7 @@ class KeyboardView(
             critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; addCreature(Gecko(critterDp)) }
             critterPresetApplied = ""
             critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
+            updateSpiderOverlayArea()
             critterField.setKeys(slots.map { android.graphics.RectF(it.bounds) })
         }
         critterField.autoArea = false
@@ -1504,6 +1550,7 @@ class KeyboardView(
             fireflyOverlayInvalidate?.invoke()
         }
         if (crittersMoving || crittersEnabled) {
+            spiderOverlayInvalidate?.invoke()
             critterField.draw(canvas)
             for (field in extraCentipedeFields) field.draw(canvas)
         }

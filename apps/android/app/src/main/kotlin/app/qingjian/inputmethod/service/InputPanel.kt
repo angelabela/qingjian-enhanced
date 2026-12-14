@@ -2159,11 +2159,26 @@ class InputPanel(
             }
         }
 
+        private val spiderOverlay = object : View(context) {
+            init {
+                setBackgroundColor(Color.TRANSPARENT)
+                isClickable = false
+                isFocusable = false
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                keyboard.drawSpiderOverlay(canvas)
+            }
+        }
+
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
             super.onLayout(changed, left, top, right, bottom)
             keyboard.setFireflyOverlayGeometry(
                 width, height, keyboard.left.toFloat(), keyboard.top.toFloat(),
             ) { fireflyOverlay.invalidate() }
+            keyboard.setSpiderOverlayGeometry(
+                width, height, keyboard.left.toFloat(), keyboard.top.toFloat(),
+            ) { spiderOverlay.invalidate() }
         }
 
         private var currentVideoUri: String? = videoUri?.takeIf { it.isNotBlank() }
@@ -2270,6 +2285,12 @@ class InputPanel(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.TOP,
             ))
+            // 蜘蛛覆盖层仅补画候选栏/工具栏区域，键盘内部仍由 KeyboardView 原层绘制。
+            addView(spiderOverlay, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.TOP,
+            ))
         }
 
         private fun Int?.orZero() = this ?: 0
@@ -2290,6 +2311,10 @@ class InputPanel(
                     continue
                 }
                 if (child === fireflyOverlay) {
+                    child.measure(contentWidth, MeasureSpec.makeMeasureSpec(main.measuredHeight, MeasureSpec.EXACTLY))
+                    continue
+                }
+                if (child === spiderOverlay) {
                     child.measure(contentWidth, MeasureSpec.makeMeasureSpec(main.measuredHeight, MeasureSpec.EXACTLY))
                     continue
                 }
