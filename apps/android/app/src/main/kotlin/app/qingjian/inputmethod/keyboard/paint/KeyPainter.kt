@@ -1159,8 +1159,14 @@ class KeyPainter(
         ink.shader = null
         ink.style = Paint.Style.FILL
         ink.clearShadowLayer()
-        if (keyVisualStyle == 7 && styleOnePreset == 2) {
-            ink.setShadowLayer(12f * density, 0f, 0f, 0xFF00F5FF.toInt())
+        if (keyVisualStyle == 7) {
+            when (styleOnePreset) {
+                0 -> ink.setShadowLayer(2.5f * density, 0f, 1f * density, 0x50000000)
+                1 -> ink.setShadowLayer(8f * density, 0f, 0f, 0x99FFD166.toInt())
+                2 -> ink.setShadowLayer(13f * density, 0f, 0f, 0xFF40E0D0.toInt())
+                3 -> ink.setShadowLayer(5f * density, 0f, 2f * density, 0xAA000000.toInt())
+                else -> ink.setShadowLayer(14f * density, 0f, 0f, 0xFF00E5FF.toInt())
+            }
         }
         ink.isFakeBoldText = fontWeight.weight >= 600
         val baseline = cy - (ink.descent() + ink.ascent()) / 2
