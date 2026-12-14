@@ -322,6 +322,8 @@ class NetworkEmojiPanel(
                     element.attr(key).takeIf { it.isNotBlank() }?.let(::add)
                 }
                 element.parents().firstOrNull { it.normalName() == "a" }?.attr("href")
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { href -> runCatching { URL(URL(pageUrl), href).toString() }.getOrNull() }
                     ?.takeIf { href ->
                         val ext = imageExtension(href)
                         ext == "gif" || ext == "webp" || ext == "apng" ||
@@ -341,7 +343,7 @@ class NetworkEmojiPanel(
                 .ifBlank { "动态表情" }
             for (raw in candidates) {
                 val decoded = raw.replace("\\/", "/").replace("&amp;", "&").trim()
-                if (isDecorativeImage(element, decoded)) continue
+                if (isDecorativeImage(element, decoded) && !isAnimatedImageUrl(decoded)) continue
                 val resolved = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: continue
                 if (!resolved.startsWith("https://", ignoreCase = true)) continue
                 val extension = imageExtension(resolved)
@@ -416,6 +418,11 @@ class NetworkEmojiPanel(
     private fun imageExtension(address: String): String =
         runCatching { URL(address).path.substringAfterLast('.', "").lowercase() }
             .getOrDefault("").takeIf { it in SUPPORTED_TYPES }.orEmpty()
+
+    private fun isAnimatedImageUrl(address: String): Boolean {
+        val ext = imageExtension(address)
+        return ext == "gif" || ext == "webp" || ext == "apng"
+    }
 
     /** 排除网页导航、控件和装饰图；保留搜索结果卡片中的真实表情资源。 */
     private fun isDecorativeImage(element: Element, rawUrl: String): Boolean {
