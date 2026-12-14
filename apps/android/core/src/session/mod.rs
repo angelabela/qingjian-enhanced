@@ -13,7 +13,7 @@ mod scheme;
 mod swipe;
 mod voice;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -222,6 +222,7 @@ impl Session {
                 candidates,
                 expression: false,
                 single_chars: false,
+                next_key_probabilities: BTreeMap::new(),
             };
         }
         if self.engine.composition().is_empty() {
@@ -253,6 +254,47 @@ impl Session {
         self.frame(commit)
     }
 
+    /// 从引擎候选的读音路径推导下一拼音字母分布。
+    ///
+    /// 候选按引擎当前排序做递减权重；仅当候选读音以当前 ASCII 拼音 preedit 为前缀时，
+    /// 才把紧随其后的字母计入。双拼原始键、注音、英文和无读音候选自然不会产生结果。
+    /// 这是一种候选路径概率估计，不冒充神经模型直接输出的键盘 logits。
+    fn next_key_probabilities(&self) -> BTreeMap<String, f32> {
+        if self.engine.composition().is_empty() || self.preedit.is_empty() {
+            return BTreeMap::new();
+        }
+        let typed: String = self.preedit.chars().filter(|c| c.is_ascii_lowercase()).collect();
+        if typed.is_empty() || typed.len() > 24 {
+            return BTreeMap::new();
+        }
+        let mut weights = BTreeMap::<String, f32>::new();
+        for (rank, candidate) in self.candidates.items.iter().enumerate() {
+            if candidate.syllables.is_empty() {
+                continue;
+            }
+            let reading = candidate.syllables.join("");
+            if reading.len() <= typed.len() || !reading.starts_with(&typed) {
+                continue;
+            }
+            let Some(next) = reading.as_bytes().get(typed.len()).copied() else {
+                continue;
+            };
+            if !next.is_ascii_lowercase() {
+                continue;
+            }
+            let key = (next as char).to_string();
+            let rank_weight = 1.0f32 / (1.0 + rank as f32 * 0.35);
+            *weights.entry(key).or_insert(0.0) += rank_weight;
+        }
+        let total: f32 = weights.values().sum();
+        if total <= f32::EPSILON {
+            return BTreeMap::new();
+        }
+        weights.into_iter()
+            .map(|(key, weight)| (key, weight / total))
+            .collect()
+    }
+
     /// 按现在的拼音与候选出一帧（不重查）。
     fn frame(&self, commit: String) -> Frame {
         Frame {
@@ -274,6 +316,7 @@ impl Session {
                 .collect(),
             expression: self.engine.expression_mode() || self.engine.unicode_entry(),
             single_chars: self.engine.composition().single_chars(),
+            next_key_probabilities: self.next_key_probabilities(),
         }
     }
 }
