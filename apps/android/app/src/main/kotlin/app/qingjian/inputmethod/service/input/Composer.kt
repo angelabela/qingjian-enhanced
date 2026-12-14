@@ -943,7 +943,11 @@ class Composer(private val engine: Engine, private val host: Host) {
             host.showComposition("", emptyList(), animateCandidates = false)
             return
         }
-        rebuildCompletions(before)
+        // Core 补全只查询一次并固定为本轮快照。异步下一词返回时只合并预测项，
+        // 不再次调用 engine.complete()，避免某些引擎状态在第二次查询时返回空列表而清掉已显示候选。
+        val baseCandidates = if (plainPunctuation) emptyList() else engine.complete(before).candidates
+            .filterNot { candidate -> english && containsHan(candidate.text) }
+        rebuildCompletions(before, baseCandidates)
         // 用户关闭连续联想时，仍保留邮箱等 Core 补全，但不查询个人 n-gram 下一词。
         if (!options.followUps) return
         // 下一词在独立后台线程查询；只接受仍对应当前光标上下文的结果。
@@ -959,18 +963,15 @@ class Composer(private val engine: Engine, private val host: Host) {
                 .distinct()
                 .take(8)
                 .toList()
-            rebuildCompletions(before)
+            rebuildCompletions(before, baseCandidates)
         }
     }
 
     private fun containsHan(text: String): Boolean =
         text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }
 
-    private fun rebuildCompletions(before: String) {
+    private fun rebuildCompletions(before: String, frameCandidates: List<Candidate>) {
         val symbols = if (plainPunctuation) emptyList() else punctuationSuggestions(before)
-        // 普通中文词句也请求 Core 的上下文补全；不能只在邮箱、网址或标点命中时才显示候选。
-        val frameCandidates = if (plainPunctuation) emptyList() else engine.complete(before).candidates
-            .filterNot { candidate -> english && containsHan(candidate.text) }
         localCompletionStart = frameCandidates.size
         localCompletions = symbols
         val base = (frameCandidates + symbols.filterNot { symbol -> frameCandidates.any { it.text == symbol } }
