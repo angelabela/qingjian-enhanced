@@ -262,7 +262,7 @@ class KeyPainter(
         }
         // 五彩键帽已经通过 HSV 渐变表达按压状态；再叠加黑色品牌按压遮罩会让回车键
         // 单独变成深色。其他皮肤仍保留原有品牌键按压反馈。
-        if (brand && down && keyVisualStyle != 2) {
+        if (brand && down && keyVisualStyle != 2 && keyVisualStyle != 7) {
             fill.shader = null
             fill.style = Paint.Style.FILL
             fill.color = PRESSED_BRAND_SHADE
@@ -338,7 +338,7 @@ class KeyPainter(
                     is Key.Space -> 13f
                     else -> 15f
                 }
-                text(canvas, label, size, if (key is Key.Space) secondaryColor else labelColor, bounds.centerX(), (if (keyVisualStyle == 1) bounds.top + bounds.height() * 0.78f else bounds.centerY() - if (key is Key.Space) 4f * density else 0f))
+                text(canvas, label, size, if (key is Key.Space) secondaryColor else labelColor, bounds.centerX(), (bounds.centerY() - if (key is Key.Space) 4f * density else 0f))
             }
         }
         ink.typeface = previousTypeface
@@ -770,7 +770,7 @@ class KeyPainter(
         if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
 
     /** 带底影与顶部柔和高光的圆角键帽；不改变原有按键形状。 */
-    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int, down: Boolean) {
+    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int, down: Boolean = false) {
         if (keyVisualStyle != 0) { drawStyledPlate(canvas, bounds, color, styleSeed, down); return }
         // Paint.color 会覆盖 Paint.alpha；之前先设置 alpha、再设置 color，导致滑块值
         // 被颜色赋值重置为 255，按键透明度看起来完全没有变化。
