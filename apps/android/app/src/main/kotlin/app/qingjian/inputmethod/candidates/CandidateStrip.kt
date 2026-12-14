@@ -7,11 +7,11 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.RectF
 import android.text.TextUtils
-import android.util.Log
 import kotlin.math.roundToInt
 import android.text.TextPaint
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.core.Native
+import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.core.frame.Candidate
 import app.qingjian.inputmethod.core.strip.StripImage
 import app.qingjian.inputmethod.panel.base.PanelIcons
@@ -436,7 +436,7 @@ class CandidateStrip(
                 val value = candidate.text
                 if (!isDisplayableCandidate(candidate)) {
                     val cps = value.codePoints().toArray().joinToString("-") { it.toString(16) }
-                    Log.w("QJ_CANDIDATE_DIAG", "filtered malformed candidate preedit=$preedit index=$index text=$value codepoints=$cps cloud=${candidate.cloud}")
+                    AppLog.warn("[QJ_CANDIDATE_DIAG] "filtered malformed candidate preedit=$preedit index=$index text=$value codepoints=$cps cloud=${candidate.cloud}")
                 }
             }
         }
@@ -605,7 +605,7 @@ class CandidateStrip(
         if (image.candidateIndices != expectedLocalCandidates) {
             val filtered = candidates.indices.filter { !isDisplayableCandidate(candidates[it]) }
                 .joinToString("|") { index -> "$index:${candidates[index].text}" }
-            Log.e("QJ_CANDIDATE_DIAG", "layout_rejected reason=index_map frame=${image.frameId} expected=${expectedLocalCandidates.joinToString(",")} actual=${image.candidateIndices.joinToString(",")} filtered=[$filtered]")
+            AppLog.error("[QJ_CANDIDATE_DIAG] "layout_rejected reason=index_map frame=${image.frameId} expected=${expectedLocalCandidates.joinToString(",")} actual=${image.candidateIndices.joinToString(",")} filtered=[$filtered]")
             return false
         }
         if (awaitingCandidateFrame && image.frameId <= lastAcceptedFrameId) return false
@@ -1261,8 +1261,8 @@ class CandidateStrip(
                     candidateAnimator.transform(candidate.text, occurrence)?.alpha?.let { (it * 255f).roundToInt() }
                         ?: candidateRevealAlpha(index)
                 } else candidateRevealAlpha(index)
-                Log.i(
-                    "QJ_CANDIDATE_DRAW_DIAG",
+                AppLog.info(
+                    "[QJ_CANDIDATE_DRAW_DIAG]
                     "frame=${image.frameId} preeditLen=${preedit.length} preeditHash=${preedit.hashCode()} " +
                         "index=$index textLen=${candidate.text.length} textHash=${candidate.text.hashCode()} " +
                         "displayLen=${displayText.length} displayHash=${displayText.hashCode()} " +
