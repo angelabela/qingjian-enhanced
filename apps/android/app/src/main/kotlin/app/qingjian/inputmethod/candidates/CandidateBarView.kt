@@ -630,16 +630,12 @@ class CandidateBarView(
         }
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
 
-        // 连续联想时，解码器可能先发空列表、紧接着再发新词。
-        // 空帧若立即交给 strip，会触发 toolbarShown 分支，造成候选栏/图标栏闪烁。
-        // 仅对“无拼音→无拼音”的短暂空帧做 120ms 合并；真正结束输入仍会正常清空。
-        // 首次从拼音回退到无拼音联想时，上游常先送一帧空候选；
-        // 这时 lastShownPreedit 仍是拼音，不能只判断“上一帧已是无拼音”，
-        // 否则工具栏会短暂顶替候选栏。只在键盘启动后的初始空状态跳过等待。
-        val hadCandidateStripState = lastShownPreedit != null &&
-            (lastShownPreedit!!.isNotEmpty() || lastShownCandidates?.isNotEmpty() == true)
+        // 只合并“无拼音候选组内部”的瞬时空帧。
+        // 从拼音回退到空状态属于用户明确的退格结果，必须立即清除，不能再等待 320ms。
+        val wasAlreadyUncomposedWithCandidates =
+            lastShownPreedit?.isEmpty() == true && lastShownCandidates?.isNotEmpty() == true
         if (!applyingDebouncedEmptyFrame && preedit.isEmpty() && candidates.isEmpty() &&
-            hadCandidateStripState
+            wasAlreadyUncomposedWithCandidates
         ) {
             pendingEmptyCandidateFrame?.let(::removeCallbacks)
             val delayed = Runnable {
@@ -710,9 +706,7 @@ class CandidateBarView(
         strip.onCandidatesChanged()
         idleFadeStartedAt = 0L
         idleHandler.removeCallbacks(hideIdleCandidates)
-        if (!keepFloatingVisible && preedit.isEmpty() && candidates.isNotEmpty() && !suppressIdleFadeForCurrentCandidates) {
-            idleHandler.postDelayed(hideIdleCandidates, 5_000L)
-        }
+        // 自动联想候选保持可见，直到输入状态变化或用户主动清除；不再按 5 秒空闲计时自动淡出。
         scroller.forceFinished(true)
         if (preserveScroll && previousScroll > 0) {
             // 同一拼音串收到本地/AI 补充结果时，平滑回到首项；不瞬间跳回，也不锁住旧滚动位置。
