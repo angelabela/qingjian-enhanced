@@ -1196,7 +1196,7 @@ class CandidateBarView(
         val drawKey = "$frameId:$index:draw"
         if (lastPulseDiagnosticKey != drawKey) {
             lastPulseDiagnosticKey = drawKey
-            Log.d("QJ_SELECTION_FRAME", "draw frame=$frameId selected=$index rect=$rect effect=$candidateSelectionEffect")
+            Log.d("QJ_SELECTION_FRAME", "draw frame=$frameId selected=$index rect=$rect effect=elastic_capsule")
         }
         val phase = (elapsed % FIRST_CANDIDATE_PULSE_PERIOD_MS).toFloat() /
             FIRST_CANDIDATE_PULSE_PERIOD_MS
