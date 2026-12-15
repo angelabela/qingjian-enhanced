@@ -65,6 +65,7 @@ private object DownloadProSession {
     var fileSize: Long = 0L
     var lastResult: String = ""
     var audioOnly: Boolean = false
+    var audioPreviewCachePath: String? = null
 }
 
 private data class AudioPreviewSource(
@@ -117,6 +118,8 @@ class DownloadProPanel(
     private var pendingPlaybackStart = false
     private var audioPlayer: MediaPlayer? = null
     private var audioPreviewPrepared = false
+    private var audioPreviewGeneration = 0
+    private var audioPreviewCacheFile: File? = null
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
@@ -582,9 +585,14 @@ class DownloadProPanel(
         }
     }
 
-    /** 音频改用 MediaPlayer 音轨播放，不再把音频直链交给 1×1 VideoView。 */
-    private fun prepareAudioPreview(address: String, headers: Map<String, String>) {
+    /** 音频改用 MediaPlayer 播放；直连失败时先缓存完整音轨，再从本地文件准备播放器。 */
+    private fun prepareAudioPreview(file: File) {
+        prepareAudioPreview(file.absolutePath, emptyMap(), file)
+    }
+
+    private fun prepareAudioPreview(address: String, headers: Map<String, String>, cachedFile: File? = null) {
         releaseAudioPlayer()
+        val generation = audioPreviewGeneration
         audioPreviewPrepared = false
         pendingPlaybackStart = false
         val player = MediaPlayer()
@@ -598,7 +606,7 @@ class DownloadProPanel(
             )
             player.isLooping = false
             player.setOnPreparedListener { prepared ->
-                if (audioPlayer !== prepared) return@setOnPreparedListener
+                if (audioPlayer !== prepared || generation != audioPreviewGeneration) return@setOnPreparedListener
                 audioPreviewPrepared = true
                 val duration = prepared.duration.coerceAtLeast(0)
                 seekBar.max = duration.coerceAtLeast(1)
@@ -627,14 +635,18 @@ class DownloadProPanel(
                 removeCallbacks(playbackUpdate)
             }
             player.setOnErrorListener { _, what, extra ->
-                if (audioPlayer === player) {
-                    audioPreviewPrepared = false
-                    pendingPlaybackStart = false
-                    seekBar.isEnabled = false
-                    showPlaybackOverlay("▶", autoHide = false)
-                    statusText.text = "音频预览暂不可用（$what/$extra），仍可使用下载按钮保存原音频"
-                    playOverlay.isEnabled = false
-                    playOverlay.alpha = 0.45f
+                if (audioPlayer === player && generation == audioPreviewGeneration) {
+                    if (cachedFile == null) {
+                        fallbackToCachedAudio(address, headers, player, generation, "播放器错误 $what/$extra")
+                    } else {
+                        audioPreviewPrepared = false
+                        pendingPlaybackStart = false
+                        seekBar.isEnabled = false
+                        showPlaybackOverlay("▶", autoHide = false)
+                        statusText.text = "本地音频缓存仍无法播放（$what/$extra），可直接下载缓存文件"
+                        playOverlay.isEnabled = false
+                        playOverlay.alpha = 0.45f
+                    }
                 }
                 true
             }
@@ -643,20 +655,118 @@ class DownloadProPanel(
                     put("User-Agent", DESKTOP_VIDEO_UA)
                 }
             }
-            player.setDataSource(context, Uri.parse(address), playbackHeaders)
+            if (cachedFile != null) player.setDataSource(cachedFile.absolutePath)
+            else player.setDataSource(context, Uri.parse(address), playbackHeaders)
             player.prepareAsync()
         }.onFailure { error ->
-            if (audioPlayer === player) {
-                releaseAudioPlayer()
-                statusText.text = "音频预览准备失败：${error.message ?: error.javaClass.simpleName}；仍可下载"
-                playOverlay.isEnabled = false
-                playOverlay.alpha = 0.45f
-                seekBar.isEnabled = false
+            if (audioPlayer === player && generation == audioPreviewGeneration) {
+                if (cachedFile == null) {
+                    fallbackToCachedAudio(address, headers, player, generation, error.message ?: error.javaClass.simpleName)
+                } else {
+                    releaseAudioPlayer()
+                    statusText.text = "本地音频缓存准备失败：${error.message ?: error.javaClass.simpleName}；可直接下载缓存文件"
+                    playOverlay.isEnabled = false
+                    playOverlay.alpha = 0.45f
+                    seekBar.isEnabled = false
+                }
             }
         }
     }
 
+    private fun fallbackToCachedAudio(
+        address: String,
+        headers: Map<String, String>,
+        failedPlayer: MediaPlayer,
+        generation: Int,
+        reason: String,
+    ) {
+        if (audioPlayer !== failedPlayer || generation != audioPreviewGeneration) return
+        releaseAudioPlayer()
+        val cacheGeneration = audioPreviewGeneration
+        pendingPlaybackStart = false
+        audioPreviewPrepared = false
+        playOverlay.isEnabled = false
+        playOverlay.alpha = 0.55f
+        seekBar.isEnabled = false
+        statusText.text = "直连预览失败（$reason），正在缓存音频到本地…"
+        progressInfoText.text = "正在缓存音频，缓存完成后自动准备本地播放器；下载时将复用该文件"
+        progressInfoText.visibility = View.VISIBLE
+        worker.execute {
+            val cached = runCatching { downloadAudioPreviewToCache(address, headers) }
+            post {
+                if (cacheGeneration != audioPreviewGeneration || !parsedReady || !audioOnly) {
+                    cached.getOrNull()?.delete()
+                    return@post
+                }
+                cached.onSuccess { file ->
+                    audioPreviewCacheFile = file
+                    DownloadProSession.audioPreviewCachePath = file.absolutePath
+                    progressInfoText.text = "音频已缓存（${formatFileSize(file.length())}），正在从本地准备试听…"
+                    statusText.text = "音频已缓存到本地；下载按钮会直接保存这份缓存，不再重复请求源站"
+                    playOverlay.isEnabled = true
+                    playOverlay.alpha = 1f
+                    prepareAudioPreview(file)
+                }.onFailure { error ->
+                    progressInfoText.text = "本地缓存失败：${error.message ?: error.javaClass.simpleName}"
+                    progressInfoText.visibility = View.VISIBLE
+                    statusText.text = "音频直连和本地缓存均未成功；仍可尝试下载原音频"
+                    playOverlay.isEnabled = false
+                    playOverlay.alpha = 0.45f
+                }
+            }
+        }
+    }
+
+    private fun downloadAudioPreviewToCache(address: String, headers: Map<String, String>): File {
+        val uri = Uri.parse(address)
+        val pathExt = uri.lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase()
+        val ext = (pathExt.takeIf { it in AUDIO_EXTENSIONS }
+            ?: parsedInfo?.ext?.lowercase()?.takeIf { it in AUDIO_EXTENSIONS }
+            ?: "m4a")
+        val outputDir = File(context.cacheDir, "download-pro/audio-preview").apply { mkdirs() }
+        if (pathExt in setOf("m3u8", "mpd")) {
+            ensureRuntime()
+            val request = YoutubeDLRequest(address).apply {
+                addOption("--no-playlist")
+                addOption("--no-mtime")
+                addOption("-f", "bestaudio/best")
+                addOption("-o", File(outputDir, "cached-audio-%(id)s.%(ext)s").absolutePath)
+                headers.forEach { (name, value) -> addOption("--add-headers", "$name:$value") }
+            }
+            YoutubeDL.getInstance().execute(request, PROCESS_ID)
+            return outputDir.listFiles()
+                ?.filter { it.isFile && it.length() > 0L && it.name.startsWith("cached-audio-") && it.extension.lowercase() in AUDIO_EXTENSIONS }
+                ?.maxByOrNull { it.lastModified() }
+                ?: error("音频流缓存完成但没有找到可播放文件")
+        }
+        val target = File(outputDir, "cached-audio-${System.currentTimeMillis()}.$ext")
+        val connection = URL(address).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = true
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 30_000
+        headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+        if (headers.keys.none { it.equals("User-Agent", true) }) connection.setRequestProperty("User-Agent", DESKTOP_VIDEO_UA)
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) error("音频源返回 HTTP $code")
+            if (connection.contentType?.contains("text/html", true) == true) error("源站返回网页而不是音频文件")
+            connection.inputStream.use { input ->
+                target.outputStream().buffered().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            if (target.length() < 1_024L) error("音频缓存文件过小，可能没有下载完整")
+            val expected = connection.contentLengthLong
+            if (expected > 0L && target.length() < expected) error("音频缓存未完整下载")
+            return target
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun releaseAudioPlayer() {
+        audioPreviewGeneration++
         audioPreviewPrepared = false
         audioPlayer?.let { player ->
             runCatching { player.setOnPreparedListener(null) }
@@ -853,6 +963,8 @@ class DownloadProPanel(
         DownloadProSession.parsedInfo = null
         DownloadProSession.parsedReady = false
         DownloadProSession.audioOnly = false
+        DownloadProSession.audioPreviewCachePath = null
+        audioPreviewCacheFile = null
         DownloadProSession.douyinDownloadUrl = null
         DownloadProSession.douyinPreviewUrl = null
         DownloadProSession.douyinTitle = null
@@ -1565,6 +1677,13 @@ class DownloadProPanel(
             downloadDouyin(douyinUrl, douyinTitle ?: "douyin")
             return
         }
+        if (audioOnly) {
+            val cached = audioPreviewCacheFile?.takeIf { it.isFile && it.length() > 0L }
+            if (cached != null) {
+                saveCachedAudio(cached)
+                return
+            }
+        }
         val info = parsedInfo ?: return
         val url = urlInput.text.toString().trim()
         if (busy) return
@@ -1899,6 +2018,44 @@ class DownloadProPanel(
         DownloadProRuntime.ensureFfmpeg(context.applicationContext)
     }
 
+    private fun saveCachedAudio(file: File) {
+        if (busy) return
+        busy = true
+        downloadButton.isEnabled = false
+        downloadButton.text = "保存缓存…"
+        progressBar.isIndeterminate = true
+        progressBar.visibility = View.VISIBLE
+        progressInfoText.text = "正在把已缓存音频保存到下载目录…"
+        progressInfoText.visibility = View.VISIBLE
+        worker.execute {
+            try {
+                val savedPath = saveAudioPreviewToDestination(file)
+                val savedSize = file.length()
+                post {
+                    val resultText = "已保存缓存音频：$savedPath\n文件大小：${formatFileSize(savedSize)}"
+                    progressBar.visibility = View.GONE
+                    progressInfoText.text = resultText
+                    progressInfoText.visibility = View.VISIBLE
+                    downloadButton.text = "下载"
+                    downloadButton.isEnabled = true
+                    busy = false
+                    DownloadProSession.lastResult = resultText
+                    DownloadProSession.statusText = "缓存音频已保存"
+                    Toast.makeText(context, resultText, Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                post {
+                    progressBar.visibility = View.GONE
+                    progressInfoText.text = "保存缓存音频失败：${error.message ?: error.javaClass.simpleName}"
+                    progressInfoText.visibility = View.VISIBLE
+                    downloadButton.text = "下载"
+                    downloadButton.isEnabled = true
+                    busy = false
+                }
+            }
+        }
+    }
+
     private fun saveAudioToMusic(file: File): Uri {
         val mime = "audio/mpeg"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1931,6 +2088,54 @@ class DownloadProPanel(
         file.copyTo(target, overwrite = true)
         android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
         return Uri.fromFile(target)
+    }
+
+    private fun saveAudioPreviewToDestination(file: File): String {
+        val extension = file.extension.lowercase().ifBlank { "m4a" }
+        val mime = when (extension) {
+            "mp3" -> "audio/mpeg"
+            "m4a", "mp4" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "ogg", "oga" -> "audio/ogg"
+            "opus" -> "audio/opus"
+            "wav" -> "audio/wav"
+            "flac" -> "audio/flac"
+            "alac" -> "audio/alac"
+            "aiff" -> "audio/aiff"
+            "wma" -> "audio/x-ms-wma"
+            else -> "audio/*"
+        }
+        saveToCustomFolder(file, mime)?.let { return it }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/青简下载")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("无法创建音乐文件")
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("无法写入音乐文件")
+                context.contentResolver.update(uri, ContentValues().apply {
+                    put(MediaStore.Audio.Media.IS_PENDING, 0)
+                }, null, null)
+            } catch (error: Exception) {
+                context.contentResolver.delete(uri, null, null)
+                throw error
+            }
+        } else {
+            val directory = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                "青简下载",
+            ).apply { mkdirs() }
+            val target = File(directory, file.name)
+            file.copyTo(target, overwrite = true)
+            android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
+        }
+        return "内部存储/Music/青简下载/${file.name}"
     }
 
     private fun saveToCustomFolder(file: File, mime: String): String? {
@@ -2050,6 +2255,8 @@ class DownloadProPanel(
         parsedInfo = state.parsedInfo
         parsedReady = state.parsedReady
         audioOnly = state.audioOnly
+        audioPreviewCacheFile = state.audioPreviewCachePath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+        if (audioPreviewCacheFile == null) state.audioPreviewCachePath = null
         douyinDownloadUrl = state.douyinDownloadUrl
         douyinPreviewUrl = state.douyinPreviewUrl
         douyinTitle = state.douyinTitle
@@ -2109,7 +2316,11 @@ class DownloadProPanel(
             playOverlay.isEnabled = !previewUrl.isNullOrBlank()
             playOverlay.alpha = if (playOverlay.isEnabled) 1f else 0.45f
         }
-        if (!previewUrl.isNullOrBlank()) {
+        val cachedAudio = if (audioOnly) audioPreviewCacheFile?.takeIf { it.isFile && it.length() > 0L } else null
+        if (cachedAudio != null) {
+            videoView.visibility = View.GONE
+            prepareAudioPreview(cachedAudio)
+        } else if (!previewUrl.isNullOrBlank()) {
             val headers = when {
                 !xDownloadUrl.isNullOrBlank() -> mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/")
                 !douyinPreviewUrl.isNullOrBlank() -> mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/")
