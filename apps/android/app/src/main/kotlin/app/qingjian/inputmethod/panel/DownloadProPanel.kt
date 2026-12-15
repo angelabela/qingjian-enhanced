@@ -104,6 +104,9 @@ class DownloadProPanel(
     // VideoView itself does not expose videoWidth/videoHeight; cache dimensions from MediaPlayer.
     private var videoWidth = 0
     private var videoHeight = 0
+    /** VideoView 的 start() 只能在 MediaPlayer prepared 后调用；保存用户提前点击的播放请求。 */
+    private var previewPrepared = false
+    private var pendingPlaybackStart = false
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
@@ -430,19 +433,20 @@ class DownloadProPanel(
         searchButton.setOnClickListener { searchVideo() }
         downloadButton.setOnClickListener { downloadVideo() }
         audioButton.setOnClickListener { extractAudio() }
-        videoView.setOnClickListener { showPlaybackOverlay(if (videoView.isPlaying) "Ⅱ" else "▶", autoHide = false) }
+        videoView.setOnClickListener {
+            showPlaybackOverlay(if (videoView.isPlaying || pendingPlaybackStart) "Ⅱ" else "▶", autoHide = false)
+        }
         playOverlay.setOnClickListener {
-            if (videoView.isPlaying) {
-                videoView.pause()
+            if (videoView.isPlaying || pendingPlaybackStart) {
+                pendingPlaybackStart = false
+                if (previewPrepared) runCatching { videoView.pause() }
                 showPlaybackOverlay("▶", autoHide = false)
             } else {
-                videoView.start()
-                showPlaybackOverlay("Ⅱ", autoHide = true)
-                removeCallbacks(playbackUpdate)
-                post(playbackUpdate)
+                requestPreviewPlayback()
             }
         }
         videoView.setOnPreparedListener { player ->
+            previewPrepared = true
             player.isLooping = true
             videoWidth = player.videoWidth
             videoHeight = player.videoHeight
@@ -465,13 +469,29 @@ class DownloadProPanel(
                 seekBar.max = player.duration.coerceAtLeast(1)
                 seekBar.isEnabled = player.duration > 0
             }
-            showPlaybackOverlay("▶", autoHide = false)
             adjustVideoViewSize()
+            if (pendingPlaybackStart) {
+                pendingPlaybackStart = false
+                runCatching {
+                    videoView.start()
+                    showPlaybackOverlay("Ⅱ", autoHide = true)
+                    removeCallbacks(playbackUpdate)
+                    post(playbackUpdate)
+                }.onFailure {
+                    statusText.text = "播放器启动失败：${it.javaClass.simpleName}"
+                    showPlaybackOverlay("▶", autoHide = false)
+                }
+            } else {
+                showPlaybackOverlay("▶", autoHide = false)
+            }
         }
         videoView.setOnCompletionListener {
+            pendingPlaybackStart = false
             showPlaybackOverlay("▶", autoHide = false)
         }
         videoView.setOnErrorListener { _, what, extra ->
+            previewPrepared = false
+            pendingPlaybackStart = false
             statusText.text = "在线试听/预览暂不可用（$what/$extra），仍可使用下方下载控件"
             playOverlay.visibility = View.GONE
             seekBar.isEnabled = false
@@ -484,6 +504,26 @@ class DownloadProPanel(
         refreshDownloadLocationLabel()
         registerLocationReceiver()
         restoreSession()
+    }
+
+    /** 播放按钮可早于异步准备完成被点击；先记录请求，onPrepared 后再启动。 */
+    private fun requestPreviewPlayback() {
+        if (!previewPrepared) {
+            pendingPlaybackStart = true
+            showPlaybackOverlay("…", autoHide = false)
+            statusText.text = if (audioOnly) "正在准备音频播放器…" else "正在准备媒体预览…"
+            return
+        }
+        runCatching {
+            videoView.start()
+            showPlaybackOverlay("Ⅱ", autoHide = true)
+            removeCallbacks(playbackUpdate)
+            post(playbackUpdate)
+        }.onFailure {
+            pendingPlaybackStart = false
+            statusText.text = "播放器启动失败：${it.javaClass.simpleName}"
+            showPlaybackOverlay("▶", autoHide = false)
+        }
     }
 
     private fun showPlaybackOverlay(symbol: String, autoHide: Boolean) {
@@ -848,6 +888,8 @@ class DownloadProPanel(
                             parsed.url?.takeIf { it.isNotBlank() }
                         }
                         runCatching { videoView.stopPlayback() }
+                        previewPrepared = false
+                        pendingPlaybackStart = false
                         videoView.visibility = if (audioOnly && previewUrl == null) View.GONE else View.VISIBLE
                         videoArea.visibility = View.VISIBLE
                         videoArea.setBackgroundColor(if (audioOnly) 0x33202020 else android.graphics.Color.TRANSPARENT)
@@ -869,7 +911,9 @@ class DownloadProPanel(
                         videoWidth = 0
                         videoHeight = 0
                         if (previewUrl != null) {
-                            videoView.setVideoURI(Uri.parse(previewUrl), parsed.httpHeaders ?: emptyMap())
+                            previewPrepared = false
+            pendingPlaybackStart = false
+            videoView.setVideoURI(Uri.parse(previewUrl), parsed.httpHeaders ?: emptyMap())
                         }
                         statusText.text = when {
                             audioOnly && musicShare != null -> "已识别为${musicShare.platform}音乐分享链接；可试听或下载保存"
@@ -1916,6 +1960,8 @@ class DownloadProPanel(
             }
             videoWidth = 0
             videoHeight = 0
+            previewPrepared = false
+            pendingPlaybackStart = false
             videoView.setVideoURI(Uri.parse(previewUrl), headers)
         } else if (audioOnly) {
             // 音频源没有可直接播放的 URL 时仍保留统一播放器区域和下载控件；
