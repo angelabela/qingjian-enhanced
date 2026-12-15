@@ -116,26 +116,17 @@ class PlantField(private val dp: Float) {
 
         // 每株植物都锚定在真实键帽边缘，不再用整排的外接矩形作为生长区域。
         // 这样不会在键与键之间的空白处随机冒出一整丛，也能让根部被键帽自然遮住。
-        val topRowTop = keys.minOf { it.top }
-        val bottomRowTop = keys.maxOf { it.top }
         keys.forEach { key ->
             val inset = min(3f * dp, key.width() * 0.12f)
             val keyHeight = key.height().coerceAtLeast(1f)
             val topHeight = min(44f * dp, max(24f * dp, keyHeight * 0.78f))
-            // 最上排仍从键帽背后探出；其余排改为沿键帽上沿在前景生长，
-            // 避免被后续绘制的整排键帽完全盖住。
-            val plantLayer = if (key.top <= topRowTop + keyHeight * 0.35f) 0 else 1
+            // 所有排都统一从各自键帽的上沿背后生长。
+            // KeyboardView 会先画 drawBack()、再画全部键帽，因此根部和靠近键帽的叶片
+            // 会自然被键帽遮住，不再把中下排植物错误地放到键帽前面。
             addAnchor(
                 key.left + inset, key.right - inset, key.top + 0.5f * dp,
-                plantLayer, topHeight, 1.0f,
+                0, topHeight, 1.0f,
             )
-            // 仅最底排键帽的下沿绘制前景草叶，避免中间缝隙出现漂浮植物。
-            if (key.top >= bottomRowTop - keyHeight * 0.5f) {
-                addAnchor(
-                    key.left + inset, key.right - inset, key.bottom - 0.5f * dp,
-                    1, min(18f * dp, keyHeight * 0.34f), 0.72f,
-                )
-            }
         }
         relayout = true
     }
@@ -324,7 +315,8 @@ class PlantField(private val dp: Float) {
 
     // ───────── 绘制 ─────────
     fun drawBack(c: Canvas) = drawLayer(c, 0)
-    fun drawFront(c: Canvas) { drawLayer(c, 1); drawPetals(c) }
+    // 植物主体全部在键帽背后绘制；只有飘落花瓣留在前景，避免叶片盖住按键。
+    fun drawFront(c: Canvas) { drawPetals(c) }
 
     private fun drawLayer(c: Canvas, lay: Int) {
         if (!enabled || mix <= 0.01f) return
