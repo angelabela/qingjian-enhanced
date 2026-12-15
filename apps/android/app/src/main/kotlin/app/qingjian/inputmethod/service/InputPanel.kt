@@ -1529,6 +1529,12 @@ class InputPanel(
                 bottomActions?.animate()?.cancel()
                 bottomActions?.alpha = 0f
                 bottomActions?.translationX = 0f
+            } else if (previousPanel.parent === main) {
+                // 从 Wi-Fi 浮动编辑条切到完整面板时，先保留旧编辑条所在层淡出；
+                // 同时隐藏键盘和底栏，避免 main 被立即设为 INVISIBLE 而让旧页硬切消失。
+                main.visibility = View.VISIBLE
+                keyboard.visibility = View.INVISIBLE
+                bottomActions?.visibility = View.INVISIBLE
             } else {
                 main.visibility = View.INVISIBLE
             }
@@ -1555,6 +1561,9 @@ class InputPanel(
                     if (outgoingPanelView === previousPanel) outgoingPanelView = null
                     if (previousPanel.parent === stack) stack.removeView(previousPanel)
                     else if (previousPanel.parent === main) main.removeView(previousPanel)
+                    if (!keepsToolbarVisible && panelView === panel && openPanel == kind) {
+                        main.visibility = View.INVISIBLE
+                    }
                     previousPanel.scaleX = 1f
                     previousPanel.scaleY = 1f
                 }
