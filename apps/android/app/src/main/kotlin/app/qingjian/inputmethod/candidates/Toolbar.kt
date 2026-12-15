@@ -3,6 +3,7 @@ package app.qingjian.inputmethod.candidates
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -667,19 +668,31 @@ class Toolbar(
         }
     }
 
-    /** 在图标线稿外缘叠加低强度双层辉光，不改变原图标颜色和笔画粗细。 */
+    /**
+     * 让辉光沿图标真实笔画扩散，而不是在图标背后绘制一块阴影。
+     * 两层柔焦都先于原图标绘制；原始彩色/线稿图标随后完整覆盖中心笔画，
+     * 因此只增加边缘光晕，不改变图标本身的颜色、形状或线宽。
+     */
     private fun drawIconGlow(canvas: Canvas, icon: Icon, cx: Float, cy: Float, size: Float, color: Int) {
         glowPaint.style = Paint.Style.STROKE
         glowPaint.strokeCap = Paint.Cap.ROUND
         glowPaint.strokeJoin = Paint.Join.ROUND
         glowPaint.shader = null
-        glowPaint.maskFilter = null
-        glowPaint.color = withAlpha(color, 30)
-        glowPaint.strokeWidth = 5.2f * density
+
+        // 外层：低透明度、较宽的柔光，负责让发光效果在静止时也能辨认。
+        glowPaint.color = withAlpha(color, 58)
+        glowPaint.strokeWidth = 4.8f * density
+        glowPaint.maskFilter = BlurMaskFilter(3.2f * density, BlurMaskFilter.Blur.NORMAL)
         PanelIcons.draw(canvas, icon, cx, cy, size, glowPaint)
-        glowPaint.color = withAlpha(color, 42)
+
+        // 内层：更窄、更清晰的光沿，仍然严格贴合图标笔画。
+        glowPaint.color = withAlpha(color, 72)
         glowPaint.strokeWidth = 2.8f * density
+        glowPaint.maskFilter = BlurMaskFilter(1.25f * density, BlurMaskFilter.Blur.NORMAL)
         PanelIcons.draw(canvas, icon, cx, cy, size, glowPaint)
+
+        // 清理可变 Paint 状态，避免模糊滤镜泄漏到后续图标或其它绘制。
+        glowPaint.maskFilter = null
     }
 
     /**
