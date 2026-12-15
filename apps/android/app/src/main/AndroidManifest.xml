@@ -90,6 +90,19 @@
         <activity android:name=".service.SmartActionActivity" android:exported="false" android:theme="@style/Theme.Qingjian.Sheet" />
         <activity android:name=".panel.CustomAnimationPickerActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.Qingjian.Transparent" />
         <activity android:name=".panel.DownloadLocationPickerActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.Qingjian.Transparent" />
+        <activity
+            android:name=".panel.DownloadShareReceiverActivity"
+            android:label="青简下载"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Qingjian.Transparent">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity android:name=".scan.BarcodeScannerActivity" android:exported="false" />
         <activity android:name=".scan.WifiJoinActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.Qingjian.Transparent" />
         <service

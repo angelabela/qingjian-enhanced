@@ -62,5 +62,16 @@ internal object MusicShareLinkParser {
             else -> null
         }
     }
+    fun extractUrl(text: CharSequence?): String {
+        val source = text?.toString()?.replace(Regex("[\\u200B-\\u200F\\uFEFF]"), "")?.trim().orEmpty()
+        if (source.isBlank()) return ""
+        val matches = Regex("""(?i)https?://[^\\s<>"']+""").findAll(source)
+            .map { it.value.trimEnd(',', '.', '!', '?', ')', ']', '}', '，', '。', '！', '？', '；', '、') }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .toList()
+        return matches.sortedBy { if (isMusicUrl(it)) 0 else 1 }.firstOrNull().orEmpty()
+    }
+
     fun isMusicUrl(rawUrl: String): Boolean = parse(rawUrl) != null
 }

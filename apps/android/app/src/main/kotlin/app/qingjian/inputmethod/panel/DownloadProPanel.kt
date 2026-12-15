@@ -1822,6 +1822,15 @@ class DownloadProPanel(
     }
 
     private fun restoreSession() {
+        val handoff = context.getSharedPreferences("download_pro_share_handoff", Context.MODE_PRIVATE)
+        val pendingShare = handoff.getString("pending_url", null)?.takeIf { it.isNotBlank() }
+        if (pendingShare != null) {
+            handoff.edit().remove("pending_url").apply()
+            urlInput.setText(pendingShare)
+            statusText.text = "收到音乐 App 分享链接，正在解析…"
+            post { searchVideo() }
+            return
+        }
         val state = DownloadProSession
         urlInput.setText(state.url)
         parsedInfo = state.parsedInfo
