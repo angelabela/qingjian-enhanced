@@ -64,7 +64,7 @@ class FunctionPanel(
     private var selectedCandidateFontSize = Settings.preferences(context)
         .getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
     private var selectedCandidateSelectionEffect = Settings.preferences(context)
-        .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 4)
+        .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 2)
     private var selectedFontWeight = Settings.FontWeight.of(
         Settings.preferences(context).getString(Settings.KEY_FONT_WEIGHT, null))
     private var adjustingCandidateFontSize = false
@@ -157,7 +157,7 @@ class FunctionPanel(
                     selectedTextPreset = Settings.TextEffectPreset.of(
                         textPrefs.getString(Settings.KEY_CANDIDATE_TEXT_PRESET, null))
                     selectedCandidateFontSize = textPrefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
-                    selectedCandidateSelectionEffect = textPrefs.getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 4)
+                    selectedCandidateSelectionEffect = textPrefs.getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 2)
                     selectedFontWeight = Settings.FontWeight.of(textPrefs.getString(Settings.KEY_FONT_WEIGHT, null))
                     textEffectPage = true
                     restoreTextEffectPage = true
@@ -209,7 +209,7 @@ class FunctionPanel(
         selectedVoiceSpectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 11)
         selectedCandidateFontSize = prefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
-        selectedCandidateSelectionEffect = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 4)
+        selectedCandidateSelectionEffect = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 2)
         selectedFontWeight = Settings.FontWeight.of(prefs.getString(Settings.KEY_FONT_WEIGHT, null))
         selectedTextPreset = Settings.TextEffectPreset.of(prefs.getString(
             if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, null))
@@ -447,8 +447,8 @@ class FunctionPanel(
             }
             val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
             CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
-                val gap = ink.dp(4f)
-                val itemWidth = (card.width() - ink.dp(24f) - gap * 4f) / 5f
+                val gap = ink.dp(6f)
+                val itemWidth = (card.width() - ink.dp(24f) - gap * 2f) / 3f
                 val itemLeft = card.left + ink.dp(12f) + index * (itemWidth + gap)
                 result += AccessibilityElement(
                     "候选栏选中效果，$label" + if (selectedCandidateSelectionEffect == index) "，已选中" else "",
@@ -1111,10 +1111,10 @@ class FunctionPanel(
         }
         if (selectedTextTarget == 0) {
         val selectionTop = rowTop + ((labels.size + 2) / 3) * rowStep + ink.dp(8f)
-        ink.textStart(canvas, "候选栏选中效果", 11.5f, palette.text,
+        ink.textStart(canvas, "候选栏选中效果（保留弹性胶囊，新增两种）", 11f, palette.text,
             card.left + ink.dp(14f), selectionTop + ink.dp(13f), card.right - ink.dp(14f))
-        val selectionGap = ink.dp(4f)
-        val selectionWidth = (card.width() - ink.dp(24f) - selectionGap * 4f) / 5f
+        val selectionGap = ink.dp(6f)
+        val selectionWidth = (card.width() - ink.dp(24f) - selectionGap * 2f) / 3f
         CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
             val left = card.left + ink.dp(12f) + index * (selectionWidth + selectionGap)
             val bounds = RectF(left, selectionTop + ink.dp(22f), left + selectionWidth, selectionTop + ink.dp(60f))
@@ -1125,11 +1125,48 @@ class FunctionPanel(
             ink.fill.color = if (selected) currentCandidateSelectionColor() else palette.faint
             canvas.drawRoundRect(bounds, ink.dp(8f), ink.dp(8f), ink.fill)
             ink.fill.style = android.graphics.Paint.Style.FILL
-            ink.text(canvas, label, 8.5f, if (selected) currentCandidateSelectionColor() else palette.text, bounds.centerX(), bounds.centerY(),
-                maxWidth = selectionWidth - ink.dp(3f))
+            val preview = RectF(bounds.left + ink.dp(8f), bounds.top + ink.dp(4f),
+                bounds.right - ink.dp(8f), bounds.top + ink.dp(19f))
+            when (index) {
+                1 -> {
+                    ink.fill.shader = android.graphics.LinearGradient(preview.left, 0f, preview.right, 0f,
+                        intArrayOf(0xFFFF78B7.toInt(), 0xFFAF78FF.toInt(), 0xFF628CFF.toInt(), 0xFF43DCEB.toInt()),
+                        null, android.graphics.Shader.TileMode.CLAMP)
+                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
+                    ink.fill.shader = null
+                    ink.fill.style = android.graphics.Paint.Style.STROKE
+                    ink.fill.strokeWidth = ink.dp(0.8f)
+                    ink.fill.color = 0xAAFFFFFF.toInt()
+                    canvas.drawLine(preview.left + ink.dp(7f), preview.top + ink.dp(1.5f),
+                        preview.right - ink.dp(7f), preview.top + ink.dp(1.5f), ink.fill)
+                    ink.fill.style = android.graphics.Paint.Style.FILL
+                }
+                2 -> {
+                    ink.fill.style = android.graphics.Paint.Style.STROKE
+                    ink.fill.strokeWidth = ink.dp(1.1f)
+                    ink.fill.color = 0xFFBCEBFF.toInt()
+                    ink.fill.setShadowLayer(ink.dp(2f), 0f, 0f, 0xFF78CFFF.toInt())
+                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
+                    ink.fill.clearShadowLayer()
+                    ink.fill.style = android.graphics.Paint.Style.FILL
+                    ink.fill.color = android.graphics.Color.WHITE
+                    canvas.drawCircle(preview.right - ink.dp(7f), preview.centerY(), ink.dp(1.5f), ink.fill)
+                }
+                else -> {
+                    ink.fill.color = (currentCandidateSelectionColor() and 0x00FFFFFF) or 0x55303030
+                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
+                    ink.fill.style = android.graphics.Paint.Style.STROKE
+                    ink.fill.strokeWidth = ink.dp(1f)
+                    ink.fill.color = currentCandidateSelectionColor()
+                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
+                    ink.fill.style = android.graphics.Paint.Style.FILL
+                }
+            }
+            ink.text(canvas, label, 8.5f, if (selected) currentCandidateSelectionColor() else palette.text,
+                bounds.centerX(), bounds.bottom - ink.dp(5f), maxWidth = selectionWidth - ink.dp(3f))
         }
         val selectionColor = currentCandidateSelectionColor()
-        ink.text(canvas, "选中框颜色 RGB", 11f, palette.text,
+        ink.text(canvas, "弹性胶囊颜色 RGB", 11f, palette.text,
             card.left + ink.dp(14f) + ink.dp(43f), selectionTop + ink.dp(81f))
         drawDefaultColorBox(canvas, selectionColorDefaultBounds(selectionTop), palette.brand)
         val selectionColorY = selectionTop + ink.dp(120f)
@@ -1611,8 +1648,8 @@ class FunctionPanel(
                 val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
                 if (contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(64f)) &&
                     x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f))) {
-                    val gap = ink.dp(4f)
-                    val itemWidth = (card.width() - ink.dp(24f) - gap * 4f) / 5f
+                    val gap = ink.dp(6f)
+                    val itemWidth = (card.width() - ink.dp(24f) - gap * 2f) / 3f
                     val index = ((x - (card.left + ink.dp(12f))) / (itemWidth + gap)).toInt()
                     if (index in CANDIDATE_SELECTION_LABELS.indices) {
                         selectedCandidateSelectionEffect = index
@@ -1760,7 +1797,7 @@ class FunctionPanel(
 
     private companion object {
         /** 文字颜色滑块下方的固定预设色。 */
-        val CANDIDATE_SELECTION_LABELS = listOf("柔光呼吸", "霓虹描边", "边缘流彩", "实心强调", "简洁边框")
+        val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "幻彩玻璃", "流光霓虹")
         val TEXT_PRESET_COLORS = intArrayOf(
             0xFFD4042D.toInt(), 0xFF9D1F2F.toInt(), 0xFFEB6127.toInt(),
             0xFFDB7A0E.toInt(), 0xFF5A92E5.toInt(), 0xFF5E8034.toInt(),
