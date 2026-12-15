@@ -1,0 +1,489 @@
+package com.example.ime.icons
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.*
+
+/*
+ * 贴纸风格图标组（100x100 网格，描边 4.5，圆角端点）
+ *
+ * 调用约定：
+ *  - trigger：一次性动画。传 null = 静止；每次传入不同的值（如自增计数）播放一次。
+ *  - active 类参数（connecting / recording / typing）：持续动画，关闭后振幅缓慢归零。
+ */
+
+object Ink {
+    val Line = Color(0xFF462B3C)
+    val Yellow = Color(0xFFFDCB5E)
+    val Orange = Color(0xFFFFAE3E)
+    val Cyan = Color(0xFF00DFFF)
+    val Mint = Color(0xFF3EE3BE)
+    val Cream = Color(0xFFFFF1C9)
+    val Pink = Color(0xFFFF8FA3)
+}
+
+private const val SW = 4.5f
+private val Round = Stroke(SW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+// ───────────────────────── 工具函数 ─────────────────────────
+
+private fun ease(p: Float, a: Float, b: Float) = ((p - a) / (b - a)).coerceIn(0f, 1f)
+private fun bump(x: Float) = sin(PI * x).toFloat()
+private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
+private fun out(t: Float) = FastOutSlowInEasing.transform(t)
+private fun back(t: Float): Float { // easeOutBack，带轻微回弹
+    val c = 1.70158f; val x = t - 1f
+    return 1f + (c + 1f) * x * x * x + c * x * x
+}
+
+private fun DrawScope.shape(p: Path, fill: Color? = null, a: Float = 1f) {
+    fill?.let { drawPath(p, it, alpha = a) }
+    drawPath(p, Ink.Line, alpha = a, style = Round)
+}
+
+private fun DrawScope.rr(
+    x: Float, y: Float, w: Float, h: Float, r: Float,
+    fill: Color? = null, a: Float = 1f
+) = shape(Path().apply { addRoundRect(RoundRect(x, y, x + w, y + h, r, r)) }, fill, a)
+
+private fun DrawScope.ln(
+    x1: Float, y1: Float, x2: Float, y2: Float,
+    w: Float = SW, c: Color = Ink.Line
+) = drawLine(c, Offset(x1, y1), Offset(x2, y2), w, StrokeCap.Round)
+
+private fun DrawScope.disc(x: Float, y: Float, r: Float, fill: Color, a: Float = 1f) {
+    drawCircle(fill, r, Offset(x, y), alpha = a)
+    drawCircle(Ink.Line, r, Offset(x, y), alpha = a, style = Round)
+}
+
+private fun DrawScope.arc(
+    cx: Float, cy: Float, r: Float, start: Float, sweep: Float,
+    w: Float = SW, c: Color = Ink.Line
+) = drawArc(c, start, sweep, false, Offset(cx - r, cy - r), Size(2 * r, 2 * r),
+    style = Stroke(w, cap = StrokeCap.Round))
+
+/** 外半径 R / 内半径 r 的 n 角星（n=4 即闪光）。 */
+private fun star(cx: Float, cy: Float, R: Float, r: Float, n: Int, rot: Float = -90f) = Path().apply {
+    for (i in 0 until n * 2) {
+        val a = Math.toRadians(rot + i * 180.0 / n)
+        val rad = if (i % 2 == 0) R else r
+        val x = cx + (rad * cos(a)).toFloat()
+        val y = cy + (rad * sin(a)).toFloat()
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+/** 带左下角尖角的对话气泡。 */
+private fun bubble(x: Float, y: Float, w: Float, h: Float, r: Float) = Path().apply {
+    moveTo(x + r, y)
+    lineTo(x + w - r, y); arcTo(Rect(x + w - 2 * r, y, x + w, y + 2 * r), -90f, 90f, false)
+    lineTo(x + w, y + h - r); arcTo(Rect(x + w - 2 * r, y + h - 2 * r, x + w, y + h), 0f, 90f, false)
+    lineTo(x + 26f, y + h); lineTo(x + 14f, y + h + 11f); lineTo(x + 14f, y + h)
+    lineTo(x + r, y + h); arcTo(Rect(x, y + h - 2 * r, x + 2 * r, y + h), 90f, 90f, false)
+    lineTo(x, y + r); arcTo(Rect(x, y, x + 2 * r, y + 2 * r), 180f, 90f, false)
+    close()
+}
+
+/** 两侧带描边的胶囊（声波条）。 */
+private fun DrawScope.pill(x: Float, cy: Float, h: Float, fill: Color) {
+    ln(x, cy - h / 2, x, cy + h / 2, 10f)
+    ln(x, cy - h / 2, x, cy + h / 2, 3f, fill)
+}
+
+// ───────────────────────── 动画基础 ─────────────────────────
+
+@Composable
+private fun IconCanvas(modifier: Modifier, iconSize: Dp, draw: DrawScope.() -> Unit) {
+    Canvas(modifier.size(iconSize)) {
+        scale(this.size.minDimension / 100f, Offset.Zero) { draw() }
+    }
+}
+
+/** 一次性动画：trigger 为 null 时静止在终态(1f)，trigger 变化时 0→1 播放。 */
+@Composable
+private fun rememberOneShot(trigger: Any?, ms: Int = 900): Float {
+    val a = remember { Animatable(1f) }
+    LaunchedEffect(trigger) {
+        if (trigger == null) a.snapTo(1f)
+        else { a.snapTo(0f); a.animateTo(1f, tween(ms, easing = LinearEasing)) }
+    }
+    return a.value
+}
+
+/** 持续动画：返回 (振幅, 相位)。active=false 时振幅缓慢降到 0，波形归位。 */
+@Composable
+private fun rememberPulse(active: Boolean, periodMs: Int = 1400, settleMs: Int = 1200): Pair<Float, Float> {
+    val amp by animateFloatAsState(
+        if (active) 1f else 0f,
+        tween(if (active) 250 else settleMs, easing = FastOutSlowInEasing), label = "amp"
+    )
+    val t by rememberInfiniteTransition(label = "pulse").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(periodMs, easing = LinearEasing)), label = "phase"
+    )
+    return amp to t
+}
+
+// ───────────────────────── 1. Wi-Fi ─────────────────────────
+// 三层不同明度的弧线，由内向外依次点亮；连接成功时中心节点闪亮。
+
+@Composable
+fun WifiIcon(
+    modifier: Modifier = Modifier, iconSize: Dp = 96.dp,
+    connecting: Boolean = false, connectedTrigger: Any? = null
+) {
+    val (amp, t) = rememberPulse(connecting, 1500, 900)
+    val p = rememberOneShot(connectedTrigger, 900)
+    IconCanvas(modifier, iconSize) {
+        val cx = 50f; val cy = 80f
+        val bands = listOf(13f to 24f, 30f to 41f, 47f to 58f)
+        val base = listOf(Ink.Orange, Ink.Yellow, Ink.Cream) // 内深外浅
+        bands.forEachIndexed { i, (ri, ro) ->
+            val k = t * 4f
+            val glow = amp * (1f - abs(k - (i + 0.5f)) / 1.1f).coerceIn(0f, 1f)
+            val path = Path().apply {
+                arcTo(Rect(cx - ro, cy - ro, cx + ro, cy + ro), 225f, 90f, true)
+                arcTo(Rect(cx - ri, cy - ri, cx + ri, cy + ri), 315f, -90f, false)
+                close()
+            }
+            shape(path, lerp(base[i], Color.White, glow * 0.75f))
+        }
+        val f = if (p < 1f) bump(p) else 0f
+        if (p < 1f) drawCircle(Ink.Cyan, 7f + 16f * p, Offset(cx, cy), alpha = (1f - p) * 0.6f, style = Stroke(3f))
+        disc(cx, cy, 7f * (1f + 0.3f * f), lerp(Ink.Cyan, Color.White, f * 0.7f))
+    }
+}
+
+// ───────────────────────── 2. 语音 ─────────────────────────
+// 麦克风主体不动；两侧声波随语音起伏，停止后缓慢回到小圆点。
+
+@Composable
+fun VoiceIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, recording: Boolean = false) {
+    val (amp, t) = rememberPulse(recording, 1100, 1500)
+    IconCanvas(modifier, iconSize) {
+        val bars = listOf(Triple(8f, 18f, Ink.Mint), Triple(20f, 32f, Ink.Cyan))
+        for (side in 0..1) bars.forEachIndexed { i, (x, maxH, c) ->
+            val wave = 0.5f + 0.5f * sin((2 * PI * (t + i * 0.25f + side * 0.12f)).toFloat())
+            pill(if (side == 0) x else 100f - x, 44f, 5f + (maxH - 5f) * amp * wave, c)
+        }
+        rr(38f, 10f, 24f, 44f, 12f, Ink.Yellow)
+        ln(44f, 24f, 56f, 24f, 3.5f); ln(44f, 33f, 56f, 33f, 3.5f)
+        arc(50f, 44f, 19f, 0f, 180f)
+        ln(50f, 63f, 50f, 82f); ln(36f, 82f, 64f, 82f)
+    }
+}
+
+// ───────────────────────── 3. 键盘设置 ─────────────────────────
+// 齿轮转一小段后停下；按键依次轻微下沉。
+
+@Composable
+fun KeyboardSettingsIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, trigger: Any? = null) {
+    val p = rememberOneShot(trigger, 1300)
+    IconCanvas(modifier, iconSize) {
+        fun dip(s: Float) = 2.5f * bump(ease(p, s, s + 0.2f))
+        rr(6f, 42f, 76f, 48f, 10f, Ink.Yellow)
+        listOf(14f, 31f, 48f).forEachIndexed { i, x -> rr(x, 52f + dip(0.35f + i * 0.1f), 13f, 10f, 3f, Ink.Cyan) }
+        rr(20f, 70f + dip(0.7f), 44f, 10f, 4f, Ink.Mint)
+
+        val theta = 60f * out(ease(p, 0f, 0.6f))
+        val gear = Path().apply {
+            var first = true
+            for (i in 0 until 8) {
+                val b = (i * 45f + theta) * (PI.toFloat() / 180f)
+                for ((da, r) in listOf(-0.30f to 16f, -0.17f to 21f, 0.17f to 21f, 0.30f to 16f)) {
+                    val x = 70f + r * cos(b + da); val y = 30f + r * sin(b + da)
+                    if (first) { moveTo(x, y); first = false } else lineTo(x, y)
+                }
+            }
+            close()
+        }
+        shape(gear, Ink.Orange)
+        disc(70f, 30f, 6.5f, Ink.Cyan)
+    }
+}
+
+// ───────────────────────── 4. 主题与皮肤 ─────────────────────────
+// 调色盘上的颜料薄层叠色并缓慢流动；选中某色时出现细微高光。
+
+@Composable
+fun ThemeIcon(
+    modifier: Modifier = Modifier, iconSize: Dp = 96.dp,
+    flowing: Boolean = true, selected: Int = -1
+) {
+    val t by rememberInfiniteTransition(label = "flow").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(7000, easing = LinearEasing)), label = "t"
+    )
+    val p = rememberOneShot(selected.takeIf { it >= 0 }, 900)
+    IconCanvas(modifier, iconSize) {
+        val palette = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addOval(Rect(8f, 14f, 92f, 86f))
+            addOval(Rect(59.5f, 61.5f, 72.5f, 74.5f)) // 拇指孔
+        }
+        shape(palette, Ink.Yellow)
+
+        val spots = listOf(Offset(28f, 48f), Offset(41f, 32f), Offset(60f, 31f), Offset(74f, 46f))
+        val cols = listOf(Ink.Cyan, Ink.Mint, Ink.Pink, Ink.Orange)
+        val fl = if (flowing) 1f else 0f
+        val centers = spots.mapIndexed { i, s ->
+            val ang = (t * 2 * PI).toFloat() + i * 1.7f
+            Offset(s.x + sin(ang) * 1.6f * fl, s.y + cos(ang) * 1.6f * fl)
+        }
+        centers.forEachIndexed { i, c ->
+            val ang = (t * 2 * PI).toFloat() + i * 1.7f + 1f
+            // 底层：邻色半透明晕开；上层：本色薄层
+            drawCircle(cols[(i + 1) % 4], 9f,
+                Offset(c.x + sin(ang) * 4f * fl, c.y + cos(ang) * 4f * fl), alpha = 0.55f)
+            disc(c.x, c.y, 7.5f, cols[i], 0.92f)
+        }
+        if (selected in centers.indices) {
+            val c = centers[selected]
+            arc(c.x, c.y, 4.5f, 195f, 60f, 2.5f, Color.White)
+            if (p < 1f) {
+                val k = bump(p)
+                drawPath(star(c.x - 3f, c.y - 5f, 9f * k, 2.5f * k, 4), Color.White)
+                drawCircle(Color.White, 12f + 4f * p, c, alpha = (1f - p) * 0.8f, style = Stroke(2f))
+            }
+        }
+    }
+}
+
+// ───────────────────────── 5. AI 情景表达 ─────────────────────────
+// 画框里太阳从山后升起，闪光旋转放大。
+
+@Composable
+fun AiSceneIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, trigger: Any? = null, generating: Boolean = false) {
+    val p = rememberOneShot(trigger, 1200)
+    val (amp, t) = rememberPulse(generating, 1200, 600)
+    IconCanvas(modifier, iconSize) {
+        val frame = Path().apply { addRoundRect(RoundRect(8f, 22f, 84f, 80f, 10f, 10f)) }
+        drawPath(frame, Ink.Yellow)
+        clipPath(frame) {
+            val sunY = 40f + 16f * (1f - out(ease(p, 0f, 0.7f)))
+            disc(32f, sunY, 7f, Ink.Orange)
+            val hills = Path().apply {
+                moveTo(0f, 90f); lineTo(0f, 70f); lineTo(28f, 52f); lineTo(46f, 66f)
+                lineTo(62f, 54f); lineTo(100f, 76f); lineTo(100f, 90f); close()
+            }
+            shape(hills, Ink.Mint)
+        }
+        drawPath(frame, Ink.Line, style = Round)
+
+        val s = 1f + 0.3f * bump(ease(p, 0f, 0.6f)) + 0.12f * amp * sin((2 * PI * t).toFloat())
+        val rot = -90f + 90f * out(ease(p, 0f, 0.8f))
+        shape(star(78f, 26f, 14f * s, 4.8f * s, 4, rot), Ink.Cyan)
+        val s2 = 1f + 0.5f * bump(ease(p, 0.3f, 1f))
+        shape(star(16f, 10f, 6.5f * s2, 2.2f * s2, 4), Ink.Mint)
+    }
+}
+
+// ───────────────────────── 6. AI 对话 ─────────────────────────
+// 前后双气泡；输入中三个点依次跳动；trigger 时后气泡轻弹。
+
+@Composable
+fun AiChatIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, typing: Boolean = false, trigger: Any? = null) {
+    val (amp, t) = rememberPulse(typing, 1000, 500)
+    val p = rememberOneShot(trigger, 700)
+    IconCanvas(modifier, iconSize) {
+        scale(1f + 0.1f * bump(p), Offset(66f, 27f)) {
+            rr(42f, 10f, 48f, 34f, 10f, Ink.Cyan)
+            drawPath(star(80f, 24f, 8f, 2.6f, 4), Ink.Line)
+        }
+        shape(bubble(8f, 30f, 62f, 38f, 12f), Ink.Yellow)
+        listOf(24f, 39f, 54f).forEachIndexed { i, x ->
+            val dy = -5f * amp * max(0f, sin((2 * PI * (t - i * 0.18f)).toFloat()))
+            drawCircle(Ink.Line, 3.8f, Offset(x, 49f + dy))
+        }
+    }
+}
+
+// ───────────────────────── 7. 剪贴板（参考图原样） ─────────────────────────
+// 夹子轻压，三行文字依次"写入"。
+
+@Composable
+fun ClipboardIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, trigger: Any? = null) {
+    val p = rememberOneShot(trigger, 1100)
+    IconCanvas(modifier, iconSize) {
+        val press = 2.5f * bump(ease(p, 0f, 0.3f))
+        rr(40f, 5f + press, 20f, 10f, 4f, Ink.Mint)
+        rr(20f, 15f, 60f, 78f, 12f, Ink.Yellow)
+        rr(33f, 11f + press, 34f, 14f, 6f, Ink.Cyan)
+        listOf(22f to 34f, 36f to 46f, 36f to 58f).forEachIndexed { i, (len, y) ->
+            val l = len * out(ease(p, i * 0.2f, i * 0.2f + 0.35f))
+            if (l > 0.5f) ln(32f, y + 10f, 32f + l, y + 10f)
+        }
+        ln(28f, 82f, 62f, 82f)
+        val fold = Path().apply {
+            moveTo(80f, 64f); lineTo(70f, 64f); quadraticBezierTo(62f, 64f, 62f, 72f)
+            lineTo(62f, 82f); close()
+        }
+        shape(fold, Ink.Orange)
+    }
+}
+
+// ───────────────────────── 8. 翻译 ─────────────────────────
+// "文"与"A"两张卡片沿弧线交换位置，每次点击交换一次。
+
+@Composable
+fun TranslateIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, trigger: Any? = null) {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(trigger) {
+        if (trigger != null) a.animateTo(if (a.targetValue < 0.5f) 1f else 0f, tween(700, easing = FastOutSlowInEasing))
+    }
+    val s = a.value
+    IconCanvas(modifier, iconSize) {
+        fun tile(x: Float, y: Float, wen: Boolean) {
+            rr(x, y, 48f, 48f, 10f, if (wen) Ink.Yellow else Ink.Cyan)
+            val cx = x + 24f; val cy = y + 24f
+            if (wen) {
+                ln(cx, cy - 14f, cx, cy - 10f, 4f); ln(cx - 11f, cy - 6f, cx + 11f, cy - 6f, 4f)
+                ln(cx - 7f, cy - 6f, cx + 8f, cy + 14f, 4f); ln(cx + 7f, cy - 6f, cx - 8f, cy + 14f, 4f)
+            } else {
+                ln(cx, cy - 13f, cx - 9f, cy + 13f, 4f); ln(cx, cy - 13f, cx + 9f, cy + 13f, 4f)
+                ln(cx - 5f, cy + 4f, cx + 5f, cy + 4f, 4f)
+            }
+        }
+        val hop = bump(s) * 12f
+        val p1 = Offset(mix(8f, 44f, s) + 0.55f * hop, mix(14f, 38f, s) - 0.83f * hop)
+        val p2 = Offset(mix(44f, 8f, s) - 0.55f * hop, mix(38f, 14f, s) + 0.83f * hop)
+        if (s < 0.5f) { tile(p1.x, p1.y, true); tile(p2.x, p2.y, false) }
+        else { tile(p2.x, p2.y, false); tile(p1.x, p1.y, true) }
+    }
+}
+
+// ───────────────────────── 9. 表情 ─────────────────────────
+// 小脸弹起、眨眼、笑容加深，右上冒出一颗闪光。
+
+@Composable
+fun EmojiIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, trigger: Any? = null) {
+    val p = rememberOneShot(trigger, 1000)
+    IconCanvas(modifier, iconSize) {
+        val cy = 52f - 4f * bump(ease(p, 0f, 0.5f))
+        disc(50f, cy, 38f, Ink.Yellow)
+        val blush = 5f + 2f * bump(p)
+        drawCircle(Ink.Orange, blush, Offset(26f, cy + 10f), alpha = 0.9f)
+        drawCircle(Ink.Orange, blush, Offset(74f, cy + 10f), alpha = 0.9f)
+        val eyeH = max(0.1f, 9f * (1f - bump(ease(p, 0.25f, 0.55f))))
+        ln(36f, cy - 8f, 36f, cy - 8f + eyeH, 6.5f); ln(64f, cy - 8f, 64f, cy - 8f + eyeH, 6.5f)
+        val sweep = 110f + 50f * bump(ease(p, 0.3f, 0.9f))
+        arc(50f, cy + 4f, 17f, 90f - sweep / 2, sweep)
+        val k = if (p < 1f) bump(ease(p, 0.3f, 1f)) else 0f
+        if (k > 0.05f) shape(star(84f, 16f, 9f * k, 3f * k, 4), Ink.Cyan)
+    }
+}
+
+// ───────────────────────── 10. 键盘切换 ─────────────────────────
+// 键盘 + 青色切换徽章；徽章转半圈（⇄ 旋转 180° 外观不变，可无缝循环），按键依次下沉。
+
+@Composable
+fun KeyboardSwitchIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, trigger: Any? = null) {
+    val p = rememberOneShot(trigger, 1000)
+    IconCanvas(modifier, iconSize) {
+        fun dip(s: Float) = 2.5f * bump(ease(p, s, s + 0.2f))
+        rr(6f, 24f, 88f, 56f, 10f, Ink.Yellow)
+        listOf(14f, 31f, 48f, 65f).forEachIndexed { i, x -> rr(x, 34f + dip(i * 0.1f), 13f, 10f, 3f, Ink.Cyan) }
+        rr(14f, 52f + dip(0.45f), 38f, 10f, 4f, Ink.Mint)
+        rotate(180f * out(ease(p, 0f, 0.7f)), Offset(74f, 68f)) {
+            disc(74f, 68f, 15f, Ink.Orange)
+            ln(66f, 64f, 82f, 64f, 3.5f); ln(82f, 64f, 78f, 60f, 3.5f); ln(82f, 64f, 78f, 68f, 3.5f)
+            ln(82f, 72f, 66f, 72f, 3.5f); ln(66f, 72f, 70f, 68f, 3.5f); ln(66f, 72f, 70f, 76f, 3.5f)
+        }
+    }
+}
+
+// ───────────────────────── 11. 下载 ─────────────────────────
+// 箭头落入托盘，随后新箭头从上方滑回；可选进度条。
+
+@Composable
+fun DownloadIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, trigger: Any? = null, progress: Float? = null) {
+    val p = rememberOneShot(trigger, 1100)
+    IconCanvas(modifier, iconSize) {
+        rr(10f, 52f, 80f, 38f, 10f, Ink.Orange)
+        val dy: Float; val alpha: Float
+        if (p < 0.5f) {
+            val q = ease(p, 0f, 0.5f); dy = 22f * q * q; alpha = 1f - ease(p, 0.35f, 0.5f)
+        } else {
+            dy = -16f * (1f - out(ease(p, 0.5f, 1f))); alpha = ease(p, 0.5f, 0.62f)
+        }
+        val arrow = Path().apply {
+            moveTo(40f, 8f); lineTo(60f, 8f); lineTo(60f, 34f); lineTo(72f, 34f)
+            lineTo(50f, 58f); lineTo(28f, 34f); lineTo(40f, 34f); close()
+        }
+        translate(0f, dy) { shape(arrow, Ink.Cyan, alpha) }
+        rr(10f, 66f, 80f, 24f, 10f, Ink.Yellow)
+        if (progress != null) {
+            ln(22f, 78f, 78f, 78f, 9f); ln(22f, 78f, 78f, 78f, 3f, Ink.Cream)
+            if (progress > 0.02f) ln(22f, 78f, 22f + 56f * progress.coerceIn(0f, 1f), 78f, 3f, Ink.Cyan)
+        }
+    }
+}
+
+// ───────────────────────── 12. 常用语 ─────────────────────────
+// 气泡里的文字逐行出现，星标带回弹转入。
+
+@Composable
+fun PhrasesIcon(modifier: Modifier = Modifier, iconSize: Dp = 96.dp, trigger: Any? = null) {
+    val p = rememberOneShot(trigger, 1100)
+    IconCanvas(modifier, iconSize) {
+        shape(bubble(8f, 16f, 76f, 54f, 12f), Ink.Yellow)
+        listOf(26f to 32f, 38f to 44f, 30f to 56f).forEachIndexed { i, (len, y) ->
+            val l = len * out(ease(p, i * 0.18f, i * 0.18f + 0.35f))
+            if (l > 0.5f) ln(22f, y, 22f + l, y)
+        }
+        val q = ease(p, 0.45f, 1f)
+        val s = back(q)
+        if (s > 0.02f) shape(star(78f, 24f, 15f * s, 6.8f * s, 5, -90f + 72f * (1f - q)), Ink.Orange)
+    }
+}
+
+// ───────────────────────── 预览：点击图标播放动画 ─────────────────────────
+
+private class Spec(val label: String, val content: @Composable (Int) -> Unit)
+
+@Composable
+fun IconGallery() {
+    val specs = listOf(
+        Spec("Wi-Fi") { n -> WifiIcon(connecting = n % 2 == 1, connectedTrigger = n.takeIf { it > 0 && it % 2 == 0 }) },
+        Spec("语音") { n -> VoiceIcon(recording = n % 2 == 1) },
+        Spec("键盘设置") { n -> KeyboardSettingsIcon(trigger = n.takeIf { it > 0 }) },
+        Spec("主题皮肤") { n -> ThemeIcon(selected = if (n > 0) n % 4 else -1) },
+        Spec("AI情景") { n -> AiSceneIcon(trigger = n.takeIf { it > 0 }) },
+        Spec("AI对话") { n -> AiChatIcon(typing = n % 2 == 1, trigger = n.takeIf { it > 0 }) },
+        Spec("剪贴板") { n -> ClipboardIcon(trigger = n.takeIf { it > 0 }) },
+        Spec("翻译") { n -> TranslateIcon(trigger = n.takeIf { it > 0 }) },
+        Spec("表情") { n -> EmojiIcon(trigger = n.takeIf { it > 0 }) },
+        Spec("键盘切换") { n -> KeyboardSwitchIcon(trigger = n.takeIf { it > 0 }) },
+        Spec("下载") { n -> DownloadIcon(trigger = n.takeIf { it > 0 }, progress = if (n > 0) 0.6f else null) },
+        Spec("常用语") { n -> PhrasesIcon(trigger = n.takeIf { it > 0 }) },
+    )
+    LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(16.dp)) {
+        items(specs.size) { i ->
+            var n by remember { mutableIntStateOf(0) }
+            Column(
+                Modifier.padding(8.dp).clickable { n++ },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                specs[i].content(n)
+                Spacer(Modifier.height(6.dp))
+                Text(specs[i].label, fontSize = 12.sp)
+            }
+        }
+    }
+}
