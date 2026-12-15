@@ -1271,15 +1271,20 @@ class CandidateBarView(
         Log.i("QJ_CANDIDATE_GEOMETRY",
             "stage=selection frame=$frameId selected=$index preClamp=$selectionDiagnosticRect final=$rect " +
                 "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
+        val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 2)
         val drawKey = "$frameId:$index:draw"
         if (lastPulseDiagnosticKey != drawKey) {
             lastPulseDiagnosticKey = drawKey
-            Log.d("QJ_SELECTION_FRAME", "draw frame=$frameId selected=$index rect=$rect effect=elastic_capsule")
+            val effectName = when (effect) {
+                1 -> "gradient_glass_pill"
+                2 -> "neon_four_spots"
+                else -> "elastic_capsule"
+            }
+            Log.d("QJ_SELECTION_FRAME", "draw frame=$frameId selected=$index rect=$rect effect=$effectName")
         }
         val phase = (elapsed % FIRST_CANDIDATE_PULSE_PERIOD_MS).toFloat() /
             FIRST_CANDIDATE_PULSE_PERIOD_MS
         val breath = (0.5f + 0.5f * sin(phase * (Math.PI * 2.0).toFloat()))
-        val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 2)
         if (lastSelectionStyle != effect) {
             lastSelectionStyle = effect
             updateNeonAnimator()
@@ -1319,8 +1324,13 @@ class CandidateBarView(
         pulseMaskPaint.shader = null
         canvas.restoreToCount(layer)
         // 这是选中框 Canvas 绘制完成后的最终坐标；与 stage=layout/selection 配对分析。
+        val finalEffectName = when (effect) {
+            1 -> "gradient_glass_pill"
+            2 -> "neon_four_spots"
+            else -> "elastic_capsule"
+        }
         Log.i("QJ_CANDIDATE_GEOMETRY",
-            "stage=draw frame=$frameId selected=$index rect=$rect effect=elastic_capsule " +
+            "stage=draw frame=$frameId selected=$index rect=$rect effect=$finalEffectName " +
                 "canvasScroll=$scrollX view=${stripWidth}x$height")
         postInvalidateOnAnimation()
     }
