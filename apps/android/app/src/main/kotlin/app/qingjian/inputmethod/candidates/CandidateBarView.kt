@@ -1546,7 +1546,7 @@ class CandidateBarView(
 
     private companion object {
         const val NOTICE_MS = 5000L
-        const val MAX_LAYOUT_RETRIES = 4
+        const val MAX_LAYOUT_RETRIES = 18
         const val FIRST_CANDIDATE_PULSE_PERIOD_MS = 620L
         // 边缘流影单独使用 2.5 倍周期：速度降为原来的 40%，呼吸节奏不变。
         const val EDGE_FLOW_PERIOD_MS = 1550L
