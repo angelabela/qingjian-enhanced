@@ -183,7 +183,8 @@ class KeyboardView(
     // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
     private val critterDp = resources.displayMetrics.density
     private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
-    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; plants = plantField; addCreature(Gecko(critterDp)) }
+    private var geckoCreature = Gecko(critterDp)
+    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; plants = plantField; addCreature(geckoCreature) }
     private var critterPresetApplied = ""
     private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0).apply { autoArea = false; plants = plantField } }
     private var critterLastFrame = 0L
@@ -899,7 +900,8 @@ class KeyboardView(
         val requestedAnts = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
         if (requestedAnts != critterAntCountApplied) {
             critterAntCountApplied = requestedAnts
-            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; plants = plantField; addCreature(Gecko(critterDp)) }
+            geckoCreature = Gecko(critterDp)
+            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; plants = plantField; addCreature(geckoCreature) }
             critterPresetApplied = ""
             critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
             updateSpiderOverlayArea()
@@ -918,6 +920,8 @@ class KeyboardView(
         val centipedeSize = keyEffectPrefs.getInt("keyboard_key_critter_centipede_size_dp", 74).coerceIn(40, 180).toFloat()
         val spiderSize = keyEffectPrefs.getInt("keyboard_key_critter_spider_size", 100).coerceIn(50, 200) / 100f
         val snakeSize = keyEffectPrefs.getInt("keyboard_key_critter_snake_size_dp", 120).coerceIn(60, 280).toFloat()
+        val geckoSize = keyEffectPrefs.getInt("keyboard_key_critter_gecko_size_percent", 100).coerceIn(50, 200) / 100f
+        geckoCreature.sizeScale = geckoSize
         critterField.antSizeDp = antSize
         critterField.centipedeLenDp = centipedeSize
         critterField.snakeLenDp = snakeSize
