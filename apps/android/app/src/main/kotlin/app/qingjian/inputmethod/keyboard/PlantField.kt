@@ -111,27 +111,28 @@ class PlantField(private val dp: Float) {
     // ───────── 布局：找出按键边缘上能长植物的地方 ─────────
     fun setKeys(list: List<RectF>) {
         aN = 0
-        if (list.isEmpty()) return
-        val sorted = list.sortedBy { it.top }
-        val rTop = ArrayList<Float>(); val rBot = ArrayList<Float>(); val rL = ArrayList<Float>(); val rR = ArrayList<Float>()
-        var top = sorted[0].top; var bot = sorted[0].bottom; var l = sorted[0].left; var r = sorted[0].right
-        var curTop = sorted[0].top
-        for (k in 1 until sorted.size) {
-            val q = sorted[k]
-            if (q.top - curTop > q.height() * 0.5f) {                   // 新的一行
-                rTop.add(top); rBot.add(bot); rL.add(l); rR.add(r)
-                top = q.top; bot = q.bottom; l = q.left; r = q.right; curTop = q.top
-            } else { top = min(top, q.top); bot = max(bot, q.bottom); l = min(l, q.left); r = max(r, q.right) }
+        val keys = list.filter { it.width() > 8f * dp && it.height() > 8f * dp }
+        if (keys.isEmpty()) return
+
+        // 每株植物都锚定在真实键帽边缘，不再用整排的外接矩形作为生长区域。
+        // 这样不会在键与键之间的空白处随机冒出一整丛，也能让根部被键帽自然遮住。
+        val bottomRowTop = keys.maxOf { it.top }
+        keys.forEach { key ->
+            val inset = min(3f * dp, key.width() * 0.12f)
+            val keyHeight = key.height().coerceAtLeast(1f)
+            val topHeight = min(44f * dp, max(24f * dp, keyHeight * 0.78f))
+            addAnchor(
+                key.left + inset, key.right - inset, key.top + 0.5f * dp,
+                0, topHeight, 1.0f,
+            )
+            // 仅最底排键帽的下沿绘制前景草叶，避免中间缝隙出现漂浮植物。
+            if (key.top >= bottomRowTop - keyHeight * 0.5f) {
+                addAnchor(
+                    key.left + inset, key.right - inset, key.bottom - 0.5f * dp,
+                    1, min(18f * dp, keyHeight * 0.34f), 0.72f,
+                )
+            }
         }
-        rTop.add(top); rBot.add(bot); rL.add(l); rR.add(r)
-        val rows = rTop.size
-        val above = if (area.isEmpty) 22f * dp else max(10f * dp, rTop[0] - area.top + 6f * dp)
-        addAnchor(rL[0] + 4f * dp, rR[0] - 4f * dp, rTop[0] + 1f * dp, 0, min(26f * dp, above), 1.0f)         // 顶排背面
-        for (i in 0 until rows - 1) {                                                                            // 行间缝隙
-            addAnchor(max(rL[i], rL[i + 1]) + 6f * dp, min(rR[i], rR[i + 1]) - 6f * dp,
-                (rBot[i] + rTop[i + 1]) / 2f + 2f * dp, 0, 10f * dp, 0.5f)
-        }
-        addAnchor(rL[rows - 1] + 4f * dp, rR[rows - 1] - 4f * dp, rBot[rows - 1] - 1f * dp, 1, 12f * dp, 0.8f) // 底排前沿
         relayout = true
     }
 
@@ -165,7 +166,7 @@ class PlantField(private val dp: Float) {
         val maxH = aMaxH[a]
         hasFlower[i] = (aLayer[a] == 0 && maxH >= 16f * dp && Random.nextFloat() < flowerShare) ||
             (aLayer[a] == 1 && Random.nextFloat() < 0.18f)
-        hgt[i] = maxH * rnd(0.55f, 1f)
+        hgt[i] = maxH * rnd(0.72f, 1f)
         nBl[i] = if (hasFlower[i]) Random.nextInt(3, 6) else Random.nextInt(6, 10)
         phase[i] = rnd(0f, TWO_PI)
         for (k in 0 until nBl[i]) {
@@ -174,17 +175,17 @@ class PlantField(private val dp: Float) {
             bOff[id] = rnd(-4f, 4f) * dp
             bAng[id] = (f - 0.5f) * 1.5f + rnd(-0.15f, 0.15f)
             bLen[id] = if (hasFlower[i]) rnd(0.3f, 0.55f) else rnd(0.55f, 1f)
-            bW[id] = rnd(1.3f, 2.1f) * dp
+            bW[id] = rnd(1.8f, 2.8f) * dp
             bCurve[id] = rnd(-1f, 1f)
             bCol[id] = jit(greens[Random.nextInt(greens.size)])
         }
         if (hasFlower[i]) {
             ftype[i] = Random.nextInt(4)
             when (ftype[i]) {
-                F_DAISY -> { fcol[i] = if (Random.nextFloat() < 0.8f) 0xFFFFFFFF.toInt() else 0xFFFFF3C0.toInt(); fcol2[i] = 0xFFFFC107.toInt(); fR[i] = 5.5f * dp }
-                F_COSMOS -> { fcol[i] = jit(intArrayOf(0xFFFF6FA5.toInt(), 0xFFFF8FB8.toInt(), 0xFFE8499A.toInt(), 0xFFFFB3CC.toInt())[Random.nextInt(4)]); fcol2[i] = 0xFFFFD54F.toInt(); fR[i] = 6.5f * dp }
-                F_DANDELION -> { fcol[i] = 0xFFFFD600.toInt(); fcol2[i] = 0xFFFFA000.toInt(); fR[i] = 4.5f * dp }
-                else -> { fcol[i] = jit(intArrayOf(0xFFE53935.toInt(), 0xFFFF7043.toInt(), 0xFFAB47BC.toInt(), 0xFFFFCA28.toInt())[Random.nextInt(4)]); fcol2[i] = 0xFFFFFFFF.toInt(); fR[i] = 5.5f * dp }
+                F_DAISY -> { fcol[i] = if (Random.nextFloat() < 0.8f) 0xFFFFFFFF.toInt() else 0xFFFFF3C0.toInt(); fcol2[i] = 0xFFFFC107.toInt(); fR[i] = 7.5f * dp }
+                F_COSMOS -> { fcol[i] = jit(intArrayOf(0xFFFF6FA5.toInt(), 0xFFFF8FB8.toInt(), 0xFFE8499A.toInt(), 0xFFFFB3CC.toInt())[Random.nextInt(4)]); fcol2[i] = 0xFFFFD54F.toInt(); fR[i] = 8.8f * dp }
+                F_DANDELION -> { fcol[i] = 0xFFFFD600.toInt(); fcol2[i] = 0xFFFFA000.toInt(); fR[i] = 6.5f * dp }
+                else -> { fcol[i] = jit(intArrayOf(0xFFE53935.toInt(), 0xFFFF7043.toInt(), 0xFFAB47BC.toInt(), 0xFFFFCA28.toInt())[Random.nextInt(4)]); fcol2[i] = 0xFFFFFFFF.toInt(); fR[i] = 7.5f * dp }
             }
             if (aLayer[a] == 1) fR[i] *= 0.7f
             stemLen[i] = hgt[i] * rnd(0.85f, 1f)
