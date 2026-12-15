@@ -637,11 +637,9 @@ abstract class PanelView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (skipNextEntranceAnimation) {
+            // Keep the initial alpha/translation/scale supplied by InputPanel.cover();
+            // the host starts its own transition immediately after adding this view.
             skipNextEntranceAnimation = false
-            alpha = 1f
-            translationY = 0f
-            scaleX = 1f
-            scaleY = 1f
             return
         }
         entranceAnimator?.cancel()
