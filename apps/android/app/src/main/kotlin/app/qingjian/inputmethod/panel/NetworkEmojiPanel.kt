@@ -710,7 +710,21 @@ class NetworkEmojiPanel(
     }
 
     private fun decodePreviewDrawable(bytes: ByteArray, type: String): DecodedPreview? {
-        // 已声明的三种动图统一走已集成的 APNG4Android 解码器；该依赖此前只声明未真正调用。
+        // Android 9+ 的 ImageDecoder 对 GIF / animated WebP 有原生逐帧解码支持。
+        // 优先使用原生 AnimatedImageDrawable，避免第三方帧解码器在部分 ROM 上只停留在首帧；
+        // 若系统只返回静态 Drawable，再回退到 APNG4Android。
+        if (type in setOf("gif", "webp") && Build.VERSION.SDK_INT >= 28) {
+            val animated = runCatching {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                    val sw = info.size.width.coerceAtLeast(1)
+                    val sh = info.size.height.coerceAtLeast(1)
+                    val scale = min(1f, dp(120f) / maxOf(sw, sh).toFloat())
+                    decoder.setTargetSize((sw * scale).roundToInt().coerceAtLeast(1), (sh * scale).roundToInt().coerceAtLeast(1))
+                    decoder.allocator = ImageDecoder.ALLOCATOR_DEFAULT
+                }
+            }.getOrNull()
+            if (animated is AnimatedImageDrawable) return DecodedPreview(animated)
+        }
         if (type in setOf("gif", "webp", "apng")) {
             val suffix = if (type == "apng") ".png" else ".$type"
             val file = runCatching { File.createTempFile("qj-network-animation-", suffix, context.cacheDir) }.getOrNull()
