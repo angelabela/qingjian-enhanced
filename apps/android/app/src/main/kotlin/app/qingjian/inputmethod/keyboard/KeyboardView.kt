@@ -1447,8 +1447,6 @@ class KeyboardView(
             waterSurface.drawWater(canvas)
             waterSurface.drawKeyContact(canvas)
         }
-        // 顶排背面草丛先画，随后由键帽自然遮住根部。
-        plantField.drawBack(canvas)
         for (slot in drawSlots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
@@ -1523,6 +1521,8 @@ class KeyboardView(
                     canvas.scale(scale, scale, slot.bounds.centerX(), slot.bounds.centerY())
                 }
             }
+            // 在当前键帽及其动态变换下绘制对应植物，随后由该键帽遮住根部。
+            plantField.drawBackForKey(canvas, keyIndex)
             if (neonState != null) neonPainter.drawGlow(canvas, slot.bounds, neonState, comboState)
             if (slotWave != null) {
                 slotWave.wave.draw(canvas) { waveCanvas ->
