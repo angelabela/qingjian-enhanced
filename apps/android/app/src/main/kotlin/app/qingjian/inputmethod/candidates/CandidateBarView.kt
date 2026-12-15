@@ -460,6 +460,7 @@ class CandidateBarView(
     private var lastSelectionStyle = -1
     private val selectBoxSpotOffsets = floatArrayOf(0.04f, 0.30f, 0.55f, 0.80f)
     private val glowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        alpha = 140
         maskFilter = android.graphics.BlurMaskFilter(16f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -490,6 +491,7 @@ class CandidateBarView(
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 2.4f * density
     }
+    private val spotRadius = 20f * density
     private val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = android.graphics.RadialGradient(
             0f, 0f, spotRadius,
@@ -497,7 +499,6 @@ class CandidateBarView(
             floatArrayOf(0f, 0.18f, 0.5f, 1f), Shader.TileMode.CLAMP,
         )
     }
-    private val spotRadius = 20f * density
     private var activePulseIndex = -1
     private var activePulseStartedAt = 0L
     /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
@@ -1344,13 +1345,11 @@ class CandidateBarView(
         selectBoxPath.addRoundRect(selectBoxRect, selectBoxRadius, selectBoxRadius, Path.Direction.CW)
         selectBoxMeasure.setPath(selectBoxPath, true)
         selectBoxPathLength = selectBoxMeasure.length
-        val shaderWidth = selectBoxRect.width().toInt().coerceAtLeast(1)
-        val shaderHeight = selectBoxRect.height().toInt().coerceAtLeast(1)
-        if (selectBoxShaderWidth != shaderWidth || selectBoxShaderHeight != shaderHeight) {
-            selectBoxShaderWidth = shaderWidth
-            selectBoxShaderHeight = shaderHeight
+        if (selectBoxShaderWidth < 0) {
+            selectBoxShaderWidth = 1
+            selectBoxShaderHeight = 1
             fillPaint.shader = LinearGradient(
-                0f, 0f, shaderWidth.toFloat(), shaderHeight * 0.9f,
+                0f, 0f, 1f, 0.9f,
                 intArrayOf(
                     0xFFFF8A5C.toInt(), 0xFFFF4F8B.toInt(), 0xFFC04CFF.toInt(),
                     0xFF5B6BFF.toInt(), 0xFF1FD8FF.toInt(),
@@ -1359,28 +1358,29 @@ class CandidateBarView(
             )
             glowFillPaint.shader = fillPaint.shader
             glassPaint.shader = LinearGradient(
-                0f, 0f, 0f, shaderHeight.toFloat(),
+                0f, 0f, 0f, 1f,
                 intArrayOf(0x55FFFFFF, 0x18FFFFFF, 0x00FFFFFF, 0x22000000),
                 floatArrayOf(0f, 0.35f, 0.6f, 1f), Shader.TileMode.CLAMP,
             )
             rimPaint.strokeWidth = 1.6f * density
             rimPaint.shader = LinearGradient(
-                0f, 0f, 0f, shaderHeight.toFloat(),
+                0f, 0f, 0f, 1f,
                 intArrayOf(0xAAFFFFFF.toInt(), 0x44FFFFFF, 0x22FFFFFF, 0x55FFFFFF),
                 floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP,
             )
             innerRimPaint.strokeWidth = 1f * density
             innerRimPaint.shader = LinearGradient(
-                0f, 0f, 0f, shaderHeight * 0.5f,
+                0f, 0f, 0f, 0.5f,
                 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP,
             )
             linePaint.shader = LinearGradient(
-                0f, 0f, shaderWidth.toFloat(), 0f,
+                0f, 0f, 1f, 0f,
                 intArrayOf(0xFF8DB8E0.toInt(), 0xFFB4D6EC.toInt(), 0xFFEAF2F8.toInt(), 0xFFFFFFFF.toInt()),
                 floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP,
             )
         }
-        selectBoxShaderMatrix.setTranslate(selectBoxRect.left, selectBoxRect.top)
+        selectBoxShaderMatrix.setScale(selectBoxRect.width(), selectBoxRect.height())
+        selectBoxShaderMatrix.postTranslate(selectBoxRect.left, selectBoxRect.top)
         fillPaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
         glowFillPaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
         glassPaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
