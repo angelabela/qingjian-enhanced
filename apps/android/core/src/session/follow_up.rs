@@ -37,7 +37,12 @@ impl Session {
         }
         self.follow_up_at = Some(self.completions.len());
         for word in words {
-            frame.candidates.push(FrameCandidate::plain(&word));
+            let candidate = FrameCandidate::plain(&word);
+            let candidate = self.engine.follow_up_translation(&word)
+                .as_ref()
+                .map(|translation| candidate.with_translation(translation))
+                .unwrap_or(candidate);
+            frame.candidates.push(candidate);
             self.completions.push((0, word));
         }
         self.after_commit = Some(committed.to_owned());

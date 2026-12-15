@@ -42,6 +42,12 @@ impl FrameCandidate {
         self.contact = contact;
         self
     }
+
+    /// 附加本地词典释义，供无拼音联想候选复用与普通候选相同的展示结构。
+    pub fn with_translation(mut self, translation: &qingjian_core::Translation) -> Self {
+        self.senses = translation.senses().iter().map(FrameSense::from).collect();
+        self
+    }
 }
 
 impl From<&Candidate> for FrameCandidate {

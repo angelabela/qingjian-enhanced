@@ -7,7 +7,7 @@ use super::commit::LastCommit;
 use super::input_log::InputSource;
 use super::learning::Learner;
 use super::{EXPLICIT_TRANSITION_WEIGHT, Engine};
-use crate::candidate::{Candidate, CandidateKind};
+use crate::candidate::{Candidate, CandidateKind, Translation};
 
 /// 联想候选允许词语与短句；12 字足以覆盖常见短表达，同时避免整段长文本挤满候选栏。
 const MAX_FOLLOW_UP_CHARS: usize = 12;
@@ -140,7 +140,13 @@ impl Engine {
             .collect()
     }
 
-    /// 点了联想词 `text`（[`Self::follow_ups`] 给的那份，繁体输出时是繁体）：记词频与转移、推进上文，返回交给应用的文字。
+    /// 查询联想候选的本地释义；繁体候选先还原成词典字形，避免繁体输出时查不到简体词条。
+    pub fn follow_up_translation(&self, text: &str) -> Option<Translation> {
+        let word = self.traditional.restore(text).unwrap_or_else(|| text.to_owned());
+        self.translator.translate(&word)
+    }
+
+    /// 点了联想词 `text`（[`Self::follow_ups`] 给的那份，繁体输出时是繁体）：记词频与转移，推进上文，返回交给应用的文字。
     /// 不算选词、不计键数：没有敲键。
     pub fn commit_follow_up(&mut self, text: &str) -> String {
         if text.is_empty() {

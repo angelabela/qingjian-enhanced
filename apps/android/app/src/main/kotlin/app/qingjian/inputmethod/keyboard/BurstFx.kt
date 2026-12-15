@@ -31,6 +31,8 @@ class BurstFx(private val dp: Float, capacity: Int = 64) {
     var outlineColor = 0xFF5A3420.toInt()    // 描边颜色，卡通风用深棕
     var sizeScale = 1f                       // 整体大小
     var gravityScale = 1f                    // 整体重力（音符向上飘的力度也按它缩放）
+    /** 音符专用配色：0 默认、1 暖色、2 粉彩、3 霓虹。 */
+    var notePalette = 0
 
     private companion object {
         const val STAR = 0; const val HEART = 1; const val PETAL = 2; const val SNOW = 3; const val NOTE = 4
@@ -52,7 +54,12 @@ class BurstFx(private val dp: Float, capacity: Int = 64) {
     private val heartCols = intArrayOf(0xFFFF4D6D.toInt(), 0xFFFF7A93.toInt(), 0xFFFF9EB5.toInt(), 0xFFE63960.toInt())
     private val petalCols = intArrayOf(0xFFFFC2D4.toInt(), 0xFFFFA3BF.toInt(), 0xFFFFD6E3.toInt(), 0xFFFFB7CE.toInt())
     private val snowCols = intArrayOf(0xFFFFFFFF.toInt(), 0xFFD6EEFF.toInt(), 0xFFBFE3FF.toInt())
-    private val noteCols = intArrayOf(0xFF8E6CFF.toInt(), 0xFF4DA3FF.toInt(), 0xFF3DDBB0.toInt(), 0xFFFF7AA8.toInt())
+    private val notePalettes = arrayOf(
+        intArrayOf(0xFF8E6CFF.toInt(), 0xFF4DA3FF.toInt(), 0xFF3DDBB0.toInt(), 0xFFFF7AA8.toInt()),
+        intArrayOf(0xFFFF7043.toInt(), 0xFFFFB300.toInt(), 0xFFE91E63.toInt(), 0xFF8E24AA.toInt()),
+        intArrayOf(0xFFFFB7C5.toInt(), 0xFFB8D8FF.toInt(), 0xFFC8E6C9.toInt(), 0xFFFFE0B2.toInt()),
+        intArrayOf(0xFF00E5FF.toInt(), 0xFF76FF03.toInt(), 0xFFFF00E5.toInt(), 0xFFFFEA00.toInt())
+    )
 
     private val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -160,7 +167,7 @@ class BurstFx(private val dp: Float, capacity: Int = 64) {
                 HEART -> heartCols[Random.nextInt(heartCols.size)]
                 PETAL -> petalCols[Random.nextInt(petalCols.size)]
                 SNOW -> snowCols[Random.nextInt(snowCols.size)]
-                else -> noteCols[Random.nextInt(noteCols.size)]
+                else -> notePalettes[notePalette.coerceIn(0, notePalettes.lastIndex)][Random.nextInt(4)]
             }
             life[i] = 1f
         }

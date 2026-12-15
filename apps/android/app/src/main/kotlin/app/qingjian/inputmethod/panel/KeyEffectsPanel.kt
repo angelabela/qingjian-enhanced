@@ -39,6 +39,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val critterExpanded get() = prefs.getBoolean(KEY_CRITTER_EXPANDED, false)
     private val clickBurstEnabled get() = prefs.getBoolean(KEY_CLICK_BURST, false)
     private val clickBurstShape get() = prefs.getInt(KEY_CLICK_BURST_SHAPE, 0).coerceIn(0, 4)
+    private val clickBurstNotePalette get() = prefs.getInt(KEY_CLICK_BURST_NOTE_PALETTE, 0).coerceIn(0, 3)
     private val critterAntSize get() = prefs.getInt(KEY_CRITTER_ANT_SIZE_DP, 14).coerceIn(6, 24)
     private val critterCentipedeSize get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_SIZE_DP, 74).coerceIn(40, 180)
     private val critterSpiderSize get() = prefs.getInt(KEY_CRITTER_SPIDER_SIZE, 100).coerceIn(50, 200)
@@ -93,7 +94,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun clickBurstTop() = if (critterExpanded) critterSnakeSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
         else crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstShapeTop() = clickBurstTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun stretchTop() = clickBurstShapeTop() + if (clickBurstEnabled) ink.dp(PanelMetrics.CONTROL_ROW_DP) else 0f
+    private fun clickBurstPaletteTop() = clickBurstShapeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun stretchTop() = clickBurstShapeTop() + if (clickBurstEnabled) ink.dp(PanelMetrics.CONTROL_ROW_DP * 2) else 0f
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -363,7 +365,10 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             drawCritterStepper(canvas, 5, critterSnakeSizeTop(), "蛇长度")
         }
         drawToggle(canvas, clickBurstTop(), "按键点击效果", clickBurstEnabled, "按键抬起时迸出所选图案")
-        if (clickBurstEnabled) drawClickBurstChoices(canvas, clickBurstShapeTop())
+        if (clickBurstEnabled) {
+            drawClickBurstChoices(canvas, clickBurstShapeTop())
+            if (clickBurstShape == 4) drawNotePaletteChoices(canvas, clickBurstPaletteTop())
+        }
         drawToggle(canvas, stretchTop(), "滑动拉伸键", keyStretch, "手指滑动时沿方向拉长、另一方向按面积补偿收缩，松手后弹簧回弹")
         drawToggle(canvas, neonTop(), "霓虹发光键（连击变色）", neon, "预渲染彩色光晕；连续输入升温变色，连击时迸发火花")
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
@@ -613,6 +618,30 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
     }
 
+    private fun drawNotePaletteChoices(canvas: Canvas, rowTop: Float) {
+        val labels = arrayOf("默认", "暖色", "粉彩", "霓虹")
+        val swatches = arrayOf(
+            intArrayOf(0xFF8E6CFF.toInt(), 0xFF4DA3FF.toInt(), 0xFF3DDBB0.toInt(), 0xFFFF7AA8.toInt()),
+            intArrayOf(0xFFFF7043.toInt(), 0xFFFFB300.toInt(), 0xFFE91E63.toInt(), 0xFF8E24AA.toInt()),
+            intArrayOf(0xFFFFB7C5.toInt(), 0xFFB8D8FF.toInt(), 0xFFC8E6C9.toInt(), 0xFFFFE0B2.toInt()),
+            intArrayOf(0xFF00E5FF.toInt(), 0xFF76FF03.toInt(), 0xFFFF00E5.toInt(), 0xFFFFEA00.toInt())
+        )
+        val step = (card.width() - ink.dp(28f)) / 4f
+        labels.forEachIndexed { index, label ->
+            val left = card.left + ink.dp(14f) + index * step
+            val bounds = RectF(left, rowTop + ink.dp(5f), left + step - ink.dp(4f), rowTop + ink.dp(49f))
+            val selected = index == clickBurstNotePalette
+            ink.round(canvas, bounds, 8f, if (selected) palette.brand else palette.functionalKey)
+            val swatchWidth = ink.dp(8f)
+            swatches[index].forEachIndexed { colorIndex, color ->
+                ink.fill.color = color
+                canvas.drawCircle(bounds.left + ink.dp(9f) + colorIndex * ink.dp(9f), bounds.top + ink.dp(14f), ink.dp(3.2f), ink.fill)
+            }
+            ink.text(canvas, label, 9f, if (selected) palette.onBrand else palette.text,
+                bounds.centerX(), bounds.bottom - ink.dp(7f))
+        }
+    }
+
     private fun drawToggle(canvas: Canvas, rowTop: Float, label: String, enabled: Boolean, note: String) {
         val cy = rowTop + ink.dp(23f)
         ink.textStart(canvas, label, 13f, palette.text, card.left + ink.dp(14f), cy - ink.dp(5f), card.right - ink.dp(78f))
@@ -719,11 +748,16 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             prefs.edit().putBoolean(KEY_CLICK_BURST, enabled).apply()
             if (enabled) KeySounds.prepareClickBurst(context)
             notifyChanged()
-        } else if (clickBurstEnabled && contentY >= clickBurstShapeTop() && contentY < stretchTop()) {
+        } else if (clickBurstEnabled && contentY >= clickBurstShapeTop() && contentY < clickBurstPaletteTop()) {
             val step = (card.width() - ink.dp(28f)) / 5f
             val index = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 4)
             prefs.edit().putInt(KEY_CLICK_BURST_SHAPE, index).apply()
             KeySounds.prepareClickBurst(context)
+            notifyChanged()
+        } else if (clickBurstEnabled && clickBurstShape == 4 && contentY >= clickBurstPaletteTop() && contentY < stretchTop()) {
+            val step = (card.width() - ink.dp(28f)) / 4f
+            val index = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 3)
+            prefs.edit().putInt(KEY_CLICK_BURST_NOTE_PALETTE, index).apply()
             notifyChanged()
         } else if (contentY >= stretchTop() && contentY < neonTop()) {
             prefs.edit().putBoolean(KEY_STRETCH, !keyStretch).apply()
@@ -912,6 +946,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_CRITTER_SNAKE_SIZE_PERCENT = "keyboard_key_critter_snake_size_percent"
         const val KEY_CLICK_BURST = "keyboard_key_click_burst"
         const val KEY_CLICK_BURST_SHAPE = "keyboard_key_click_burst_shape"
+        const val KEY_CLICK_BURST_NOTE_PALETTE = "keyboard_key_click_burst_note_palette"
         val CLICK_BURST_GLYPHS = arrayOf("★", "♥", "❀", "❄", "♪")
         val CLICK_BURST_LABELS = arrayOf("星星", "爱心", "花瓣", "雪花", "音符")
         const val KEY_STRETCH = "keyboard_key_stretch"

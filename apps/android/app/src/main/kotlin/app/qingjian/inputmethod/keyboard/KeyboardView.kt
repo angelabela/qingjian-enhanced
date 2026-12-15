@@ -274,6 +274,7 @@ class KeyboardView(
             else -> BurstShape.STAR
         }
         keyClickBurst.shape = shape
+        keyClickBurst.notePalette = keyEffectPrefs.getInt("keyboard_key_click_burst_note_palette", 0).coerceIn(0, 3)
         keyClickBurst.enabled = true
         keyClickBurst.emit(x, y, count = 6, shapeOverride = shape, centerDeg = -90f, spreadDeg = 360f, power = 0.78f)
         burstLastFrame = 0L
