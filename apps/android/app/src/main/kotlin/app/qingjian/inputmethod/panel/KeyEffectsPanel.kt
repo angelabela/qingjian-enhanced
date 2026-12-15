@@ -95,7 +95,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         else crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstShapeTop() = clickBurstTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstPaletteTop() = clickBurstShapeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun stretchTop() = clickBurstShapeTop() + if (clickBurstEnabled) ink.dp(PanelMetrics.CONTROL_ROW_DP * 2) else 0f
+    private fun stretchTop() = clickBurstShapeTop() + if (clickBurstEnabled) ink.dp(PanelMetrics.CONTROL_ROW_DP * if (clickBurstShape == 4) 2 else 1) else 0f
     private fun neonTop() = stretchTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -632,7 +632,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             val bounds = RectF(left, rowTop + ink.dp(5f), left + step - ink.dp(4f), rowTop + ink.dp(49f))
             val selected = index == clickBurstNotePalette
             ink.round(canvas, bounds, 8f, if (selected) palette.brand else palette.functionalKey)
-            val swatchWidth = ink.dp(8f)
             swatches[index].forEachIndexed { colorIndex, color ->
                 ink.fill.color = color
                 canvas.drawCircle(bounds.left + ink.dp(9f) + colorIndex * ink.dp(9f), bounds.top + ink.dp(14f), ink.dp(3.2f), ink.fill)
