@@ -667,6 +667,21 @@ class Toolbar(
         }
     }
 
+    /** 在图标线稿外缘叠加低强度双层辉光，不改变原图标颜色和笔画粗细。 */
+    private fun drawIconGlow(canvas: Canvas, icon: Icon, cx: Float, cy: Float, size: Float, color: Int) {
+        glowPaint.style = Paint.Style.STROKE
+        glowPaint.strokeCap = Paint.Cap.ROUND
+        glowPaint.strokeJoin = Paint.Join.ROUND
+        glowPaint.shader = null
+        glowPaint.maskFilter = null
+        glowPaint.color = withAlpha(color, 30)
+        glowPaint.strokeWidth = 5.2f * density
+        PanelIcons.draw(canvas, icon, cx, cy, size, glowPaint)
+        glowPaint.color = withAlpha(color, 42)
+        glowPaint.strokeWidth = 2.8f * density
+        PanelIcons.draw(canvas, icon, cx, cy, size, glowPaint)
+    }
+
     /**
      * 玻璃材质直接作用于图标笔画，不绘制圆角方框。
      * Refraction / dispersion 核心思路移植自 Kyant0/AndroidLiquidGlass (Backdrop)：
@@ -912,6 +927,7 @@ class Toolbar(
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
             canvas.save()
             canvas.scale(1.035f, 1.035f, selectedCx, selectedCy)
+            drawIconGlow(canvas, tool.icon, selectedCx, selectedCy, 27 * density, iconColor)
             if (ToolbarMotionIcons.supports(tool)) {
                 if (ToolbarMotionIcons.draw(canvas, tool, selectedCx, selectedCy, 27 * density, iconColor)) {
                     requestInvalidate()
@@ -949,6 +965,7 @@ class Toolbar(
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
+                drawIconGlow(canvas, tool.icon, cx, iconCy, 26 * density, iconColor)
                 if (ToolbarMotionIcons.supports(tool)) {
                     ToolbarMotionIcons.draw(canvas, tool, cx, iconCy, 26 * density, iconColor)
                 } else if (ToolbarColorIcons.supports(tool.icon)) {
@@ -1002,6 +1019,7 @@ class Toolbar(
         canvas.restoreToCount(contentLayer)
         canvas.restore()
         val hideColor = iconColors.getOrElse(tools.size) { fixedIconColor(null) }
+        drawIconGlow(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, hideColor)
         if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, backdrop, viewWidth, hideColor)
         else {
             stroke.shader = null
