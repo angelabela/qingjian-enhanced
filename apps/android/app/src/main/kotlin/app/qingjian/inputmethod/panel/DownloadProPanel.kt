@@ -627,6 +627,8 @@ class DownloadProPanel(
                     seekBar.isEnabled = false
                     showPlaybackOverlay("▶", autoHide = false)
                     statusText.text = "音频预览暂不可用（$what/$extra），仍可使用下载按钮保存原音频"
+                    playOverlay.isEnabled = false
+                    playOverlay.alpha = 0.45f
                 }
                 true
             }
@@ -663,7 +665,8 @@ class DownloadProPanel(
         playOverlay.visibility = View.VISIBLE
         if (autoHide) {
             playOverlay.animate().alpha(0f).setStartDelay(650L).setDuration(450L).withEndAction {
-                if (videoView.isPlaying) playOverlay.visibility = View.GONE
+                val playing = if (audioOnly) audioPlayer?.isPlaying == true else videoView.isPlaying
+                if (playing) playOverlay.visibility = View.GONE
             }.start()
         }
     }

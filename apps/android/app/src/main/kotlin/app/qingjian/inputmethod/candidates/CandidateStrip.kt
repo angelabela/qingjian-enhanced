@@ -1385,7 +1385,7 @@ class CandidateStrip(
                         this.top = wordBottom + GLOSS_GAP_DP * density
                         val lineHeight = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
                             .fontMetrics.run { descent - ascent }.coerceAtLeast(1f)
-                        if (this.bottom <= this.top + lineHeight * 0.55f) {
+                        if (this.bottom < this.top + lineHeight) {
                             this.bottom = this.top + lineHeight
                         }
                     }
