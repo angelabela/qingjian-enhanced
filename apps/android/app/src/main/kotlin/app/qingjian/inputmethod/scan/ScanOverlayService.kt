@@ -109,7 +109,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
     private lateinit var scanner: BarcodeScanner
     private val binaryEyeReader by lazy { BarcodeReader(BarcodeReader.Options(
         formats = setOf(BarcodeReader.Format.ALL_READABLE),
-        tryHarder = true, tryRotate = true, tryInvert = true, tryDownscale = true, maxNumberOfSymbols = 1,
+        // Binary Eye 默认关闭 tryHarder（高开销），保留自动旋转/反色/降采样。
+        // 先保证连续预览响应速度；低清条码仍可由 ML Kit 备用通道补识别。
+        tryHarder = false, tryRotate = true, tryInvert = true, tryDownscale = true, maxNumberOfSymbols = 1,
     )) }
     private lateinit var textRecognizer: TextRecognizer
     private var imageCapture: ImageCapture? = null
@@ -1433,6 +1435,15 @@ class ScanOverlayService : Service(), LifecycleOwner {
                             return@setAnalyzer
                         }
 
+                        // ZXing-C++ 已逐帧尝试；ML Kit 作为备用通道限频，避免持续占用相机分析线程。
+                        // 先判断是否需要备用识别，再复制 ROI 的 NV21，避免跳过帧仍执行整段像素拷贝。
+                        val fallbackNow = android.os.SystemClock.elapsedRealtime()
+                        if (fallbackNow - lastMlKitFallbackAt < 120L) {
+                            processing.set(false)
+                            runCatching { proxy.close() }
+                            return@setAnalyzer
+                        }
+                        lastMlKitFallbackAt = fallbackNow
                         // ML Kit 备用通道同样只接收取景框裁剪后的 NV21，不再分析整张预览图。
                         val mlKitImage = scanCrop?.let { proxy.toCroppedInputImage(it) }
                         if (mlKitImage == null) {
@@ -1441,15 +1452,6 @@ class ScanOverlayService : Service(), LifecycleOwner {
                             if (shuttingDown) closeMlKitClients()
                             return@setAnalyzer
                         }
-                        // ZXing-C++ 已逐帧尝试；ML Kit 作为备用通道限频，避免持续占用相机分析线程，
-                        // 同时保留约 8 次/秒的备用识别机会，减少低端设备上的扫码迟滞。
-                        val fallbackNow = android.os.SystemClock.elapsedRealtime()
-                        if (fallbackNow - lastMlKitFallbackAt < 120L) {
-                            processing.set(false)
-                            runCatching { proxy.close() }
-                            return@setAnalyzer
-                        }
-                        lastMlKitFallbackAt = fallbackNow
                         scanner.process(mlKitImage)
                             .addOnSuccessListener { codes ->
                                 // Task 可能在 Service 销毁后才完成；先检查生命周期，禁止销毁后的诊断/UI访问。
