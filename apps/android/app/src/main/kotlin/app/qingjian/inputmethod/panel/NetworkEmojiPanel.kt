@@ -600,15 +600,9 @@ class NetworkEmojiPanel(
 
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
-            val original = readPreviewPayload(item.url, item.attribution)
-            val originalType = original?.let { detectPreviewType(it.bytes, it.contentType, it.finalUrl, item.filetype) }
-            val declaredAnimated = isAnimatedImageUrl(item.url) || item.filetype in setOf("gif", "webp", "apng") ||
-                originalType in setOf("gif", "webp", "apng")
-            // 原图若声明为动图却加载失败，绝不退回静态缩略图冒充动态结果。
-            val payload = original ?: if (!declaredAnimated && item.thumbnail.startsWith("https://") && item.thumbnail != item.url) {
-                readPreviewPayload(item.thumbnail, item.attribution)
-            } else null
-            val type = payload?.let { detectPreviewType(it.bytes, it.contentType, it.finalUrl, item.filetype) } ?: return@execute
+            // 表情网格只展示原始媒体地址；绝不以静态缩略图代替无法加载的动图源。
+            val payload = readPreviewPayload(item.url, item.attribution) ?: return@execute
+            val type = detectPreviewType(payload.bytes, payload.contentType, payload.finalUrl, item.filetype)
             val decoded = payload.let { decodePreviewDrawable(it.bytes, type) } ?: return@execute
             mainHandler.post {
                 if (sequence != requestSequence.get() || detached) {

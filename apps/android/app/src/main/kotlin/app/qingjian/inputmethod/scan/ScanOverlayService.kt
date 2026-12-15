@@ -1841,6 +1841,18 @@ class ScanOverlayService : Service(), LifecycleOwner {
             color = (themePalette?.brand ?: 0xFF55E6D0.toInt()).let { (it and 0x00FFFFFF) or 0x18000000 }
             style = Paint.Style.FILL
         }
+        private val crosshair = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x88FFFFFF.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * density
+        }
+        private val cornerMarks = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = themePalette?.brand ?: 0xFF55E6D0.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
         private var downX = 0f
         private var downY = 0f
         private var start = RectF()
@@ -1883,9 +1895,21 @@ class ScanOverlayService : Service(), LifecycleOwner {
                 addRect(rect, android.graphics.Path.Direction.CW)
             }
             canvas.drawPath(mask, outsideShade)
-            // 只绘制直角矩形边框，去掉重复圆角轮廓。
-            canvas.drawRect(rect, insideGlow)
-            canvas.drawRect(rect, stroke)
+            canvas.drawRoundRect(rect, 10f * density, 10f * density, insideGlow)
+            canvas.drawRoundRect(rect, 10f * density, 10f * density, stroke)
+            // Binary Eye 风格取景辅助线与四角定位标记；实际识别 ROI 与这个框完全一致。
+            canvas.drawLine(rect.centerX(), rect.top + 8f * density, rect.centerX(), rect.bottom - 8f * density, crosshair)
+            canvas.drawLine(rect.left + 8f * density, rect.centerY(), rect.right - 8f * density, rect.centerY(), crosshair)
+            val corner = 22f * density
+            val inset = 1.5f * density
+            val l = rect.left + inset
+            val t = rect.top + inset
+            val r = rect.right - inset
+            val b = rect.bottom - inset
+            canvas.drawLine(l, t + corner, l, t, cornerMarks); canvas.drawLine(l, t, l + corner, t, cornerMarks)
+            canvas.drawLine(r - corner, t, r, t, cornerMarks); canvas.drawLine(r, t, r, t + corner, cornerMarks)
+            canvas.drawLine(l, b - corner, l, b, cornerMarks); canvas.drawLine(l, b, l + corner, b, cornerMarks)
+            canvas.drawLine(r - corner, b, r, b, cornerMarks); canvas.drawLine(r, b - corner, r, b, cornerMarks)
         }
 
         fun boundsInView(): RectF = RectF(rect)

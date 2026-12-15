@@ -373,8 +373,20 @@ class BarcodeScannerActivity : ComponentActivity() {
             style = Paint.Style.STROKE
             strokeWidth = 2.5f * density
         }
-        private val shade = Paint().apply { color = 0x55000000 }
+        private val shade = Paint().apply { color = 0x88000000.toInt() }
         private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF55E6D0.toInt() }
+        private val crosshair = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x88FFFFFF.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * density
+        }
+        private val cornerMarks = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF55E6D0.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
         private var downX = 0f
         private var downY = 0f
         private var start = RectF()
@@ -398,7 +410,18 @@ class BarcodeScannerActivity : ComponentActivity() {
             canvas.drawRect(0f, rect.top, rect.left, rect.bottom, shade)
             canvas.drawRect(rect.right, rect.top, width.toFloat(), rect.bottom, shade)
             canvas.drawRect(0f, rect.bottom, width.toFloat(), height.toFloat(), shade)
-            canvas.drawRoundRect(rect, 12f * density, 12f * density, stroke)
+            canvas.drawRoundRect(rect, 10f * density, 10f * density, stroke)
+            canvas.drawLine(rect.centerX(), rect.top + 8f * density, rect.centerX(), rect.bottom - 8f * density, crosshair)
+            canvas.drawLine(rect.left + 8f * density, rect.centerY(), rect.right - 8f * density, rect.centerY(), crosshair)
+            val corner = 22f * density
+            val l = rect.left + 1.5f * density
+            val t = rect.top + 1.5f * density
+            val r = rect.right - 1.5f * density
+            val b = rect.bottom - 1.5f * density
+            canvas.drawLine(l, t + corner, l, t, cornerMarks); canvas.drawLine(l, t, l + corner, t, cornerMarks)
+            canvas.drawLine(r - corner, t, r, t, cornerMarks); canvas.drawLine(r, t, r, t + corner, cornerMarks)
+            canvas.drawLine(l, b - corner, l, b, cornerMarks); canvas.drawLine(l, b, l + corner, b, cornerMarks)
+            canvas.drawLine(r - corner, b, r, b, cornerMarks); canvas.drawLine(r, b - corner, r, b, cornerMarks)
             canvas.drawCircle(rect.right, rect.bottom, 10f * density, handle)
         }
 

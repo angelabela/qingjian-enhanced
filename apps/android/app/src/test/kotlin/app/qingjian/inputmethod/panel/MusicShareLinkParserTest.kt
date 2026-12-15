@@ -27,6 +27,13 @@ class MusicShareLinkParserTest {
         assertNotNull(result)
         assertEquals("酷我音乐", result!!.platform)
     }
+    @Test fun extractsMusicUrlFromAppShareText() {
+        val text = "朋友分享：先看说明 https://example.com/info 再听 https://music.163.com/#/song?id=123456"
+        val extracted = MusicShareLinkParser.extractUrl(text)
+        assertEquals("网易云音乐", MusicShareLinkParser.parse(extracted)?.platform)
+        assertEquals("https://music.163.com/song?id=123456", MusicShareLinkParser.parse(extracted)?.canonicalUrl)
+    }
+
     @Test fun leavesGenericAudioProviderUrlUsable() {
         val result = MusicShareLinkParser.parse("https://soundcloud.com/artist/track")
         assertNotNull(result)
