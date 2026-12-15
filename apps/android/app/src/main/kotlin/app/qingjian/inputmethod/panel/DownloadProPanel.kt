@@ -683,6 +683,7 @@ class DownloadProPanel(
         if (audioPlayer !== failedPlayer || generation != audioPreviewGeneration) return
         releaseAudioPlayer()
         val cacheGeneration = audioPreviewGeneration
+        val resumeAfterCache = pendingPlaybackStart
         pendingPlaybackStart = false
         audioPreviewPrepared = false
         playOverlay.isEnabled = false
@@ -705,7 +706,9 @@ class DownloadProPanel(
                     statusText.text = "音频已缓存到本地；下载按钮会直接保存这份缓存，不再重复请求源站"
                     playOverlay.isEnabled = true
                     playOverlay.alpha = 1f
+                    progressBar.isIndeterminate = false
                     prepareAudioPreview(file)
+                    pendingPlaybackStart = resumeAfterCache
                 }.onFailure { error ->
                     progressInfoText.text = "本地缓存失败：${error.message ?: error.javaClass.simpleName}"
                     progressInfoText.visibility = View.VISIBLE
