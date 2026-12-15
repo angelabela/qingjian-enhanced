@@ -726,7 +726,7 @@ class DownloadProPanel(
             statusText.text = "请粘贴有效的 http 或 https 视频网址"
             return
         }
-        if (isDouyinHost(uri.host.orEmpty())) {
+        if (isDouyinHost(uri.host.orEmpty()) && musicShare?.platform != "汽水音乐") {
             searchDouyin(sourceUrl)
             return
         }
@@ -864,7 +864,7 @@ class DownloadProPanel(
                             else -> "已解析到媒体信息，但没有可直接预览的单文件地址；仍可下载"
                         }
                     }
-                    rememberUrl(url)
+                    rememberUrl(sourceUrl)
                     DownloadProSession.url = sourceUrl
                     DownloadProSession.parsedInfo = parsedInfo
                     DownloadProSession.parsedReady = true

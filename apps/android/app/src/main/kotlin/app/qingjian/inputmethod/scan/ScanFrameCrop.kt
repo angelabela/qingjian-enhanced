@@ -6,7 +6,10 @@ import android.graphics.RectF
 import androidx.camera.core.ImageProxy
 import com.google.mlkit.vision.common.InputImage
 
-/** Binary Eye ROI 映射：把 PreviewView 中可见取景框反算到相机原始帧坐标。 */
+/**
+ * Binary Eye ROI 映射：把 PreviewView 中可见取景框反算到相机原始帧坐标。
+ * 坐标映射顺序参考 markusfisch/BinaryEye 的 Mapping.kt（MIT License）。
+ */
 internal fun ImageProxy.mapViewRoiToImageRect(viewWidth: Int, viewHeight: Int, viewRoi: RectF): Rect? {
     if (width < 2 || height < 2 || viewWidth < 2 || viewHeight < 2 || viewRoi.isEmpty) return null
     val rotation = imageInfo.rotationDegrees
@@ -44,7 +47,8 @@ internal fun ImageProxy.mapViewRoiToImageRect(viewWidth: Int, viewHeight: Int, v
 }
 
 /** 把 ROI 像素复制为紧凑 NV21，ML Kit 备用通道也不会接触取景框外画面。 */
-internal fun ImageProxy.toCroppedInputImage(region: Rect): InputImage? = runCatching {
+internal fun ImageProxy.toCroppedInputImage(region: Rect): InputImage? {
+    return runCatching {
     if (format != android.graphics.ImageFormat.YUV_420_888 || planes.size < 3) return null
     val crop = Rect(region)
     if (!crop.intersect(cropRect)) return null
@@ -80,4 +84,5 @@ internal fun ImageProxy.toCroppedInputImage(region: Rect): InputImage? = runCatc
         }
     }
     InputImage.fromByteArray(nv21, w, h, imageInfo.rotationDegrees, InputImage.IMAGE_FORMAT_NV21)
-}.getOrNull()
+    }.getOrNull()
+}
