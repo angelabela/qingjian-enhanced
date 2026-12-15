@@ -1330,7 +1330,8 @@ class CandidateBarView(
 
     /** 透明霓虹轮廓与 22% 周长流光；Path/PathMeasure/绘制对象全部复用。 */
     private fun drawNeonOutlineSelection(canvas: Canvas, rect: RectF, now: Long) {
-        selectionEffectBounds.set(rect).inset(-2f * density, -1.5f * density)
+        selectionEffectBounds.set(rect)
+        selectionEffectBounds.inset(-2f * density, -1.5f * density)
         val outline = selectionEffectBounds
         val radius = outline.height() * 0.48f
         val cyan = 0xFFBCEBFF.toInt()
