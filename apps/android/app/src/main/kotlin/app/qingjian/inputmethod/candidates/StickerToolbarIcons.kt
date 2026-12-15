@@ -110,11 +110,13 @@ internal object StickerToolbarIcons {
         c.drawOval(rect, stroke)
     }
 
-    private fun filledPath(c: Canvas, value: Int, block: Path.() -> Unit) {
+    private fun filledPath(c: Canvas, value: Int, alpha: Int = 255, block: Path.() -> Unit) {
         path.rewind()
         path.block()
         color(fill, value)
+        fill.alpha = alpha.coerceIn(0, 255)
         c.drawPath(path, fill)
+        fill.alpha = 255
     }
 
     private fun strokedPath(c: Canvas, value: Int, width: Float = 4f, block: Path.() -> Unit) {
@@ -249,11 +251,10 @@ internal object StickerToolbarIcons {
         val alpha = if (t < 0.5f) (255f * (1f - t * 1.2f)).toInt() else (255f * ((t - 0.5f) * 2f)).toInt()
         c.save()
         c.translate(0f, dy)
-        filledPath(c, CYAN) {
+        filledPath(c, CYAN, alpha) {
             moveTo(40f, 9f); lineTo(60f, 9f); lineTo(60f, 39f); lineTo(73f, 39f)
             lineTo(50f, 62f); lineTo(27f, 39f); lineTo(40f, 39f); close()
         }
-        fill.alpha = alpha.coerceIn(0, 255)
         c.restore()
         line(c, 27f, 75f, 73f, 75f, 0xFFFFF5D8.toInt(), 3f)
     }
