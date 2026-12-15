@@ -691,6 +691,7 @@ class DownloadProPanel(
         runCatching { videoView.stopPlayback() }
         playOverlay.animate().cancel()
         playOverlay.visibility = View.GONE
+        audioArtwork.visibility = View.GONE
         seekBar.progress = 0
         seekBar.isEnabled = false
         controlsRow.visibility = View.GONE
@@ -723,7 +724,7 @@ class DownloadProPanel(
         }
         val uri = runCatching { Uri.parse(sourceUrl) }.getOrNull()
         if (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
-            statusText.text = "请粘贴有效的 http 或 https 视频网址"
+            statusText.text = "请粘贴有效的 http 或 https 媒体网址"
             return
         }
         if (isDouyinHost(uri.host.orEmpty()) && musicShare?.platform != "汽水音乐") {
@@ -737,7 +738,7 @@ class DownloadProPanel(
         searchButton.text = "解析中…"
         infoPanel.visibility = View.VISIBLE
         infoText.visibility = View.GONE
-        progressInfoText.text = "正在解析视频信息…"
+        progressInfoText.text = "正在解析媒体信息…"
         progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = true
         progressBar.visibility = View.VISIBLE
@@ -796,6 +797,7 @@ class DownloadProPanel(
                     parsedReady = true
                     parsedFileSize = parsedSize
                     if (xInfo != null) {
+                        audioArtwork.visibility = View.GONE
                         parsedInfo = null
                         xDownloadUrl = xInfo.url
                         xTitle = xInfo.title

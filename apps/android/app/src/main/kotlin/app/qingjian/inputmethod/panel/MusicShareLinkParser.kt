@@ -26,7 +26,7 @@ internal object MusicShareLinkParser {
                 MusicShareLink("网易云音乐", songId?.let { "https://music.163.com/song?id=$it" } ?: url, songId)
             }
             host == "y.qq.com" || host.endsWith(".y.qq.com") || host == "c.y.qq.com" ||
-                host == "c6.y.qq.com" || host.endsWith(".qq.com") -> {
+                host == "c6.y.qq.com" -> {
                 val mid = id(Regex("""/(?:n/ryqq/songDetail|n/yqq/song|songDetail|song)/(\w+)""", RegexOption.IGNORE_CASE))
                 MusicShareLink("QQ音乐", mid?.let { "https://y.qq.com/n/ryqq/songDetail/$it" } ?: url, mid)
             }
@@ -44,7 +44,7 @@ internal object MusicShareLinkParser {
             }
             host == "bilibili.com" || host.endsWith(".bilibili.com") || host == "b23.tv" -> {
                 val audioId = id(Regex("""/audio/au(\d+)""", RegexOption.IGNORE_CASE))
-                if (audioId != null || host == "b23.tv") MusicShareLink("哔哩哔哩音乐", url, audioId) else null
+                if (audioId != null) MusicShareLink("哔哩哔哩音乐", url, audioId) else null
             }
             host == "open.spotify.com" || host.endsWith(".spotify.com") -> {
                 val trackId = id(Regex("""/(?:track|album|playlist)/([A-Za-z0-9]+)"""))
@@ -65,7 +65,7 @@ internal object MusicShareLinkParser {
     fun extractUrl(text: CharSequence?): String {
         val source = text?.toString()?.replace(Regex("[\\u200B-\\u200F\\uFEFF]"), "")?.trim().orEmpty()
         if (source.isBlank()) return ""
-        val matches = Regex("""(?i)https?://[^\\s<>"']+""").findAll(source)
+        val matches = Regex("""(?i)https?://[^\s<>"']+""").findAll(source)
             .map { it.value.trimEnd(',', '.', '!', '?', ')', ']', '}', '，', '。', '！', '？', '；', '、') }
             .filter { it.isNotBlank() }
             .distinct()
