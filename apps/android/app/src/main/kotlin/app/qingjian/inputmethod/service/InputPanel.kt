@@ -915,11 +915,8 @@ class InputPanel(
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
         val measuredHeight = editor.measuredHeight.coerceAtLeast(1)
-        keyboard.animate().cancel()
-        keyboard.alpha = 1f
-        keyboard.translationX = 0f
-        keyboard.translationY = 0f
-        keyboard.visibility = View.VISIBLE
+        // 编辑条只裁剪自身的可见高度，不得在面板切换期间强制显示键盘。
+        // Wi-Fi 打开路径会显式恢复键盘；翻译条从其它面板展开时必须保留键盘当前的隐藏状态。
 
         // 让 LinearLayout 一次性采用最终高度；展开/收起期间不再逐帧触发键盘 onMeasure。
         params.height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1469,7 +1466,10 @@ class InputPanel(
         }
         panel.alpha = 0f
         panel.translationX = if (previousPanel != null) flyDistance * 0.08f else 0f
-        panel.translationY = 0f
+        val clipboardEnterOffset = if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) {
+            12f * context.resources.displayMetrics.density
+        } else 0f
+        panel.translationY = clipboardEnterOffset
         panel.scaleX = 0.985f
         panel.scaleY = 0.985f
         panelView = panel
@@ -1517,7 +1517,8 @@ class InputPanel(
                     previousPanel.scaleY = 1f
                 }
                 .start()
-            panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300L)
+            panel.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setDuration(if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) 340L else 300L)
                 .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
             overlay?.bringToFront()
             return
@@ -1546,7 +1547,8 @@ class InputPanel(
         }
 
         stack.addView(panel, params)
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(300L)
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) 340L else 300L)
             .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
 
         if (keyBitmap != null) {

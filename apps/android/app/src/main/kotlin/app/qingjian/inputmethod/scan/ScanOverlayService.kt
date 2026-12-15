@@ -158,6 +158,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
     private data class StableBarcodeHit(val lastAt: Long, val count: Int, val centerX: Float, val centerY: Float)
     private val stableBarcodeHits = java.util.concurrent.ConcurrentHashMap<String, StableBarcodeHit>()
     @Volatile private var cameraWarmupUntil = 0L
+    @Volatile private var lastMlKitFallbackAt = 0L
     // 与 Binary Eye 一样逐帧交替局部/全局二值化，避免每帧重复跑两遍完整解码。
     private var useLocalAverage = false
     private val windowPrefs by lazy { getSharedPreferences(WINDOW_PREFS, MODE_PRIVATE) }
@@ -1440,6 +1441,15 @@ class ScanOverlayService : Service(), LifecycleOwner {
                             if (shuttingDown) closeMlKitClients()
                             return@setAnalyzer
                         }
+                        // ZXing-C++ 已逐帧尝试；ML Kit 作为备用通道限频，避免持续占用相机分析线程，
+                        // 同时保留约 8 次/秒的备用识别机会，减少低端设备上的扫码迟滞。
+                        val fallbackNow = android.os.SystemClock.elapsedRealtime()
+                        if (fallbackNow - lastMlKitFallbackAt < 120L) {
+                            processing.set(false)
+                            runCatching { proxy.close() }
+                            return@setAnalyzer
+                        }
+                        lastMlKitFallbackAt = fallbackNow
                         scanner.process(mlKitImage)
                             .addOnSuccessListener { codes ->
                                 // Task 可能在 Service 销毁后才完成；先检查生命周期，禁止销毁后的诊断/UI访问。

@@ -823,7 +823,7 @@ class DownloadProPanel(
                     } else {
                         val parsed = info ?: error("没有取得可用视频信息")
                         parsedInfo = parsed
-                        audioOnly = musicShare != null || reflectedVideoCodec(parsed).equals("none", ignoreCase = true)
+                        audioOnly = isAudioOnlyInfo(parsed, sourceUrl, musicShare != null)
                         val duration = parsed.duration.coerceAtLeast(0)
                         val durationText = "%02d:%02d".format(duration / 60, duration % 60)
                         val resolution = if (parsed.width > 0 && parsed.height > 0) "${parsed.width}×${parsed.height}" else parsed.resolution ?: "未知"
@@ -839,13 +839,16 @@ class DownloadProPanel(
                         // 音频和视频统一使用同一个 VideoView、播放按钮、SeekBar 与 controlsRow。
                         // 音频只改变预览区图标和下载目标，不再生成独立功能按键或控制栏。
                         val previewUrl = parsed.url?.takeIf { it.isNotBlank() }
+                            ?: if (audioOnly) reflectedAudioPreviewUrl(parsed) else null
                         runCatching { videoView.stopPlayback() }
                         videoArea.visibility = View.VISIBLE
                         videoArea.setBackgroundColor(if (audioOnly) 0x33202020 else android.graphics.Color.TRANSPARENT)
                         audioArtwork.visibility = if (audioOnly) View.VISIBLE else View.GONE
                         previewContainer.visibility = View.VISIBLE
-                        controlsRow.visibility = if (previewUrl == null) View.VISIBLE else View.GONE
-                        playOverlay.visibility = View.GONE
+                        // 音频没有视频帧尺寸，不能等待 VideoView 的 videoWidth/videoHeight 才显示控件。
+                        // 统一播放器在解析完成后立即显示；音频预览使用封面区，准备完成后再启用进度拖动。
+                        controlsRow.visibility = if (audioOnly || previewUrl == null) View.VISIBLE else View.GONE
+                        playOverlay.visibility = if (audioOnly && previewUrl != null) View.VISIBLE else View.GONE
                         seekBar.progress = 0
                         seekBar.isEnabled = false
                         currentTimeText.text = "00:00"
@@ -1859,11 +1862,11 @@ class DownloadProPanel(
         previewContainer.visibility = View.VISIBLE
         downloadButton.visibility = View.VISIBLE
         if (audioOnly) {
-            videoArea.visibility = if (parsedInfo?.url.isNullOrBlank()) View.GONE else View.VISIBLE
+            videoArea.visibility = View.VISIBLE
             videoArea.setBackgroundColor(0x33202020)
             audioArtwork.visibility = View.VISIBLE
-            controlsRow.visibility = if (parsedInfo?.url.isNullOrBlank()) View.VISIBLE else View.GONE
-            playOverlay.visibility = if (parsedInfo?.url.isNullOrBlank()) View.GONE else View.VISIBLE
+            controlsRow.visibility = View.VISIBLE
+            playOverlay.visibility = View.GONE
             playOverlay.text = "▶"
             seekBar.isEnabled = false
             currentTimeText.text = "00:00"
@@ -1883,7 +1886,8 @@ class DownloadProPanel(
         val previewUrl = when {
             !xDownloadUrl.isNullOrBlank() -> xDownloadUrl
             !douyinPreviewUrl.isNullOrBlank() -> douyinPreviewUrl
-            else -> parsedInfo?.url
+            else -> parsedInfo?.url?.takeIf { it.isNotBlank() }
+                ?: if (audioOnly) parsedInfo?.let(::reflectedAudioPreviewUrl) else null
         }
         if (!previewUrl.isNullOrBlank()) {
             val headers = when {
@@ -1896,6 +1900,64 @@ class DownloadProPanel(
             videoView.setVideoURI(Uri.parse(previewUrl), headers)
         } else {
             previewContainer.visibility = View.GONE
+        }
+    }
+
+    /** 兼容 yt-dlp 不同版本的 VideoInfo/Format 映射：读取 formats 中可直接试听的音轨 URL。 */
+    private fun reflectedValue(target: Any?, name: String): Any? {
+        if (target == null) return null
+        val getter = "get" + name.replaceFirstChar { it.uppercase() }
+        return runCatching {
+            target.javaClass.methods.firstOrNull { it.name.equals(getter, ignoreCase = true) && it.parameterCount == 0 }
+                ?.invoke(target)
+        }.getOrNull() ?: runCatching {
+            var type: Class<*>? = target.javaClass
+            while (type != null) {
+                val field = type.declaredFields.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                if (field != null) {
+                    field.isAccessible = true
+                    return@runCatching field.get(target)
+                }
+                type = type.superclass
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun reflectedFormats(info: VideoInfo): List<Any> {
+        val value = reflectedValue(info, "formats") ?: return emptyList()
+        return when (value) {
+            is Iterable<*> -> value.filterNotNull()
+            is Array<*> -> value.filterNotNull()
+            else -> emptyList()
+        }
+    }
+
+    private fun reflectedAudioPreviewUrl(info: VideoInfo): String? = reflectedFormats(info)
+        .mapNotNull { format ->
+            val url = reflectedValue(format, "url")?.toString()?.takeIf { it.startsWith("http", true) } ?: return@mapNotNull null
+            val audioCodec = reflectedValue(format, "acodec")?.toString().orEmpty()
+            val videoCodec = reflectedValue(format, "vcodec")?.toString().orEmpty()
+            val ext = reflectedValue(format, "ext")?.toString().orEmpty().lowercase()
+            val hasAudio = (audioCodec.isNotBlank() && !audioCodec.equals("none", true)) || ext in AUDIO_EXTENSIONS
+            val audioOnlyFormat = videoCodec.equals("none", true) || (videoCodec.isBlank() && ext in AUDIO_EXTENSIONS)
+            if (!hasAudio || !audioOnlyFormat) return@mapNotNull null
+            val bitrate = (reflectedValue(format, "abr") as? Number)?.toDouble()
+                ?: (reflectedValue(format, "tbr") as? Number)?.toDouble() ?: 0.0
+            bitrate to url
+        }
+        .maxByOrNull { it.first }
+        ?.second
+
+    private fun isAudioOnlyInfo(info: VideoInfo, sourceUrl: String, sharedAsMusic: Boolean): Boolean {
+        if (sharedAsMusic || reflectedVideoCodec(info).equals("none", ignoreCase = true)) return true
+        val ext = runCatching { Uri.parse(sourceUrl).lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase() }.getOrDefault("")
+        if (ext in AUDIO_EXTENSIONS) return true
+        val formats = reflectedFormats(info)
+        return formats.isNotEmpty() && formats.none { format ->
+            val codec = reflectedValue(format, "vcodec")?.toString().orEmpty()
+            val formatExt = reflectedValue(format, "ext")?.toString().orEmpty().lowercase()
+            codec.isNotBlank() && !codec.equals("none", true) && formatExt !in AUDIO_EXTENSIONS
         }
     }
 
@@ -1969,6 +2031,7 @@ class DownloadProPanel(
     }
 
     private companion object {
+        val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "alac", "aiff", "wma")
         const val PROCESS_ID = "qingjian-download-pro"
         const val DESKTOP_VIDEO_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val DOUYIN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"

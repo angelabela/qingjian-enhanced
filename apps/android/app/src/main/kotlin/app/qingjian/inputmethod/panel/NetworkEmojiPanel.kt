@@ -613,6 +613,7 @@ class NetworkEmojiPanel(
                     return@post
                 }
                 decoded.drawable.setCallback(previewDrawableCallback)
+                decoded.drawable.setVisible(true, true)
                 when (val drawable = decoded.drawable) {
                     is AnimatedImageDrawable -> {
                         drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
@@ -785,11 +786,11 @@ class NetworkEmojiPanel(
         val drawHeight = sourceHeight * scale
         val left = (target.centerX() - drawWidth / 2f).roundToInt()
         val top = (target.centerY() - drawHeight / 2f).roundToInt()
-        val old = drawable.bounds
-        val oldBounds = android.graphics.Rect(old)
+        // FrameAnimationDrawable 会在 setBounds() 中设置解码采样尺寸；每次 draw 后恢复空 bounds
+        // 会反复触发采样尺寸重建/解码器重启，表现为动图停在首帧或完全不动。
+        // 目标 bounds 在后续帧绘制时会重新计算，因此保持最新目标矩形即可。
         drawable.setBounds(left, top, (left + drawWidth).roundToInt(), (top + drawHeight).roundToInt())
         drawable.draw(canvas)
-        drawable.setBounds(oldBounds)
     }
 
     private fun downloadOriginal(item: ImageResult) {
