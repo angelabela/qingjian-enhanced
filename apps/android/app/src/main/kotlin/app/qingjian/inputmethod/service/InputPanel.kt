@@ -1377,9 +1377,8 @@ class InputPanel(
 
     /** 盖上语音面板：右边那块写 [actionLabel]，点各块接回 [actions]。 */
     fun openVoice(actionLabel: String, actions: VoicePanel.Actions): VoicePanel {
-        close()
-        // 先把当前键盘画成一张底图，再由 VoicePanel 做背景模糊和深色染色；
-        // 不直接改键盘视图本身，语音结束后原键盘可立即恢复交互。
+        // 不再先调用 close()：close 会先把键盘动画带回前景，再叠加语音页，
+        // 快速切入时容易露出一帧键盘。直接以当前 Stack 作为磨砂过渡底图。
         val backdrop = runCatching {
             val w = stack.width
             val h = stack.height
@@ -1395,17 +1394,47 @@ class InputPanel(
                 null
             }
         }
-        return VoicePanel(context, palette, actionLabel, actions, frostedBackdrop, VoicePanel.resolveAnimationStyle(context), transparentBackground, glassStrength).also { voice ->
+
+        val leaving = listOfNotNull(panelView, outgoingPanelView).distinct()
+        keyboardBlendOverlay?.cancelAndRemove()
+        keyboardBlendOverlay = null
+        leaving.forEach { old ->
+            old.animate().cancel()
+            (old as? AiChatPanel)?.cancelGeneration()
+            (old as? AiExpressionPanel)?.cancelGeneration()
+        }
+
+        return VoicePanel(
+            context, palette, actionLabel, actions, frostedBackdrop,
+            VoicePanel.resolveAnimationStyle(context), transparentBackground, glassStrength,
+        ).also { voice ->
             applyFontWeight(voice)
             voiceView = voice
+            panelView = null
+            outgoingPanelView = null
+            chatPanel = null
+            expressionPanel = null
+            openPanel = PanelKind.VOICE
+            bar.setAiMode(false)
+            bar.setActivePanel(null)
+
             val enterDistance = 10f * context.resources.displayMetrics.density
             voice.alpha = 0f
             voice.translationY = enterDistance
-            stack.addView(voice, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            openPanel = PanelKind.VOICE
-            bar.setActivePanel(null)
-            overlay?.bringToFront()
-            voice.bringToFront()
+            stack.addView(
+                voice,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+            leaving.forEach { old ->
+                old.animate().alpha(0f).scaleX(1.012f).scaleY(1.012f)
+                    .setDuration(220L)
+                    .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                    .withEndAction {
+                        if (old.parent === stack) stack.removeView(old)
+                        else if (old.parent === main) main.removeView(old)
+                    }
+                    .start()
+            }
             voice.animate().cancel()
             voice.animate()
                 .alpha(1f)
@@ -1413,6 +1442,8 @@ class InputPanel(
                 .setDuration(240L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
                 .start()
+            overlay?.bringToFront()
+            voice.bringToFront()
         }
     }
 
