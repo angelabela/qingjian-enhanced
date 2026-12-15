@@ -1421,11 +1421,11 @@ class ScanOverlayService : Service(), LifecycleOwner {
                             null
                         }
                         if (nativeDecoded != null) {
-                            val (value, bounds) = nativeDecoded
-                            // ZXing-C++ 已完成格式/校验判断，首个有效帧即可提交；短时间重复由 shouldDeliverCode 去重。
+                            val value = nativeDecoded
+                            // ZXing-C++ 只读取取景框 ROI；有效结果直接提交，不再用旋转后的条码坐标二次过滤。
                             ContextCompat.getMainExecutor(this@ScanOverlayService).execute {
                                 try {
-                                    handleZxingResult(proxy, value, bounds)
+                                    handleZxingResult(value)
                                 } finally {
                                     processing.set(false)
                                     runCatching { proxy.close() }
@@ -1550,7 +1550,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
     }
 
     /** Binary Eye 同款 ZXing-C++ 兜底：直接读取 CameraX Y 平面，启用困难识别、旋转、反色与降采样。 */
-    private fun decodeWithZxing(proxy: androidx.camera.core.ImageProxy, scanCrop: android.graphics.Rect): Pair<String, RectF>? {
+    private fun decodeWithZxing(proxy: androidx.camera.core.ImageProxy, scanCrop: android.graphics.Rect): String? {
         if (proxy.planes.firstOrNull() == null || scanCrop.width() < 2 || scanCrop.height() < 2) return null
         useLocalAverage = !useLocalAverage
         val binarizer = if (useLocalAverage) BarcodeReader.Binarizer.LOCAL_AVERAGE else BarcodeReader.Binarizer.GLOBAL_HISTOGRAM
@@ -1567,34 +1567,17 @@ class ScanOverlayService : Service(), LifecycleOwner {
         } ?: return null
         val value = result.text?.trim().orEmpty()
         if (value.isEmpty()) return null
-        val position = result.position
-        val points = listOf(position.topLeft, position.topRight, position.bottomLeft, position.bottomRight)
-        val bounds = RectF(
-            points.minOf { it.x }.toFloat(), points.minOf { it.y }.toFloat(),
-            points.maxOf { it.x }.toFloat(), points.maxOf { it.y }.toFloat(),
-        ).apply { offset(scanCrop.left.toFloat(), scanCrop.top.toFloat()) }
-        return value to bounds
+        // ZXing-C++ 已经只读取 scanCrop 中的像素，结果天然不可能来自取景框外。
+        // 不再把旋转后的 ROI 坐标当成原始帧坐标二次映射，避免 90°/270° 时误拒绝有效条码。
+        return value
     }
 
-    /** ZXing-C++ 返回的是图像坐标；保留扫描框过滤，但像 Binary Eye 一样首个校验成功的结果即可提交。 */
-    private fun handleZxingResult(proxy: androidx.camera.core.ImageProxy, value: String, bounds: RectF) {
+    private fun handleZxingResult(value: String) {
         if (shuttingDown || lifecycle.currentState == Lifecycle.State.DESTROYED ||
-            !::preview.isInitialized || !::scanArea.isInitialized ||
             !ScanPreferences.accepts(this, value)
         ) return
-        runCatching {
-            val transform = preview.outputTransform?.let { output ->
-                runCatching { CoordinateTransform(transformFactory.getOutputTransform(proxy), output) }.getOrNull()
-            }
-            val mapped = RectF(bounds)
-            if (transform != null) {
-                transform.mapRect(mapped)
-                if (!isBarcodeInsideScanArea(scanArea.boundsInView(), mapped)) return
-            }
-            // 映射暂不可用时也不退回整帧：native decoder 已经只读取了 scanCrop。
-            scanDiag("ZXing-C++ accepted mapped=" + (transform != null))
-            if (shouldDeliverCode(value)) deliverResult(value)
-        }.onFailure { android.util.Log.w(TAG, "ZXing-C++ result mapping failed", it) }
+        scanDiag("ZXing-C++ accepted via strict cropped ROI")
+        if (shouldDeliverCode(value)) deliverResult(value)
     }
 
     /** 两种扫描模式明确互斥：拍照识图时暂停条码分析并显示拍照按钮。 */
