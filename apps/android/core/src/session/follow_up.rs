@@ -38,10 +38,10 @@ impl Session {
         self.follow_up_at = Some(self.completions.len());
         for word in words {
             let candidate = FrameCandidate::plain(&word);
-            let candidate = self.engine.follow_up_translation(&word)
-                .as_ref()
-                .map(|translation| candidate.with_translation(translation))
-                .unwrap_or(candidate);
+            let candidate = match self.engine.follow_up_translation(&word) {
+                Some(translation) => candidate.with_translation(&translation),
+                None => candidate,
+            };
             frame.candidates.push(candidate);
             self.completions.push((0, word));
         }
