@@ -447,6 +447,20 @@ class CandidateBarView(
     private val selectionEffectBounds = RectF()
     private val selectionLayerBounds = RectF()
     private val selectBoxShaderMatrix = Matrix()
+    private val elasticShaderMatrix = Matrix()
+    private var elasticGradientShader: Shader? = null
+    private var elasticGradientShaderAccent = 0
+    private val selectionDiagnosticRect = RectF()
+    private val pulseMaskLeftMatrix = Matrix()
+    private val pulseMaskRightMatrix = Matrix()
+    private val pulseMaskLeftShader = LinearGradient(
+        0f, 0f, 1f, 0f, intArrayOf(0x00000000, 0xFF000000.toInt()),
+        floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+    )
+    private val pulseMaskRightShader = LinearGradient(
+        0f, 0f, 1f, 0f, intArrayOf(0xFF000000.toInt(), 0x00000000),
+        floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+    )
     private var selectBoxShaderWidth = -1
     private var selectBoxShaderHeight = -1
     private val selectBoxPath = Path()
@@ -1232,7 +1246,7 @@ class CandidateBarView(
         // View 的滚动变换会统一作用于 onDraw 画布；这里仅补候选内容的左内边距，
         // 不能再次减 scrollX，否则滚动时选中框会比候选文字多移动一倍。
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
-        val preClampSelectionRect = android.graphics.RectF(rect)
+        selectionDiagnosticRect.set(rect)
         rect.top = rect.top.coerceAtLeast(3f * density)
         rect.bottom = rect.bottom.coerceAtMost(height - 3f * density)
         if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.right.isFinite() || !rect.bottom.isFinite() ||
@@ -1255,7 +1269,7 @@ class CandidateBarView(
         }
         // 每次都记录变换前后坐标，便于判断偏移来自弹簧变换、滚动还是边界裁切。
         Log.i("QJ_CANDIDATE_GEOMETRY",
-            "stage=selection frame=$frameId selected=$index preClamp=$preClampSelectionRect final=$rect " +
+            "stage=selection frame=$frameId selected=$index preClamp=$selectionDiagnosticRect final=$rect " +
                 "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
         val drawKey = "$frameId:$index:draw"
         if (lastPulseDiagnosticKey != drawKey) {
@@ -1292,17 +1306,15 @@ class CandidateBarView(
         val leftEdge = scrollX + strip.leftInsetPx(stripWidth)
         val rightEdge = scrollX + stripWidth
         val fadeWidth = minOf(30f * density, stripWidth.toFloat()).coerceAtLeast(1f)
-        pulseMaskPaint.shader = android.graphics.LinearGradient(
-            leftEdge, 0f, leftEdge + fadeWidth, 0f,
-            intArrayOf(0x00000000, 0xFF000000.toInt()),
-            floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
-        )
+        pulseMaskLeftMatrix.setScale(fadeWidth, 1f)
+        pulseMaskLeftMatrix.postTranslate(leftEdge.toFloat(), 0f)
+        pulseMaskLeftShader.setLocalMatrix(pulseMaskLeftMatrix)
+        pulseMaskPaint.shader = pulseMaskLeftShader
         canvas.drawRect(scrollX.toFloat(), 0f, rightEdge.toFloat(), height.toFloat(), pulseMaskPaint)
-        pulseMaskPaint.shader = android.graphics.LinearGradient(
-            rightEdge - fadeWidth, 0f, rightEdge.toFloat(), 0f,
-            intArrayOf(0xFF000000.toInt(), 0x00000000),
-            floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
-        )
+        pulseMaskRightMatrix.setScale(fadeWidth, 1f)
+        pulseMaskRightMatrix.postTranslate((rightEdge - fadeWidth).toFloat(), 0f)
+        pulseMaskRightShader.setLocalMatrix(pulseMaskRightMatrix)
+        pulseMaskPaint.shader = pulseMaskRightShader
         canvas.drawRect(scrollX.toFloat(), 0f, rightEdge.toFloat(), height.toFloat(), pulseMaskPaint)
         pulseMaskPaint.shader = null
         canvas.restoreToCount(layer)
@@ -1319,12 +1331,18 @@ class CandidateBarView(
         selectionGlowBounds.inset(-2.5f * density, -2f * density)
         selectionEffectBounds.set(rect)
         selectionEffectBounds.inset(-1.2f * density, -1f * density)
-        firstCandidateGlow.shader = LinearGradient(
-            selectionGlowBounds.left, selectionGlowBounds.top,
-            selectionGlowBounds.right, selectionGlowBounds.bottom,
-            intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
-            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
-        )
+        if (elasticGradientShader == null || elasticGradientShaderAccent != accent) {
+            elasticGradientShaderAccent = accent
+            elasticGradientShader = LinearGradient(
+                0f, 0f, 1f, 1f,
+                intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
+                floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
+            )
+        }
+        elasticShaderMatrix.setScale(selectionGlowBounds.width(), selectionGlowBounds.height())
+        elasticShaderMatrix.postTranslate(selectionGlowBounds.left, selectionGlowBounds.top)
+        elasticGradientShader?.setLocalMatrix(elasticShaderMatrix)
+        firstCandidateGlow.shader = elasticGradientShader
         firstCandidateGlow.alpha = (175f + breath * 70f).toInt()
         firstCandidateGlow.setShadowLayer(4f * density, 0f, 0f, accent)
         canvas.drawRoundRect(selectionGlowBounds, 11f * density, 11f * density, firstCandidateGlow)
