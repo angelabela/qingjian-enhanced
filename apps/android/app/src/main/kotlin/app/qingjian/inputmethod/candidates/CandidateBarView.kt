@@ -1228,7 +1228,7 @@ class CandidateBarView(
         selectionLayerBounds.set(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
         val layer = canvas.saveLayer(selectionLayerBounds, null)
         canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
-        val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 2)
+        val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 2)
         val accent = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
             .takeIf { it != 0 } ?: palette.brand
         when (effect) {
