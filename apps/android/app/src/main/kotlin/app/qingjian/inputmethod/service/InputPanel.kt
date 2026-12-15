@@ -901,7 +901,8 @@ class InputPanel(
         bottomActions?.let { addView(it) }
     }
 
-    // 翻译条 / Wi-Fi 编辑层只改变 main 的顶部高度，不重建 KeyboardView。
+    // 翻译条 / Wi-Fi 编辑层不重建 KeyboardView；布局高度只在动画开始时确定一次。
+    // 动画过程仅改变编辑层 clipBounds，避免每帧修改 LinearLayout 高度而反复测量键盘造成闪烁。
     private var editorHeightAnimator: android.animation.ValueAnimator? = null
 
     private fun animateFloatingEditorHeight(editor: View, expand: Boolean, removeWhenCollapsed: Boolean = false) {
@@ -914,30 +915,38 @@ class InputPanel(
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
         val measuredHeight = editor.measuredHeight.coerceAtLeast(1)
-        // Wi-Fi 展开/收起期间保持 KeyboardView 始终可见且不重建；只改变编辑层高度。
         keyboard.animate().cancel()
         keyboard.alpha = 1f
         keyboard.translationX = 0f
         keyboard.translationY = 0f
         keyboard.visibility = View.VISIBLE
+
+        // 让 LinearLayout 一次性采用最终高度；展开/收起期间不再逐帧触发键盘 onMeasure。
+        params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+        editor.layoutParams = params
+        val clipWidth = editor.width.takeIf { it > 0 } ?: width
         val start = if (expand) 0 else (editor.height.takeIf { it > 0 } ?: measuredHeight)
         val end = if (expand) measuredHeight else 0
-        params.height = start
-        editor.layoutParams = params
+        editor.clipBounds = android.graphics.Rect(0, 0, clipWidth, start)
         editorHeightAnimator = android.animation.ValueAnimator.ofInt(start, end).apply {
             duration = 250L
             interpolator = android.view.animation.DecelerateInterpolator(1.35f)
             addUpdateListener { animation ->
-                params.height = animation.animatedValue as Int
-                if (editor.parent === main) editor.layoutParams = params
+                val visibleHeight = (animation.animatedValue as Int).coerceIn(0, measuredHeight)
+                val currentWidth = editor.width.takeIf { it > 0 } ?: clipWidth
+                editor.clipBounds = android.graphics.Rect(0, 0, currentWidth, visibleHeight)
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (editor.parent === main && expand) {
-                        params.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                        editor.layoutParams = params
-                    } else if (editor.parent === main && removeWhenCollapsed) {
-                        main.removeView(editor)
+                    if (editor.parent === main) {
+                        if (expand) {
+                            editor.clipBounds = null
+                        } else if (removeWhenCollapsed) {
+                            main.removeView(editor)
+                        } else {
+                            // close() 的页面淡出动画会随后移除该 View；在此期间保持裁剪为零。
+                            editor.clipBounds = android.graphics.Rect(0, 0, clipWidth, 0)
+                        }
                     }
                     if (editorHeightAnimator === this@apply) editorHeightAnimator = null
                 }
