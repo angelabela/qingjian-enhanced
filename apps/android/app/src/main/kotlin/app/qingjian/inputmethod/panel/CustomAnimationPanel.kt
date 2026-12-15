@@ -122,6 +122,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
     private var previewVideoRotation = 0
     private var previewSourcePath: String? = null
     private var previewRequestKey: String? = null
+    @Volatile private var previewDecodeGeneration = 0L
     private val sourceDirectory = File(context.filesDir, "custom-animations/sources")
     private val animationDirectory = File(context.filesDir, "custom-animations/library")
     @Volatile private var isProcessing = false
@@ -495,7 +496,6 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 updateTimelineDrag(event.x)
                 timelineDragThumb = 0
                 prefs.edit().putInt(KEY_CLIP_START, clipStartSeconds).putInt(KEY_CLIP_END, clipEndSeconds).apply()
-                selectedSource()?.takeIf(::isVideo)?.let(::loadVideoPreview)
                 notifyAccessibilityContentChanged()
                 return true
             }
@@ -542,6 +542,14 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
             clipStartSeconds = start
             clipEndSeconds = (start + range).coerceAtMost(maximum)
         }
+        // 拖动起点/终点时预览对应边界帧；整体移动选区时预览选区中点。
+        val previewTime = when (timelineDragThumb) {
+            1 -> clipStartSeconds
+            2 -> (clipEndSeconds - 1).coerceAtLeast(clipStartSeconds)
+            3 -> (clipStartSeconds + clipEndSeconds) / 2
+            else -> clipStartSeconds
+        }
+        selectedSource()?.takeIf(::isVideo)?.let { loadVideoPreview(it, previewTime) }
         invalidate()
     }
     private fun drawSectionLabel(canvas: Canvas, label: String, baseline: Float) {
@@ -670,7 +678,7 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         notifyAccessibilityContentChanged()
     }
 
-    private fun loadVideoPreview(file: File) {
+    private fun loadVideoPreview(file: File, frameTimeSeconds: Int = clipStartSeconds) {
         if (!file.isFile || !isVideo(file)) return
         if (previewSourcePath != file.absolutePath) {
             stopPreviewPlayback()
@@ -680,12 +688,17 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val requestedStart = clipStartSeconds
         val requestedEnd = clipEndSeconds
         val requestedDuration = DEFAULT_CLIP_SECONDS
-        val requestKey = "${file.absolutePath}:${requestedStart}:${requestedEnd}:${requestedDuration}"
+        val requestedFrameTime = frameTimeSeconds.coerceIn(
+            requestedStart, (requestedEnd - 1).coerceAtLeast(requestedStart),
+        )
+        val requestKey = "${file.absolutePath}:${requestedStart}:${requestedEnd}:${requestedFrameTime}:${requestedDuration}"
         if (previewRequestKey == requestKey) return
-        // 起止点变化后停止旧片段播放，避免预览继续播放旧时间段。
+        // 起止点或拖动位置变化后停止旧预览；独立预览线程避免阻塞 GIF 编码任务。
         stopPreviewPlayback()
         previewRequestKey = requestKey
-        CONVERSION_EXECUTOR.execute {
+        val generation = ++previewDecodeGeneration
+        PREVIEW_EXECUTOR.execute {
+            if (generation != previewDecodeGeneration) return@execute
             val decoded = runCatching {
                 val retriever = MediaMetadataRetriever()
                 try {
@@ -699,8 +712,9 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                     } else {
                         (startSeconds + requestedDuration).coerceIn(startSeconds + 1, maximumSeconds)
                     }
+                    val previewTime = requestedFrameTime.coerceIn(0, maximumSeconds - 1)
                     val original = retriever.getFrameAtTime(
-                        startSeconds * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST,
+                        previewTime * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST,
                     ) ?: error("无法解码视频预览帧")
                     val frameWidth = original.width
                     val frameHeight = original.height
@@ -784,7 +798,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
                 }
             }.getOrNull()
             post {
-                if (selectedSourcePath == file.absolutePath && previewRequestKey == requestKey) {
+                if (selectedSourcePath == file.absolutePath &&
+                    previewRequestKey == requestKey && generation == previewDecodeGeneration) {
                     decoded?.let { preview ->
                         previewBitmap?.takeIf { !it.isRecycled }?.recycle()
                         previewBitmap = preview.bitmap
@@ -1242,6 +1257,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewTextureLayoutPending = false
         previewSurface?.release()
         previewSurface = null
+        previewDecodeGeneration++
+        previewRequestKey = null
         previewBitmap?.takeIf { !it.isRecycled }?.recycle()
         previewBitmap = null
         super.onDetachedFromWindow()
