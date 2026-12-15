@@ -1277,11 +1277,15 @@ class CandidateBarView(
                 firstCandidateRing.clearShadowLayer()
                 val phase = (elapsed % EDGE_FLOW_PERIOD_MS).toFloat() / EDGE_FLOW_PERIOD_MS
                 val arc = android.graphics.RectF(outline).apply { inset(0.6f * density, 0.6f * density) }
-                firstCandidateSheen.shader = android.graphics.SweepGradient(
+                val neonFlow = android.graphics.SweepGradient(
                     rect.centerX(), rect.centerY(),
                     intArrayOf(0x00FFFFFF, 0xFFFFFFFF.toInt(), accent, 0x00FFFFFF),
-                    floatArrayOf(0f, phase, (phase + 0.18f).coerceAtMost(1f), 1f),
+                    floatArrayOf(0f, 0.42f, 0.62f, 1f),
                 )
+                neonFlow.setLocalMatrix(android.graphics.Matrix().apply {
+                    setRotate(phase * 360f, rect.centerX(), rect.centerY())
+                })
+                firstCandidateSheen.shader = neonFlow
                 firstCandidateSheen.strokeWidth = 2f * density
                 firstCandidateSheen.setShadowLayer(3f * density, 0f, 0f, accent)
                 canvas.drawRoundRect(arc, 9f * density, 9f * density, firstCandidateSheen)
