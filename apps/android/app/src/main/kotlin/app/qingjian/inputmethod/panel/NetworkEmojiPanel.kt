@@ -12,7 +12,12 @@ import android.graphics.RectF
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.Animatable
 import android.os.Build
+import com.github.penfeizhou.animation.FrameAnimationDrawable
+import com.github.penfeizhou.animation.apng.APNGDrawable
+import com.github.penfeizhou.animation.gif.GifDrawable
+import com.github.penfeizhou.animation.webp.WebPDrawable
 import java.nio.ByteBuffer
 import android.text.Editable
 import android.text.Html
@@ -76,17 +81,21 @@ class NetworkEmojiPanel(
     }
     private val worker = Executors.newFixedThreadPool(4)
     private val requestSequence = AtomicInteger()
+    private val animationBackingFiles = mutableMapOf<String, File>()
     private val drawableCache = object : LruCache<String, Drawable>(24 * 1024) {
         override fun sizeOf(key: String, value: Drawable): Int = when (value) {
             is BitmapDrawable -> (value.bitmap.byteCount / 1024).coerceAtLeast(1)
+            is FrameAnimationDrawable<*> -> (value.memorySize / 1024).coerceAtLeast(1)
             is AnimatedImageDrawable -> 512
             is AnimatedMovieDrawable -> 512
             else -> 256
         }
         override fun entryRemoved(evicted: Boolean, key: String, oldValue: Drawable, newValue: Drawable?) {
             if (newValue !== oldValue) {
-                (oldValue as? AnimatedImageDrawable)?.apply { stop(); setCallback(null) }
-                (oldValue as? AnimatedMovieDrawable)?.apply { stop(); setCallback(null) }
+                (oldValue as? Animatable)?.stop()
+                (oldValue as? AnimatedMovieDrawable)?.stop()
+                oldValue.setCallback(null)
+                animationBackingFiles.remove(key)?.delete()
             }
         }
     }
@@ -586,64 +595,172 @@ class NetworkEmojiPanel(
         return score
     }
 
+    private data class PreviewPayload(val bytes: ByteArray, val contentType: String, val finalUrl: String)
+    private data class DecodedPreview(val drawable: Drawable, val backingFile: File? = null)
+
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
-            // 直接按图片真实数据解码；API 28+ 使用 ImageDecoder 保留 GIF/动画 WebP/APNG 帧。
-            val animatedSource = isAnimatedImageUrl(item.url) || item.filetype in setOf("gif", "webp", "apng")
-            val bytes = readPreviewBytes(item.url, item.attribution)
-                ?: if (!animatedSource) item.thumbnail.takeIf { it.startsWith("https://") && it != item.url }?.let { thumbnail ->
-                    readPreviewBytes(thumbnail, item.attribution)
-                } else null
-            val drawable = bytes?.let(::decodePreviewDrawable) ?: return@execute
+            val original = readPreviewPayload(item.url, item.attribution)
+            val originalType = original?.let { detectPreviewType(it.bytes, it.contentType, it.finalUrl, item.filetype) }
+            val declaredAnimated = isAnimatedImageUrl(item.url) || item.filetype in setOf("gif", "webp", "apng") ||
+                originalType in setOf("gif", "webp", "apng")
+            // 原图若声明为动图却加载失败，绝不退回静态缩略图冒充动态结果。
+            val payload = original ?: if (!declaredAnimated && item.thumbnail.startsWith("https://") && item.thumbnail != item.url) {
+                readPreviewPayload(item.thumbnail, item.attribution)
+            } else null
+            val type = payload?.let { detectPreviewType(it.bytes, it.contentType, it.finalUrl, item.filetype) } ?: return@execute
+            val decoded = payload.let { decodePreviewDrawable(it.bytes, type) } ?: return@execute
             mainHandler.post {
                 if (sequence != requestSequence.get() || detached) {
-                    (drawable as? AnimatedImageDrawable)?.stop()
-                    (drawable as? AnimatedMovieDrawable)?.stop()
+                    releasePreview(decoded.drawable)
+                    decoded.backingFile?.delete()
                     return@post
                 }
-                drawable.setCallback(previewDrawableCallback)
-                when (drawable) {
+                decoded.drawable.setCallback(previewDrawableCallback)
+                when (val drawable = decoded.drawable) {
                     is AnimatedImageDrawable -> {
                         drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                         drawable.start()
                     }
+                    is Animatable -> drawable.start()
                     is AnimatedMovieDrawable -> drawable.start()
                 }
-                drawableCache.put(item.id, drawable)
+                drawableCache.put(item.id, decoded.drawable)
+                decoded.backingFile?.let { animationBackingFiles[item.id] = it }
                 invalidatePanel()
             }
         }
     }
 
-    /** 部分图片站拒绝 Bing 作为 Referer；无 Referer 再试一次，避免整组缩略图只有少数能加载。 */
-    private fun readPreviewBytes(address: String, referer: String?): ByteArray? {
-        val withReferer = runCatching { readUrlBytes(address, MAX_PREVIEW_BYTES, referer) }.getOrNull()
-        if (withReferer != null) return withReferer
-        return runCatching { readUrlBytes(address, MAX_PREVIEW_BYTES, null) }.getOrNull()
+    /** 先带 Referer 请求，再无 Referer 重试；保留响应 MIME 与最终跳转地址用于识别真实文件格式。 */
+    private fun readPreviewPayload(address: String, referer: String?): PreviewPayload? {
+        fun fetch(ref: String?): PreviewPayload {
+            require(address.startsWith("https://", ignoreCase = true)) { "只允许 HTTPS 图片地址" }
+            val connection = URL(address).openConnection() as HttpURLConnection
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+            connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/gif,image/*,*/*;q=0.8")
+            connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
+            ref?.takeIf { it.startsWith("https://", ignoreCase = true) }?.let { connection.setRequestProperty("Referer", it) }
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) error("HTTP $code")
+                val mime = connection.contentType.orEmpty()
+                if (mime.contains("text/html", ignoreCase = true)) error("图片源返回了网页而不是图片")
+                val finalUrl = connection.url.toString()
+                val bytes = connection.inputStream.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_PREVIEW_BYTES) error("图片超过大小限制")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                if (bytes.isEmpty()) error("图片内容为空")
+                return PreviewPayload(bytes, mime, finalUrl)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        return runCatching { fetch(referer) }.getOrNull()
+            ?: runCatching { fetch(null) }.getOrNull()
     }
 
-    private fun decodePreviewDrawable(bytes: ByteArray): Drawable? {
-        // GIF 使用 Movie 逐帧播放，避免部分设备/解码器把 GIF 降级成只含首帧的 BitmapDrawable。
-        if (bytes.size >= 6 && (String(bytes, 0, 6, Charsets.US_ASCII) == "GIF87a" ||
-                String(bytes, 0, 6, Charsets.US_ASCII) == "GIF89a")) {
-            val movie = runCatching { Movie.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
-            if (movie != null && movie.duration() > 0) return AnimatedMovieDrawable(movie)
+    /** 以文件头为第一依据，MIME/最终 URL/网页声明只作兜底，避免 CDN 无扩展名时把动图当静图。 */
+    private fun detectPreviewType(bytes: ByteArray, mime: String, finalUrl: String, declared: String): String {
+        if (bytes.size >= 6) {
+            val header = String(bytes, 0, 6, Charsets.US_ASCII)
+            if (header == "GIF87a" || header == "GIF89a") return "gif"
+        }
+        if (bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP") return "webp"
+        if (bytes.size >= 8 && bytes[0] == 0x89.toByte() && String(bytes, 1, 3, Charsets.US_ASCII) == "PNG") {
+            if (containsApngControlChunk(bytes)) return "apng"
+            return "png"
+        }
+        val content = mime.substringBefore(';').trim().lowercase()
+        when {
+            content == "image/gif" -> return "gif"
+            content == "image/webp" -> return "webp"
+            content == "image/apng" -> return "apng"
+            content == "image/png" -> return "png"
+            content == "image/jpeg" || content == "image/jpg" -> return "jpg"
+        }
+        return imageExtension(finalUrl).ifBlank { declared }
+    }
+
+    private fun containsApngControlChunk(bytes: ByteArray): Boolean {
+        var offset = 8
+        while (offset + 12 <= bytes.size) {
+            val length = ((bytes[offset].toInt() and 0xff) shl 24) or
+                ((bytes[offset + 1].toInt() and 0xff) shl 16) or
+                ((bytes[offset + 2].toInt() and 0xff) shl 8) or
+                (bytes[offset + 3].toInt() and 0xff)
+            if (length < 0 || offset.toLong() + 12L + length > bytes.size) return false
+            val type = String(bytes, offset + 4, 4, Charsets.US_ASCII)
+            if (type == "acTL") return true
+            if (type == "IEND") return false
+            offset += 12 + length
+        }
+        return false
+    }
+
+    private fun decodePreviewDrawable(bytes: ByteArray, type: String): DecodedPreview? {
+        // 已声明的三种动图统一走已集成的 APNG4Android 解码器；该依赖此前只声明未真正调用。
+        if (type in setOf("gif", "webp", "apng")) {
+            val suffix = if (type == "apng") ".png" else ".$type"
+            val file = runCatching { File.createTempFile("qj-network-animation-", suffix, context.cacheDir) }.getOrNull()
+            if (file != null) {
+                val decoded = runCatching {
+                    FileOutputStream(file).use { it.write(bytes) }
+                    when (type) {
+                        "gif" -> GifDrawable.fromFile(file.absolutePath)
+                        "webp" -> WebPDrawable.fromFile(file.absolutePath)
+                        "apng" -> APNGDrawable.fromFile(file.absolutePath)
+                        else -> null
+                    }
+                }.getOrNull()
+                if (decoded != null) return DecodedPreview(decoded, file)
+                file.delete()
+            }
+            // APNG 没有可靠的系统动画解码回退；失败时宁可不显示，也不把首帧伪装成动态表情。
+            if (type == "apng") return null
+            if (Build.VERSION.SDK_INT >= 28) {
+                val system = runCatching {
+                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                        val sw = info.size.width.coerceAtLeast(1)
+                        val sh = info.size.height.coerceAtLeast(1)
+                        val scale = min(1f, dp(120f) / maxOf(sw, sh).toFloat())
+                        decoder.setTargetSize((sw * scale).roundToInt().coerceAtLeast(1), (sh * scale).roundToInt().coerceAtLeast(1))
+                        decoder.allocator = ImageDecoder.ALLOCATOR_DEFAULT
+                    }
+                }.getOrNull()
+                if (system is AnimatedImageDrawable) return DecodedPreview(system)
+            }
+            if (type == "gif" && bytes.size >= 6) {
+                val movie = runCatching { Movie.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                if (movie != null && movie.duration() > 0) return DecodedPreview(AnimatedMovieDrawable(movie))
+            }
+            return null
         }
         if (Build.VERSION.SDK_INT >= 28) {
             val decoded = runCatching {
                 ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-                    val sourceWidth = info.size.width.coerceAtLeast(1)
-                    val sourceHeight = info.size.height.coerceAtLeast(1)
-                    val scale = min(1f, dp(120f) / maxOf(sourceWidth, sourceHeight).toFloat())
-                    decoder.setTargetSize(
-                        (sourceWidth * scale).roundToInt().coerceAtLeast(1),
-                        (sourceHeight * scale).roundToInt().coerceAtLeast(1),
-                    )
-                    // AnimatedImageDrawable 需要默认解码分配器；强制 SOFTWARE 会让部分设备退化成静态首帧。
+                    val sw = info.size.width.coerceAtLeast(1)
+                    val sh = info.size.height.coerceAtLeast(1)
+                    val scale = min(1f, dp(120f) / maxOf(sw, sh).toFloat())
+                    decoder.setTargetSize((sw * scale).roundToInt().coerceAtLeast(1), (sh * scale).roundToInt().coerceAtLeast(1))
                     decoder.allocator = ImageDecoder.ALLOCATOR_DEFAULT
                 }
             }.getOrNull()
-            if (decoded != null) return decoded
+            if (decoded != null) return DecodedPreview(decoded)
         }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -655,7 +772,13 @@ class NetworkEmojiPanel(
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }) ?: return null
-        return BitmapDrawable(resources, bitmap)
+        return DecodedPreview(BitmapDrawable(resources, bitmap))
+    }
+
+    private fun releasePreview(drawable: Drawable) {
+        (drawable as? Animatable)?.stop()
+        (drawable as? AnimatedMovieDrawable)?.stop()
+        drawable.setCallback(null)
     }
 
     private fun drawPreviewDrawable(canvas: Canvas, drawable: Drawable, target: RectF) {
