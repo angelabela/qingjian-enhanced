@@ -1143,12 +1143,15 @@ class FunctionPanel(
                 }
                 2 -> {
                     ink.fill.style = android.graphics.Paint.Style.STROKE
+                    ink.fill.strokeWidth = ink.dp(4f)
+                    ink.fill.color = 0x5578CFFF
+                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
                     ink.fill.strokeWidth = ink.dp(1.1f)
                     ink.fill.color = 0xFFBCEBFF.toInt()
-                    ink.fill.setShadowLayer(ink.dp(2f), 0f, 0f, 0xFF78CFFF.toInt())
                     canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
-                    ink.fill.clearShadowLayer()
                     ink.fill.style = android.graphics.Paint.Style.FILL
+                    ink.fill.color = 0xFF72CFFF.toInt()
+                    canvas.drawCircle(preview.right - ink.dp(7f), preview.centerY(), ink.dp(3.5f), ink.fill)
                     ink.fill.color = android.graphics.Color.WHITE
                     canvas.drawCircle(preview.right - ink.dp(7f), preview.centerY(), ink.dp(1.5f), ink.fill)
                 }
