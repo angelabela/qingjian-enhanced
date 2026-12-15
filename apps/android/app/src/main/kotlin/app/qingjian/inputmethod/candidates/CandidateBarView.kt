@@ -101,7 +101,7 @@ class CandidateBarView(
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
     private var candidateSelectionEffect = Settings.preferences(context)
-        .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 4)
+        .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 5)
 
     private val accessibilityManager =
         context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
@@ -1118,7 +1118,7 @@ class CandidateBarView(
         // 弹簧入场期间选中框也必须立即绘制；不能等文字动画结束后才启动脉冲。
         // 高亮框仍使用已校验的当前布局矩形，不参与候选文字的触摸命中计算。
         candidateSelectionEffect = Settings.preferences(context)
-            .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, candidateSelectionEffect).coerceIn(0, 4)
+            .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, candidateSelectionEffect).coerceIn(0, 5)
         if (index !in strip.candidates.indices) {
             val frameId = strip.layoutFrameId
             val skipKey = "$frameId:$index:${strip.candidates.size}:${strip.preeditLength}:${strip.pinyinMode}"
@@ -1216,6 +1216,25 @@ class CandidateBarView(
         val outline = android.graphics.RectF(rect).apply { inset(-1.2f * density, -1f * density) }
         when (candidateSelectionEffect) {
             0 -> {
+                // 原版弹性胶囊：保留原有柔和呼吸底色与双弹簧位移反馈。
+                firstCandidateGlow.shader = android.graphics.LinearGradient(
+                    glow.left, glow.top, glow.right, glow.bottom,
+                    intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
+                    floatArrayOf(0f, 0.52f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                )
+                firstCandidateGlow.alpha = (175f + breath * 70f).toInt()
+                firstCandidateGlow.setShadowLayer(4f * density, 0f, 0f, accent)
+                canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
+                firstCandidateGlow.clearShadowLayer()
+                firstCandidateGlow.shader = null
+                firstCandidateRing.color = accent
+                firstCandidateRing.alpha = (135f + breath * 105f).toInt()
+                firstCandidateRing.setShadowLayer(2.5f * density, 0f, 0f, accent)
+                canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateRing)
+                firstCandidateRing.clearShadowLayer()
+            }
+
+            1 -> {
                 // 水晶琉璃：轻透内填充、双层折射边缘与顶部玻璃高光。
                 firstCandidateGlow.shader = android.graphics.LinearGradient(
                     rect.left, rect.top, rect.right, rect.bottom,
@@ -1246,7 +1265,7 @@ class CandidateBarView(
                 firstCandidateSheen.shader = null
                 firstCandidateSheen.alpha = 255
             }
-            1 -> {
+            2 -> {
                 // 霓虹流光：暗底透明，仅描边发光，沿边缘移动的短光弧避免整块背景投影。
                 firstCandidateGlow.color = (accent and 0x00FFFFFF) or 0x10303030
                 canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
@@ -1270,7 +1289,7 @@ class CandidateBarView(
                 firstCandidateSheen.shader = null
                 firstCandidateSheen.strokeWidth = 1.8f * density
             }
-            2 -> {
+            3 -> {
                 // 全息幻彩：低饱和虹彩填充，旋转光谱只沿边框呈现。
                 firstCandidateGlow.shader = android.graphics.LinearGradient(
                     rect.left, rect.top, rect.right, rect.bottom,
@@ -1296,7 +1315,7 @@ class CandidateBarView(
                 firstCandidateSheen.strokeWidth = 1.8f * density
                 firstCandidateSheen.alpha = 255
             }
-            3 -> {
+            4 -> {
                 // 液态金属：银色纵向反射带与明暗边缘，随弹簧移动保留流体质感。
                 firstCandidateGlow.shader = android.graphics.LinearGradient(
                     rect.left, rect.top, rect.left, rect.bottom,
