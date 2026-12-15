@@ -167,6 +167,8 @@ class CritterField(
     private var cFade = 1f                   // 异常消失时的淡出
     private var cVanish = false
     val spider = SpiderField(dp)           // 蜘蛛（可单独配置 spider.gapMinSec 等）
+    /** 蜘蛛可跨出键盘绘制范围；为空时沿用普通活动区域。 */
+    val spiderOverlayArea = RectF()
     var plants: PlantField? = null       // 接上植物后，虫子经过会拨动草丛、碰掉花瓣
     var spiderEnabled = true
     var spiderHunts = true               // 蜘蛛是否会捕食蚂蚁
@@ -1857,7 +1859,7 @@ class CritterField(
         spider.enabled = enabled
         spider.active = active && spiderEnabled
         spider.alphaMul = alphaMul * (1f - typingDim * typeDim)
-        spider.area.set(area)
+        spider.area.set(if (spiderOverlayArea.isEmpty) area else spiderOverlayArea)
         spider.update(dt)
     }
 
