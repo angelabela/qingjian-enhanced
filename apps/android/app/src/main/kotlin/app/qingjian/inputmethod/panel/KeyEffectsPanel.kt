@@ -20,6 +20,17 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val card = RectF()
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) }
     private var activeSlider = -1
+    private var activeStepperIndex = -1
+    private var activeStepperDelta = 0
+    private var consumingStepperGesture = false
+    private val critterStepperRepeat = object : Runnable {
+        override fun run() {
+            val index = activeStepperIndex
+            if (index < 0) return
+            adjustCritterControl(index, activeStepperDelta)
+            postDelayed(this, 72L)
+        }
+    }
     private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
     private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).let { if (it in KEY_STYLE_VALUES) it else 0 }
     private val keyVisualStyleIndex get() = KEY_STYLE_VALUES.indexOf(keyVisualStyle).coerceAtLeast(0)
@@ -82,7 +93,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun critterPresetTop() = crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun critterPresetChipWidth(): Float = ((card.width() - ink.dp(142f)) / 3f).coerceAtLeast(ink.dp(42f))
     private fun critterPresetStartX(): Float = card.right - ink.dp(12f) - critterPresetChipWidth() * 3f - ink.dp(8f)
-    private fun critterControlTop(index: Int) = critterPresetTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP * (index + 1))
+    private fun critterControlRow(index: Int) = when (index) {
+        0, 1 -> 0
+        2, 3 -> 1
+        4 -> 2
+        else -> 3
+    }
+    private fun critterControlTop(index: Int) =
+        critterPresetTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP * (critterControlRow(index) + 1))
     private fun critterAntCountTop() = critterControlTop(0)
     private fun critterAntSizeTop() = critterControlTop(1)
     private fun critterCentipedeCountTop() = critterControlTop(2)
@@ -231,9 +249,10 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             )
             critterRows.forEachIndexed { index, row ->
                 val value = critterControlValue(index)
+                val (cellLeft, cellRight) = critterControlCell(index)
                 elements += AccessibilityElement(
                     "${row.first}，${critterControlDisplay(index, value)}",
-                    RectF(trackLeft, row.second - offset + ink.dp(7f), trackRight, row.second - offset + ink.dp(39f)),
+                    RectF(cellLeft, row.second - offset + ink.dp(7f), cellRight, row.second - offset + ink.dp(39f)),
                     rangeMin = critterControlMin(index).toFloat(),
                     rangeMax = critterControlMax(index).toFloat(),
                     rangeCurrent = value.toFloat(),
@@ -571,37 +590,83 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         }
         editor.apply()
     }
+    private fun critterControlCell(index: Int): Pair<Float, Float> {
+        if (index < 4) {
+            val cellWidth = (card.width() - ink.dp(28f)) / 2f
+            val left = card.left + ink.dp(14f) + (index % 2) * cellWidth
+            return left to (left + cellWidth - ink.dp(4f))
+        }
+        return (card.left + ink.dp(14f)) to (card.right - ink.dp(14f))
+    }
+
+    private fun critterStepperRects(index: Int, rowTop: Float): Triple<RectF, RectF, RectF> {
+        val (_, cellRight) = critterControlCell(index)
+        val cy = rowTop + ink.dp(23f)
+        val buttonWidth = ink.dp(if (index < 4) 24f else 30f)
+        val valueWidth = ink.dp(if (index < 4) 34f else 42f)
+        val gap = ink.dp(3f)
+        val plus = RectF(cellRight - buttonWidth, cy - ink.dp(14f), cellRight, cy + ink.dp(14f))
+        val value = RectF(plus.left - gap - valueWidth, cy - ink.dp(14f), plus.left - gap, cy + ink.dp(14f))
+        val minus = RectF(value.left - gap - buttonWidth, cy - ink.dp(14f), value.left - gap, cy + ink.dp(14f))
+        return Triple(minus, value, plus)
+    }
+
     private fun drawCritterStepper(canvas: Canvas, index: Int, rowTop: Float, label: String) {
         val cy = rowTop + ink.dp(23f)
-        val minus = RectF(card.right - ink.dp(132f), cy - ink.dp(15f), card.right - ink.dp(98f), cy + ink.dp(15f))
-        val valueBounds = RectF(card.right - ink.dp(94f), cy - ink.dp(15f), card.right - ink.dp(48f), cy + ink.dp(15f))
-        val plus = RectF(card.right - ink.dp(44f), cy - ink.dp(15f), card.right - ink.dp(10f), cy + ink.dp(15f))
-        ink.textStart(canvas, label, 11.5f, palette.text, card.left + ink.dp(14f), cy + ink.dp(4f), card.right - ink.dp(154f))
+        val (cellLeft, _) = critterControlCell(index)
+        val (minus, valueBounds, plus) = critterStepperRects(index, rowTop)
+        ink.textStart(
+            canvas, label, if (index < 4) 10f else 11.5f, palette.text,
+            cellLeft, cy + ink.dp(4f), (minus.left - cellLeft - ink.dp(5f)).coerceAtLeast(ink.dp(28f)),
+        )
         ink.round(canvas, minus, 8f, palette.functionalKey)
         ink.round(canvas, valueBounds, 8f, palette.surface)
         ink.round(canvas, plus, 8f, palette.brand)
-        ink.text(canvas, "−", 17f, palette.text, minus.centerX(), minus.centerY() + ink.dp(5f))
-        ink.text(canvas, critterControlDisplay(index, critterControlValue(index)), 10f, palette.text,
+        ink.text(canvas, "−", 16f, palette.text, minus.centerX(), minus.centerY() + ink.dp(5f))
+        ink.text(canvas, critterControlDisplay(index, critterControlValue(index)), 9.5f, palette.text,
             valueBounds.centerX(), valueBounds.centerY() + ink.dp(3f))
-        ink.text(canvas, "+", 17f, palette.onBrand, plus.centerX(), plus.centerY() + ink.dp(5f))
+        ink.text(canvas, "+", 16f, palette.onBrand, plus.centerX(), plus.centerY() + ink.dp(5f))
     }
-    private fun handleCritterStepperTap(x: Float, contentY: Float): Boolean {
+
+    private fun critterStepperButtonAt(x: Float, contentY: Float): Pair<Int, Int>? {
         for (index in 0..5) {
             val rowTop = critterControlTop(index)
             if (contentY < rowTop || contentY >= rowTop + ink.dp(PanelMetrics.CONTROL_ROW_DP)) continue
-            val current = critterControlValue(index)
-            val delta = when {
-                x in (card.right - ink.dp(132f))..(card.right - ink.dp(98f)) -> -critterControlStep(index)
-                x in (card.right - ink.dp(44f))..(card.right - ink.dp(10f)) -> critterControlStep(index)
-                else -> 0
+            val (minus, _, plus) = critterStepperRects(index, rowTop)
+            return when {
+                minus.contains(x, contentY) -> index to -critterControlStep(index)
+                plus.contains(x, contentY) -> index to critterControlStep(index)
+                else -> null
             }
-            if (delta != 0) {
-                val next = (current + delta).coerceIn(critterControlMin(index), critterControlMax(index))
-                if (next != current) { setCritterControlValue(index, next); notifyChanged() }
-            }
-            return true
         }
-        return false
+        return null
+    }
+
+    private fun isCritterStepperRow(contentY: Float): Boolean =
+        (0..5).any { index ->
+            val rowTop = critterControlTop(index)
+            contentY >= rowTop && contentY < rowTop + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+        }
+
+    private fun adjustCritterControl(index: Int, delta: Int) {
+        val current = critterControlValue(index)
+        val next = (current + delta).coerceIn(critterControlMin(index), critterControlMax(index))
+        if (next == current) return
+        setCritterControlValue(index, next)
+        notifyChanged()
+    }
+
+    private fun stopCritterStepper() {
+        removeCallbacks(critterStepperRepeat)
+        activeStepperIndex = -1
+        activeStepperDelta = 0
+        parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
+    private fun handleCritterStepperTap(x: Float, contentY: Float): Boolean {
+        val hit = critterStepperButtonAt(x, contentY)
+        if (hit != null) adjustCritterControl(hit.first, hit.second)
+        return hit != null || isCritterStepperRow(contentY)
     }
 
     private fun drawClickBurstChoices(canvas: Canvas, rowTop: Float) {
@@ -862,6 +927,34 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val contentY = event.y + scroll.offset
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) && critterExpanded) {
+            val stepperHit = critterStepperButtonAt(event.x, contentY)
+            if (stepperHit != null) {
+                activeStepperIndex = stepperHit.first
+                activeStepperDelta = stepperHit.second
+                consumingStepperGesture = true
+                parent?.requestDisallowInterceptTouchEvent(true)
+                adjustCritterControl(activeStepperIndex, activeStepperDelta)
+                removeCallbacks(critterStepperRepeat)
+                postDelayed(critterStepperRepeat, 420L)
+                return true
+            }
+        }
+        if (consumingStepperGesture) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    val hit = if (card.contains(event.x, event.y)) critterStepperButtonAt(event.x, contentY) else null
+                    if (hit == null || hit.first != activeStepperIndex || hit.second != activeStepperDelta) {
+                        stopCritterStepper()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    stopCritterStepper()
+                    consumingStepperGesture = false
+                }
+            }
+            return true
+        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
             activeSlider = when {
                 kotlin.math.abs(contentY - alphaTrackY()) <= ink.dp(15f) -> 0
