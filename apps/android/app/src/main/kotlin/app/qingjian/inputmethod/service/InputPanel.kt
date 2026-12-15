@@ -1297,7 +1297,9 @@ class InputPanel(
         outgoingPanelView?.animate()?.cancel()
         outgoingPanelView?.let(stack::removeView)
         outgoingPanelView = null
-        val previousPanel = panelView
+        // 语音页也属于当前可见面板；切出语音页时必须把它作为真实动画源，
+        // 不能先 close() 把键盘带回前景，否则会在两页之间闪一下键盘。
+        val previousPanel = panelView ?: voiceView
         keyboardBlendOverlay?.cancelAndRemove()
         keyboardBlendOverlay = null
         if (previousPanel != null) {
@@ -1305,7 +1307,9 @@ class InputPanel(
             previousPanel.animate()?.cancel()
             (previousPanel as? AiChatPanel)?.cancelGeneration()
             (previousPanel as? AiExpressionPanel)?.cancelGeneration()
-            voiceView?.let(stack::removeView)
+            if (voiceView != null && voiceView !== previousPanel) {
+                voiceView?.let(stack::removeView)
+            }
             voiceView = null
             chatPanel = null
             expressionPanel = null
