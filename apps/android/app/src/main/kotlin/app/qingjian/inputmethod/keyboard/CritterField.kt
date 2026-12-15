@@ -2078,7 +2078,7 @@ class CritterField(
             }
         }
         userFood = uf
-\1        updateFx(dt)
+        updateFx(dt)
         return true
     }
 
@@ -2132,6 +2132,12 @@ class CritterField(
         drawParticles(c, a)
         blood.drawAir(c, a)                                     // 飞溅的血滴，在虫子上面
         if (debug) drawDebug(c)
+    }
+
+    /** 在键盘主绘制区域之外补画蜘蛛本体；蛛网地面层仍由 draw() 统一绘制。 */
+    fun drawSpiderOverlay(c: Canvas) {
+        if (!enabled || !inited || mix <= 0.01f || !spider.visible) return
+        spider.drawBody(c)
     }
 
     private fun drawHoleShadow(c: Canvas, hole: RectF, x: Float, y: Float, ang: Float, al: Float, a: Int) {
