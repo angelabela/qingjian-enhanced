@@ -267,7 +267,7 @@ class BarcodeScannerActivity : ComponentActivity() {
                     }
                     val originalCrop = android.graphics.Rect(proxy.cropRect)
                     val nativeResult = runCatching {
-                        proxy.cropRect = roi
+                        proxy.cropRect.set(roi)
                         binaryEyeReader.options.binarizer = BarcodeReader.Binarizer.LOCAL_AVERAGE
                         binaryEyeReader.read(proxy).firstOrNull()
                             ?: run {
@@ -276,7 +276,7 @@ class BarcodeScannerActivity : ComponentActivity() {
                             }
                     }.onFailure { android.util.Log.w("QingjianScanner", "ZXing-C++ ROI decode failed", it) }
                         .getOrNull()
-                        .also { proxy.cropRect = originalCrop }
+                        .also { proxy.cropRect.set(originalCrop) }
                     val nativeText = nativeResult?.text?.trim().orEmpty()
                     if (nativeText.isNotEmpty() && ScanPreferences.accepts(this@BarcodeScannerActivity, nativeText)) {
                         val now = System.currentTimeMillis()

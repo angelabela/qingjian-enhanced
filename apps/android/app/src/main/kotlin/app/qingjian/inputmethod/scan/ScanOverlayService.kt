@@ -1544,14 +1544,14 @@ class ScanOverlayService : Service(), LifecycleOwner {
         val binarizer = if (useLocalAverage) BarcodeReader.Binarizer.LOCAL_AVERAGE else BarcodeReader.Binarizer.GLOBAL_HISTOGRAM
         val originalCrop = android.graphics.Rect(proxy.cropRect)
         val result = try {
-            proxy.cropRect = scanCrop
+            proxy.cropRect.set(scanCrop)
             binaryEyeReader.options.binarizer = binarizer
             binaryEyeReader.read(proxy).firstOrNull()
         } catch (error: Exception) {
             android.util.Log.w(TAG, "Binary Eye ZXing-C++ ROI decode failed", error)
             null
         } finally {
-            proxy.cropRect = originalCrop
+            proxy.cropRect.set(originalCrop)
         } ?: return null
         val value = result.text?.trim().orEmpty()
         if (value.isEmpty()) return null
