@@ -689,6 +689,7 @@ class DownloadProPanel(
         douyinPreviewUrl = null
         douyinTitle = null
         runCatching { videoView.stopPlayback() }
+        videoView.visibility = View.VISIBLE
         playOverlay.animate().cancel()
         playOverlay.visibility = View.GONE
         playOverlay.isEnabled = false
@@ -847,6 +848,7 @@ class DownloadProPanel(
                             parsed.url?.takeIf { it.isNotBlank() }
                         }
                         runCatching { videoView.stopPlayback() }
+                        videoView.visibility = if (audioOnly && previewUrl == null) View.GONE else View.VISIBLE
                         videoArea.visibility = View.VISIBLE
                         videoArea.setBackgroundColor(if (audioOnly) 0x33202020 else android.graphics.Color.TRANSPARENT)
                         audioArtwork.visibility = if (audioOnly) View.VISIBLE else View.GONE
@@ -1906,6 +1908,7 @@ class DownloadProPanel(
             playOverlay.alpha = if (playOverlay.isEnabled) 1f else 0.45f
         }
         if (!previewUrl.isNullOrBlank()) {
+            videoView.visibility = View.VISIBLE
             val headers = when {
                 !xDownloadUrl.isNullOrBlank() -> mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/")
                 !douyinPreviewUrl.isNullOrBlank() -> mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/")
