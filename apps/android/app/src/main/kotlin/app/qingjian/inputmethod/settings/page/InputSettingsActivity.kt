@@ -44,17 +44,6 @@ class InputSettingsActivity : PageActivity() {
             ui.group(
                 getString(R.string.section_candidate_selection),
                 listOf(
-                    ui.picker(
-                        "候选栏选中框",
-                        listOf("弹性胶囊", "水晶琉璃", "霓虹流光", "全息幻彩", "液态金属", "极光悬浮")[
-                            prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 5)
-                        ],
-                        listOf("弹性胶囊", "水晶琉璃", "霓虹流光", "全息幻彩", "液态金属", "极光悬浮"),
-                        prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 5),
-                    ) { index ->
-                        prefs.edit().putInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, index).apply()
-                        rebuild()
-                    },
                     ui.toggle(
                         R.string.floating_candidate_title,
                         R.string.floating_candidate_note,
