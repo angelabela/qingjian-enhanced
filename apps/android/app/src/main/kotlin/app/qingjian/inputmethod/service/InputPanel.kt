@@ -1470,9 +1470,11 @@ class InputPanel(
             panel.translationY = -12f * context.resources.displayMetrics.density
             panel.animate().alpha(1f).translationY(0f).setDuration(210L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+            if (previousPanel != null) outgoingPanelView = previousPanel
             previousPanel?.animate()?.cancel()
             previousPanel?.animate()?.alpha(0f)?.translationX(-context.resources.displayMetrics.widthPixels * 0.08f)
                 ?.setDuration(180L)?.withEndAction {
+                    if (outgoingPanelView === previousPanel) outgoingPanelView = null
                     if (previousPanel.parent === stack) stack.removeView(previousPanel)
                     else if (previousPanel.parent === main) main.removeView(previousPanel)
                 }?.start()
