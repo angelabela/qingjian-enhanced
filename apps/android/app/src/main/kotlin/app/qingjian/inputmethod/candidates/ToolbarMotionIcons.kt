@@ -141,13 +141,18 @@ internal object ToolbarMotionIcons {
     }
     private fun emoji(c: Canvas, t: Float) {
         val k = sin(PI.toFloat()*t)
-        c.save(); c.rotate(-8f*k,12f,12f)
+        c.save(); c.rotate(-5f*k,12f,12f)
         c.drawCircle(12f,12f,9.5f,paint)
-        val blink = if (t in 0.25f..0.5f) 1f-0.9f*sin(PI.toFloat()*(t-0.25f)/0.25f) else 1f
+        // 独立时钟控制眨眼：约每 4.8 秒眨一次，不随每帧或每次选中频繁眨眼。
+        val blinkPhase = (SystemClock.uptimeMillis() % 4800L) / 4800f
+        val blink = if (blinkPhase in 0.18f..0.235f) {
+            val p = (blinkPhase - 0.18f) / 0.055f
+            1f - 0.92f * sin(PI.toFloat() * p)
+        } else 1f
         for (x in floatArrayOf(8.8f,15.2f)) {
             c.save(); c.scale(1f,blink,x,9.5f); c.drawPoint(x,9.5f,paint); c.restore()
         }
-        c.drawArc(RectF(7.5f,7.5f,16.5f,16.5f),90f-(130f+40f*k)/2f,130f+40f*k,false,paint)
+        c.drawArc(RectF(7.5f,7.5f,16.5f,16.5f),90f-(132f+22f*k)/2f,132f+22f*k,false,paint)
         c.restore()
     }
     private fun keyboard(c: Canvas, t: Float) {
@@ -160,7 +165,15 @@ internal object ToolbarMotionIcons {
         val capsule = path { addRoundRect(RectF(9f,3f,15f,14f),3f,3f,Path.Direction.CW) }
         val holder = path { addArc(RectF(5.5f,4.5f,18.5f,17.5f),0f,180f) }
         val stem = path { moveTo(12f,17.5f); lineTo(12f,21f); moveTo(8.5f,21f); lineTo(15.5f,21f) }
-        val s=1f+0.14f*sin(PI.toFloat()*t)
+        val s=1f+0.08f*sin(PI.toFloat()*t)
+        // 麦克风两侧加入低幅度声波，像呼吸一样起伏，不干扰主体轮廓。
+        for (i in 0..2) {
+            val h = 2.2f + (2f + i * 0.8f) * (0.5f + 0.5f * sin(2f*PI.toFloat()*t + i*0.8f))
+            val x1 = 4.2f + i*1.1f
+            val x2 = 19.8f - i*1.1f
+            line(c,x1,12f-h,x1,12f+h)
+            line(c,x2,12f-h,x2,12f+h)
+        }
         c.save(); c.scale(s,s,12f,8.5f); c.drawPath(capsule,paint); c.restore()
         trimmed(c,holder,t); c.drawPath(stem,paint)
     }
