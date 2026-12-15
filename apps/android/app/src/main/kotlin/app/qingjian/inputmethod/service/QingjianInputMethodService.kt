@@ -3147,7 +3147,13 @@ class QingjianInputMethodService :
             return
         }
         closeEditor()
-        closePanel()
+        val replacingFunctionPanel = panel?.openPanel != null
+        if (replacingFunctionPanel) {
+            activePanelState = null
+            activePanelEditorPackage = null
+            clipboardPanelEditorPackage = null
+            clipboardPanelOwnerFieldId = null
+        }
         // 每次打开翻译前从设置重新同步 Stack 的视频/光效层，避免沿用旧面板状态。
         panel?.refreshDynamicBackground()
         composer.abandon()
@@ -3165,7 +3171,8 @@ class QingjianInputMethodService :
         quickTranslate.bar = bar
         engine.setMetered(false)
         editor = bar
-        panel?.showEditor(bar)
+        if (replacingFunctionPanel) panel?.replacePanelWithEditor(bar)
+        else panel?.showEditor(bar)
         panel?.bar?.setActivePanel(PanelKind.CONTEXT_TOOLS)
         showKeyboard()
     }

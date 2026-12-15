@@ -111,7 +111,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
         formats = setOf(BarcodeReader.Format.ALL_READABLE),
         // Binary Eye 默认关闭 tryHarder（高开销），保留自动旋转/反色/降采样。
         // 先保证连续预览响应速度；低清条码仍可由 ML Kit 备用通道补识别。
-        tryHarder = false, tryRotate = true, tryInvert = true, tryDownscale = true, maxNumberOfSymbols = 1,
+        tryHarder = false, tryRotate = true, tryInvert = false, tryDownscale = true, maxNumberOfSymbols = 1,
     )) }
     private lateinit var textRecognizer: TextRecognizer
     private var imageCapture: ImageCapture? = null

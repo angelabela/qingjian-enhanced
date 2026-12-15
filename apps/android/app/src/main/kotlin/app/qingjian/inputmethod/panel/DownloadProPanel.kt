@@ -840,8 +840,12 @@ class DownloadProPanel(
                         infoText.visibility = View.VISIBLE
                         // 音频和视频统一使用同一个 VideoView、播放按钮、SeekBar 与 controlsRow。
                         // 音频只改变预览区图标和下载目标，不再生成独立功能按键或控制栏。
-                        val previewUrl = parsed.url?.takeIf { it.isNotBlank() }
-                            ?: if (audioOnly) reflectedAudioPreviewUrl(parsed) else null
+                        val previewUrl = if (audioOnly) {
+                            // VideoInfo.url 通常是分享页地址；音频必须优先取 formats 中真实音轨 URL。
+                            reflectedAudioPreviewUrl(parsed) ?: parsed.url?.takeIf { it.isNotBlank() }
+                        } else {
+                            parsed.url?.takeIf { it.isNotBlank() }
+                        }
                         runCatching { videoView.stopPlayback() }
                         videoArea.visibility = View.VISIBLE
                         videoArea.setBackgroundColor(if (audioOnly) 0x33202020 else android.graphics.Color.TRANSPARENT)
@@ -1892,8 +1896,9 @@ class DownloadProPanel(
         val previewUrl = when {
             !xDownloadUrl.isNullOrBlank() -> xDownloadUrl
             !douyinPreviewUrl.isNullOrBlank() -> douyinPreviewUrl
+            audioOnly -> parsedInfo?.let(::reflectedAudioPreviewUrl)
+                ?: parsedInfo?.url?.takeIf { it.isNotBlank() }
             else -> parsedInfo?.url?.takeIf { it.isNotBlank() }
-                ?: if (audioOnly) parsedInfo?.let(::reflectedAudioPreviewUrl) else null
         }
         if (audioOnly) {
             playOverlay.visibility = View.VISIBLE
@@ -1909,6 +1914,18 @@ class DownloadProPanel(
             videoWidth = 0
             videoHeight = 0
             videoView.setVideoURI(Uri.parse(previewUrl), headers)
+        } else if (audioOnly) {
+            // 音频源没有可直接播放的 URL 时仍保留统一播放器区域和下载控件；
+            // 不能像无预览视频那样隐藏整个 previewContainer。
+            videoView.visibility = View.GONE
+            audioArtwork.visibility = View.VISIBLE
+            controlsRow.visibility = View.VISIBLE
+            downloadButton.visibility = View.VISIBLE
+            playOverlay.visibility = View.VISIBLE
+            playOverlay.isEnabled = false
+            playOverlay.alpha = 0.45f
+            seekBar.isEnabled = false
+            previewContainer.visibility = View.VISIBLE
         } else {
             previewContainer.visibility = View.GONE
         }

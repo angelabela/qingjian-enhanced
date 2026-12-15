@@ -1501,7 +1501,9 @@ class InputPanel(
             previousPanel.scaleX = 1f
             previousPanel.scaleY = 1f
             panel.translationX = 0f
-            panel.translationY = 0f
+            // 剪贴板/常用语从上一面板进入时保留起始下移量，再由宿主动画带回原位。
+            // 之前这里重置为 0，导致 cover 的 340ms 入场动画只有淡入，看起来像没有过渡。
+            panel.translationY = clipboardEnterOffset
             panel.scaleX = 0.985f
             panel.scaleY = 0.985f
             stack.addView(panel, params)
@@ -1752,6 +1754,50 @@ class InputPanel(
                     }
                 }.start()
         }
+    }
+
+    /**
+     * 从功能面板直接切换到快捷翻译编辑条，不经过 close() 的键盘回场动画。
+     * 旧面板在前景淡出，键盘与新编辑条在其下方同步就位，避免先闪出键盘再展开翻译条。
+     */
+    fun replacePanelWithEditor(editor: View) {
+        val leaving = listOfNotNull(panelView, outgoingPanelView).distinct()
+        keyboardBlendOverlay?.cancelAndRemove()
+        keyboardBlendOverlay = null
+        main.visibility = View.VISIBLE
+        keyboard.animate().cancel()
+        keyboard.alpha = 1f
+        keyboard.translationX = 0f
+        keyboard.translationY = 0f
+        keyboard.visibility = View.VISIBLE
+        bottomActions?.animate()?.cancel()
+        bottomActions?.alpha = 1f
+        bottomActions?.translationX = 0f
+        bottomActions?.visibility = View.VISIBLE
+        bar.setAiMode(false)
+        bar.setActivePanel(null)
+        showEditor(editor)
+        leaving.forEach { old ->
+            old.animate().cancel()
+            old.animate()
+                .alpha(0f)
+                .scaleX(1.012f)
+                .scaleY(1.012f)
+                .setDuration(230L)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    if (old.parent === stack) stack.removeView(old)
+                    else if (old.parent === main) main.removeView(old)
+                }
+                .start()
+        }
+        panelView = null
+        outgoingPanelView = null
+        voiceView = null
+        chatPanel = null
+        expressionPanel = null
+        openPanel = null
+        overlay?.bringToFront()
     }
 
     /** 刷新剪贴板管理面板；不重建页面，避免 Excel 连续粘贴时丢失面板状态。 */
