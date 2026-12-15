@@ -5,7 +5,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.LinearGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.graphics.Rect
@@ -434,6 +438,19 @@ class CandidateBarView(
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 1.8f * density
     }
+    // 三种选中框共用候选实际几何与双弹簧位移；绘制对象在 View 生命周期内复用。
+    private val selectionGradientPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val selectionGradientGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val selectionSheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val neonGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val neonOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val neonCometPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val neonHeadPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val selectionPath = Path()
+    private val cometPath = Path()
+    private val selectionPathMeasure = PathMeasure()
+    private var selectionGradientShader: Shader? = null
+    private var selectionGradientShaderWidth = -1
     private var activePulseIndex = -1
     private var activePulseStartedAt = 0L
     /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
@@ -1201,30 +1218,17 @@ class CandidateBarView(
         val phase = (elapsed % FIRST_CANDIDATE_PULSE_PERIOD_MS).toFloat() /
             FIRST_CANDIDATE_PULSE_PERIOD_MS
         val breath = (0.5f + 0.5f * sin(phase * (Math.PI * 2.0).toFloat()))
-        val layerBounds = android.graphics.RectF(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
+        val layerBounds = RectF(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
         val layer = canvas.saveLayer(layerBounds, null)
         canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
-        // 收窄柔光底层的扩散范围，避免高光铺到候选文字上。
-        val glow = android.graphics.RectF(rect).apply { inset(-2.5f * density, -2f * density) }
+        val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 2)
         val accent = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
             .takeIf { it != 0 } ?: palette.brand
-        val outline = android.graphics.RectF(rect).apply { inset(-1.2f * density, -1f * density) }
-        // 固定使用原版弹性胶囊：保留柔和呼吸底色与双弹簧位移反馈。
-        firstCandidateGlow.shader = android.graphics.LinearGradient(
-            glow.left, glow.top, glow.right, glow.bottom,
-            intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
-            floatArrayOf(0f, 0.52f, 1f), android.graphics.Shader.TileMode.CLAMP,
-        )
-        firstCandidateGlow.alpha = (175f + breath * 70f).toInt()
-        firstCandidateGlow.setShadowLayer(4f * density, 0f, 0f, accent)
-        canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
-        firstCandidateGlow.clearShadowLayer()
-        firstCandidateGlow.shader = null
-        firstCandidateRing.color = accent
-        firstCandidateRing.alpha = (135f + breath * 105f).toInt()
-        firstCandidateRing.setShadowLayer(2.5f * density, 0f, 0f, accent)
-        canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateRing)
-        firstCandidateRing.clearShadowLayer()
+        when (effect) {
+            1 -> drawGradientPillSelection(canvas, rect, breath)
+            2 -> drawNeonOutlineSelection(canvas, rect, now)
+            else -> drawElasticCapsuleSelection(canvas, rect, accent, breath)
+        }
 
         // 选中框也套用候选文字相同的左右渐隐遮罩，滑到边缘时不会留下完整发光框。
         val leftEdge = scrollX + strip.leftInsetPx(stripWidth)
@@ -1249,6 +1253,107 @@ class CandidateBarView(
             "stage=draw frame=$frameId selected=$index rect=$rect effect=elastic_capsule " +
                 "canvasScroll=$scrollX view=${stripWidth}x$height")
         postInvalidateOnAnimation()
+    }
+
+    private fun drawElasticCapsuleSelection(canvas: Canvas, rect: RectF, accent: Int, breath: Float) {
+        val glow = RectF(rect).apply { inset(-2.5f * density, -2f * density) }
+        val outline = RectF(rect).apply { inset(-1.2f * density, -1f * density) }
+        firstCandidateGlow.shader = LinearGradient(
+            glow.left, glow.top, glow.right, glow.bottom,
+            intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
+            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
+        )
+        firstCandidateGlow.alpha = (175f + breath * 70f).toInt()
+        firstCandidateGlow.setShadowLayer(4f * density, 0f, 0f, accent)
+        canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
+        firstCandidateGlow.clearShadowLayer()
+        firstCandidateGlow.shader = null
+        firstCandidateRing.color = accent
+        firstCandidateRing.alpha = (135f + breath * 105f).toInt()
+        firstCandidateRing.setShadowLayer(2.5f * density, 0f, 0f, accent)
+        canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateRing)
+        firstCandidateRing.clearShadowLayer()
+    }
+
+    /** 粉紫蓝青渐变玻璃胶囊：渐变 Shader 按 View 宽度缓存，不在逐帧绘制中分配对象。 */
+    private fun drawGradientPillSelection(canvas: Canvas, rect: RectF, breath: Float) {
+        if (selectionGradientShader == null || selectionGradientShaderWidth != width) {
+            selectionGradientShaderWidth = width
+            selectionGradientShader = LinearGradient(
+                0f, 0f, width.coerceAtLeast(1).toFloat(), 0f,
+                intArrayOf(0xDFFF78B7.toInt(), 0xDDAF78FF.toInt(), 0xDD628CFF.toInt(), 0xDD43DCEB.toInt()),
+                null, Shader.TileMode.CLAMP,
+            )
+            selectionGradientPaint.shader = selectionGradientShader
+        }
+        val pill = RectF(rect).apply { inset(-2f * density, -1.5f * density) }
+        val radius = pill.height() * 0.5f
+        selectionGradientGlowPaint.color = 0xAA9A8CFF.toInt()
+        selectionGradientGlowPaint.strokeWidth = 1.2f * density
+        selectionGradientGlowPaint.alpha = (105f + breath * 45f).toInt()
+        selectionGradientGlowPaint.setShadowLayer(5f * density, 0f, 0f, 0xAA8B82FF.toInt())
+        canvas.drawRoundRect(pill, radius, radius, selectionGradientGlowPaint)
+        selectionGradientGlowPaint.clearShadowLayer()
+        selectionGradientPaint.alpha = 222
+        canvas.drawRoundRect(pill, radius, radius, selectionGradientPaint)
+        selectionSheenPaint.color = 0xBFFFFFFF.toInt()
+        selectionSheenPaint.alpha = (135f + breath * 35f).toInt()
+        selectionSheenPaint.strokeWidth = 0.9f * density
+        canvas.drawLine(pill.left + radius * 0.72f, pill.top + 1.1f * density,
+            pill.right - radius * 0.72f, pill.top + 1.1f * density, selectionSheenPaint)
+        selectionSheenPaint.color = 0x66FFFFFF
+        selectionSheenPaint.strokeWidth = 0.7f * density
+        canvas.drawRoundRect(pill, radius, radius, selectionSheenPaint)
+    }
+
+    /** 透明霓虹轮廓与 22% 周长流光；Path/PathMeasure/绘制对象全部复用。 */
+    private fun drawNeonOutlineSelection(canvas: Canvas, rect: RectF, now: Long) {
+        val outline = RectF(rect).apply { inset(-2f * density, -1.5f * density) }
+        val radius = outline.height() * 0.48f
+        val cyan = 0xFFBCEBFF.toInt()
+        neonGlowPaint.color = 0xFF78CFFF.toInt()
+        neonGlowPaint.strokeWidth = 2.2f * density
+        neonGlowPaint.alpha = 115
+        neonGlowPaint.setShadowLayer(6f * density, 0f, 0f, 0xFF68C8FF.toInt())
+        canvas.drawRoundRect(outline, radius, radius, neonGlowPaint)
+        neonGlowPaint.clearShadowLayer()
+        neonOutlinePaint.color = cyan
+        neonOutlinePaint.strokeWidth = 1.05f * density
+        neonOutlinePaint.alpha = 225
+        neonOutlinePaint.setShadowLayer(2.2f * density, 0f, 0f, 0xFF8AD7FF.toInt())
+        canvas.drawRoundRect(outline, radius, radius, neonOutlinePaint)
+        neonOutlinePaint.clearShadowLayer()
+
+        selectionPath.reset()
+        selectionPath.addRoundRect(outline, radius, radius, Path.Direction.CW)
+        selectionPathMeasure.setPath(selectionPath, true)
+        val length = selectionPathMeasure.length
+        if (length > 1f) {
+            val progress = ((now % 6000L).toFloat() / 6000f)
+            val segmentLength = length * 0.22f
+            val start = progress * length
+            val end = start + segmentLength
+            cometPath.reset()
+            if (end <= length) {
+                selectionPathMeasure.getSegment(start, end, cometPath, true)
+            } else {
+                selectionPathMeasure.getSegment(start, length, cometPath, true)
+                selectionPathMeasure.getSegment(0f, end - length, cometPath, true)
+            }
+            neonCometPaint.color = 0xFFFFFFFF.toInt()
+            neonCometPaint.strokeWidth = 1.8f * density
+            neonCometPaint.alpha = 240
+            neonCometPaint.setShadowLayer(4f * density, 0f, 0f, 0xFF8BD9FF.toInt())
+            canvas.drawPath(cometPath, neonCometPaint)
+            neonCometPaint.clearShadowLayer()
+            val headDistance = (end % length)
+            val head = FloatArray(2)
+            selectionPathMeasure.getPosTan(headDistance, head, null)
+            neonHeadPaint.color = 0xFFFFFFFF.toInt()
+            neonHeadPaint.setShadowLayer(5f * density, 0f, 0f, 0xFF6CCEFF.toInt())
+            canvas.drawCircle(head[0], head[1], 2.1f * density, neonHeadPaint)
+            neonHeadPaint.clearShadowLayer()
+        }
     }
 
     /** 候选格右上角的小电话/短信入口；普通候选文字区域仍照常点击上屏。 */
@@ -1479,5 +1584,6 @@ class CandidateBarView(
         const val FIRST_CANDIDATE_PULSE_PERIOD_MS = 620L
         // 边缘流影单独使用 2.5 倍周期：速度降为原来的 40%，呼吸节奏不变。
         const val EDGE_FLOW_PERIOD_MS = 1550L
+        const val NEON_SELECTION_PERIOD_MS = 6000L
     }
 }
