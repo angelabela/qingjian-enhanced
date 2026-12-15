@@ -107,6 +107,7 @@ class DownloadProPanel(
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
+    private val audioArtwork = TextView(context)
     private val pasteButton = Button(context)
     private val statusText = TextView(context)
     private val infoText = TextView(context)
@@ -162,7 +163,7 @@ class DownloadProPanel(
             gravity = Gravity.CENTER_VERTICAL
         }
         urlInput.apply {
-            hint = "粘贴抖音、X、YouTube 视频网址"
+            hint = "粘贴视频或音乐 App 分享链接"
             setSingleLine(true)
             textSize = 14f
             setTextColor(palette.text)
@@ -294,6 +295,15 @@ class DownloadProPanel(
             bottomMargin = dp(68)
         })
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
+        audioArtwork.apply {
+            text = "♫"
+            textSize = 64f
+            gravity = Gravity.CENTER
+            setTextColor(0xAAFFFFFF.toInt())
+            visibility = View.GONE
+            isClickable = false
+        }
+        videoArea.addView(audioArtwork, FrameLayout.LayoutParams(-1, -1))
         playOverlay.apply {
             text = "▶"
             textSize = 28f
@@ -447,6 +457,8 @@ class DownloadProPanel(
             }
             controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
+            downloadButton.text = "下载"
+            audioButton.visibility = if (parsedReady && !audioOnly) View.VISIBLE else View.GONE
             if (audioOnly) {
                 currentTimeText.text = "00:00"
                 totalTimeText.text = formatVideoTime(player.duration)
@@ -460,11 +472,12 @@ class DownloadProPanel(
             showPlaybackOverlay("▶", autoHide = false)
         }
         videoView.setOnErrorListener { _, what, extra ->
-            statusText.text = "在线预览暂不可用（$what/$extra），仍可尝试下载"
+            statusText.text = "在线试听/预览暂不可用（$what/$extra），仍可使用下方下载控件"
             playOverlay.visibility = View.GONE
             seekBar.isEnabled = false
-            controlsRow.visibility = View.GONE
+            controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
+            downloadButton.text = "下载"
             audioButton.visibility = if (parsedReady && !audioOnly) View.VISIBLE else View.GONE
             true
         }
@@ -578,6 +591,7 @@ class DownloadProPanel(
         fun priority(value: String): Int {
             val host = Uri.parse(value).host.orEmpty().lowercase()
             return when {
+                MusicShareLinkParser.isMusicUrl(value) -> 0
                 isXHost(host) || isDouyinHost(host) -> 0
                 host == "youtube.com" || host.endsWith(".youtube.com") ||
                     host == "youtu.be" || host == "bilibili.com" || host.endsWith(".bilibili.com") ||
@@ -698,20 +712,22 @@ class DownloadProPanel(
         val original = urlInput.text.toString()
         val url = extractUrl(original)
         if (url.isBlank()) {
-            statusText.text = "没有识别到视频网址，请粘贴分享链接或完整网址"
+            statusText.text = "没有识别到媒体网址，请粘贴音乐或视频 App 分享链接"
             return
         }
-        if (url != original.trim()) {
-            urlInput.setText(url)
+        val musicShare = MusicShareLinkParser.parse(url)
+        val sourceUrl = musicShare?.canonicalUrl ?: url
+        if (sourceUrl != original.trim()) {
+            urlInput.setText(sourceUrl)
             urlInput.setSelection(urlInput.text.length)
         }
-        val uri = runCatching { Uri.parse(url) }.getOrNull()
+        val uri = runCatching { Uri.parse(sourceUrl) }.getOrNull()
         if (uri == null || uri.scheme !in setOf("http", "https") || uri.host.isNullOrBlank()) {
             statusText.text = "请粘贴有效的 http 或 https 视频网址"
             return
         }
         if (isDouyinHost(uri.host.orEmpty())) {
-            searchDouyin(url)
+            searchDouyin(sourceUrl)
             return
         }
         val xPlatform = isXHost(uri.host.orEmpty())
@@ -725,18 +741,18 @@ class DownloadProPanel(
         progressInfoText.visibility = View.VISIBLE
         progressBar.isIndeterminate = true
         progressBar.visibility = View.VISIBLE
-        statusText.text = "正在本机解析视频信息…"
+        statusText.text = if (musicShare != null) "正在解析${musicShare.platform}分享链接…" else "正在本机解析媒体信息…"
         worker.execute {
             try {
                 val xInfo = if (xPlatform) {
                     post { statusText.text = "正在通过公开推文媒体接口解析 X 视频…" }
-                    runCatching { resolveXVideo(url) }.getOrNull()
+                    runCatching { resolveXVideo(sourceUrl) }.getOrNull()
                 } else null
                 val info = if (xInfo == null) {
                     ensureRuntime()
-                    fun infoRequest() = YoutubeDLRequest(url).apply {
+                    fun infoRequest() = YoutubeDLRequest(sourceUrl).apply {
                         addOption("--no-playlist")
-                        addOption("-f", "best[ext=mp4]/best")
+                        addOption("-f", if (musicShare != null) "bestaudio/best" else "best[ext=mp4]/best")
                         addOption("--extractor-retries", "3")
                         if (xPlatform) {
                             addOption("--add-headers", "Referer:https://x.com/")
@@ -805,7 +821,7 @@ class DownloadProPanel(
                     } else {
                         val parsed = info ?: error("没有取得可用视频信息")
                         parsedInfo = parsed
-                        audioOnly = reflectedVideoCodec(parsed).equals("none", ignoreCase = true)
+                        audioOnly = musicShare != null || reflectedVideoCodec(parsed).equals("none", ignoreCase = true)
                         val duration = parsed.duration.coerceAtLeast(0)
                         val durationText = "%02d:%02d".format(duration / 60, duration % 60)
                         val resolution = if (parsed.width > 0 && parsed.height > 0) "${parsed.width}×${parsed.height}" else parsed.resolution ?: "未知"
@@ -818,59 +834,38 @@ class DownloadProPanel(
                         progressBar.visibility = View.GONE
                         progressInfoText.visibility = View.GONE
                         infoText.visibility = View.VISIBLE
-                        if (audioOnly) {
-                            // 音频也使用与视频相同的预览框、播放按钮、进度条和下载按钮。
-                            // VideoView 底层 MediaPlayer 支持无视频轨的音频流；画面区保留音频封面式背景。
-                            runCatching { videoView.stopPlayback() }
-                            videoArea.visibility = View.VISIBLE
-                            videoArea.setBackgroundColor(0x33202020)
-                            controlsRow.visibility = View.VISIBLE
-                            previewContainer.visibility = View.VISIBLE
-                            playOverlay.visibility = View.VISIBLE
-                            playOverlay.text = "▶"
-                            seekBar.isEnabled = false
-                            currentTimeText.text = "00:00"
-                            totalTimeText.text = durationText
-                            downloadButton.text = "下载音乐"
-                            downloadButton.visibility = View.VISIBLE
-                            audioButton.visibility = View.GONE
-                            videoWidth = 0
-                            videoHeight = 0
-                            val audioUrl = parsed.url?.takeIf { it.isNotBlank() }
-                            if (audioUrl != null) {
-                                videoView.setVideoURI(Uri.parse(audioUrl), parsed.httpHeaders ?: emptyMap())
-                            } else {
-                                videoArea.visibility = View.GONE
-                                playOverlay.visibility = View.GONE
-                            }
-                            statusText.text = if (audioUrl != null)
-                                "已识别为音乐文件；点击播放按钮试听，或下载保存到音乐目录"
-                            else "已识别为音乐文件；当前源站未提供可直接试听的地址，可下载保存"
-                        } else if (!parsed.url.isNullOrBlank()) {
-                            videoArea.visibility = View.VISIBLE
-                            controlsRow.visibility = View.GONE
-                            downloadButton.text = "下载"
-                            previewContainer.visibility = View.VISIBLE
-                            playOverlay.visibility = View.GONE
-                            seekBar.isEnabled = false
-                            downloadButton.visibility = View.VISIBLE
-                            audioButton.visibility = View.VISIBLE
-                            videoWidth = 0
-                            videoHeight = 0
-                            videoView.setVideoURI(Uri.parse(parsed.url), parsed.httpHeaders ?: emptyMap())
-                            adjustVideoViewSize()
-                            statusText.text = "解析成功；预览准备完成后显示播放按钮，可下载视频"
-                        } else {
-                            videoArea.visibility = View.VISIBLE
-                            previewContainer.visibility = View.GONE
-                            playOverlay.visibility = View.GONE
-                            seekBar.isEnabled = false
-                            downloadButton.visibility = View.GONE
-                            statusText.text = "已解析到视频信息，但该格式没有可直接预览的单文件地址；仍可下载"
+                        // 音频和视频统一使用同一个 VideoView、播放按钮、SeekBar 与 controlsRow。
+                        // 音频只改变预览区图标和下载目标，不再生成独立功能按键或控制栏。
+                        val previewUrl = parsed.url?.takeIf { it.isNotBlank() }
+                        runCatching { videoView.stopPlayback() }
+                        videoArea.visibility = View.VISIBLE
+                        videoArea.setBackgroundColor(if (audioOnly) 0x33202020 else android.graphics.Color.TRANSPARENT)
+                        audioArtwork.visibility = if (audioOnly) View.VISIBLE else View.GONE
+                        previewContainer.visibility = View.VISIBLE
+                        controlsRow.visibility = if (previewUrl == null) View.VISIBLE else View.GONE
+                        playOverlay.visibility = View.GONE
+                        seekBar.progress = 0
+                        seekBar.isEnabled = false
+                        currentTimeText.text = "00:00"
+                        totalTimeText.text = durationText
+                        downloadButton.text = "下载"
+                        downloadButton.visibility = View.VISIBLE
+                        audioButton.visibility = if (audioOnly) View.GONE else View.VISIBLE
+                        videoWidth = 0
+                        videoHeight = 0
+                        if (previewUrl != null) {
+                            videoView.setVideoURI(Uri.parse(previewUrl), parsed.httpHeaders ?: emptyMap())
+                        }
+                        statusText.text = when {
+                            audioOnly && musicShare != null -> "已识别为${musicShare.platform}音乐分享链接；可试听或下载保存"
+                            audioOnly && previewUrl != null -> "已识别为音频文件；使用与视频相同的播放控件试听和下载"
+                            audioOnly -> "已识别为音频文件；当前源站未提供试听地址，仍可使用同一下载按钮保存"
+                            previewUrl != null -> "解析成功；预览准备完成后显示播放按钮，可下载视频"
+                            else -> "已解析到媒体信息，但没有可直接预览的单文件地址；仍可下载"
                         }
                     }
                     rememberUrl(url)
-                    DownloadProSession.url = url
+                    DownloadProSession.url = sourceUrl
                     DownloadProSession.parsedInfo = parsedInfo
                     DownloadProSession.parsedReady = true
                     DownloadProSession.audioOnly = audioOnly
@@ -891,7 +886,9 @@ class DownloadProPanel(
                 }
             } catch (error: Exception) {
                 post {
-                    statusText.text = "解析失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "当前链接暂不支持"}"
+                    statusText.text = if (musicShare != null)
+                        "已识别为${musicShare.platform}分享链接，但当前解析器未取得公开可用音轨：${error.message?.lineSequence()?.lastOrNull()?.take(90) ?: "暂不支持"}"
+                    else "解析失败：${error.message?.lineSequence()?.lastOrNull()?.take(120) ?: "当前链接暂不支持"}"
                     searchButton.text = "搜索"
                     searchButton.isEnabled = true
                     progressBar.isIndeterminate = false
@@ -1853,16 +1850,18 @@ class DownloadProPanel(
         if (audioOnly) {
             videoArea.visibility = if (parsedInfo?.url.isNullOrBlank()) View.GONE else View.VISIBLE
             videoArea.setBackgroundColor(0x33202020)
-            controlsRow.visibility = View.VISIBLE
+            audioArtwork.visibility = View.VISIBLE
+            controlsRow.visibility = if (parsedInfo?.url.isNullOrBlank()) View.VISIBLE else View.GONE
             playOverlay.visibility = if (parsedInfo?.url.isNullOrBlank()) View.GONE else View.VISIBLE
             playOverlay.text = "▶"
             seekBar.isEnabled = false
             currentTimeText.text = "00:00"
             totalTimeText.text = parsedInfo?.duration?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "未知"
-            downloadButton.text = "下载音乐"
+            downloadButton.text = "下载"
             audioButton.visibility = View.GONE
         } else {
             videoArea.visibility = View.VISIBLE
+            audioArtwork.visibility = View.GONE
             downloadButton.text = "下载"
             audioButton.visibility = View.VISIBLE
         }
