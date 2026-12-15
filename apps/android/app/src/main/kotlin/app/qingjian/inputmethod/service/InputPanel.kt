@@ -914,6 +914,12 @@ class InputPanel(
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
         val measuredHeight = editor.measuredHeight.coerceAtLeast(1)
+        // Wi-Fi 展开/收起期间保持 KeyboardView 始终可见且不重建；只改变编辑层高度。
+        keyboard.animate().cancel()
+        keyboard.alpha = 1f
+        keyboard.translationX = 0f
+        keyboard.translationY = 0f
+        keyboard.visibility = View.VISIBLE
         val start = if (expand) 0 else (editor.height.takeIf { it > 0 } ?: measuredHeight)
         val end = if (expand) measuredHeight else 0
         params.height = start

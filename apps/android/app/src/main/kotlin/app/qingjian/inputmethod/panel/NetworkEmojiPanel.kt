@@ -589,10 +589,11 @@ class NetworkEmojiPanel(
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
             // 直接按图片真实数据解码；API 28+ 使用 ImageDecoder 保留 GIF/动画 WebP/APNG 帧。
+            val animatedSource = isAnimatedImageUrl(item.url) || item.filetype in setOf("gif", "webp", "apng")
             val bytes = readPreviewBytes(item.url, item.attribution)
-                ?: item.thumbnail.takeIf { it.startsWith("https://") && it != item.url }?.let { thumbnail ->
+                ?: if (!animatedSource) item.thumbnail.takeIf { it.startsWith("https://") && it != item.url }?.let { thumbnail ->
                     readPreviewBytes(thumbnail, item.attribution)
-                }
+                } else null
             val drawable = bytes?.let(::decodePreviewDrawable) ?: return@execute
             mainHandler.post {
                 if (sequence != requestSequence.get() || detached) {
@@ -831,7 +832,7 @@ class NetworkEmojiPanel(
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
         private const val MAX_RESULTS = 24
-        private const val MAX_PREVIEW_BYTES = 8 * 1024 * 1024
+        private const val MAX_PREVIEW_BYTES = 24 * 1024 * 1024
         private const val MAX_SEARCH_PAGE_BYTES = 3 * 1024 * 1024
         private const val MAX_ORIGINAL_BYTES = 20 * 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 8_000
