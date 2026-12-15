@@ -67,6 +67,12 @@ private object DownloadProSession {
     var audioOnly: Boolean = false
 }
 
+private data class AudioPreviewSource(
+    val url: String,
+    val headers: Map<String, String>,
+    val rank: Double,
+)
+
 /**
  * 与剪贴板、常用语同级的独立下载面板。解析与下载在本机执行，使用 yt-dlp；下载完成后写入系统媒体库。
  * 只处理平台公开提供、用户有权保存的媒体，不绕过 DRM、付费墙或私密内容权限。
@@ -632,7 +638,12 @@ class DownloadProPanel(
                 }
                 true
             }
-            player.setDataSource(context, Uri.parse(address), headers)
+            val playbackHeaders = headers.toMutableMap().apply {
+                if (keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                    put("User-Agent", DESKTOP_VIDEO_UA)
+                }
+            }
+            player.setDataSource(context, Uri.parse(address), playbackHeaders)
             player.prepareAsync()
         }.onFailure { error ->
             if (audioPlayer === player) {
@@ -1015,12 +1026,17 @@ class DownloadProPanel(
                         infoText.visibility = View.VISIBLE
                         // 音频和视频统一使用同一个 VideoView、播放按钮、SeekBar 与 controlsRow。
                         // 音频只改变预览区图标和下载目标，不再生成独立功能按键或控制栏。
+                        // 音频必须使用 formats 中真实音轨地址，并携带该格式自己的鉴权请求头。
+                        // 不能把分享页 URL 当成音轨 URL 交给 MediaPlayer。
+                        val audioPreview = if (audioOnly) reflectedAudioPreviewSource(parsed) else null
                         val previewUrl = if (audioOnly) {
-                            // VideoInfo.url 通常是分享页地址；音频必须优先取 formats 中真实音轨 URL。
-                            reflectedAudioPreviewUrl(parsed) ?: parsed.url?.takeIf { it.isNotBlank() }
+                            audioPreview?.url ?: parsed.url?.takeIf {
+                                isDirectAudioPreviewUrl(it, parsed.ext ?: parsed.format)
+                            }
                         } else {
                             parsed.url?.takeIf { it.isNotBlank() }
                         }
+                        val previewHeaders = (parsed.httpHeaders ?: emptyMap()) + (audioPreview?.headers ?: emptyMap())
                         runCatching { videoView.stopPlayback() }
                         releaseAudioPlayer()
                         previewPrepared = false
@@ -1047,7 +1063,7 @@ class DownloadProPanel(
                         videoHeight = 0
                         if (previewUrl != null) {
                             if (audioOnly) {
-                                prepareAudioPreview(previewUrl, parsed.httpHeaders ?: emptyMap())
+                                prepareAudioPreview(previewUrl, previewHeaders)
                             } else {
                                 previewPrepared = false
                                 pendingPlaybackStart = false
@@ -2079,11 +2095,13 @@ class DownloadProPanel(
             progressInfoText.text = state.lastResult
             progressInfoText.visibility = View.VISIBLE
         }
+        val audioPreview = if (audioOnly) parsedInfo?.let(::reflectedAudioPreviewSource) else null
         val previewUrl = when {
             !xDownloadUrl.isNullOrBlank() -> xDownloadUrl
             !douyinPreviewUrl.isNullOrBlank() -> douyinPreviewUrl
-            audioOnly -> parsedInfo?.let(::reflectedAudioPreviewUrl)
-                ?: parsedInfo?.url?.takeIf { it.isNotBlank() }
+            audioOnly -> audioPreview?.url ?: parsedInfo?.url?.takeIf {
+                isDirectAudioPreviewUrl(it, parsedInfo?.ext ?: parsedInfo?.format)
+            }
             else -> parsedInfo?.url?.takeIf { it.isNotBlank() }
         }
         if (audioOnly) {
@@ -2095,7 +2113,8 @@ class DownloadProPanel(
             val headers = when {
                 !xDownloadUrl.isNullOrBlank() -> mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/")
                 !douyinPreviewUrl.isNullOrBlank() -> mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/")
-                else -> parsedInfo?.httpHeaders ?: emptyMap()
+                else -> (parsedInfo?.httpHeaders ?: emptyMap()) +
+                    (if (audioOnly) audioPreview?.headers ?: emptyMap() else emptyMap())
             }
             if (audioOnly) {
                 videoView.visibility = View.GONE
@@ -2155,9 +2174,20 @@ class DownloadProPanel(
         }
     }
 
-    private fun reflectedAudioPreviewUrl(info: VideoInfo): String? = reflectedFormats(info)
+    private fun reflectedHttpHeaders(target: Any?): Map<String, String> {
+        val raw = reflectedValue(target, "httpHeaders") ?: reflectedValue(target, "http_headers")
+        val values = raw as? Map<*, *> ?: return emptyMap()
+        return values.entries.mapNotNull { (key, value) ->
+            val name = key?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val header = value?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            name to header
+        }.toMap()
+    }
+
+    private fun reflectedAudioPreviewSource(info: VideoInfo): AudioPreviewSource? = reflectedFormats(info)
         .mapNotNull { format ->
-            val url = reflectedValue(format, "url")?.toString()?.takeIf { it.startsWith("http", true) } ?: return@mapNotNull null
+            val url = reflectedValue(format, "url")?.toString()?.takeIf { it.startsWith("http", true) }
+                ?: return@mapNotNull null
             val audioCodec = reflectedValue(format, "acodec")?.toString().orEmpty()
             val videoCodec = reflectedValue(format, "vcodec")?.toString().orEmpty()
             val ext = reflectedValue(format, "ext")?.toString().orEmpty().lowercase()
@@ -2171,10 +2201,25 @@ class DownloadProPanel(
                 "opus", "flac", "alac", "aiff" -> 1
                 else -> 0
             }
-            (compatibility * 1_000_000.0 + bitrate) to url
+            AudioPreviewSource(
+                url = url,
+                headers = reflectedHttpHeaders(format),
+                rank = compatibility * 1_000_000.0 + bitrate,
+            )
         }
-        .maxByOrNull { it.first }
-        ?.second
+        .maxByOrNull { it.rank }
+
+    private fun reflectedAudioPreviewUrl(info: VideoInfo): String? =
+        reflectedAudioPreviewSource(info)?.url
+
+    private fun isDirectAudioPreviewUrl(url: String, formatHint: String?): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (uri.scheme !in setOf("http", "https")) return false
+        val extension = uri.lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase()
+        val hintedExtension = formatHint.orEmpty().substringAfterLast('.', "").lowercase()
+        return extension in AUDIO_EXTENSIONS || hintedExtension in AUDIO_EXTENSIONS ||
+            extension in setOf("m3u8", "mpd")
+    }
 
     private fun isAudioOnlyInfo(info: VideoInfo, sourceUrl: String, sharedAsMusic: Boolean): Boolean {
         if (sharedAsMusic || reflectedVideoCodec(info).equals("none", ignoreCase = true)) return true
