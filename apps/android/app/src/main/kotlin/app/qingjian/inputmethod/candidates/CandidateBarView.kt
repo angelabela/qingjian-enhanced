@@ -1301,12 +1301,16 @@ class CandidateBarView(
         selectionEffectBounds.set(rect).inset(-2f * density, -1.5f * density)
         val pill = selectionEffectBounds
         val radius = pill.height() * 0.5f
-        selectionGradientGlowPaint.color = 0xAA9A8CFF.toInt()
-        selectionGradientGlowPaint.strokeWidth = 1.2f * density
-        selectionGradientGlowPaint.alpha = (105f + breath * 45f).toInt()
-        selectionGradientGlowPaint.setShadowLayer(5f * density, 0f, 0f, 0xAA8B82FF.toInt())
+        selectionGradientGlowPaint.color = 0xFF9A8CFF.toInt()
+        selectionGradientGlowPaint.strokeWidth = 6f * density
+        selectionGradientGlowPaint.alpha = (24f + breath * 10f).toInt()
         canvas.drawRoundRect(pill, radius, radius, selectionGradientGlowPaint)
-        selectionGradientGlowPaint.clearShadowLayer()
+        selectionGradientGlowPaint.strokeWidth = 3.6f * density
+        selectionGradientGlowPaint.alpha = (48f + breath * 16f).toInt()
+        canvas.drawRoundRect(pill, radius, radius, selectionGradientGlowPaint)
+        selectionGradientGlowPaint.strokeWidth = 1.5f * density
+        selectionGradientGlowPaint.alpha = (90f + breath * 25f).toInt()
+        canvas.drawRoundRect(pill, radius, radius, selectionGradientGlowPaint)
         selectionGradientPaint.alpha = 222
         canvas.drawRoundRect(pill, radius, radius, selectionGradientPaint)
         selectionSheenPaint.color = 0xBFFFFFFF.toInt()
@@ -1326,24 +1330,26 @@ class CandidateBarView(
         val radius = outline.height() * 0.48f
         val cyan = 0xFFBCEBFF.toInt()
         neonGlowPaint.color = 0xFF78CFFF.toInt()
-        neonGlowPaint.strokeWidth = 2.2f * density
-        neonGlowPaint.alpha = 115
-        neonGlowPaint.setShadowLayer(6f * density, 0f, 0f, 0xFF68C8FF.toInt())
+        neonGlowPaint.strokeWidth = 6f * density
+        neonGlowPaint.alpha = 22
         canvas.drawRoundRect(outline, radius, radius, neonGlowPaint)
-        neonGlowPaint.clearShadowLayer()
+        neonGlowPaint.strokeWidth = 3.8f * density
+        neonGlowPaint.alpha = 48
+        canvas.drawRoundRect(outline, radius, radius, neonGlowPaint)
+        neonGlowPaint.strokeWidth = 2.2f * density
+        neonGlowPaint.alpha = 92
+        canvas.drawRoundRect(outline, radius, radius, neonGlowPaint)
         neonOutlinePaint.color = cyan
         neonOutlinePaint.strokeWidth = 1.05f * density
-        neonOutlinePaint.alpha = 225
-        neonOutlinePaint.setShadowLayer(2.2f * density, 0f, 0f, 0xFF8AD7FF.toInt())
+        neonOutlinePaint.alpha = 235
         canvas.drawRoundRect(outline, radius, radius, neonOutlinePaint)
-        neonOutlinePaint.clearShadowLayer()
 
         selectionPath.reset()
         selectionPath.addRoundRect(outline, radius, radius, Path.Direction.CW)
         selectionPathMeasure.setPath(selectionPath, true)
         val length = selectionPathMeasure.length
         if (length > 1f) {
-            val progress = ((now % 6000L).toFloat() / 6000f)
+            val progress = ((now % NEON_SELECTION_PERIOD_MS).toFloat() / NEON_SELECTION_PERIOD_MS.toFloat())
             val segmentLength = length * 0.22f
             val start = progress * length
             val end = start + segmentLength
@@ -1354,18 +1360,23 @@ class CandidateBarView(
                 selectionPathMeasure.getSegment(start, length, cometPath, true)
                 selectionPathMeasure.getSegment(0f, end - length, cometPath, true)
             }
+            neonCometPaint.color = 0xFF8BD9FF.toInt()
+            neonCometPaint.strokeWidth = 5.2f * density
+            neonCometPaint.alpha = 38
+            canvas.drawPath(cometPath, neonCometPaint)
+            neonCometPaint.strokeWidth = 3.1f * density
+            neonCometPaint.alpha = 95
+            canvas.drawPath(cometPath, neonCometPaint)
             neonCometPaint.color = 0xFFFFFFFF.toInt()
             neonCometPaint.strokeWidth = 1.8f * density
             neonCometPaint.alpha = 240
-            neonCometPaint.setShadowLayer(4f * density, 0f, 0f, 0xFF8BD9FF.toInt())
             canvas.drawPath(cometPath, neonCometPaint)
-            neonCometPaint.clearShadowLayer()
             val headDistance = (end % length)
             selectionPathMeasure.getPosTan(headDistance, neonHeadPosition, null)
+            neonHeadPaint.color = 0xFF72CFFF.toInt()
+            canvas.drawCircle(neonHeadPosition[0], neonHeadPosition[1], 4.2f * density, neonHeadPaint)
             neonHeadPaint.color = 0xFFFFFFFF.toInt()
-            neonHeadPaint.setShadowLayer(5f * density, 0f, 0f, 0xFF6CCEFF.toInt())
-            canvas.drawCircle(neonHeadPosition[0], neonHeadPosition[1], 2.1f * density, neonHeadPaint)
-            neonHeadPaint.clearShadowLayer()
+            canvas.drawCircle(neonHeadPosition[0], neonHeadPosition[1], 1.7f * density, neonHeadPaint)
         }
     }
 
