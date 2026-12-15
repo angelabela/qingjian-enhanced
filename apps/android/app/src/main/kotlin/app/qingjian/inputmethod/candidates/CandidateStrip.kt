@@ -120,7 +120,7 @@ class CandidateStrip(
             .map { hit ->
                 RectF(hit.rect).apply {
                     if (frame.candidatesTop == 0) offset(0f, shift)
-                    val wordBottom = rawWord?.bottom?.plus(shift) ?: top
+                    val wordBottom = virtualWord?.bottom ?: top
                     top = maxOf(top - 2.5f * density, wordBottom + density)
                     if (bottom <= top) {
                         bottom = top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
@@ -274,7 +274,7 @@ class CandidateStrip(
                     val segment = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
                     val glossRect = RectF(hit.rect).apply {
                         if (frame.candidatesTop == 0) offset(0f, shift)
-                        val wordBottom = frame.wordRect(candidateIndex)?.bottom ?: top
+                        val wordBottom = wordRect(candidateIndex)?.bottom ?: top
                         top = maxOf(top - 2.5f * density, wordBottom + density)
                         if (bottom <= top) {
                             bottom = top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
@@ -290,7 +290,7 @@ class CandidateStrip(
             val extraCell = if (rawWord == null) extraRectsByIndex[index] else null
             if (rawWord == null && extraCell == null) return@mapIndexedNotNull null
             val rect = if (rawWord != null) {
-                RectF(rawWord).apply { offset(0f, shift) }
+                wordRect(index) ?: return@mapIndexedNotNull null
             } else {
                 val cell = extraCell!!
                 val hasGloss = glossesOf(candidate).firstOrNull() != null
@@ -876,8 +876,7 @@ class CandidateStrip(
             return fallback
         }
         val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
-        val nativeWord = frame.wordRect(index)
-        if (nativeWord != null) return RectF(nativeWord).apply { offset(0f, shift) }
+        if (frame.wordRect(index) != null) return wordRect(index)
 
         // Kotlin 补充候选的弹簧锚点必须与 springTargets() 的 62% 正文区域一致，
         // 不能拿包含释义的整格中心去缩放选中框。
@@ -1260,7 +1259,7 @@ class CandidateStrip(
                 else -> CandidateTextStyleEngine.Role.CANDIDATE
             }
             val revealSave = canvas.save()
-            val candidateRect = RectF(word.left, word.top + shift, word.right, word.bottom + shift)
+            val candidateRect = wordRect(index) ?: return@forEachIndexed
             val maxTextWidth = minOf(contentViewWidth / 3f, 180f * density)
             if (logCandidateDrawFrame) {
                 val paint = textStyles.paint(role)
@@ -1377,9 +1376,9 @@ class CandidateStrip(
                     val glossRect = RectF(hit.rect).apply {
                         if (image.candidatesTop == 0) offset(0f, shift)
                         // 释义保持独立一行；若 hit 区与候选正文重叠，则向下移到正文行之后。
-                        // image.wordRect 是正文真实绘制格；wordRect() 的最小高度扩展
-                        // 只服务命中/无障碍，不能参与释义绘制，否则回退拼音后会拉开两行。
-                        val wordBottom = image.wordRect(candidateIndex)?.bottom?.plus(shift) ?: this.top
+                        // 正文绘制格可能因释义 hit 紧贴正文而被最小行高扩展；
+                        // 释义必须锚定扩展后的同一底边，否则短候选会与释义重叠。
+                        val wordBottom = wordRect(candidateIndex)?.bottom ?: this.top
                         // 有拼音与无拼音联想都使用正文真实底边作为锚点，固定 2dp 间距；
                         // 不再继承 Rust hit 区可能变化的 top 偏移，避免两种候选状态的释义距离不一致。
                         this.top = wordBottom + GLOSS_GAP_DP * density
