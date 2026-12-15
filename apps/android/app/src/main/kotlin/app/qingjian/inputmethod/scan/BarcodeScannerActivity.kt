@@ -258,57 +258,48 @@ class BarcodeScannerActivity : ComponentActivity() {
                 if (media == null || !processing.compareAndSet(false, true)) {
                     proxy.close()
                 } else {
-                    // Binary Eye 同款 ZXing-C++ 优先解码：困难模式、旋转、反色与降采样尝试。
-                    // ML Kit 保留为第二识别通道，避免某一解码器的单帧漏检。
+                    // Binary Eye 的关键做法：把可见取景框映射为真实帧裁剪区域。
+                    val roi = proxy.mapViewRoiToImageRect(preview.width, preview.height, scanArea.boundsInView())
+                    if (roi == null) {
+                        processing.set(false)
+                        proxy.close()
+                        return@setAnalyzer
+                    }
+                    val originalCrop = android.graphics.Rect(proxy.cropRect)
                     val nativeResult = runCatching {
+                        proxy.cropRect = roi
                         binaryEyeReader.options.binarizer = BarcodeReader.Binarizer.LOCAL_AVERAGE
                         binaryEyeReader.read(proxy).firstOrNull()
                             ?: run {
                                 binaryEyeReader.options.binarizer = BarcodeReader.Binarizer.GLOBAL_HISTOGRAM
                                 binaryEyeReader.read(proxy).firstOrNull()
                             }
-                    }.onFailure { android.util.Log.w("QingjianScanner", "ZXing-C++ decode failed", it) }.getOrNull()
+                    }.onFailure { android.util.Log.w("QingjianScanner", "ZXing-C++ ROI decode failed", it) }
+                        .getOrNull()
+                        .also { proxy.cropRect = originalCrop }
                     val nativeText = nativeResult?.text?.trim().orEmpty()
                     if (nativeText.isNotEmpty() && ScanPreferences.accepts(this@BarcodeScannerActivity, nativeText)) {
-                        val position = nativeResult!!.position
-                        val points = listOf(position.topLeft, position.topRight, position.bottomLeft, position.bottomRight)
-                        val mapped = RectF(
-                            points.minOf { it.x }.toFloat(), points.minOf { it.y }.toFloat(),
-                            points.maxOf { it.x }.toFloat(), points.maxOf { it.y }.toFloat(),
-                        )
-                        val transform = preview.outputTransform?.let { output ->
-                            runCatching { CoordinateTransform(transformFactory.getOutputTransform(proxy), output) }.getOrNull()
-                        }
-                        if (transform != null) transform.mapRect(mapped)
-                        val roi = scanArea.boundsInView()
-                        if (transform == null || roi.contains(mapped.centerX(), mapped.centerY())) {
-                            val now = System.currentTimeMillis()
-                            val previous = lastSeen[nativeText] ?: 0L
-                            lastSeen[nativeText] = now
-                            if (previous == 0L || now - previous >= DEDUPE_MS) copyResult(nativeText)
-                            if (lastSeen.size > 100) lastSeen.entries.removeAll { now - it.value > 30_000L }
-                            processing.set(false)
-                            proxy.close()
-                            return@setAnalyzer
-                        }
+                        val now = System.currentTimeMillis()
+                        val previous = lastSeen[nativeText] ?: 0L
+                        lastSeen[nativeText] = now
+                        if (previous == 0L || now - previous >= DEDUPE_MS) copyResult(nativeText)
+                        if (lastSeen.size > 100) lastSeen.entries.removeAll { now - it.value > 30_000L }
+                        processing.set(false)
+                        proxy.close()
+                        return@setAnalyzer
                     }
-                    val image = InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees)
+                    // ML Kit 备用通道也只收到同一取景框的 NV21 裁剪副本。
+                    val image = proxy.toCroppedInputImage(roi)
+                    if (image == null) {
+                        processing.set(false)
+                        proxy.close()
+                        return@setAnalyzer
+                    }
                     scanner.process(image)
                         .addOnSuccessListener { codes ->
-                            // 预览坐标变换在相机启动/窗口重建时可能短暂不可用；不能因此丢弃识别结果。
-                            val transform = preview.outputTransform?.let { output ->
-                                runCatching { CoordinateTransform(transformFactory.getOutputTransform(proxy), output) }.getOrNull()
-                            }
-                            val roi = scanArea.boundsInView()
                             codes.forEach { barcode ->
                                 val raw = (barcode.rawValue ?: barcode.displayValue)?.trim().orEmpty()
                                 if (raw.isBlank() || !ScanPreferences.accepts(this@BarcodeScannerActivity, raw)) return@forEach
-                                val box = barcode.boundingBox
-                                if (transform != null && box != null) {
-                                    val mapped = RectF(box)
-                                    transform.mapRect(mapped)
-                                    if (!roi.contains(mapped.centerX(), mapped.centerY())) return@forEach
-                                }
                                 val now = System.currentTimeMillis()
                                 val previous = lastSeen[raw] ?: 0L
                                 lastSeen[raw] = now

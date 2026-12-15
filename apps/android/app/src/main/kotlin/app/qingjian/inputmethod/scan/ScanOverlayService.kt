@@ -1402,9 +1402,18 @@ class ScanOverlayService : Service(), LifecycleOwner {
                             return@setAnalyzer
                         }
 
-                        // 先用 Binary Eye 同源的 ZXing-C++ 原生解码；局部/全局二值化逐帧交替。
-                        val nativeDecoded = if (android.os.SystemClock.elapsedRealtime() >= cameraWarmupUntil) {
-                            decodeWithZxing(proxy)
+                        // 先将屏幕取景框映射成真实图像 ROI；映射失败时不做整帧扫描兜底。
+                        val scanCrop = if (!ocrMode) {
+                            proxy.mapViewRoiToImageRect(preview.width, preview.height, scanArea.boundsInView())
+                        } else null
+                        if (!ocrMode && scanCrop == null) {
+                            processing.set(false)
+                            runCatching { proxy.close() }
+                            return@setAnalyzer
+                        }
+                        // Binary Eye 同源 ZXing-C++ 只读取 scanCrop 内的像素。
+                        val nativeDecoded = if (android.os.SystemClock.elapsedRealtime() >= cameraWarmupUntil && scanCrop != null) {
+                            decodeWithZxing(proxy, scanCrop)
                         } else {
                             null
                         }
@@ -1423,8 +1432,15 @@ class ScanOverlayService : Service(), LifecycleOwner {
                             return@setAnalyzer
                         }
 
-                        // 原生解码未命中时才调用 ML Kit 补充识别，保留额外格式兼容能力。
-                        scanner.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
+                        // ML Kit 备用通道同样只接收取景框裁剪后的 NV21，不再分析整张预览图。
+                        val mlKitImage = scanCrop?.let { proxy.toCroppedInputImage(it) }
+                        if (mlKitImage == null) {
+                            processing.set(false)
+                            runCatching { proxy.close() }
+                            if (shuttingDown) closeMlKitClients()
+                            return@setAnalyzer
+                        }
+                        scanner.process(mlKitImage)
                             .addOnSuccessListener { codes ->
                                 // Task 可能在 Service 销毁后才完成；先检查生命周期，禁止销毁后的诊断/UI访问。
                                 if (shuttingDown || lifecycle.currentState == Lifecycle.State.DESTROYED) {
@@ -1434,28 +1450,24 @@ class ScanOverlayService : Service(), LifecycleOwner {
                                     val hits = barcodeResultFrameCount.incrementAndGet()
                                     scanDiag("ML Kit fallback returned ${codes.size} barcode candidates; hitFrames=$hits")
                                 }
-                                if (!::preview.isInitialized || !::scanArea.isInitialized) return@addOnSuccessListener
+                                if (!::preview.isInitialized || !::scanArea.isInitialized || scanCrop == null) return@addOnSuccessListener
                                 runCatching {
                                     if (android.os.SystemClock.elapsedRealtime() < cameraWarmupUntil) return@runCatching
-                                    val transform = preview.outputTransform?.let { output ->
-                                        runCatching { CoordinateTransform(transformFactory.getOutputTransform(proxy), output) }.getOrNull()
-                                    }
-                                    val roi = scanArea.boundsInView()
+                                    val outputWidth = if (proxy.imageInfo.rotationDegrees == 90 || proxy.imageInfo.rotationDegrees == 270) scanCrop.height() else scanCrop.width()
+                                    val outputHeight = if (proxy.imageInfo.rotationDegrees == 90 || proxy.imageInfo.rotationDegrees == 270) scanCrop.width() else scanCrop.height()
+                                    val croppedBounds = RectF(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat())
                                     codes.forEach { code ->
                                         val value = (code.rawValue ?: code.displayValue)?.trim().orEmpty()
                                         if (value.isBlank() || !ScanPreferences.accepts(this@ScanOverlayService, value)) return@forEach
-                                        val mapped = code.boundingBox?.let { RectF(it) }
-                                        if (mapped != null && transform != null) {
-                                            transform.mapRect(mapped)
-                                            if (!isBarcodeInsideScanArea(roi, mapped)) return@forEach
-                                        }
-                                        val centerX = mapped?.centerX() ?: roi.centerX()
-                                        val centerY = mapped?.centerY() ?: roi.centerY()
+                                        val bounds = code.boundingBox?.let { RectF(it) }
+                                        if (bounds != null && !croppedBounds.contains(bounds)) return@forEach
+                                        val centerX = bounds?.centerX() ?: outputWidth / 2f
+                                        val centerY = bounds?.centerY() ?: outputHeight / 2f
                                         if (!hasStableBarcode(value, centerX, centerY)) return@forEach
-                                        scanDiag("stable ML Kit fallback accepted center=" + centerX.toInt() + "," + centerY.toInt() + " mapped=" + (transform != null))
+                                        scanDiag("strict ROI ML Kit accepted crop=" + scanCrop.width() + "x" + scanCrop.height())
                                         if (shouldDeliverCode(value)) deliverResult(value)
                                     }
-                                }.onFailure { android.util.Log.w(TAG, "Barcode result mapping failed", it) }
+                                }.onFailure { android.util.Log.w(TAG, "Barcode ROI fallback failed", it) }
                             }
                             .addOnFailureListener { error ->
                                 if (shuttingDown || lifecycle.currentState == Lifecycle.State.DESTROYED) {
@@ -1526,15 +1538,21 @@ class ScanOverlayService : Service(), LifecycleOwner {
     }
 
     /** Binary Eye 同款 ZXing-C++ 兜底：直接读取 CameraX Y 平面，启用困难识别、旋转、反色与降采样。 */
-    private fun decodeWithZxing(proxy: androidx.camera.core.ImageProxy): Pair<String, RectF>? {
-        if (proxy.planes.firstOrNull() == null || proxy.width < 2 || proxy.height < 2) return null
+    private fun decodeWithZxing(proxy: androidx.camera.core.ImageProxy, scanCrop: android.graphics.Rect): Pair<String, RectF>? {
+        if (proxy.planes.firstOrNull() == null || scanCrop.width() < 2 || scanCrop.height() < 2) return null
         useLocalAverage = !useLocalAverage
         val binarizer = if (useLocalAverage) BarcodeReader.Binarizer.LOCAL_AVERAGE else BarcodeReader.Binarizer.GLOBAL_HISTOGRAM
-        val result = runCatching {
+        val originalCrop = android.graphics.Rect(proxy.cropRect)
+        val result = try {
+            proxy.cropRect = scanCrop
             binaryEyeReader.options.binarizer = binarizer
             binaryEyeReader.read(proxy).firstOrNull()
-        }.onFailure { android.util.Log.w(TAG, "Binary Eye ZXing-C++ decode failed", it) }.getOrNull()
-            ?: return null
+        } catch (error: Exception) {
+            android.util.Log.w(TAG, "Binary Eye ZXing-C++ ROI decode failed", error)
+            null
+        } finally {
+            proxy.cropRect = originalCrop
+        } ?: return null
         val value = result.text?.trim().orEmpty()
         if (value.isEmpty()) return null
         val position = result.position
@@ -1542,7 +1560,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
         val bounds = RectF(
             points.minOf { it.x }.toFloat(), points.minOf { it.y }.toFloat(),
             points.maxOf { it.x }.toFloat(), points.maxOf { it.y }.toFloat(),
-        )
+        ).apply { offset(scanCrop.left.toFloat(), scanCrop.top.toFloat()) }
         return value to bounds
     }
 
@@ -1557,12 +1575,12 @@ class ScanOverlayService : Service(), LifecycleOwner {
                 runCatching { CoordinateTransform(transformFactory.getOutputTransform(proxy), output) }.getOrNull()
             }
             val mapped = RectF(bounds)
-            if (transform != null) transform.mapRect(mapped)
-            val roi = scanArea.boundsInView()
-            if (transform != null && !isBarcodeInsideScanArea(roi, mapped)) return
-            val centerX = if (transform != null) mapped.centerX() else roi.centerX()
-            val centerY = if (transform != null) mapped.centerY() else roi.centerY()
-            scanDiag("ZXing-C++ accepted center=" + centerX.toInt() + "," + centerY.toInt() + " mapped=" + (transform != null))
+            if (transform != null) {
+                transform.mapRect(mapped)
+                if (!isBarcodeInsideScanArea(scanArea.boundsInView(), mapped)) return
+            }
+            // 映射暂不可用时也不退回整帧：native decoder 已经只读取了 scanCrop。
+            scanDiag("ZXing-C++ accepted mapped=" + (transform != null))
             if (shouldDeliverCode(value)) deliverResult(value)
         }.onFailure { android.util.Log.w(TAG, "ZXing-C++ result mapping failed", it) }
     }
@@ -1697,16 +1715,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
         torchButton.isSelected = torchEnabled
     }
 
-    /** 识别框必须主要落在用户指定的扫描区域内，避免扫描框外的码误触发。 */
-    private fun isBarcodeInsideScanArea(roi: RectF, bounds: RectF): Boolean {
-        if (bounds.isEmpty || !RectF.intersects(bounds, roi)) return false
-        val intersection = RectF(bounds)
-        if (!intersection.intersect(roi)) return false
-        val barcodeArea = (bounds.width() * bounds.height()).coerceAtLeast(1f)
-        val visibleArea = intersection.width() * intersection.height()
-        // 条码可部分越过识别框边缘；中心在框内或至少 25% 面积可见即接受。
-        return roi.contains(bounds.centerX(), bounds.centerY()) || visibleArea / barcodeArea >= 0.25f
-    }
+    /** 条码完整边界必须落在用户指定的取景框内。 */
+    private fun isBarcodeInsideScanArea(roi: RectF, bounds: RectF): Boolean =
+        !bounds.isEmpty && roi.contains(bounds)
 
     /**
      * 对同一内容做跨帧确认；放宽轻微抖动和跨帧时间窗口，避免小码/手持抖动时难以命中。
