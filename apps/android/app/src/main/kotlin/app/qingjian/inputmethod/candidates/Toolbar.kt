@@ -1004,7 +1004,9 @@ class Toolbar(
         val hideColor = iconColors.getOrElse(tools.size) { fixedIconColor(null) }
         if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, backdrop, viewWidth, hideColor)
         else {
-            StickerToolbarIcons.draw(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, 1f)
+            stroke.shader = null
+            stroke.color = hideColor
+            PanelIcons.draw(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, stroke)
         }
     }
 
