@@ -2216,7 +2216,7 @@ class DownloadProPanel(
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         if (uri.scheme !in setOf("http", "https")) return false
         val extension = uri.lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase()
-        val hintedExtension = formatHint.orEmpty().substringAfterLast('.', "").lowercase()
+        val hintedExtension = formatHint.orEmpty().substringAfterLast('.').lowercase()
         return extension in AUDIO_EXTENSIONS || hintedExtension in AUDIO_EXTENSIONS ||
             extension in setOf("m3u8", "mpd")
     }
