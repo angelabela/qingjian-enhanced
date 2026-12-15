@@ -726,14 +726,18 @@ class DownloadProPanel(
         val ext = (pathExt.takeIf { it in AUDIO_EXTENSIONS }
             ?: parsedInfo?.ext?.lowercase()?.takeIf { it in AUDIO_EXTENSIONS }
             ?: "m4a")
-        val outputDir = File(context.cacheDir, "download-pro/audio-preview").apply { mkdirs() }
+        val outputDir = File(context.cacheDir, "download-pro/audio-preview-${System.currentTimeMillis()}").apply { mkdirs() }
         if (pathExt in setOf("m3u8", "mpd")) {
             ensureRuntime()
+            ensureFfmpeg()
             val request = YoutubeDLRequest(address).apply {
                 addOption("--no-playlist")
                 addOption("--no-mtime")
                 addOption("-f", "bestaudio/best")
-                addOption("-o", File(outputDir, "cached-audio-%(id)s.%(ext)s").absolutePath)
+                addOption("-x")
+                addOption("--audio-format", "m4a")
+                addOption("--audio-quality", "0")
+                addOption("-o", File(outputDir, "cached-audio.%(ext)s").absolutePath)
                 headers.forEach { (name, value) -> addOption("--add-headers", "$name:$value") }
             }
             YoutubeDL.getInstance().execute(request, PROCESS_ID) { _, _, _ -> }
@@ -2106,6 +2110,7 @@ class DownloadProPanel(
             "alac" -> "audio/alac"
             "aiff" -> "audio/aiff"
             "wma" -> "audio/x-ms-wma"
+            "webm" -> "audio/webm"
             else -> "audio/*"
         }
         saveToCustomFolder(file, mime)?.let { return it }
@@ -2518,7 +2523,7 @@ class DownloadProPanel(
     }
 
     private companion object {
-        val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "alac", "aiff", "wma")
+        val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "alac", "aiff", "wma", "webm")
         const val PROCESS_ID = "qingjian-download-pro"
         const val DESKTOP_VIDEO_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         const val DOUYIN_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
