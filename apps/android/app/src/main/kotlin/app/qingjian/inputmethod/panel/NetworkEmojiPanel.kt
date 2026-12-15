@@ -425,8 +425,10 @@ class NetworkEmojiPanel(
             for (raw in candidates) {
                 // 对 Bing 动图卡片只保留 murl 原图，绝不把同一卡片的静态缩略图混入网格。
                 if (bingOriginalUrls.isNotEmpty() && raw !in bingOriginalUrls) continue
+                val isBingOriginal = raw in bingOriginalUrls
                 val decoded = raw.replace("\\/", "/").replace("&amp;", "&").trim()
-                if (isDecorativeImage(element, decoded) && !isAnimatedImageUrl(decoded)) continue
+                // Bing murl 是原始媒体地址；不能再用卡片 img 的小尺寸/aria-hidden 属性把它误判成装饰缩略图。
+                if (!isBingOriginal && isDecorativeImage(element, decoded) && !isAnimatedImageUrl(decoded)) continue
                 val resolved = runCatching { URL(URL(pageUrl), decoded).toString() }.getOrNull() ?: continue
                 if (!resolved.startsWith("https://", ignoreCase = true)) continue
                 val extension = imageExtension(resolved)
@@ -434,7 +436,7 @@ class NetworkEmojiPanel(
                 found.putIfAbsent(resolved, ImageResult(
                     id, title, resolved, resolved, "网络表情", "自定义网址", pageUrl, extension, 0L,
                 ))
-                val score = imageRelevanceScore(element, resolved)
+                val score = imageRelevanceScore(element, resolved) + if (isBingOriginal) 250 else 0
                 relevanceScores[resolved] = maxOf(relevanceScores[resolved] ?: Int.MIN_VALUE, score)
                 if (learned == null && score >= 10) learned = element
             }
