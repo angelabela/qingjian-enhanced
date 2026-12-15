@@ -733,7 +733,7 @@ class DownloadProPanel(
                 addOption("-o", File(outputDir, "cached-audio-%(id)s.%(ext)s").absolutePath)
                 headers.forEach { (name, value) -> addOption("--add-headers", "$name:$value") }
             }
-            YoutubeDL.getInstance().execute(request, PROCESS_ID)
+            YoutubeDL.getInstance().execute(request, PROCESS_ID) { _, _, _ -> }
             return outputDir.listFiles()
                 ?.filter { it.isFile && it.length() > 0L && it.name.startsWith("cached-audio-") && it.extension.lowercase() in AUDIO_EXTENSIONS }
                 ?.maxByOrNull { it.lastModified() }
