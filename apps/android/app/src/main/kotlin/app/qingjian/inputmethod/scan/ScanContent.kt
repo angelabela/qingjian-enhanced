@@ -89,17 +89,27 @@ object ScanContent {
         data class Phones(val numbers: List<String>) : ClipboardAction
     }
 
-    /** Remove embedded spaces from a clipboard value only when the entire value is a phone number. */
+    /** Remove whitespace inside detected phone-number spans while preserving surrounding clipboard text. */
     fun normalizePhoneSpacing(raw: String): String {
+        if (raw.isEmpty() || !raw.any(Char::isWhitespace)) return raw
+        // 只在完整号码片段上去空格；标签、说明、其他数字和标点原样保留。
+        if (extractPhones(raw).size != 1) return raw
+        val match = MAINLAND_PHONE.findAll(raw).firstOrNull()
+            ?: MAINLAND_LANDLINE.findAll(raw).firstOrNull()
+        if (match != null) {
+            val value = match.value
+            val normalized = value.filterNot(Char::isWhitespace)
+            if (normalized == value) return raw
+            return buildString(raw.length) {
+                append(raw, 0, match.range.first)
+                append(normalized)
+                append(raw, match.range.last + 1, raw.length)
+            }
+        }
+        // 国际号码当前只在整段文本就是号码时识别，沿用这一严格限制。
         val trimmed = raw.trim()
-        if (trimmed.isEmpty() || !trimmed.any(Char::isWhitespace)) return raw
-        // 只处理整段内容就是一个电话号码的情况；含标签、说明或多个号码的文本不改动。
-        if (!trimmed.all { it.isDigit() || it in "+()-. \\t\\r\\n" }) return raw
-        val phone = extractPhones(trimmed).singleOrNull() ?: return raw
-        val rawDigits = trimmed.filter(Char::isDigit)
-        val phoneDigits = phone.filter(Char::isDigit)
-        if (rawDigits != phoneDigits) return raw
-        return trimmed.filterNot(Char::isWhitespace)
+        if (!trimmed.startsWith("+") || !PLAIN_PHONE.matches(trimmed)) return raw
+        return raw.replace(Regex("\\s+"), "")
     }
 
     /** Detect one actionable item from clipboard text; Wi-Fi credentials take precedence and stay hidden. */
