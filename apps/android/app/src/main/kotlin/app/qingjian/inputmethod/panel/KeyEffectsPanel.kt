@@ -97,7 +97,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         0, 1 -> 0
         2, 3 -> 1
         4 -> 2
-        else -> 3
+        5 -> 3
+        else -> 4
     }
     private fun critterControlTop(index: Int) =
         critterPresetTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP * (critterControlRow(index) + 1))
@@ -109,7 +110,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun critterSnakeSizeTop() = critterControlTop(5)
     private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 12)
     private val critterCentipedeCount get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_COUNT, 1).coerceIn(0, 3)
-    private fun clickBurstTop() = if (critterExpanded) critterSnakeSizeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun clickBurstTop() = if (critterExpanded) critterControlTop(6) + ink.dp(PanelMetrics.CONTROL_ROW_DP)
         else crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstShapeTop() = clickBurstTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstPaletteTop() = clickBurstShapeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -246,6 +247,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 "蜈蚣长度" to critterCentipedeSizeTop(),
                 "蜘蛛大小" to critterSpiderSizeTop(),
                 "蛇长度" to critterSnakeSizeTop(),
+                "壁虎大小" to critterControlTop(6),
             )
             critterRows.forEachIndexed { index, row ->
                 val value = critterControlValue(index)
@@ -382,6 +384,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             drawCritterStepper(canvas, 3, critterCentipedeSizeTop(), "蜈蚣长度")
             drawCritterStepper(canvas, 4, critterSpiderSizeTop(), "蜘蛛大小")
             drawCritterStepper(canvas, 5, critterSnakeSizeTop(), "蛇长度")
+            drawCritterStepper(canvas, 6, critterControlTop(6), "壁虎大小")
         }
         drawToggle(canvas, clickBurstTop(), "按键点击效果", clickBurstEnabled, "按键抬起时迸出所选图案")
         if (clickBurstEnabled) {
@@ -567,7 +570,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         2 -> critterCentipedeCount
         3 -> prefs.getInt(KEY_CRITTER_CENTIPEDE_SIZE_PERCENT, percentFromDp(critterCentipedeSize, 74)).coerceIn(50, 200)
         4 -> critterSpiderSize
-        else -> prefs.getInt(KEY_CRITTER_SNAKE_SIZE_PERCENT, percentFromDp(critterSnakeSize, 120)).coerceIn(50, 200)
+        5 -> prefs.getInt(KEY_CRITTER_SNAKE_SIZE_PERCENT, percentFromDp(critterSnakeSize, 120)).coerceIn(50, 200)
+        else -> prefs.getInt(KEY_CRITTER_GECKO_SIZE_PERCENT, 100).coerceIn(50, 200)
     }
     private fun critterControlDisplay(index: Int, value: Int): String = when (index) {
         0 -> "${value}只"
@@ -585,8 +589,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             3 -> editor.putInt(KEY_CRITTER_CENTIPEDE_SIZE_PERCENT, value)
                 .putInt(KEY_CRITTER_CENTIPEDE_SIZE_DP, ((74 * value + 50) / 100).coerceIn(40, 180))
             4 -> editor.putInt(KEY_CRITTER_SPIDER_SIZE, value)
-            else -> editor.putInt(KEY_CRITTER_SNAKE_SIZE_PERCENT, value)
+            5 -> editor.putInt(KEY_CRITTER_SNAKE_SIZE_PERCENT, value)
                 .putInt(KEY_CRITTER_SNAKE_SIZE_DP, ((120 * value + 50) / 100).coerceIn(60, 280))
+            else -> editor.putInt(KEY_CRITTER_GECKO_SIZE_PERCENT, value)
         }
         editor.apply()
     }
@@ -617,7 +622,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         val (minus, valueBounds, plus) = critterStepperRects(index, rowTop)
         ink.textStart(
             canvas, label, if (index < 4) 10f else 11.5f, palette.text,
-            cellLeft, cy + ink.dp(4f), (minus.left - cellLeft - ink.dp(5f)).coerceAtLeast(ink.dp(28f)),
+            cellLeft, cy + ink.dp(4f), (minus.left - ink.dp(5f)).coerceAtLeast(cellLeft + ink.dp(28f)),
         )
         ink.round(canvas, minus, 8f, palette.functionalKey)
         ink.round(canvas, valueBounds, 8f, palette.surface)
@@ -629,21 +634,18 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     }
 
     private fun critterStepperButtonAt(x: Float, contentY: Float): Pair<Int, Int>? {
-        for (index in 0..5) {
+        for (index in 0..6) {
             val rowTop = critterControlTop(index)
             if (contentY < rowTop || contentY >= rowTop + ink.dp(PanelMetrics.CONTROL_ROW_DP)) continue
             val (minus, _, plus) = critterStepperRects(index, rowTop)
-            return when {
-                minus.contains(x, contentY) -> index to -critterControlStep(index)
-                plus.contains(x, contentY) -> index to critterControlStep(index)
-                else -> null
-            }
+            if (minus.contains(x, contentY)) return index to -critterControlStep(index)
+            if (plus.contains(x, contentY)) return index to critterControlStep(index)
         }
         return null
     }
 
     private fun isCritterStepperRow(contentY: Float): Boolean =
-        (0..5).any { index ->
+        (0..6).any { index ->
             val rowTop = critterControlTop(index)
             contentY >= rowTop && contentY < rowTop + ink.dp(PanelMetrics.CONTROL_ROW_DP)
         }
@@ -1033,6 +1035,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_CRITTER_CENTIPEDE_SIZE_DP = "keyboard_key_critter_centipede_size_dp"
         const val KEY_CRITTER_SPIDER_SIZE = "keyboard_key_critter_spider_size"
         const val KEY_CRITTER_SNAKE_SIZE_DP = "keyboard_key_critter_snake_size_dp"
+        const val KEY_CRITTER_GECKO_SIZE_PERCENT = "keyboard_key_critter_gecko_size_percent"
         const val KEY_CRITTER_ANT_SIZE_PERCENT = "keyboard_key_critter_ant_size_percent"
         const val KEY_CRITTER_CENTIPEDE_SIZE_PERCENT = "keyboard_key_critter_centipede_size_percent"
         const val KEY_CRITTER_SNAKE_SIZE_PERCENT = "keyboard_key_critter_snake_size_percent"
