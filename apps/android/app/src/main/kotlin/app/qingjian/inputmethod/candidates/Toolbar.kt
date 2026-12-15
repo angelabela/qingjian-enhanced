@@ -205,7 +205,8 @@ class Toolbar(
             )
             recordCanvas.drawBitmap(bitmap, null, backdropRect, backdropPaint)
         } else {
-            recordCanvas.drawColor(palette.surface)
+            // 背景纹理暂不可用时保持真正透明，不以主题 surface 填充选中胶囊。
+            recordCanvas.drawColor(Color.TRANSPARENT)
         }
     }
     private val blur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) BackdropBlur { it * density } else null
@@ -680,15 +681,15 @@ class Toolbar(
         glowPaint.shader = null
 
         // 外层：低透明度、较宽的柔光，负责让发光效果在静止时也能辨认。
-        glowPaint.color = withAlpha(color, 58)
-        glowPaint.strokeWidth = 4.8f * density
-        glowPaint.maskFilter = BlurMaskFilter(3.2f * density, BlurMaskFilter.Blur.NORMAL)
+        glowPaint.color = withAlpha(color, 92)
+        glowPaint.strokeWidth = 5.4f * density
+        glowPaint.maskFilter = BlurMaskFilter(4.2f * density, BlurMaskFilter.Blur.NORMAL)
         PanelIcons.draw(canvas, icon, cx, cy, size, glowPaint)
 
         // 内层：更窄、更清晰的光沿，仍然严格贴合图标笔画。
-        glowPaint.color = withAlpha(color, 72)
-        glowPaint.strokeWidth = 2.8f * density
-        glowPaint.maskFilter = BlurMaskFilter(1.25f * density, BlurMaskFilter.Blur.NORMAL)
+        glowPaint.color = withAlpha(color, 112)
+        glowPaint.strokeWidth = 3.1f * density
+        glowPaint.maskFilter = BlurMaskFilter(1.65f * density, BlurMaskFilter.Blur.NORMAL)
         PanelIcons.draw(canvas, icon, cx, cy, size, glowPaint)
 
         // 清理可变 Paint 状态，避免模糊滤镜泄漏到后续图标或其它绘制。
