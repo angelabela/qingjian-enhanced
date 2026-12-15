@@ -1294,8 +1294,11 @@ class InputPanel(
         // Rapid toolbar taps can start a second transition before the first outgoing
         // panel has finished. Remove that older page first so only one outgoing page
         // and one active page can exist in the stack.
-        outgoingPanelView?.animate()?.cancel()
-        outgoingPanelView?.let(stack::removeView)
+        outgoingPanelView?.let { outgoing ->
+            outgoing.animate().cancel()
+            if (outgoing.parent === stack) stack.removeView(outgoing)
+            else if (outgoing.parent === main) main.removeView(outgoing)
+        }
         outgoingPanelView = null
         // 语音页也属于当前可见面板；切出语音页时必须把它作为真实动画源，
         // 不能先 close() 把键盘带回前景，否则会在两页之间闪一下键盘。
