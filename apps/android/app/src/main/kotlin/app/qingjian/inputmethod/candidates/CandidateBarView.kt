@@ -100,9 +100,6 @@ class CandidateBarView(
         textAlign = Paint.Align.CENTER
         typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
-    private var candidateSelectionEffect = Settings.preferences(context)
-        .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 5)
-
     private val accessibilityManager =
         context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
     private var accessibilityFocusedCandidate = -1
@@ -1117,8 +1114,6 @@ class CandidateBarView(
     private fun drawCandidatePulse(canvas: Canvas, index: Int) {
         // 弹簧入场期间选中框也必须立即绘制；不能等文字动画结束后才启动脉冲。
         // 高亮框仍使用已校验的当前布局矩形，不参与候选文字的触摸命中计算。
-        candidateSelectionEffect = Settings.preferences(context)
-            .getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, candidateSelectionEffect).coerceIn(0, 5)
         if (index !in strip.candidates.indices) {
             val frameId = strip.layoutFrameId
             val skipKey = "$frameId:$index:${strip.candidates.size}:${strip.preeditLength}:${strip.pinyinMode}"
@@ -1214,163 +1209,22 @@ class CandidateBarView(
         val accent = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
             .takeIf { it != 0 } ?: palette.brand
         val outline = android.graphics.RectF(rect).apply { inset(-1.2f * density, -1f * density) }
-        when (candidateSelectionEffect) {
-            0 -> {
-                // 原版弹性胶囊：保留原有柔和呼吸底色与双弹簧位移反馈。
-                firstCandidateGlow.shader = android.graphics.LinearGradient(
-                    glow.left, glow.top, glow.right, glow.bottom,
-                    intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
-                    floatArrayOf(0f, 0.52f, 1f), android.graphics.Shader.TileMode.CLAMP,
-                )
-                firstCandidateGlow.alpha = (175f + breath * 70f).toInt()
-                firstCandidateGlow.setShadowLayer(4f * density, 0f, 0f, accent)
-                canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
-                firstCandidateGlow.clearShadowLayer()
-                firstCandidateGlow.shader = null
-                firstCandidateRing.color = accent
-                firstCandidateRing.alpha = (135f + breath * 105f).toInt()
-                firstCandidateRing.setShadowLayer(2.5f * density, 0f, 0f, accent)
-                canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateRing)
-                firstCandidateRing.clearShadowLayer()
-            }
-
-            1 -> {
-                // 水晶琉璃：轻透内填充、双层折射边缘与顶部玻璃高光。
-                firstCandidateGlow.shader = android.graphics.LinearGradient(
-                    rect.left, rect.top, rect.right, rect.bottom,
-                    intArrayOf((accent and 0x00FFFFFF) or 0x2AFFFFFF, (accent and 0x00FFFFFF) or 0x12FFFFFF, (accent and 0x00FFFFFF) or 0x24FFFFFF),
-                    floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP,
-                )
-                canvas.drawRoundRect(glow, 12f * density, 12f * density, firstCandidateGlow)
-                firstCandidateGlow.shader = null
-                firstCandidateRing.color = 0xDFFFFFFF.toInt()
-                firstCandidateRing.alpha = (165f + breath * 55f).toInt()
-                firstCandidateRing.strokeWidth = 1.35f * density
-                firstCandidateRing.setShadowLayer(3f * density, 0f, 0f, accent)
-                canvas.drawRoundRect(outline, 10f * density, 10f * density, firstCandidateRing)
-                firstCandidateRing.clearShadowLayer()
-                firstCandidateRing.color = accent
-                firstCandidateRing.alpha = 150
-                firstCandidateRing.strokeWidth = 0.7f * density
-                val inner = android.graphics.RectF(rect).apply { inset(1.4f * density, 1.2f * density) }
-                canvas.drawRoundRect(inner, 8f * density, 8f * density, firstCandidateRing)
-                firstCandidateRing.strokeWidth = 1.5f * density
-                firstCandidateSheen.alpha = 170
-                firstCandidateSheen.shader = android.graphics.LinearGradient(
-                    rect.left, rect.top, rect.right, rect.top,
-                    intArrayOf(0x00FFFFFF, 0xCFFFFFFF.toInt(), 0x00FFFFFF),
-                    floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP,
-                )
-                canvas.drawLine(rect.left + 7f * density, rect.top + 2f * density, rect.right - 7f * density, rect.top + 2f * density, firstCandidateSheen)
-                firstCandidateSheen.shader = null
-                firstCandidateSheen.alpha = 255
-            }
-            2 -> {
-                // 霓虹流光：暗底透明，仅描边发光，沿边缘移动的短光弧避免整块背景投影。
-                firstCandidateGlow.color = (accent and 0x00FFFFFF) or 0x10303030
-                canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
-                firstCandidateRing.color = accent
-                firstCandidateRing.alpha = (130f + breath * 80f).toInt()
-                firstCandidateRing.strokeWidth = 1.25f * density
-                firstCandidateRing.setShadowLayer(5f * density, 0f, 0f, accent)
-                canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateRing)
-                firstCandidateRing.clearShadowLayer()
-                val phase = (elapsed % EDGE_FLOW_PERIOD_MS).toFloat() / EDGE_FLOW_PERIOD_MS
-                val arc = android.graphics.RectF(outline).apply { inset(0.6f * density, 0.6f * density) }
-                val neonFlow = android.graphics.SweepGradient(
-                    rect.centerX(), rect.centerY(),
-                    intArrayOf(0x00FFFFFF, 0xFFFFFFFF.toInt(), accent, 0x00FFFFFF),
-                    floatArrayOf(0f, 0.42f, 0.62f, 1f),
-                )
-                neonFlow.setLocalMatrix(android.graphics.Matrix().apply {
-                    setRotate(phase * 360f, rect.centerX(), rect.centerY())
-                })
-                firstCandidateSheen.shader = neonFlow
-                firstCandidateSheen.strokeWidth = 2f * density
-                firstCandidateSheen.setShadowLayer(3f * density, 0f, 0f, accent)
-                canvas.drawRoundRect(arc, 9f * density, 9f * density, firstCandidateSheen)
-                firstCandidateSheen.clearShadowLayer()
-                firstCandidateSheen.shader = null
-                firstCandidateSheen.strokeWidth = 1.8f * density
-            }
-            3 -> {
-                // 全息幻彩：低饱和虹彩填充，旋转光谱只沿边框呈现。
-                firstCandidateGlow.shader = android.graphics.LinearGradient(
-                    rect.left, rect.top, rect.right, rect.bottom,
-                    intArrayOf(0x3042E5FF, 0x248B5CFF, 0x30FF5CA8, 0x24FFD166),
-                    null, android.graphics.Shader.TileMode.CLAMP,
-                )
-                canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
-                firstCandidateGlow.shader = null
-                val flow = android.graphics.SweepGradient(
-                    rect.centerX(), rect.centerY(),
-                    intArrayOf(0xFF42E5FF.toInt(), 0xFF8B5CFF.toInt(), 0xFFFF5CA8.toInt(), 0xFFFFD166.toInt(), 0xFF42E5FF.toInt()),
-                    floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f),
-                )
-                val phase = (elapsed % EDGE_FLOW_PERIOD_MS).toFloat() / EDGE_FLOW_PERIOD_MS
-                flow.setLocalMatrix(android.graphics.Matrix().apply { setRotate(phase * 360f, rect.centerX(), rect.centerY()) })
-                firstCandidateSheen.shader = flow
-                firstCandidateSheen.strokeWidth = 2f * density
-                firstCandidateSheen.alpha = (190f + breath * 55f).toInt()
-                firstCandidateSheen.setShadowLayer(2.5f * density, 0f, 0f, 0xFF8B5CFF.toInt())
-                canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateSheen)
-                firstCandidateSheen.clearShadowLayer()
-                firstCandidateSheen.shader = null
-                firstCandidateSheen.strokeWidth = 1.8f * density
-                firstCandidateSheen.alpha = 255
-            }
-            4 -> {
-                // 液态金属：银色纵向反射带与明暗边缘，随弹簧移动保留流体质感。
-                firstCandidateGlow.shader = android.graphics.LinearGradient(
-                    rect.left, rect.top, rect.left, rect.bottom,
-                    intArrayOf(0x55FFFFFF, 0x20B8C5D6, 0x503A4658, 0x28FFFFFF),
-                    floatArrayOf(0f, 0.38f, 0.72f, 1f), android.graphics.Shader.TileMode.CLAMP,
-                )
-                canvas.drawRoundRect(glow, 10f * density, 10f * density, firstCandidateGlow)
-                firstCandidateGlow.shader = null
-                firstCandidateRing.color = 0xBFFFFFFF.toInt()
-                firstCandidateRing.alpha = (165f + breath * 55f).toInt()
-                firstCandidateRing.strokeWidth = 1.15f * density
-                firstCandidateRing.setShadowLayer(2f * density, 0f, 0f, accent)
-                canvas.drawRoundRect(outline, 8f * density, 8f * density, firstCandidateRing)
-                firstCandidateRing.clearShadowLayer()
-                firstCandidateRing.color = 0xFF64748B.toInt()
-                firstCandidateRing.alpha = 150
-                val lower = android.graphics.RectF(rect).apply { top = bottom - 1.2f * density }
-                canvas.drawLine(lower.left + 6f * density, lower.top, lower.right - 6f * density, lower.top, firstCandidateRing)
-                firstCandidateRing.color = accent
-                firstCandidateRing.strokeWidth = 1.5f * density
-            }
-            else -> {
-                // 极光悬浮：柔和青紫极光底雾，边缘双层色彩缓慢流转。
-                firstCandidateGlow.shader = android.graphics.LinearGradient(
-                    rect.left, rect.top, rect.right, rect.bottom,
-                    intArrayOf(0x3542E5FF, 0x358B5CFF, 0x30FF5CA8),
-                    null, android.graphics.Shader.TileMode.CLAMP,
-                )
-                firstCandidateGlow.setShadowLayer(4f * density, 0f, 1f * density, 0xFF8B5CFF.toInt())
-                canvas.drawRoundRect(glow, 12f * density, 12f * density, firstCandidateGlow)
-                firstCandidateGlow.clearShadowLayer()
-                firstCandidateGlow.shader = null
-                val aurora = android.graphics.SweepGradient(
-                    rect.centerX(), rect.centerY(),
-                    intArrayOf(0xFF70E1F5.toInt(), 0xFF9B8CFF.toInt(), 0xFFFF9ACD.toInt(), 0xFF70E1F5.toInt()),
-                    null,
-                )
-                val phase = (elapsed % (EDGE_FLOW_PERIOD_MS * 2L)).toFloat() / (EDGE_FLOW_PERIOD_MS * 2L)
-                aurora.setLocalMatrix(android.graphics.Matrix().apply { setRotate(phase * 360f, rect.centerX(), rect.centerY()) })
-                firstCandidateSheen.shader = aurora
-                firstCandidateSheen.strokeWidth = 1.7f * density
-                firstCandidateSheen.alpha = (150f + breath * 70f).toInt()
-                canvas.drawRoundRect(outline, 10f * density, 10f * density, firstCandidateSheen)
-                firstCandidateSheen.shader = null
-                firstCandidateSheen.strokeWidth = 1.8f * density
-                firstCandidateSheen.alpha = 255
-                firstCandidateRing.color = 0xBFFFFFFF.toInt()
-                firstCandidateRing.alpha = 95
-                canvas.drawRoundRect(android.graphics.RectF(rect).apply { inset(1.8f * density, 1.5f * density) }, 8f * density, 8f * density, firstCandidateRing)
-            }
-        }
+        // 固定使用原版弹性胶囊：保留柔和呼吸底色与双弹簧位移反馈。
+        firstCandidateGlow.shader = android.graphics.LinearGradient(
+            glow.left, glow.top, glow.right, glow.bottom,
+            intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
+            floatArrayOf(0f, 0.52f, 1f), android.graphics.Shader.TileMode.CLAMP,
+        )
+        firstCandidateGlow.alpha = (175f + breath * 70f).toInt()
+        firstCandidateGlow.setShadowLayer(4f * density, 0f, 0f, accent)
+        canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
+        firstCandidateGlow.clearShadowLayer()
+        firstCandidateGlow.shader = null
+        firstCandidateRing.color = accent
+        firstCandidateRing.alpha = (135f + breath * 105f).toInt()
+        firstCandidateRing.setShadowLayer(2.5f * density, 0f, 0f, accent)
+        canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateRing)
+        firstCandidateRing.clearShadowLayer()
 
         // 选中框也套用候选文字相同的左右渐隐遮罩，滑到边缘时不会留下完整发光框。
         val leftEdge = scrollX + strip.leftInsetPx(stripWidth)
@@ -1392,7 +1246,7 @@ class CandidateBarView(
         canvas.restoreToCount(layer)
         // 这是选中框 Canvas 绘制完成后的最终坐标；与 stage=layout/selection 配对分析。
         Log.i("QJ_CANDIDATE_GEOMETRY",
-            "stage=draw frame=$frameId selected=$index rect=$rect effect=$candidateSelectionEffect " +
+            "stage=draw frame=$frameId selected=$index rect=$rect effect=elastic_capsule " +
                 "canvasScroll=$scrollX view=${stripWidth}x$height")
         postInvalidateOnAnimation()
     }
