@@ -30,6 +30,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputConnection
 import android.util.LruCache
+import android.util.Log
 import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import app.qingjian.inputmethod.keyboard.KeyboardView
 import app.qingjian.inputmethod.keyboard.layout.Key
@@ -82,7 +83,9 @@ class NetworkEmojiPanel(
     private val worker = Executors.newFixedThreadPool(4)
     private val requestSequence = AtomicInteger()
     private val animationBackingFiles = mutableMapOf<String, File>()
-    private val drawableCache = object : LruCache<String, Drawable>(24 * 1024) {
+    /** 失败项显示明确占位符，不让下载/解码失败的条目永久停留在加载省略号。 */
+    private val previewFailures = mutableSetOf<String>()
+    private val drawableCache = object : LruCache<String, Drawable>(48 * 1024) {
         override fun sizeOf(key: String, value: Drawable): Int = when (value) {
             is BitmapDrawable -> (value.bitmap.byteCount / 1024).coerceAtLeast(1)
             is FrameAnimationDrawable<*> -> (value.memorySize / 1024).coerceAtLeast(1)
@@ -196,7 +199,15 @@ class NetworkEmojiPanel(
             if (drawable != null) {
                 drawPreviewDrawable(canvas, drawable, image)
             } else {
-                ink.text(canvas, "…", 18f, palette.gloss, image.centerX(), image.centerY() + dp(5f))
+                val failed = item.id in previewFailures
+                ink.text(
+                    canvas,
+                    if (failed) "×" else "…",
+                    18f,
+                    if (failed) 0xFFE07878.toInt() else palette.gloss,
+                    image.centerX(),
+                    image.centerY() + dp(5f),
+                )
             }
         }
         canvas.restore()
@@ -225,6 +236,7 @@ class NetworkEmojiPanel(
         val sequence = requestSequence.incrementAndGet()
         resultItems.clear()
         resultScroll.reset()
+        previewFailures.clear()
         drawableCache.evictAll()
         invalidatePanel()
         val template = app.qingjian.inputmethod.settings.NetworkEmojiPreferences.searchUrl(context).trim()
@@ -244,6 +256,10 @@ class NetworkEmojiPanel(
                 loaded.onSuccess { items ->
                     resultItems.clear()
                     resultItems.addAll(items.take(MAX_RESULTS))
+                    Log.i(
+                        NETWORK_EMOJI_LOG_TAG,
+                        "search_results count=${resultItems.size} animated=${resultItems.count { it.filetype in ANIMATED_TYPES }}",
+                    )
                     resultItems.forEach { loadPreview(it, sequence) }
                     invalidatePanel()
                     if (items.isEmpty()) actions.toast("没有识别到图片，请检查网址模板或网站是否允许访问")
@@ -603,32 +619,50 @@ class NetworkEmojiPanel(
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
             // 表情网格只展示原始媒体地址；绝不以静态缩略图代替无法加载的动图源。
-            val payload = readPreviewPayload(item.url, item.attribution) ?: return@execute
-            val type = detectPreviewType(payload.bytes, payload.contentType, payload.finalUrl, item.filetype)
-            val decoded = payload.let { decodePreviewDrawable(it.bytes, type) } ?: return@execute
+            val result = runCatching {
+                val payload = readPreviewPayload(item.url, item.attribution)
+                    ?: error("图片源没有返回内容")
+                val type = detectPreviewType(payload.bytes, payload.contentType, payload.finalUrl, item.filetype)
+                val decoded = decodePreviewDrawable(payload.bytes, type)
+                    ?: error("格式 $type 无法解码为可显示图片")
+                Triple(decoded, type, payload.bytes.size)
+            }
             mainHandler.post {
                 if (sequence != requestSequence.get() || detached) {
-                    releasePreview(decoded.drawable)
-                    decoded.backingFile?.delete()
+                    result.getOrNull()?.first?.let {
+                        releasePreview(it.drawable)
+                        it.backingFile?.delete()
+                    }
                     return@post
                 }
-                decoded.drawable.setCallback(previewDrawableCallback)
-                // FrameAnimationDrawable 会在 setBounds() 时计算解码采样尺寸。
-                // 必须在 start() 前先限制到网格预览大小，否则会先按原图尺寸启动解码，
-                // 大 GIF / WebP 容易占满缓存并拖慢后续图片加载。
-                decoded.drawable.setBounds(0, 0, dp(120f).roundToInt().coerceAtLeast(1), dp(64f).roundToInt().coerceAtLeast(1))
-                decoded.drawable.setVisible(true, true)
-                when (val drawable = decoded.drawable) {
-                    is AnimatedImageDrawable -> {
-                        drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                        drawable.start()
+                result.onSuccess { (decoded, type, byteCount) ->
+                    decoded.drawable.setCallback(previewDrawableCallback)
+                    // 先限制解码尺寸，再启动动画，避免原始大图占满缓存。
+                    decoded.drawable.setBounds(0, 0, dp(120f).roundToInt().coerceAtLeast(1), dp(64f).roundToInt().coerceAtLeast(1))
+                    decoded.drawable.setVisible(true, true)
+                    when (val drawable = decoded.drawable) {
+                        is AnimatedImageDrawable -> {
+                            drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                            drawable.start()
+                        }
+                        is Animatable -> drawable.start()
+                        is AnimatedMovieDrawable -> drawable.start()
                     }
-                    is Animatable -> drawable.start()
-                    is AnimatedMovieDrawable -> drawable.start()
+                    drawableCache.put(item.id, decoded.drawable)
+                    decoded.backingFile?.let { animationBackingFiles[item.id] = it }
+                    previewFailures.remove(item.id)
+                    val animated = decoded.drawable is Animatable ||
+                        decoded.drawable is AnimatedImageDrawable || decoded.drawable is AnimatedMovieDrawable
+                    Log.i(
+                        NETWORK_EMOJI_LOG_TAG,
+                        "preview_loaded id=${item.id} type=$type animated=$animated bytes=$byteCount drawable=${decoded.drawable.javaClass.simpleName}",
+                    )
+                    invalidatePanel()
+                }.onFailure { error ->
+                    previewFailures.add(item.id)
+                    Log.w(NETWORK_EMOJI_LOG_TAG, "preview_failed id=${item.id} reason=${error.message ?: error.javaClass.simpleName}")
+                    invalidatePanel()
                 }
-                drawableCache.put(item.id, decoded.drawable)
-                decoded.backingFile?.let { animationBackingFiles[item.id] = it }
-                invalidatePanel()
             }
         }
     }
@@ -967,6 +1001,8 @@ class NetworkEmojiPanel(
     }
 
     companion object {
+        private const val NETWORK_EMOJI_LOG_TAG = "QJNetworkEmoji"
+        private val ANIMATED_TYPES = setOf("gif", "webp", "apng")
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
         private const val MAX_RESULTS = 24

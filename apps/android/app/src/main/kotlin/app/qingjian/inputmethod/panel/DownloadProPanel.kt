@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -107,6 +109,8 @@ class DownloadProPanel(
     /** VideoView 的 start() 只能在 MediaPlayer prepared 后调用；保存用户提前点击的播放请求。 */
     private var previewPrepared = false
     private var pendingPlaybackStart = false
+    private var audioPlayer: MediaPlayer? = null
+    private var audioPreviewPrepared = false
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
@@ -129,6 +133,16 @@ class DownloadProPanel(
     private val playbackUpdate = object : Runnable {
         override fun run() {
             if (!::previewContainer.isInitialized || previewContainer.visibility != View.VISIBLE) return
+            if (audioOnly) {
+                val player = audioPlayer
+                if (audioPreviewPrepared && player != null && player.duration > 0 && !seekBar.isPressed) {
+                    seekBar.max = player.duration
+                    seekBar.progress = player.currentPosition.coerceIn(0, player.duration)
+                    currentTimeText.text = formatVideoTime(player.currentPosition)
+                }
+                if (player?.isPlaying == true) postDelayed(this, 400L)
+                return
+            }
             if (videoView.duration > 0 && !seekBar.isPressed) {
                 seekBar.max = videoView.duration
                 seekBar.progress = videoView.currentPosition.coerceIn(0, videoView.duration)
@@ -353,12 +367,22 @@ class DownloadProPanel(
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) { removeCallbacks(playbackUpdate) }
                 override fun onStopTrackingTouch(bar: SeekBar?) {
-                    if (videoView.duration > 0) {
-                        val target = bar?.progress?.coerceIn(0, videoView.duration) ?: 0
-                        videoView.seekTo(target)
-                        currentTimeText.text = formatVideoTime(target)
+                    if (audioOnly) {
+                        val player = audioPlayer
+                        if (audioPreviewPrepared && player != null && player.duration > 0) {
+                            val target = bar?.progress?.coerceIn(0, player.duration) ?: 0
+                            player.seekTo(target)
+                            currentTimeText.text = formatVideoTime(target)
+                        }
+                        if (player?.isPlaying == true) postDelayed(playbackUpdate, 250L)
+                    } else {
+                        if (videoView.duration > 0) {
+                            val target = bar?.progress?.coerceIn(0, videoView.duration) ?: 0
+                            videoView.seekTo(target)
+                            currentTimeText.text = formatVideoTime(target)
+                        }
+                        if (videoView.isPlaying) postDelayed(playbackUpdate, 250L)
                     }
-                    if (videoView.isPlaying) postDelayed(playbackUpdate, 250L)
                 }
             })
         }
@@ -434,12 +458,18 @@ class DownloadProPanel(
         downloadButton.setOnClickListener { downloadVideo() }
         audioButton.setOnClickListener { extractAudio() }
         videoView.setOnClickListener {
-            showPlaybackOverlay(if (videoView.isPlaying || pendingPlaybackStart) "Ⅱ" else "▶", autoHide = false)
+            if (!audioOnly) showPlaybackOverlay(if (videoView.isPlaying || pendingPlaybackStart) "Ⅱ" else "▶", autoHide = false)
         }
         playOverlay.setOnClickListener {
-            if (videoView.isPlaying || pendingPlaybackStart) {
+            val playing = if (audioOnly) audioPlayer?.isPlaying == true || pendingPlaybackStart
+                else videoView.isPlaying || pendingPlaybackStart
+            if (playing) {
                 pendingPlaybackStart = false
-                if (previewPrepared) runCatching { videoView.pause() }
+                if (audioOnly) {
+                    if (audioPreviewPrepared) runCatching { audioPlayer?.pause() }
+                } else if (previewPrepared) {
+                    runCatching { videoView.pause() }
+                }
                 showPlaybackOverlay("▶", autoHide = false)
             } else {
                 requestPreviewPlayback()
@@ -508,10 +538,30 @@ class DownloadProPanel(
 
     /** 播放按钮可早于异步准备完成被点击；先记录请求，onPrepared 后再启动。 */
     private fun requestPreviewPlayback() {
+        if (audioOnly) {
+            val player = audioPlayer
+            if (!audioPreviewPrepared || player == null) {
+                pendingPlaybackStart = true
+                showPlaybackOverlay("…", autoHide = false)
+                statusText.text = "正在准备音频播放器…"
+                return
+            }
+            runCatching {
+                player.start()
+                showPlaybackOverlay("Ⅱ", autoHide = true)
+                removeCallbacks(playbackUpdate)
+                post(playbackUpdate)
+            }.onFailure {
+                pendingPlaybackStart = false
+                statusText.text = "音频播放启动失败：${it.message ?: it.javaClass.simpleName}"
+                showPlaybackOverlay("▶", autoHide = false)
+            }
+            return
+        }
         if (!previewPrepared) {
             pendingPlaybackStart = true
             showPlaybackOverlay("…", autoHide = false)
-            statusText.text = if (audioOnly) "正在准备音频播放器…" else "正在准备媒体预览…"
+            statusText.text = "正在准备媒体预览…"
             return
         }
         runCatching {
@@ -524,6 +574,86 @@ class DownloadProPanel(
             statusText.text = "播放器启动失败：${it.javaClass.simpleName}"
             showPlaybackOverlay("▶", autoHide = false)
         }
+    }
+
+    /** 音频改用 MediaPlayer 音轨播放，不再把音频直链交给 1×1 VideoView。 */
+    private fun prepareAudioPreview(address: String, headers: Map<String, String>) {
+        releaseAudioPlayer()
+        audioPreviewPrepared = false
+        pendingPlaybackStart = false
+        val player = MediaPlayer()
+        audioPlayer = player
+        runCatching {
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            player.isLooping = false
+            player.setOnPreparedListener { prepared ->
+                if (audioPlayer !== prepared) return@setOnPreparedListener
+                audioPreviewPrepared = true
+                val duration = prepared.duration.coerceAtLeast(0)
+                seekBar.max = duration.coerceAtLeast(1)
+                seekBar.progress = 0
+                seekBar.isEnabled = duration > 0
+                currentTimeText.text = "00:00"
+                totalTimeText.text = if (duration > 0) formatVideoTime(duration) else {
+                    parsedInfo?.duration?.takeIf { it > 0 }?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "未知"
+                }
+                controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
+                downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
+                playOverlay.visibility = View.VISIBLE
+                playOverlay.isEnabled = true
+                playOverlay.alpha = 1f
+                if (pendingPlaybackStart) {
+                    pendingPlaybackStart = false
+                    requestPreviewPlayback()
+                } else showPlaybackOverlay("▶", autoHide = false)
+                statusText.text = "音频已就绪，可以试听或拖动进度"
+            }
+            player.setOnCompletionListener {
+                pendingPlaybackStart = false
+                showPlaybackOverlay("▶", autoHide = false)
+                seekBar.progress = 0
+                currentTimeText.text = "00:00"
+                removeCallbacks(playbackUpdate)
+            }
+            player.setOnErrorListener { _, what, extra ->
+                if (audioPlayer === player) {
+                    audioPreviewPrepared = false
+                    pendingPlaybackStart = false
+                    seekBar.isEnabled = false
+                    showPlaybackOverlay("▶", autoHide = false)
+                    statusText.text = "音频预览暂不可用（$what/$extra），仍可使用下载按钮保存原音频"
+                }
+                true
+            }
+            player.setDataSource(context, Uri.parse(address), headers)
+            player.prepareAsync()
+        }.onFailure { error ->
+            if (audioPlayer === player) {
+                releaseAudioPlayer()
+                statusText.text = "音频预览准备失败：${error.message ?: error.javaClass.simpleName}；仍可下载"
+                playOverlay.isEnabled = false
+                playOverlay.alpha = 0.45f
+                seekBar.isEnabled = false
+            }
+        }
+    }
+
+    private fun releaseAudioPlayer() {
+        audioPreviewPrepared = false
+        audioPlayer?.let { player ->
+            runCatching { player.setOnPreparedListener(null) }
+            runCatching { player.setOnCompletionListener(null) }
+            runCatching { player.setOnErrorListener(null) }
+            runCatching { player.stop() }
+            runCatching { player.reset() }
+            runCatching { player.release() }
+        }
+        audioPlayer = null
     }
 
     private fun showPlaybackOverlay(symbol: String, autoHide: Boolean) {
@@ -729,6 +859,7 @@ class DownloadProPanel(
         douyinPreviewUrl = null
         douyinTitle = null
         runCatching { videoView.stopPlayback() }
+        releaseAudioPlayer()
         videoView.visibility = View.VISIBLE
         playOverlay.animate().cancel()
         playOverlay.visibility = View.GONE
@@ -888,9 +1019,10 @@ class DownloadProPanel(
                             parsed.url?.takeIf { it.isNotBlank() }
                         }
                         runCatching { videoView.stopPlayback() }
+                        releaseAudioPlayer()
                         previewPrepared = false
                         pendingPlaybackStart = false
-                        videoView.visibility = if (audioOnly && previewUrl == null) View.GONE else View.VISIBLE
+                        videoView.visibility = if (audioOnly) View.GONE else View.VISIBLE
                         videoArea.visibility = View.VISIBLE
                         videoArea.setBackgroundColor(if (audioOnly) 0x33202020 else android.graphics.Color.TRANSPARENT)
                         audioArtwork.visibility = if (audioOnly) View.VISIBLE else View.GONE
@@ -911,9 +1043,13 @@ class DownloadProPanel(
                         videoWidth = 0
                         videoHeight = 0
                         if (previewUrl != null) {
-                            previewPrepared = false
-            pendingPlaybackStart = false
-            videoView.setVideoURI(Uri.parse(previewUrl), parsed.httpHeaders ?: emptyMap())
+                            if (audioOnly) {
+                                prepareAudioPreview(previewUrl, parsed.httpHeaders ?: emptyMap())
+                            } else {
+                                previewPrepared = false
+                                pendingPlaybackStart = false
+                                videoView.setVideoURI(Uri.parse(previewUrl), parsed.httpHeaders ?: emptyMap())
+                            }
                         }
                         statusText.text = when {
                             audioOnly && musicShare != null -> "已识别为${musicShare.platform}音乐分享链接；可试听或下载保存"
@@ -1918,6 +2054,7 @@ class DownloadProPanel(
         if (audioOnly) {
             videoArea.visibility = View.VISIBLE
             videoArea.setBackgroundColor(0x33202020)
+            videoView.visibility = View.GONE
             audioArtwork.visibility = View.VISIBLE
             controlsRow.visibility = View.VISIBLE
             playOverlay.visibility = View.VISIBLE
@@ -1952,17 +2089,22 @@ class DownloadProPanel(
             playOverlay.alpha = if (playOverlay.isEnabled) 1f else 0.45f
         }
         if (!previewUrl.isNullOrBlank()) {
-            videoView.visibility = View.VISIBLE
             val headers = when {
                 !xDownloadUrl.isNullOrBlank() -> mapOf("User-Agent" to DESKTOP_VIDEO_UA, "Referer" to "https://x.com/")
                 !douyinPreviewUrl.isNullOrBlank() -> mapOf("User-Agent" to DOUYIN_UA, "Referer" to "https://www.douyin.com/")
                 else -> parsedInfo?.httpHeaders ?: emptyMap()
             }
-            videoWidth = 0
-            videoHeight = 0
-            previewPrepared = false
-            pendingPlaybackStart = false
-            videoView.setVideoURI(Uri.parse(previewUrl), headers)
+            if (audioOnly) {
+                videoView.visibility = View.GONE
+                prepareAudioPreview(previewUrl, headers)
+            } else {
+                videoView.visibility = View.VISIBLE
+                videoWidth = 0
+                videoHeight = 0
+                previewPrepared = false
+                pendingPlaybackStart = false
+                videoView.setVideoURI(Uri.parse(previewUrl), headers)
+            }
         } else if (audioOnly) {
             // 音频源没有可直接播放的 URL 时仍保留统一播放器区域和下载控件；
             // 不能像无预览视频那样隐藏整个 previewContainer。
@@ -2021,7 +2163,12 @@ class DownloadProPanel(
             if (!hasAudio || !audioOnlyFormat) return@mapNotNull null
             val bitrate = (reflectedValue(format, "abr") as? Number)?.toDouble()
                 ?: (reflectedValue(format, "tbr") as? Number)?.toDouble() ?: 0.0
-            bitrate to url
+            val compatibility = when (ext) {
+                "m4a", "mp3", "aac", "wav", "ogg", "oga" -> 2
+                "opus", "flac", "alac", "aiff" -> 1
+                else -> 0
+            }
+            (compatibility * 1_000_000.0 + bitrate) to url
         }
         .maxByOrNull { it.first }
         ?.second
@@ -2103,6 +2250,7 @@ class DownloadProPanel(
         }
         destroyDouyinWebView()
         runCatching { videoView.stopPlayback() }
+        releaseAudioPlayer()
         removeCallbacks(playbackUpdate)
         super.onDetachedFromWindow()
     }

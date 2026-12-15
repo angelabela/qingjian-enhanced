@@ -1380,9 +1380,13 @@ class CandidateStrip(
                         // image.wordRect 是正文真实绘制格；wordRect() 的最小高度扩展
                         // 只服务命中/无障碍，不能参与释义绘制，否则回退拼音后会拉开两行。
                         val wordBottom = image.wordRect(candidateIndex)?.bottom?.plus(shift) ?: this.top
-                        this.top = maxOf(this.top - 2.5f * density, wordBottom + density)
-                        if (this.bottom <= this.top) {
-                            this.bottom = this.top + (textStyles.paint(CandidateTextStyleEngine.Role.GLOSS).fontMetrics.run { descent - ascent })
+                        // 有拼音与无拼音联想都使用正文真实底边作为锚点，固定 2dp 间距；
+                        // 不再继承 Rust hit 区可能变化的 top 偏移，避免两种候选状态的释义距离不一致。
+                        this.top = wordBottom + GLOSS_GAP_DP * density
+                        val lineHeight = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
+                            .fontMetrics.run { descent - ascent }.coerceAtLeast(1f)
+                        if (this.bottom <= this.top + lineHeight * 0.55f) {
+                            this.bottom = this.top + lineHeight
                         }
                     }
                     val revealSave = canvas.save()
@@ -1433,7 +1437,7 @@ class CandidateStrip(
                     senses.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
                     append(senses.text)
                 }
-                val glossRect = RectF(rect.left, wordBottom, rect.right, rect.bottom)
+                val glossRect = RectF(rect.left, wordBottom + GLOSS_GAP_DP * density, rect.right, rect.bottom)
                 textStyles.drawReplacing(
                     canvas, gloss, glossRect, CandidateTextStyleEngine.Role.GLOSS,
                     eraseUnderlay = false,
@@ -1511,7 +1515,7 @@ class CandidateStrip(
                     append(sense.text)
                 }
                 if (gloss.isBlank()) emptyList() else listOf(
-                    SpringGlossVisual(gloss, RectF(cell.left, wordRect.bottom, cell.right, cell.bottom)),
+                    SpringGlossVisual(gloss, RectF(cell.left, wordRect.bottom + GLOSS_GAP_DP * density, cell.right, cell.bottom)),
                 )
             }
             val visual = SpringCandidateVisual(candidate, wordRect, glosses, role)
@@ -1625,7 +1629,7 @@ class CandidateStrip(
                 }
                 if (gloss.isNotBlank()) {
                     textStyles.drawReplacing(
-                        canvas, gloss, RectF(cell.left, wordRect.bottom, cell.right, cell.bottom),
+                        canvas, gloss, RectF(cell.left, wordRect.bottom + GLOSS_GAP_DP * density, cell.right, cell.bottom),
                         CandidateTextStyleEngine.Role.GLOSS,
                         eraseUnderlay = false, alphaMultiplier = alpha,
                     )
@@ -1646,6 +1650,7 @@ class CandidateStrip(
         }
     }
     private companion object {
+        const val GLOSS_GAP_DP = 2f
         const val EXTRA_START_GAP_DP = 12f
         const val EXTRA_GAP_DP = 4f
         const val EXTRA_SIDE_PADDING_DP = 4f
