@@ -1,6 +1,6 @@
 package app.qingjian.inputmethod.panel
 
-import android.net.Uri
+import java.net.URI
 
 /**
  * Normalizes common music-app share URLs before passing them to the existing on-device yt-dlp engine.
@@ -13,7 +13,7 @@ internal data class MusicShareLink(val platform: String, val canonicalUrl: Strin
 internal object MusicShareLinkParser {
     fun parse(rawUrl: String): MusicShareLink? {
         val url = rawUrl.trim()
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return null
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
         val host = uri.host?.lowercase().orEmpty()
         if (host.isBlank()) return null
         val fragmentAndQuery = url.substringAfter('?', "").substringBefore('#') + "&" + url.substringAfter('#', "")
