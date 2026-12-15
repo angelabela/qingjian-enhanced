@@ -458,6 +458,7 @@ class CandidateBarView(
     private var elasticGradientShader: Shader? = null
     private var elasticGradientShaderWidth = -1
     private var elasticGradientShaderHeight = -1
+    private var elasticGradientShaderAccent = 0
     private var activePulseIndex = -1
     private var activePulseStartedAt = 0L
     /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
@@ -1265,9 +1266,10 @@ class CandidateBarView(
     private fun drawElasticCapsuleSelection(canvas: Canvas, rect: RectF, accent: Int, breath: Float) {
         selectionGlowBounds.set(rect).inset(-2.5f * density, -2f * density)
         selectionEffectBounds.set(rect).inset(-1.2f * density, -1f * density)
-        if (elasticGradientShader == null || elasticGradientShaderWidth != width || elasticGradientShaderHeight != height) {
+        if (elasticGradientShader == null || elasticGradientShaderWidth != width || elasticGradientShaderHeight != height || elasticGradientShaderAccent != accent) {
             elasticGradientShaderWidth = width
             elasticGradientShaderHeight = height
+            elasticGradientShaderAccent = accent
             elasticGradientShader = LinearGradient(
                 0f, 0f, width.coerceAtLeast(1).toFloat(), height.coerceAtLeast(1).toFloat(),
                 intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
