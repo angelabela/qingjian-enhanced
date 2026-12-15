@@ -1448,6 +1448,9 @@ class InputPanel(
         // 键盘选择页始终采用 AI 工作区的透明画布；Wi-Fi 自身保持不透明主题底色。
         (panel as? app.qingjian.inputmethod.panel.base.PanelView)
             ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
+        if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) {
+            (panel as? app.qingjian.inputmethod.panel.base.PanelView)?.useHostEntranceAnimation()
+        }
         if (kind == PanelKind.AI_CHAT && panel is AiChatPanel) chatPanel = panel
         if (kind == PanelKind.AI_EXPRESSION && panel is AiExpressionPanel) expressionPanel = panel
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION ||

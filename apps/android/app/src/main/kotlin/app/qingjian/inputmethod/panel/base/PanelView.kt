@@ -625,8 +625,25 @@ abstract class PanelView(
      * Stop inertial scrolling and close virtual focus/hover before the view leaves its
      * accessibility tree, so a detached panel cannot retain stale interaction state.
      */
+    /** 由宿主面板切换动画接管本次入场，避免两套 alpha/translation 动画互相覆盖。 */
+    private var skipNextEntranceAnimation = false
+
+    fun useHostEntranceAnimation() {
+        skipNextEntranceAnimation = true
+        entranceAnimator?.cancel()
+        entranceAnimator = null
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (skipNextEntranceAnimation) {
+            skipNextEntranceAnimation = false
+            alpha = 1f
+            translationY = 0f
+            scaleX = 1f
+            scaleY = 1f
+            return
+        }
         entranceAnimator?.cancel()
         panelLogoAnimation.play()
         logoLastFrame = 0L
