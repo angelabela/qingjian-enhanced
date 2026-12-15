@@ -613,6 +613,10 @@ class NetworkEmojiPanel(
                     return@post
                 }
                 decoded.drawable.setCallback(previewDrawableCallback)
+                // FrameAnimationDrawable 会在 setBounds() 时计算解码采样尺寸。
+                // 必须在 start() 前先限制到网格预览大小，否则会先按原图尺寸启动解码，
+                // 大 GIF / WebP 容易占满缓存并拖慢后续图片加载。
+                decoded.drawable.setBounds(0, 0, dp(120f).roundToInt().coerceAtLeast(1), dp(64f).roundToInt().coerceAtLeast(1))
                 decoded.drawable.setVisible(true, true)
                 when (val drawable = decoded.drawable) {
                     is AnimatedImageDrawable -> {
