@@ -449,8 +449,15 @@ class CandidateBarView(
     private val selectionPath = Path()
     private val cometPath = Path()
     private val selectionPathMeasure = PathMeasure()
+    private val selectionEffectBounds = RectF()
+    private val selectionGlowBounds = RectF()
+    private val selectionLayerBounds = RectF()
+    private val neonHeadPosition = FloatArray(2)
     private var selectionGradientShader: Shader? = null
     private var selectionGradientShaderWidth = -1
+    private var elasticGradientShader: Shader? = null
+    private var elasticGradientShaderWidth = -1
+    private var elasticGradientShaderHeight = -1
     private var activePulseIndex = -1
     private var activePulseStartedAt = 0L
     /** 同一布局帧/候选只记录一次，避免每个动画帧刷屏。 */
@@ -1218,8 +1225,8 @@ class CandidateBarView(
         val phase = (elapsed % FIRST_CANDIDATE_PULSE_PERIOD_MS).toFloat() /
             FIRST_CANDIDATE_PULSE_PERIOD_MS
         val breath = (0.5f + 0.5f * sin(phase * (Math.PI * 2.0).toFloat()))
-        val layerBounds = RectF(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
-        val layer = canvas.saveLayer(layerBounds, null)
+        selectionLayerBounds.set(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
+        val layer = canvas.saveLayer(selectionLayerBounds, null)
         canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
         val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_EFFECT, 0).coerceIn(0, 2)
         val accent = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
@@ -1256,22 +1263,27 @@ class CandidateBarView(
     }
 
     private fun drawElasticCapsuleSelection(canvas: Canvas, rect: RectF, accent: Int, breath: Float) {
-        val glow = RectF(rect).apply { inset(-2.5f * density, -2f * density) }
-        val outline = RectF(rect).apply { inset(-1.2f * density, -1f * density) }
-        firstCandidateGlow.shader = LinearGradient(
-            glow.left, glow.top, glow.right, glow.bottom,
-            intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
-            floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
-        )
+        selectionGlowBounds.set(rect).inset(-2.5f * density, -2f * density)
+        selectionEffectBounds.set(rect).inset(-1.2f * density, -1f * density)
+        if (elasticGradientShader == null || elasticGradientShaderWidth != width || elasticGradientShaderHeight != height) {
+            elasticGradientShaderWidth = width
+            elasticGradientShaderHeight = height
+            elasticGradientShader = LinearGradient(
+                0f, 0f, width.coerceAtLeast(1).toFloat(), height.coerceAtLeast(1).toFloat(),
+                intArrayOf((accent and 0x00FFFFFF) or 0x26303030, (accent and 0x00FFFFFF) or 0x50303030, (accent and 0x00FFFFFF) or 0x20303030),
+                floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP,
+            )
+        }
+        firstCandidateGlow.shader = elasticGradientShader
         firstCandidateGlow.alpha = (175f + breath * 70f).toInt()
         firstCandidateGlow.setShadowLayer(4f * density, 0f, 0f, accent)
-        canvas.drawRoundRect(glow, 11f * density, 11f * density, firstCandidateGlow)
+        canvas.drawRoundRect(selectionGlowBounds, 11f * density, 11f * density, firstCandidateGlow)
         firstCandidateGlow.clearShadowLayer()
         firstCandidateGlow.shader = null
         firstCandidateRing.color = accent
         firstCandidateRing.alpha = (135f + breath * 105f).toInt()
         firstCandidateRing.setShadowLayer(2.5f * density, 0f, 0f, accent)
-        canvas.drawRoundRect(outline, 9f * density, 9f * density, firstCandidateRing)
+        canvas.drawRoundRect(selectionEffectBounds, 9f * density, 9f * density, firstCandidateRing)
         firstCandidateRing.clearShadowLayer()
     }
 
@@ -1286,7 +1298,8 @@ class CandidateBarView(
             )
             selectionGradientPaint.shader = selectionGradientShader
         }
-        val pill = RectF(rect).apply { inset(-2f * density, -1.5f * density) }
+        selectionEffectBounds.set(rect).inset(-2f * density, -1.5f * density)
+        val pill = selectionEffectBounds
         val radius = pill.height() * 0.5f
         selectionGradientGlowPaint.color = 0xAA9A8CFF.toInt()
         selectionGradientGlowPaint.strokeWidth = 1.2f * density
@@ -1308,7 +1321,8 @@ class CandidateBarView(
 
     /** 透明霓虹轮廓与 22% 周长流光；Path/PathMeasure/绘制对象全部复用。 */
     private fun drawNeonOutlineSelection(canvas: Canvas, rect: RectF, now: Long) {
-        val outline = RectF(rect).apply { inset(-2f * density, -1.5f * density) }
+        selectionEffectBounds.set(rect).inset(-2f * density, -1.5f * density)
+        val outline = selectionEffectBounds
         val radius = outline.height() * 0.48f
         val cyan = 0xFFBCEBFF.toInt()
         neonGlowPaint.color = 0xFF78CFFF.toInt()
@@ -1347,11 +1361,10 @@ class CandidateBarView(
             canvas.drawPath(cometPath, neonCometPaint)
             neonCometPaint.clearShadowLayer()
             val headDistance = (end % length)
-            val head = FloatArray(2)
-            selectionPathMeasure.getPosTan(headDistance, head, null)
+            selectionPathMeasure.getPosTan(headDistance, neonHeadPosition, null)
             neonHeadPaint.color = 0xFFFFFFFF.toInt()
             neonHeadPaint.setShadowLayer(5f * density, 0f, 0f, 0xFF6CCEFF.toInt())
-            canvas.drawCircle(head[0], head[1], 2.1f * density, neonHeadPaint)
+            canvas.drawCircle(neonHeadPosition[0], neonHeadPosition[1], 2.1f * density, neonHeadPaint)
             neonHeadPaint.clearShadowLayer()
         }
     }
