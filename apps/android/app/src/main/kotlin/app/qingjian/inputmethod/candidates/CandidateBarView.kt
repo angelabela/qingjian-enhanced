@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.Shader
 import android.view.GestureDetector
@@ -442,6 +443,12 @@ class CandidateBarView(
     }
     // CandidateSelectBox 效果绘制器：所有 Paint/Path/PathMeasure 仅创建一次并复用。
     private val selectBoxRect = RectF()
+    private val selectionGlowBounds = RectF()
+    private val selectionEffectBounds = RectF()
+    private val selectionLayerBounds = RectF()
+    private val selectBoxShaderMatrix = Matrix()
+    private var selectBoxShaderWidth = -1
+    private var selectBoxShaderHeight = -1
     private val selectBoxPath = Path()
     private val selectBoxSegmentPath = Path()
     private val selectBoxMeasure = PathMeasure()
@@ -452,23 +459,44 @@ class CandidateBarView(
     private var neonAnimator: ValueAnimator? = null
     private var lastSelectionStyle = -1
     private val selectBoxSpotOffsets = floatArrayOf(0.04f, 0.30f, 0.55f, 0.80f)
-    private val glowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        maskFilter = android.graphics.BlurMaskFilter(16f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val innerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val hazePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val lineGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val hazePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 14f * density
+        color = 0x224A9DFF
+        maskFilter = android.graphics.BlurMaskFilter(18f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    private val lineGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4f * density
+        color = 0x556FB8FF
+        maskFilter = android.graphics.BlurMaskFilter(5f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
     private val segmentGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
+        strokeWidth = 6f * density
+        maskFilter = android.graphics.BlurMaskFilter(6f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
     }
     private val segmentLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.4f * density
     }
-    private val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.RadialGradient(
+            0f, 0f, spotRadius,
+            intArrayOf(0xFFFFFFFF.toInt(), 0xCC9AD8FF.toInt(), 0x663C9CFF, 0x003C9CFF),
+            floatArrayOf(0f, 0.18f, 0.5f, 1f), Shader.TileMode.CLAMP,
+        )
+    }
     private val spotRadius = 20f * density
     private var activePulseIndex = -1
     private var activePulseStartedAt = 0L
@@ -1244,8 +1272,8 @@ class CandidateBarView(
         }
         val accent = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
             .takeIf { it != 0 } ?: palette.brand
-        val layerBounds = RectF(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
-        val layer = canvas.save()
+        selectionLayerBounds.set(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
+        val layer = canvas.saveLayer(selectionLayerBounds, null)
         canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + stripWidth).toFloat(), height.toFloat())
         when (effect) {
             1 -> {
@@ -1316,9 +1344,13 @@ class CandidateBarView(
         selectBoxPath.addRoundRect(selectBoxRect, selectBoxRadius, selectBoxRadius, Path.Direction.CW)
         selectBoxMeasure.setPath(selectBoxPath, true)
         selectBoxPathLength = selectBoxMeasure.length
-        if (style == 1) {
+        val shaderWidth = selectBoxRect.width().toInt().coerceAtLeast(1)
+        val shaderHeight = selectBoxRect.height().toInt().coerceAtLeast(1)
+        if (selectBoxShaderWidth != shaderWidth || selectBoxShaderHeight != shaderHeight) {
+            selectBoxShaderWidth = shaderWidth
+            selectBoxShaderHeight = shaderHeight
             fillPaint.shader = LinearGradient(
-                selectBoxRect.left, selectBoxRect.top, selectBoxRect.right, selectBoxRect.bottom * 0.9f,
+                0f, 0f, shaderWidth.toFloat(), shaderHeight * 0.9f,
                 intArrayOf(
                     0xFFFF8A5C.toInt(), 0xFFFF4F8B.toInt(), 0xFFC04CFF.toInt(),
                     0xFF5B6BFF.toInt(), 0xFF1FD8FF.toInt(),
@@ -1326,48 +1358,35 @@ class CandidateBarView(
                 floatArrayOf(0f, 0.22f, 0.5f, 0.74f, 1f), Shader.TileMode.CLAMP,
             )
             glowFillPaint.shader = fillPaint.shader
-            glowFillPaint.alpha = 140
-            glowFillPaint.maskFilter = android.graphics.BlurMaskFilter(16f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
             glassPaint.shader = LinearGradient(
-                0f, selectBoxRect.top, 0f, selectBoxRect.bottom,
+                0f, 0f, 0f, shaderHeight.toFloat(),
                 intArrayOf(0x55FFFFFF, 0x18FFFFFF, 0x00FFFFFF, 0x22000000),
                 floatArrayOf(0f, 0.35f, 0.6f, 1f), Shader.TileMode.CLAMP,
             )
             rimPaint.strokeWidth = 1.6f * density
             rimPaint.shader = LinearGradient(
-                0f, selectBoxRect.top, 0f, selectBoxRect.bottom,
+                0f, 0f, 0f, shaderHeight.toFloat(),
                 intArrayOf(0xAAFFFFFF.toInt(), 0x44FFFFFF, 0x22FFFFFF, 0x55FFFFFF),
                 floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP,
             )
             innerRimPaint.strokeWidth = 1f * density
             innerRimPaint.shader = LinearGradient(
-                0f, selectBoxRect.top, 0f, selectBoxRect.centerY(),
+                0f, 0f, 0f, shaderHeight * 0.5f,
                 0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP,
             )
-        } else {
-            hazePaint.strokeWidth = 14f * density
-            hazePaint.color = 0x224A9DFF
-            hazePaint.maskFilter = android.graphics.BlurMaskFilter(18f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
-            lineGlowPaint.strokeWidth = 4f * density
-            lineGlowPaint.color = 0x556FB8FF
-            lineGlowPaint.maskFilter = android.graphics.BlurMaskFilter(5f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
-            linePaint.strokeWidth = 2f * density
             linePaint.shader = LinearGradient(
-                selectBoxRect.left, 0f, selectBoxRect.right, 0f,
+                0f, 0f, shaderWidth.toFloat(), 0f,
                 intArrayOf(0xFF8DB8E0.toInt(), 0xFFB4D6EC.toInt(), 0xFFEAF2F8.toInt(), 0xFFFFFFFF.toInt()),
                 floatArrayOf(0f, 0.3f, 0.7f, 1f), Shader.TileMode.CLAMP,
             )
-            segmentGlowPaint.strokeWidth = 6f * density
-            segmentGlowPaint.maskFilter = android.graphics.BlurMaskFilter(6f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
-            segmentLinePaint.strokeWidth = 2.4f * density
-            if (spotPaint.shader == null) {
-                spotPaint.shader = android.graphics.RadialGradient(
-                    0f, 0f, spotRadius,
-                    intArrayOf(0xFFFFFFFF.toInt(), 0xCC9AD8FF.toInt(), 0x663C9CFF, 0x003C9CFF),
-                    floatArrayOf(0f, 0.18f, 0.5f, 1f), Shader.TileMode.CLAMP,
-                )
-            }
         }
+        selectBoxShaderMatrix.setTranslate(selectBoxRect.left, selectBoxRect.top)
+        fillPaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
+        glowFillPaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
+        glassPaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
+        rimPaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
+        innerRimPaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
+        linePaint.shader?.setLocalMatrix(selectBoxShaderMatrix)
     }
 
     // 效果一：完整复刻橙粉→粉→紫→蓝紫→青渐变玻璃胶囊。
