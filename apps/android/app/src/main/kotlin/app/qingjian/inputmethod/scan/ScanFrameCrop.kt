@@ -5,6 +5,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.camera.core.ImageProxy
 import com.google.mlkit.vision.common.InputImage
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * Binary Eye ROI 映射：把 PreviewView 中可见取景框反算到相机原始帧坐标。
@@ -38,10 +40,11 @@ internal fun ImageProxy.mapViewRoiToImageRect(viewWidth: Int, viewHeight: Int, v
     val mapped = RectF()
     matrix.mapRect(mapped, RectF(viewRoi))
     val original = cropRect
-    val l = mapped.left.toInt().coerceIn(original.left, original.right)
-    val t = mapped.top.toInt().coerceIn(original.top, original.bottom)
-    val r = kotlin.math.ceil(mapped.right.toDouble()).toInt().coerceIn(original.left, original.right)
-    val b = kotlin.math.ceil(mapped.bottom.toDouble()).toInt().coerceIn(original.top, original.bottom)
+    // 整数像素边界向 ROI 内侧收缩，避免四舍五入把取景框外的边缘像素纳入识别。
+    val l = ceil(mapped.left).toInt().coerceIn(original.left, original.right)
+    val t = ceil(mapped.top).toInt().coerceIn(original.top, original.bottom)
+    val r = floor(mapped.right).toInt().coerceIn(original.left, original.right)
+    val b = floor(mapped.bottom).toInt().coerceIn(original.top, original.bottom)
     if (r - l < 2 || b - t < 2) return null
     return Rect(l, t, r, b)
 }
