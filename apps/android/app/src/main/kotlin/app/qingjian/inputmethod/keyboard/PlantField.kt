@@ -1,4 +1,5 @@
 package app.qingjian.inputmethod.keyboard
+
 import android.graphics.*
 import kotlin.math.*
 import kotlin.random.Random
@@ -80,6 +81,8 @@ class PlantField(private val dp: Float) {
     private val greens = intArrayOf(0xFF2E7D32.toInt(), 0xFF388E3C.toInt(), 0xFF43A047.toInt(), 0xFF4CAF50.toInt(),
         0xFF66BB6A.toInt(), 0xFF7CB342.toInt(), 0xFF558B2F.toInt())
     private val dry = 0xFFA8964A.toInt()
+
+    init { for (i in 0 until MAXP) timer[i] = rnd(0f, 6f) }      // 开局错峰：不会所有草丛同一帧冒出来
 
     private val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -199,8 +202,8 @@ class PlantField(private val dp: Float) {
     /** 按键按下：附近的草被震得摇晃，花可能掉几片花瓣 */
     fun onPress(x: Float, y: Float) = push(x, y, 46f * dp, 1f, true)
 
-    /** 虫子、手指经过 (x, y)：r 范围内的草被拨动、沙沙作响。strength 0..1 */
-    fun disturb(x: Float, y: Float, r: Float, strength: Float) = push(x, y, r, strength, false)
+    /** 虫子、手指经过 (x, y)：r 范围内的草被拨动、沙沙作响。每次调用是一次推力，持续经过时每帧调用并把 strength 乘上 dt 即可；petals = true 时花有机会掉瓣 */
+    fun disturb(x: Float, y: Float, r: Float, strength: Float, petals: Boolean = false) = push(x, y, r, strength, petals)
 
     private fun push(x: Float, y: Float, r: Float, s: Float, petals: Boolean) {
         for (i in 0 until MAXP) {
@@ -210,7 +213,7 @@ class PlantField(private val dp: Float) {
             if (d >= r) continue
             val f = 1f - d / r
             bendV[i] += (if (dx >= 0f) 1f else -1f) * f * s * 3.2f + (Random.nextFloat() - 0.5f) * 0.6f
-            rustle[i] = max(rustle[i], f * s * 1.2f)
+            rustle[i] = max(rustle[i], f * min(1f, s * 4f) * 1.1f)
             if (petals && hasFlower[i] && bloom[i] > 0.8f && petalCd[i] <= 0f && Random.nextFloat() < 0.35f) {
                 dropPetal(i); petalCd[i] = 3f
             }
@@ -287,7 +290,7 @@ class PlantField(private val dp: Float) {
             pRot[k] += 120f * dt
             pLife[k] -= dt / 2.5f
         }
-        return active || mix > 0.01f || state.any { it != S_EMPTY } || pLife.any { it > 0f }
+        return true
     }
 
     private fun windAng(i: Int): Float =

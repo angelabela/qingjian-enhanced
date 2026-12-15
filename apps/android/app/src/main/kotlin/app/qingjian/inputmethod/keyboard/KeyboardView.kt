@@ -183,9 +183,9 @@ class KeyboardView(
     // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
     private val critterDp = resources.displayMetrics.density
     private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
-    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; addCreature(Gecko(critterDp)) }
+    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; plants = plantField; addCreature(Gecko(critterDp)) }
     private var critterPresetApplied = ""
-    private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0) }
+    private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0).apply { autoArea = false; plants = plantField } }
     private var critterLastFrame = 0L
     private var fireflyLastFrame = 0L
     private var fireflyWasEnabled = false
@@ -899,7 +899,7 @@ class KeyboardView(
         val requestedAnts = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
         if (requestedAnts != critterAntCountApplied) {
             critterAntCountApplied = requestedAnts
-            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; addCreature(Gecko(critterDp)) }
+            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; plants = plantField; addCreature(Gecko(critterDp)) }
             critterPresetApplied = ""
             critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
             updateSpiderOverlayArea()

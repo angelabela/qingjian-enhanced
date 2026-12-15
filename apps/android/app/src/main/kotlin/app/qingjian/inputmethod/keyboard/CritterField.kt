@@ -26,8 +26,6 @@ class CritterField(
     var enabled = true
     var active = true                    // false：淡出并全部离场
     val area = RectF()                   // 活动区域（键盘范围）
-    /** 蜘蛛可跨出键盘绘制范围；为空时沿用普通活动区域。 */
-    val spiderOverlayArea = RectF()
     var antSizeDp = FoodWeb.ANT.sizeDp
     var centipedeLenDp = FoodWeb.CENTIPEDE.sizeDp
     var centipedeEnabled = true
@@ -169,6 +167,7 @@ class CritterField(
     private var cFade = 1f                   // 异常消失时的淡出
     private var cVanish = false
     val spider = SpiderField(dp)           // 蜘蛛（可单独配置 spider.gapMinSec 等）
+    var plants: PlantField? = null       // 接上植物后，虫子经过会拨动草丛、碰掉花瓣
     var spiderEnabled = true
     var spiderHunts = true               // 蜘蛛是否会捕食蚂蚁
     var autoArea = false                  // setKeys 时按按键范围自动收窄活动区域，虫子不会爬到候选栏、顶栏上
@@ -873,12 +872,9 @@ class CritterField(
                 if (aAge[i] > aLife[i]) startLeave(i)
                 else if (clock - lastTouch > 1.2f) {
                     if (Random.nextFloat() < 0.16f * dt) startPause(i)
-                    else if (aCd[i] <= 0f) {
-                        val foodChance = if (userFood > 0) 3f else 0.8f
-                        if (Random.nextFloat() < foodChance * dt) {
-                            val c = nearestCrumb(aX[i], aY[i], if (userFood > 0) 300f * dp else 130f * dp)
-                            if (c >= 0) { aTarget[i] = c; aState[i] = A_SEEK; aTimer[i] = 0f }
-                        }
+                    else if (aCd[i] <= 0f && Random.nextFloat() < (if (userFood > 0) 3f else 0.8f) * dt) {
+                        val c = nearestCrumb(aX[i], aY[i], if (userFood > 0) 300f * dp else 130f * dp)
+                        if (c >= 0) { aTarget[i] = c; aState[i] = A_SEEK; aTimer[i] = 0f }
                     }
                 }
             }
@@ -1861,8 +1857,31 @@ class CritterField(
         spider.enabled = enabled
         spider.active = active && spiderEnabled
         spider.alphaMul = alphaMul * (1f - typingDim * typeDim)
-        spider.area.set(if (spiderOverlayArea.isEmpty) area else spiderOverlayArea)
+        spider.area.set(area)
         spider.update(dt)
+    }
+
+    /** 虫子走过草丛：蚂蚁轻轻拨动，蜈蚣更明显，蛇经过时草丛大幅摇晃，还可能碰掉花瓣 */
+    private fun brushPlants(dt: Float) {
+        val p = plants ?: return
+        val k = dt * 20f
+        for (i in 0 until antCount) {
+            if (!solid(i) || aSpd[i] < 4f * dp) continue
+            p.disturb(aX[i], aY[i], 9f * dp, 0.22f * k)
+        }
+        if (cState != C_WAIT && cState != C_CAUGHT && !cClip && cSpd > 4f * dp) {
+            var s = 0
+            while (s < N_SEG) { p.disturb(segX[s], segY[s], 13f * dp, 0.5f * k, true); s += 3 }
+        }
+        if (snState != S_WAIT) {
+            var s = 0
+            while (s < N_SN) { p.disturb(snX[s], snY[s], 16f * dp, 0.9f * k, true); s += 4 }
+        }
+        if (spider.visible) p.disturb(spider.posX, spider.posY, 9f * dp, 0.2f * k)
+        for (c in creatures.indices) {
+            val cr = creatures[c]
+            if (cr.alive) p.disturb(cr.x, cr.y, 12f * dp, 0.4f * k)
+        }
     }
 
     /** 蜘蛛和蚂蚁不重叠（被粘在网上的蚂蚁除外） */
@@ -2031,6 +2050,7 @@ class CritterField(
         sanityCheck()
         separate(dt)
         separateSpider(dt)
+        brushPlants(dt)
 
         var uf = 0
         for (k in 0 until CR) {
@@ -2056,7 +2076,7 @@ class CritterField(
             }
         }
         userFood = uf
-        updateFx(dt)
+\1        updateFx(dt)
         return true
     }
 
@@ -2090,13 +2110,6 @@ class CritterField(
     }
 
     // ───────── 绘制 ─────────
-    /** 由 Stack 顶层覆盖层单独绘制蜘蛛，使其能越过 KeyboardView 的 Canvas 裁切。 */
-    fun drawSpiderOverlay(c: Canvas) {
-        if (!enabled || !inited || mix <= 0.01f) return
-        spider.drawGround(c)
-        spider.drawBody(c)
-    }
-
     fun draw(c: Canvas) {
         if (!enabled || !inited || mix <= 0.01f) return
         val a = (255 * mix * alphaMul * (1f - typingDim * typeDim)).toInt().coerceIn(0, 255)    // 打字时变淡，不挡字
