@@ -30,7 +30,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputConnection
 import android.util.LruCache
-import android.util.Log
+import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import app.qingjian.inputmethod.keyboard.KeyboardView
 import app.qingjian.inputmethod.keyboard.layout.Key
@@ -256,9 +256,8 @@ class NetworkEmojiPanel(
                 loaded.onSuccess { items ->
                     resultItems.clear()
                     resultItems.addAll(items.take(MAX_RESULTS))
-                    Log.i(
-                        NETWORK_EMOJI_LOG_TAG,
-                        "search_results count=${resultItems.size} animated=${resultItems.count { it.filetype in ANIMATED_TYPES }}",
+                    AppLog.info(
+                        "[NETWORK_EMOJI] search_results count=${resultItems.size} animated=${resultItems.count { it.filetype in ANIMATED_TYPES }}",
                     )
                     resultItems.forEach { loadPreview(it, sequence) }
                     invalidatePanel()
@@ -653,14 +652,13 @@ class NetworkEmojiPanel(
                     previewFailures.remove(item.id)
                     val animated = decoded.drawable is Animatable ||
                         decoded.drawable is AnimatedImageDrawable || decoded.drawable is AnimatedMovieDrawable
-                    Log.i(
-                        NETWORK_EMOJI_LOG_TAG,
-                        "preview_loaded id=${item.id} type=$type animated=$animated bytes=$byteCount drawable=${decoded.drawable.javaClass.simpleName}",
+                    AppLog.info(
+                        "[NETWORK_EMOJI] preview_loaded id=${item.id} type=$type animated=$animated bytes=$byteCount drawable=${decoded.drawable.javaClass.simpleName}",
                     )
                     invalidatePanel()
                 }.onFailure { error ->
                     previewFailures.add(item.id)
-                    Log.w(NETWORK_EMOJI_LOG_TAG, "preview_failed id=${item.id} reason=${error.message ?: error.javaClass.simpleName}")
+                    AppLog.warn("[NETWORK_EMOJI] preview_failed id=${item.id} reason=${error.message ?: error.javaClass.simpleName}")
                     invalidatePanel()
                 }
             }
@@ -1001,7 +999,6 @@ class NetworkEmojiPanel(
     }
 
     companion object {
-        private const val NETWORK_EMOJI_LOG_TAG = "QJNetworkEmoji"
         private val ANIMATED_TYPES = setOf("gif", "webp", "apng")
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
