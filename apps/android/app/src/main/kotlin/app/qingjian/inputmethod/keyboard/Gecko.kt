@@ -88,7 +88,15 @@ class Gecko(private val dp: Float) : Creature {
     private var kind = 0
     private var base = 0; private var belly = 0; private var spotC = 0; private var bandC = 0
     private var irisC = 0; private var legC = 0; private var regenC = 0
+    private var baseSizeDp = 30f
     private var sizeDp = 30f
+    /** 由按键效果设置面板控制；调整时当前个体立即缩放，新出生个体沿用相同比例。 */
+    var sizeScale: Float = 1f
+        set(value) {
+            field = value.coerceIn(0.5f, 2f)
+            sizeDp = baseSizeDp * field
+            SPECIES.sizeDp = sizeDp
+        }
     private var walkSpd = 30f
     private var hasLids = false
     private val spotK = IntArray(26); private val spotL = FloatArray(26); private val spotR = FloatArray(26)
@@ -170,14 +178,15 @@ class Gecko(private val dp: Float) : Creature {
         seed = rnd(0f, 10f)
         when (kind) {
             0 -> { base = jit(0xFFE3C070.toInt()); belly = 0xFFF4EBD2.toInt(); spotC = jit(0xFF5A3A1E.toInt()); bandC = jit(0xFF6A4A28.toInt())
-                   irisC = 0xFFC8B060.toInt(); sizeDp = 32f; walkSpd = 26f; hasLids = true }
+                   irisC = 0xFFC8B060.toInt(); baseSizeDp = 32f; walkSpd = 26f; hasLids = true }
             1 -> { base = jit(0xFFC9B9A8.toInt()); belly = 0xFFEDE3D4.toInt(); spotC = jit(0xFF7A6A5A.toInt()); bandC = jit(0xFF6A5A4A.toInt())
-                   irisC = 0xFFD0B070.toInt(); sizeDp = 28f; walkSpd = 34f; hasLids = false }
+                   irisC = 0xFFD0B070.toInt(); baseSizeDp = 28f; walkSpd = 34f; hasLids = false }
             2 -> { base = jit(0xFF3DB04A.toInt()); belly = 0xFFE8EFA8.toInt(); spotC = jit(0xFFD8402A.toInt()); bandC = jit(0xFF2A8A38.toInt())
-                   irisC = 0xFFE8A040.toInt(); sizeDp = 27f; walkSpd = 32f; hasLids = false }
+                   irisC = 0xFFE8A040.toInt(); baseSizeDp = 27f; walkSpd = 32f; hasLids = false }
             else -> { base = jit(0xFF6E8AA8.toInt()); belly = 0xFFDDE4EC.toInt(); spotC = jit(0xFFE07A2A.toInt()); bandC = jit(0xFF4A5E78.toInt())
-                   irisC = 0xFFE0C070.toInt(); sizeDp = 34f; walkSpd = 28f; hasLids = false }
+                   irisC = 0xFFE0C070.toInt(); baseSizeDp = 34f; walkSpd = 28f; hasLids = false }
         }
+        sizeDp = baseSizeDp * sizeScale
         legC = mixC(base, 0xFF000000.toInt(), 0.12f)
         regenC = mixC(base, 0xFFFFFFFF.toInt(), 0.28f)
         for (i in spotK.indices) { spotK[i] = Random.nextInt(2, N - 1); spotL[i] = rnd(-0.75f, 0.75f); spotR[i] = rnd(0.7f, 1.8f) }
