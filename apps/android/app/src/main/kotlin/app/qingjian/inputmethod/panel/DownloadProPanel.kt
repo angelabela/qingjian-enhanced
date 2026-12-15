@@ -694,9 +694,18 @@ class DownloadProPanel(
         progressInfoText.visibility = View.VISIBLE
         worker.execute {
             val cached = runCatching { downloadAudioPreviewToCache(address, headers) }
+            cached.getOrNull()?.let { DownloadProSession.audioPreviewCachePath = it.absolutePath }
             post {
-                if (cacheGeneration != audioPreviewGeneration || !parsedReady || !audioOnly) {
+                if (!parsedReady || !audioOnly) {
                     cached.getOrNull()?.delete()
+                    if (DownloadProSession.audioPreviewCachePath == cached.getOrNull()?.absolutePath) {
+                        DownloadProSession.audioPreviewCachePath = null
+                    }
+                    return@post
+                }
+                if (cacheGeneration != audioPreviewGeneration) {
+                    // 面板切走导致播放器释放时，保留已完成的缓存，供重新打开面板后复用。
+                    audioPreviewCacheFile = cached.getOrNull()
                     return@post
                 }
                 cached.onSuccess { file ->
