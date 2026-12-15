@@ -1129,31 +1129,44 @@ class FunctionPanel(
                 bounds.right - ink.dp(8f), bounds.top + ink.dp(19f))
             when (index) {
                 1 -> {
-                    ink.fill.shader = android.graphics.LinearGradient(preview.left, 0f, preview.right, 0f,
-                        intArrayOf(0xFFFF78B7.toInt(), 0xFFAF78FF.toInt(), 0xFF628CFF.toInt(), 0xFF43DCEB.toInt()),
-                        null, android.graphics.Shader.TileMode.CLAMP)
-                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
+                    val radius = preview.height() / 2f
+                    ink.fill.shader = android.graphics.LinearGradient(
+                        preview.left, preview.top, preview.right, preview.bottom * 0.9f,
+                        intArrayOf(
+                            0xFFFF8A5C.toInt(), 0xFFFF4F8B.toInt(), 0xFFC04CFF.toInt(),
+                            0xFF5B6BFF.toInt(), 0xFF1FD8FF.toInt(),
+                        ),
+                        floatArrayOf(0f, 0.22f, 0.5f, 0.74f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
+                    ink.fill.shader = android.graphics.LinearGradient(
+                        0f, preview.top, 0f, preview.bottom,
+                        intArrayOf(0x55FFFFFF, 0x18FFFFFF, 0x00FFFFFF, 0x22000000),
+                        floatArrayOf(0f, 0.35f, 0.6f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                    )
+                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
                     ink.fill.shader = null
                     ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(0.8f)
+                    ink.fill.strokeWidth = ink.dp(1f)
                     ink.fill.color = 0xAAFFFFFF.toInt()
-                    canvas.drawLine(preview.left + ink.dp(7f), preview.top + ink.dp(1.5f),
-                        preview.right - ink.dp(7f), preview.top + ink.dp(1.5f), ink.fill)
+                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
                     ink.fill.style = android.graphics.Paint.Style.FILL
                 }
                 2 -> {
+                    val radius = preview.height() * 0.24f
                     ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(4f)
-                    ink.fill.color = 0x5578CFFF
-                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
-                    ink.fill.strokeWidth = ink.dp(1.1f)
-                    ink.fill.color = 0xFFBCEBFF.toInt()
-                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
+                    ink.fill.strokeWidth = ink.dp(3.2f)
+                    ink.fill.color = 0x224A9DFF
+                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
+                    ink.fill.strokeWidth = ink.dp(1f)
+                    ink.fill.color = 0xFFB4D6EC.toInt()
+                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
                     ink.fill.style = android.graphics.Paint.Style.FILL
-                    ink.fill.color = 0xFF72CFFF.toInt()
-                    canvas.drawCircle(preview.right - ink.dp(7f), preview.centerY(), ink.dp(3.5f), ink.fill)
-                    ink.fill.color = android.graphics.Color.WHITE
-                    canvas.drawCircle(preview.right - ink.dp(7f), preview.centerY(), ink.dp(1.5f), ink.fill)
+                    ink.fill.color = 0xCC9AD8FF.toInt()
+                    canvas.drawCircle(preview.centerX(), preview.top, ink.dp(2f), ink.fill)
+                    canvas.drawCircle(preview.left, preview.centerY(), ink.dp(2f), ink.fill)
+                    canvas.drawCircle(preview.right, preview.centerY(), ink.dp(2f), ink.fill)
+                    canvas.drawCircle(preview.centerX(), preview.bottom, ink.dp(2f), ink.fill)
                 }
                 else -> {
                     ink.fill.color = (currentCandidateSelectionColor() and 0x00FFFFFF) or 0x55303030
@@ -1800,7 +1813,7 @@ class FunctionPanel(
 
     private companion object {
         /** 文字颜色滑块下方的固定预设色。 */
-        val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "幻彩玻璃", "流光霓虹")
+        val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "渐变玻璃胶囊", "四点流光霓虹")
         val TEXT_PRESET_COLORS = intArrayOf(
             0xFFD4042D.toInt(), 0xFF9D1F2F.toInt(), 0xFFEB6127.toInt(),
             0xFFDB7A0E.toInt(), 0xFF5A92E5.toInt(), 0xFF5E8034.toInt(),
