@@ -16,10 +16,6 @@ internal class GlassCapsule(private val dp: (Float) -> Float) {
     var backdrop: ((Canvas, RectF) -> Unit)? = null
     var bodyAlpha: Int = 104
 
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x44000000
-        maskFilter = BlurMaskFilter(dp(8f), BlurMaskFilter.Blur.NORMAL)
-    }
     private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -88,11 +84,6 @@ internal class GlassCapsule(private val dp: (Float) -> Float) {
         if (h <= 0f || r.width() <= 0f) return
         val radius = capsulePath(r)
         ensureShaders(r.top, h)
-        canvas.save()
-        if (Build.VERSION.SDK_INT >= 26) canvas.clipOutPath(path) else canvas.clipPath(path, Region.Op.DIFFERENCE)
-        canvas.drawRoundRect(r.left, r.top + dp(3f), r.right, r.bottom + dp(3f), radius, radius, shadowPaint)
-        canvas.restore()
-
         canvas.save()
         canvas.clipPath(path)
         backdrop?.invoke(canvas, r)
