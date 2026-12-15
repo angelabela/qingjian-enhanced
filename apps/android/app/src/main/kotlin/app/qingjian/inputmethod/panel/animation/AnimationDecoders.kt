@@ -2,6 +2,7 @@ package app.qingjian.inputmethod.panel.animation
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.SystemClock
 import com.github.penfeizhou.animation.apng.decode.APNGDecoder
 import com.github.penfeizhou.animation.decode.FrameSeqDecoder
 import com.github.penfeizhou.animation.gif.decode.GifDecoder
@@ -96,8 +97,7 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
         }
         val decoder = createDecoder(file, listener)
         try {
-            val bounds = decoder.readBounds()
-            val count = decoder.readFrameCount()
+            val (bounds, count) = readDecoderMetadata(decoder)
             if (bounds.width() <= 0 || bounds.height() <= 0 || count <= 0) {
                 throw IOException("Animation has no readable frame metadata")
             }
@@ -177,7 +177,7 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
 
         decoder = createDecoder(file, listener)
         val bounds: Rect = try {
-            decoder.readBounds()
+            readDecoderMetadata(decoder).first
         } catch (error: Throwable) {
             runCatching { decoder.stop() }
             throw IOException("Could not read animation header", error)
@@ -186,7 +186,7 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
         sourceFrameHeight = bounds.height()
         frameWidth = sourceFrameWidth
         frameHeight = sourceFrameHeight
-        frameCount = decoder.readFrameCount()
+        frameCount = readDecoderMetadata(decoder).second
         if (frameWidth <= 0 || frameHeight <= 0 || frameCount <= 0) {
             decoder.stop()
             throw IOException("Animation has no decodable frames")
@@ -245,6 +245,25 @@ private abstract class FrameSequenceDecoderAdapter : AnimationDecoder {
             if (error is IOException) throw error
             throw IOException("Animation decoding failed", error)
         }
+    }
+
+    /**
+     * APNG4Android initializes bounds/frame metadata on its own HandlerThread. Its getBounds()
+     * waits with LockSupport.park(), which may return spuriously; retry empty metadata briefly
+     * instead of treating a still-initializing decoder as a corrupt/zero-frame animation.
+     */
+    private fun readDecoderMetadata(decoder: CapturingDecoder): Pair<Rect, Int> {
+        val deadline = SystemClock.elapsedRealtime() + 3_000L
+        var bounds = decoder.readBounds()
+        var count = decoder.readFrameCount()
+        while ((bounds.width() <= 0 || bounds.height() <= 0 || count <= 0) &&
+            SystemClock.elapsedRealtime() < deadline
+        ) {
+            SystemClock.sleep(8L)
+            bounds = decoder.readBounds()
+            count = decoder.readFrameCount()
+        }
+        return bounds to count
     }
 
     private fun recycleCaptured(frames: Array<AnimationFrame?>) {

@@ -691,6 +691,8 @@ class DownloadProPanel(
         runCatching { videoView.stopPlayback() }
         playOverlay.animate().cancel()
         playOverlay.visibility = View.GONE
+        playOverlay.isEnabled = false
+        playOverlay.alpha = 1f
         audioArtwork.visibility = View.GONE
         seekBar.progress = 0
         seekBar.isEnabled = false
@@ -848,7 +850,9 @@ class DownloadProPanel(
                         // 音频没有视频帧尺寸，不能等待 VideoView 的 videoWidth/videoHeight 才显示控件。
                         // 统一播放器在解析完成后立即显示；音频预览使用封面区，准备完成后再启用进度拖动。
                         controlsRow.visibility = if (audioOnly || previewUrl == null) View.VISIBLE else View.GONE
-                        playOverlay.visibility = if (audioOnly && previewUrl != null) View.VISIBLE else View.GONE
+                        playOverlay.visibility = if (audioOnly) View.VISIBLE else View.GONE
+                        playOverlay.isEnabled = previewUrl != null
+                        playOverlay.alpha = if (previewUrl != null) 1f else 0.45f
                         seekBar.progress = 0
                         seekBar.isEnabled = false
                         currentTimeText.text = "00:00"
@@ -1866,7 +1870,9 @@ class DownloadProPanel(
             videoArea.setBackgroundColor(0x33202020)
             audioArtwork.visibility = View.VISIBLE
             controlsRow.visibility = View.VISIBLE
-            playOverlay.visibility = View.GONE
+            playOverlay.visibility = View.VISIBLE
+            playOverlay.isEnabled = false
+            playOverlay.alpha = 0.45f
             playOverlay.text = "▶"
             seekBar.isEnabled = false
             currentTimeText.text = "00:00"
@@ -1888,6 +1894,11 @@ class DownloadProPanel(
             !douyinPreviewUrl.isNullOrBlank() -> douyinPreviewUrl
             else -> parsedInfo?.url?.takeIf { it.isNotBlank() }
                 ?: if (audioOnly) parsedInfo?.let(::reflectedAudioPreviewUrl) else null
+        }
+        if (audioOnly) {
+            playOverlay.visibility = View.VISIBLE
+            playOverlay.isEnabled = !previewUrl.isNullOrBlank()
+            playOverlay.alpha = if (playOverlay.isEnabled) 1f else 0.45f
         }
         if (!previewUrl.isNullOrBlank()) {
             val headers = when {
