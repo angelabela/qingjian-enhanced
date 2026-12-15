@@ -116,14 +116,18 @@ class PlantField(private val dp: Float) {
 
         // 每株植物都锚定在真实键帽边缘，不再用整排的外接矩形作为生长区域。
         // 这样不会在键与键之间的空白处随机冒出一整丛，也能让根部被键帽自然遮住。
+        val topRowTop = keys.minOf { it.top }
         val bottomRowTop = keys.maxOf { it.top }
         keys.forEach { key ->
             val inset = min(3f * dp, key.width() * 0.12f)
             val keyHeight = key.height().coerceAtLeast(1f)
             val topHeight = min(44f * dp, max(24f * dp, keyHeight * 0.78f))
+            // 最上排仍从键帽背后探出；其余排改为沿键帽上沿在前景生长，
+            // 避免被后续绘制的整排键帽完全盖住。
+            val plantLayer = if (key.top <= topRowTop + keyHeight * 0.35f) 0 else 1
             addAnchor(
                 key.left + inset, key.right - inset, key.top + 0.5f * dp,
-                0, topHeight, 1.0f,
+                plantLayer, topHeight, 1.0f,
             )
             // 仅最底排键帽的下沿绘制前景草叶，避免中间缝隙出现漂浮植物。
             if (key.top >= bottomRowTop - keyHeight * 0.5f) {
@@ -338,6 +342,12 @@ class PlantField(private val dp: Float) {
         val gs = easeOut(g[i])
         val w = wth[i]
         val sway = swayOf(i)
+        // 根部压在键帽上沿：柔和接触阴影加一道浅色根颈高光，形成贴着键帽生长的立体感。
+        rf.set(bx[i] - 5.2f * dp, by[i] - 1.1f * dp, bx[i] + 5.2f * dp, by[i] + 2.1f * dp)
+        c.drawOval(rf, fill(0xFF18311D.toInt(), (a * 0.24f).toInt()))
+        strokeP.color = withAlpha(0xFFC5E5A8.toInt(), (a * 0.48f).toInt())
+        strokeP.strokeWidth = 0.65f * dp
+        c.drawLine(bx[i] - 2.4f * dp, by[i] + 0.2f * dp, bx[i] + 2.4f * dp, by[i] + 0.2f * dp, strokeP)
         for (k in 0 until nBl[i]) {
             val id = i * MAXB + k
             val len = bLen[id] * hgt[i] * gs
