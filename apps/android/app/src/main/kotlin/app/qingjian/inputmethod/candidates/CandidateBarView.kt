@@ -1264,8 +1264,10 @@ class CandidateBarView(
     }
 
     private fun drawElasticCapsuleSelection(canvas: Canvas, rect: RectF, accent: Int, breath: Float) {
-        selectionGlowBounds.set(rect).inset(-2.5f * density, -2f * density)
-        selectionEffectBounds.set(rect).inset(-1.2f * density, -1f * density)
+        selectionGlowBounds.set(rect)
+        selectionGlowBounds.inset(-2.5f * density, -2f * density)
+        selectionEffectBounds.set(rect)
+        selectionEffectBounds.inset(-1.2f * density, -1f * density)
         if (elasticGradientShader == null || elasticGradientShaderWidth != width || elasticGradientShaderHeight != height || elasticGradientShaderAccent != accent) {
             elasticGradientShaderWidth = width
             elasticGradientShaderHeight = height
@@ -1300,7 +1302,8 @@ class CandidateBarView(
             )
             selectionGradientPaint.shader = selectionGradientShader
         }
-        selectionEffectBounds.set(rect).inset(-2f * density, -1.5f * density)
+        selectionEffectBounds.set(rect)
+        selectionEffectBounds.inset(-2f * density, -1.5f * density)
         val pill = selectionEffectBounds
         val radius = pill.height() * 0.5f
         selectionGradientGlowPaint.color = 0xFF9A8CFF.toInt()
