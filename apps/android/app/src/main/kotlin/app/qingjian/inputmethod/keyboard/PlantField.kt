@@ -71,6 +71,8 @@ class PlantField(private val dp: Float) {
     // 锚点：可以长植物的边缘线段
     private val aX0 = FloatArray(NA); private val aX1 = FloatArray(NA); private val aY = FloatArray(NA)
     private val aLayer = IntArray(NA); private val aMaxH = FloatArray(NA); private val aW = FloatArray(NA)
+    private val aKeyIndex = IntArray(NA)
+    private val plantKeyIndex = IntArray(MAXP) { -1 }
     private var aN = 0
 
     private var clock = 0f
@@ -111,29 +113,26 @@ class PlantField(private val dp: Float) {
     // ───────── 布局：找出按键边缘上能长植物的地方 ─────────
     fun setKeys(list: List<RectF>) {
         aN = 0
-        val keys = list.filter { it.width() > 8f * dp && it.height() > 8f * dp }
-        if (keys.isEmpty()) return
+        if (list.isEmpty()) return
 
-        // 每株植物都锚定在真实键帽边缘，不再用整排的外接矩形作为生长区域。
-        // 这样不会在键与键之间的空白处随机冒出一整丛，也能让根部被键帽自然遮住。
-        keys.forEach { key ->
+        // 锚点索引与 KeyboardView.slots 保持一致，允许每株植物在对应键帽绘制前单独画出。
+        list.forEachIndexed { keyIndex, key ->
+            if (key.width() <= 8f * dp || key.height() <= 8f * dp) return@forEachIndexed
             val inset = min(3f * dp, key.width() * 0.12f)
             val keyHeight = key.height().coerceAtLeast(1f)
             val topHeight = min(44f * dp, max(24f * dp, keyHeight * 0.78f))
-            // 所有排都统一从各自键帽的上沿背后生长。
-            // KeyboardView 会先画 drawBack()、再画全部键帽，因此根部和靠近键帽的叶片
-            // 会自然被键帽遮住，不再把中下排植物错误地放到键帽前面。
             addAnchor(
                 key.left + inset, key.right - inset, key.top + 0.5f * dp,
-                0, topHeight, 1.0f,
+                0, topHeight, 1.0f, keyIndex,
             )
         }
         relayout = true
     }
 
-    private fun addAnchor(x0: Float, x1: Float, y: Float, lay: Int, maxH: Float, wt: Float) {
+    private fun addAnchor(x0: Float, x1: Float, y: Float, lay: Int, maxH: Float, wt: Float, keyIndex: Int) {
         if (aN >= NA || x1 <= x0) return
         aX0[aN] = x0; aX1[aN] = x1; aY[aN] = y; aLayer[aN] = lay; aMaxH[aN] = maxH; aW[aN] = (x1 - x0) * wt
+        aKeyIndex[aN] = keyIndex
         aN++
     }
 
@@ -158,6 +157,7 @@ class PlantField(private val dp: Float) {
 
     private fun build(i: Int, a: Int, x: Float) {
         bx[i] = x; by[i] = aY[a] + rnd(0f, 1.5f) * dp; layer[i] = aLayer[a]
+        plantKeyIndex[i] = aKeyIndex[a]
         val maxH = aMaxH[a]
         hasFlower[i] = (aLayer[a] == 0 && maxH >= 16f * dp && Random.nextFloat() < flowerShare) ||
             (aLayer[a] == 1 && Random.nextFloat() < 0.18f)
@@ -314,16 +314,21 @@ class PlantField(private val dp: Float) {
     }
 
     // ───────── 绘制 ─────────
-    fun drawBack(c: Canvas) = drawLayer(c, 0)
+    fun drawBack(c: Canvas) = drawLayer(c, 0, null)
+
+    /** 在对应键帽绘制前画出这株植物，既能从键帽背后探出，也不会被上一排整排盖住。 */
+    fun drawBackForKey(c: Canvas, keyIndex: Int) = drawLayer(c, 0, keyIndex)
+
     // 植物主体全部在键帽背后绘制；只有飘落花瓣留在前景，避免叶片盖住按键。
     fun drawFront(c: Canvas) { drawPetals(c) }
 
-    private fun drawLayer(c: Canvas, lay: Int) {
+    private fun drawLayer(c: Canvas, lay: Int, keyIndex: Int?) {
         if (!enabled || mix <= 0.01f) return
         val a = (255 * mix * alphaMul).toInt().coerceIn(0, 255)
         if (a <= 2) return
         for (i in 0 until MAXP) {
             if (state[i] == S_EMPTY || layer[i] != lay || g[i] < 0.02f) continue
+            if (keyIndex != null && plantKeyIndex[i] != keyIndex) continue
             drawPlant(c, i, a)
         }
     }
