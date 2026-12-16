@@ -2799,7 +2799,7 @@ class DownloadProPanel(
         // 文件选择器返回时面板可能经历 detach/attach；补读最新 URI，避免广播在未注册期间丢失。
         val saved = context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
             .getString(DownloadProStorage.LOCAL_VIDEO_URI, null)
-        if (!saved.isNullOrBlank() && localVideoUri?.toString() != saved) {
+        if (!saved.isNullOrBlank() && (localVideoUri?.toString() != saved || !previewPrepared)) {
             post { runCatching { loadLocalVideo(Uri.parse(saved)) } }
         }
     }
@@ -2811,6 +2811,8 @@ class DownloadProPanel(
         }
         destroyDouyinWebView()
         runCatching { videoView.stopPlayback() }
+        previewPrepared = false
+        pendingPlaybackStart = false
         releaseAudioPlayer()
         removeCallbacks(playbackUpdate)
         super.onDetachedFromWindow()
