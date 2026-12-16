@@ -28,6 +28,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import kotlin.math.roundToInt
 import kotlin.math.max
+import kotlin.math.min
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.OverScroller
@@ -106,8 +107,19 @@ class CandidateBarView(
 
     private val density = resources.displayMetrics.density
     private val fontScale = resources.displayMetrics.scaledDensity / density
-    private val aiGeneratingText = "AI正在生成"
-    private val aiGeneratingPadLeft = 12f * density
+    private val aiGeneratingMessages = listOf(
+        "别急，正在为你准备，很快就会完成...",
+        "稍等一会儿，这边正在处理，马上就能给你看到...",
+        "稍等一下下嘛，正在努力生成中～",
+        "再等我一下下呀，马上就好啦～",
+        "正在生成中，乖乖等我几秒钟哦～",
+        "再等我一下下嘛，正在努力生成中～",
+        "内容还在生成中，稍等一会儿。",
+        "AI正在生成内容，马上就好。"
+    )
+    private var aiGeneratingText = "AI正在生成"
+    private val aiGeneratingPadLeft: Float
+        get() = ((width - aiGeneratingTextWidth) * 0.5f).coerceAtLeast(8f * density)
     private val aiGeneratingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 15f * resources.displayMetrics.scaledDensity
         color = palette.text
@@ -115,14 +127,23 @@ class CandidateBarView(
     }
     private val aiGeneratingDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.text }
     private val aiGeneratingMatrix = Matrix()
-    private val aiGeneratingWidths = FloatArray(aiGeneratingText.length) { index ->
-        aiGeneratingPaint.measureText(aiGeneratingText, index, index + 1)
+    private var aiGeneratingWidths = FloatArray(aiGeneratingText.length)
+    private var aiGeneratingCharX = FloatArray(aiGeneratingText.length)
+    private var aiGeneratingTextWidth = 0f
+
+    private fun updateAiGeneratingMetrics() {
+        aiGeneratingWidths = FloatArray(aiGeneratingText.length) { index ->
+            aiGeneratingPaint.measureText(aiGeneratingText, index, index + 1)
+        }
+        aiGeneratingCharX = FloatArray(aiGeneratingText.length).also { positions ->
+            var cursor = 0f
+            positions.indices.forEach { index ->
+                positions[index] = cursor
+                cursor += aiGeneratingWidths[index]
+            }
+        }
+        aiGeneratingTextWidth = aiGeneratingWidths.sum()
     }
-    private val aiGeneratingCharX = FloatArray(aiGeneratingText.length).also { positions ->
-        var cursor = 0f
-        positions.indices.forEach { index -> positions[index] = cursor; cursor += aiGeneratingWidths[index] }
-    }
-    private val aiGeneratingTextWidth = aiGeneratingWidths.sum()
     private val aiGeneratingFlowPeriod get() = max(aiGeneratingTextWidth * 1.2f, 80f * density)
     private val aiGeneratingBand get() = max(aiGeneratingTextWidth * 0.5f, 40f * density)
     private var aiGeneratingStyle = 0
@@ -562,6 +583,8 @@ class CandidateBarView(
     /** AI 生成状态只绘制在候选栏，不再写入第三方输入框。 */
     fun showAiGenerating(style: Int) {
         aiGeneratingStyle = style.coerceIn(0, 3)
+        aiGeneratingText = aiGeneratingMessages.random()
+        updateAiGeneratingMetrics()
         aiGeneratingStartedAt = SystemClock.uptimeMillis()
         val flowColors = intArrayOf(0xFF4F8BFF.toInt(), 0xFFB04CFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4F8BFF.toInt())
         aiGeneratingShader = when (aiGeneratingStyle) {
@@ -589,6 +612,9 @@ class CandidateBarView(
         val progress = ((SystemClock.uptimeMillis() - aiGeneratingStartedAt) % 1800L) / 1800f
         val fm = aiGeneratingPaint.fontMetrics
         val baseline = height / 2f - (fm.ascent + fm.descent) / 2f
+        val fitScale = min(1f, (width - 20f * density).coerceAtLeast(1f) / aiGeneratingTextWidth.coerceAtLeast(1f))
+        canvas.save()
+        canvas.scale(fitScale, fitScale, width / 2f, height / 2f)
         when (aiGeneratingStyle) {
             0 -> {
                 val shader = aiGeneratingShader ?: return
@@ -637,6 +663,7 @@ class CandidateBarView(
         }
         aiGeneratingPaint.alpha = 255
         aiGeneratingDotPaint.alpha = 255
+        canvas.restore()
         if (isAttachedToWindow) postInvalidateDelayed(16L)
     }
 
