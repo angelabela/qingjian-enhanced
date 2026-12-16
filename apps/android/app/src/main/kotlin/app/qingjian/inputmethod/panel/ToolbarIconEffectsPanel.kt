@@ -66,7 +66,7 @@ class ToolbarIconEffectsPanel(
         ink.text(canvas, "图标栏效果", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
         card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
         ink.round(canvas, card, 16f, palette.surface)
-        ink.textStart(canvas, "调节后立即应用；彩色图标和动态效果同步生效", 11f, palette.gloss,
+        ink.textStart(canvas, "拖动调整数值，松手后同步应用；避免面板抖动", 11f, palette.gloss,
             card.left + ink.dp(14f), card.top + ink.dp(25f), card.right - ink.dp(12f))
 
         val rowTop = card.top + ink.dp(42f)
