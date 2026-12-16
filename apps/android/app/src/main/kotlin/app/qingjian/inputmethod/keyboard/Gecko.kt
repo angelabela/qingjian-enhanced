@@ -93,7 +93,7 @@ class Gecko(private val dp: Float) : Creature {
     /** 由按键效果设置面板控制；调整时当前个体立即缩放，新出生个体沿用相同比例。 */
     var sizeScale: Float = 1f
         set(value) {
-            field = value.coerceIn(0.5f, 2f)
+            field = value.coerceIn(0.5f, 4f)
             sizeDp = baseSizeDp * field
             SPECIES.sizeDp = sizeDp
         }
