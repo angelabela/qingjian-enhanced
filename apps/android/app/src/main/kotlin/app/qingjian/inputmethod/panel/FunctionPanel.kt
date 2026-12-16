@@ -295,19 +295,13 @@ class FunctionPanel(
                 RectF(card.left + ink.dp(12f), card.top + ink.dp(36f), card.right - ink.dp(12f), card.top + ink.dp(68f)),
                 selected = compactVoiceMode, virtualId = 9000,
             )
-            val rowStep = ink.dp(58f)
-            val itemHeight = ink.dp(50f)
-            val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-            val cellWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
-            val cardWidth = cellWidth * 0.86f
+            val rowStep = ink.dp(76f)
+            val itemHeight = ink.dp(68f)
             val viewportBottom = card.bottom - ink.dp(136f)
             labels.forEachIndexed { index, label ->
-                val column = index % 3
-                val row = index / 3
-                val left = card.left + ink.dp(10f) + column * (cellWidth + gapX) + (cellWidth - cardWidth) / 2f
-                val top = rowTop + row * rowStep - effectScroll.offset
-                val bounds = RectF(left, top + (rowStep - itemHeight) / 2f,
-                    left + cardWidth, top + (rowStep + itemHeight) / 2f)
+                val top = rowTop + index * rowStep - effectScroll.offset
+                val bounds = RectF(card.left + ink.dp(10f), top + (rowStep - itemHeight) / 2f,
+                    card.right - ink.dp(10f), top + (rowStep + itemHeight) / 2f)
                 val viewport = RectF(card.left, rowTop, card.right, viewportBottom)
                 val visibleBounds = RectF(bounds)
                 if (visibleBounds.intersect(viewport)) {
@@ -594,42 +588,44 @@ class FunctionPanel(
             card.left + ink.dp(14f), modeY + ink.dp(4f), card.right - ink.dp(70f))
         drawSwitch(canvas, card.right - ink.dp(38f), modeY, compactVoiceMode)
         val rowTop = top + ink.dp(76f)
-        // 底部预留频谱渐变选择器与磨砂强度滑动条，样式列表独立滚动。
+        // 全宽纵向预览列表：每种动效独占一行，列表可滚动浏览全部样式；
+        // 配色与磨砂强度仍固定在列表下方，不改变原有设置入口。
         val viewportBottom = card.bottom - ink.dp(136f)
         val viewportHeight = (viewportBottom - rowTop).coerceAtLeast(0f)
-        val rowStep = ink.dp(58f)
-        val itemHeight = ink.dp(50f)
-        effectScroll.max = (rows * rowStep - viewportHeight).coerceAtLeast(0f)
-        val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-        val cellWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
-            val cardWidth = cellWidth * 0.86f
+        val rowStep = ink.dp(76f)
+        val itemHeight = ink.dp(68f)
+        effectScroll.max = (labels.size * rowStep - viewportHeight).coerceAtLeast(0f)
+        val left = card.left + ink.dp(10f)
+        val cardWidth = card.width() - ink.dp(20f)
 
         canvas.save()
         canvas.clipRect(card.left, rowTop, card.right, viewportBottom)
         canvas.translate(0f, -effectScroll.offset)
         labels.forEachIndexed { index, label ->
-            val column = index % 3
-            val row = index / 3
-            val left = card.left + ink.dp(10f) + column * (cellWidth + gapX) + (cellWidth - cardWidth) / 2f
-            val y = rowTop + row * rowStep
+            val y = rowTop + index * rowStep
             val bounds = RectF(left, y + (rowStep - itemHeight) / 2f,
                 left + cardWidth, y + (rowStep + itemHeight) / 2f)
             val selected = (if (selectedVoiceStyle == -1) VoicePanel.ANIMATION_RANDOM_INDEX else selectedVoiceStyle) == index
 
-            ink.round(canvas, bounds, 11f, if (selected) palette.functionalKey else palette.surface)
+            ink.round(canvas, bounds, 12f, if (selected) palette.functionalKey else palette.surface)
             ink.fill.style = android.graphics.Paint.Style.STROKE
             ink.fill.strokeWidth = ink.dp(if (selected) 1.35f else 0.65f)
             ink.fill.color = if (selected) palette.brand else palette.faint
-            canvas.drawRoundRect(bounds, ink.dp(11f), ink.dp(11f), ink.fill)
+            canvas.drawRoundRect(bounds, ink.dp(12f), ink.dp(12f), ink.fill)
             ink.fill.style = android.graphics.Paint.Style.FILL
 
+            // 放大预览图形，名称与图形分区排列；选中态沿用主题强调色。
+            val previewX = bounds.left + ink.dp(27f)
+            canvas.save()
+            canvas.scale(1.48f, 1.48f, previewX, bounds.centerY())
             drawVoiceStylePreview(canvas, bounds, index, selected)
+            canvas.restore()
             val textColor = if (selected) palette.brand else palette.text
-            ink.textStart(canvas, label, 10.5f, textColor, bounds.left + ink.dp(35f),
-                bounds.centerY() - ink.dp(1f), bounds.right - ink.dp(5f))
+            ink.textStart(canvas, label, 12f, textColor, bounds.left + ink.dp(62f),
+                bounds.centerY() - ink.dp(1f), bounds.right - ink.dp(24f))
             if (selected) {
                 ink.fill.color = palette.brand
-                canvas.drawCircle(bounds.right - ink.dp(10f), bounds.top + ink.dp(10f), ink.dp(2.8f), ink.fill)
+                canvas.drawCircle(bounds.right - ink.dp(12f), bounds.centerY(), ink.dp(3f), ink.fill)
             }
         }
         canvas.restore()
@@ -1984,15 +1980,13 @@ class FunctionPanel(
                     return
                 }
                 val rowTop = card.top + ink.dp(8f + 76f)
-                val rowStep = ink.dp(58f)
+                val rowStep = ink.dp(76f)
                 val viewportBottom = card.bottom - ink.dp(136f)
-                val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-                val cardWidth = (card.width() - ink.dp(20f) - gapX * 2f) / 3f
                 if (y in rowTop..viewportBottom) {
-                    val column = ((x - card.left - ink.dp(10f)) / (cardWidth + gapX)).toInt()
                     val row = ((y + effectScroll.offset - rowTop) / rowStep).toInt()
-                    val index = row * 3 + column
-                    if (column in 0..2 && row in 0 until ((VoicePanel.ANIMATION_STYLE_LABELS.size + 2) / 3) && index in VoicePanel.ANIMATION_STYLE_LABELS.indices) {
+                    val index = row
+                    if (x in (card.left + ink.dp(8f))..(card.right - ink.dp(8f)) &&
+                        index in VoicePanel.ANIMATION_STYLE_LABELS.indices) {
                         selectedVoiceStyle = when {
                             selectedVoiceStyle == VoicePanel.ANIMATION_DISABLED -> if (index == VoicePanel.ANIMATION_RANDOM_INDEX) -1 else index
                             (index == VoicePanel.ANIMATION_RANDOM_INDEX && selectedVoiceStyle == -1) || (index == selectedVoiceStyle) -> VoicePanel.ANIMATION_DISABLED
