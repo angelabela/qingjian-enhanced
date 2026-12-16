@@ -14,11 +14,6 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.TextPaint
-import android.text.style.ForegroundColorSpan
-import android.text.style.MetricAffectingSpan
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -114,8 +109,6 @@ class QingjianInputMethodService :
     private val handwritingAutoCommitHandler = Handler(Looper.getMainLooper())
     private var handwritingAutoCommit: Runnable? = null
     private var handwritingCandidates: List<String>? = null
-    private val quickAiHandler = Handler(Looper.getMainLooper())
-    private var quickAiLoadingRunnable: Runnable? = null
     private var quickAiLoadingConnection: InputConnection? = null
 
     override val selectionActive: Boolean get() = hasActiveSelection
@@ -807,7 +800,6 @@ class QingjianInputMethodService :
         candidateRerankSequence++
         localAiSuggestionSequence++
         stopQuickAiLoading(clearText = true)
-        quickAiHandler.removeCallbacksAndMessages(null)
         cloud.stop()
         engine.close()
         cursorGlowOverlay?.destroy()
@@ -1721,127 +1713,26 @@ class QingjianInputMethodService :
         }.getOrDefault("")
     }
 
-    /**
-     * AI 等待提示写入当前第三方编辑框的 composing 文本，不能把输入法自己的 View
-     * 嵌入目标应用窗口；这里把 AiGeneratingView 的四种动效映射为逐字 Span。
-     */
-    private fun quickAiLoadingFrame(phase: Int): CharSequence {
-        val style = Settings.preferences(this).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 3)
-        val baseColor = Palette.of(this).text
-        val progress = (phase % 23) / 23f
-        val label = if (style == 3) "AI正在生成..." else "AI正在生成"
-        val density = resources.displayMetrics.density
-
-        fun blend(from: Int, to: Int, amount: Float): Int {
-            val t = amount.coerceIn(0f, 1f)
-            return android.graphics.Color.rgb(
-                (android.graphics.Color.red(from) + (android.graphics.Color.red(to) - android.graphics.Color.red(from)) * t).toInt(),
-                (android.graphics.Color.green(from) + (android.graphics.Color.green(to) - android.graphics.Color.green(from)) * t).toInt(),
-                (android.graphics.Color.blue(from) + (android.graphics.Color.blue(to) - android.graphics.Color.blue(from)) * t).toInt(),
-            )
-        }
-        val flowColors = intArrayOf(0xFF4F8BFF.toInt(), 0xFFB04CFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4F8BFF.toInt())
-        fun flowColor(position: Float): Int {
-            val p = (((position % 1f) + 1f) % 1f) * (flowColors.size - 1)
-            val segment = p.toInt().coerceIn(0, flowColors.size - 2)
-            return blend(flowColors[segment], flowColors[segment + 1], p - segment)
-        }
-
-        return SpannableString(label).apply {
-            label.forEachIndexed { index, char ->
-                if (char.isWhitespace()) return@forEachIndexed
-                val position = index.toFloat() / (label.length - 1).coerceAtLeast(1)
-                when (style) {
-                    0 -> {
-                        val highlight = (1f - kotlin.math.abs(position - progress) * 5f).coerceIn(0f, 1f)
-                        setSpan(ForegroundColorSpan(blend(baseColor, android.graphics.Color.WHITE, highlight)),
-                            index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    1 -> setSpan(ForegroundColorSpan(flowColor(position + progress)),
-                        index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    2 -> {
-                        val wave = ((kotlin.math.sin(2.0 * Math.PI * (progress - index * 0.09f)) + 1.0) / 2.0).toFloat()
-                        setSpan(ForegroundColorSpan(baseColor), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        val alpha = (90 + 165 * wave).toInt().coerceIn(0, 255)
-                        val lift = (3f * density * wave).toInt()
-                        setSpan(object : MetricAffectingSpan() {
-                            override fun updateDrawState(textPaint: TextPaint) {
-                                textPaint.alpha = alpha
-                                textPaint.baselineShift = -lift
-                            }
-                            override fun updateMeasureState(textPaint: TextPaint) {
-                                textPaint.alpha = alpha
-                                textPaint.baselineShift = -lift
-                            }
-                        }, index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    3 -> {
-                        val dotsStart = "AI正在生成".length
-                        if (index < dotsStart) {
-                            val breathe = 0.7f + 0.3f * ((kotlin.math.sin(2.0 * Math.PI * progress) + 1.0) / 2.0).toFloat()
-                            setSpan(ForegroundColorSpan(baseColor), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            val alpha = (255 * breathe).toInt()
-                            setSpan(object : MetricAffectingSpan() {
-                                override fun updateDrawState(textPaint: TextPaint) { textPaint.alpha = alpha }
-                                override fun updateMeasureState(textPaint: TextPaint) { textPaint.alpha = alpha }
-                            }, index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        } else {
-                            val dotIndex = index - dotsStart
-                            val bounce = maxOf(0f, kotlin.math.sin(2.0 * Math.PI * (progress - dotIndex * 0.16f)).toFloat())
-                            setSpan(ForegroundColorSpan(baseColor), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            val alpha = (90 + 165 * bounce).toInt()
-                            val lift = (4f * density * bounce).toInt()
-                            setSpan(object : MetricAffectingSpan() {
-                                override fun updateDrawState(textPaint: TextPaint) {
-                                    textPaint.alpha = alpha
-                                    textPaint.baselineShift = -lift
-                                }
-                                override fun updateMeasureState(textPaint: TextPaint) {
-                                    textPaint.alpha = alpha
-                                    textPaint.baselineShift = -lift
-                                }
-                            }, index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
+    /** AI 生成期间只在候选栏显示动效，不改写用户当前输入框的 composing 文本。 */
     private fun showQuickAiLoading(connection: InputConnection) {
         stopQuickAiLoading(clearText = true)
-        // 先结束用户正在编辑的临时 composing 区，再建立独立的 AI 状态区，避免覆盖拼音预编辑。
-        runCatching { connection.finishComposingText() }
         quickAiLoadingConnection = connection
-        var phase = 0
-        val animation = object : Runnable {
-            override fun run() {
-                if (quickAiLoadingConnection !== connection) return
-                runCatching { connection.setComposingText(quickAiLoadingFrame(phase), 1) }
-                phase = (phase + 1) % 1000
-                // 80ms 小步推进色带，降低相邻帧色彩跳变；动画仅在 AI 请求期间运行。
-                quickAiHandler.postDelayed(this, 80L)
-            }
-        }
-        quickAiLoadingRunnable = animation
-        animation.run()
+        val style = Settings.preferences(this).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 3)
+        panel?.bar?.showAiGenerating(style)
     }
 
-    /** 成功时以结果替换动画提示；失败/切换输入框时清除提示，不留下残字。 */
+    /** 停止候选栏等待动效；输入框内容完全不受等待提示影响。 */
     private fun stopQuickAiLoading(clearText: Boolean, connection: InputConnection? = quickAiLoadingConnection) {
-        quickAiLoadingRunnable?.let(quickAiHandler::removeCallbacks)
-        quickAiLoadingRunnable = null
         val active = quickAiLoadingConnection
+        if (connection != null && active != null && connection !== active) return
         quickAiLoadingConnection = null
-        val target = connection ?: active
-        if (clearText && target != null) runCatching { target.commitText("", 1) }
+        panel?.bar?.hideAiGenerating()
     }
 
     private fun finishQuickAiGeneration(connection: InputConnection, text: String?, error: String?) {
         if (quickAiLoadingConnection !== connection) return
-        quickAiLoadingRunnable?.let(quickAiHandler::removeCallbacks)
-        quickAiLoadingRunnable = null
         quickAiLoadingConnection = null
+        panel?.bar?.hideAiGenerating()
         val committed = runCatching { connection.commitText(text.orEmpty(), 1) }.getOrDefault(false)
         if (text.isNullOrBlank()) {
             toast(error ?: "AI 没有生成可用内容")
