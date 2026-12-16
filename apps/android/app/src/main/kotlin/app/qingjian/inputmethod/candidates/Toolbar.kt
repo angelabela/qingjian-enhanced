@@ -6,6 +6,8 @@ import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
@@ -229,6 +231,13 @@ class Toolbar(
     private var adaptiveTransitionStartedAt = 0L
     private var lastAdaptiveDiagnostic: String? = null
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val iconEffectLayerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var cachedIconSaturation = -1
+    private var cachedIconBrightness = -1
+    private var cachedIconSize = -1
+    private var cachedIconGlow = -1
+    private var toolbarIconSizeScale = 1f
+    private var toolbarIconGlowScale = 1f
     private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val selectedIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -674,22 +683,93 @@ class Toolbar(
      * 两层柔焦都先于原图标绘制；原始彩色/线稿图标随后完整覆盖中心笔画，
      * 因此只增加边缘光晕，不改变图标本身的颜色、形状或线宽。
      */
-    private fun drawIconGlow(canvas: Canvas, icon: Icon, cx: Float, cy: Float, size: Float, color: Int) {
+    private fun syncToolbarIconEffects() {
+        val prefs = Settings.preferences(context)
+        val saturation = prefs.getInt(Settings.KEY_TOOLBAR_ICON_SATURATION, 100).coerceIn(0, 200)
+        val brightness = prefs.getInt(Settings.KEY_TOOLBAR_ICON_BRIGHTNESS, 100).coerceIn(40, 160)
+        val size = prefs.getInt(Settings.KEY_TOOLBAR_ICON_SIZE, 100).coerceIn(70, 130)
+        val glow = prefs.getInt(Settings.KEY_TOOLBAR_ICON_GLOW, 100).coerceIn(0, 200)
+        if (saturation == cachedIconSaturation && brightness == cachedIconBrightness &&
+            size == cachedIconSize && glow == cachedIconGlow
+        ) return
+        cachedIconSaturation = saturation
+        cachedIconBrightness = brightness
+        cachedIconSize = size
+        cachedIconGlow = glow
+        toolbarIconSizeScale = size / 100f
+        toolbarIconGlowScale = glow / 100f
+        if (saturation == 100 && brightness == 100) {
+            iconEffectLayerPaint.colorFilter = null
+        } else {
+            val sat = saturation / 100f
+            val inv = 1f - sat
+            val bright = brightness / 100f
+            val matrix = ColorMatrix(floatArrayOf(
+                (0.213f + 0.787f * sat) * bright, 0.715f * inv * bright, 0.072f * inv * bright, 0f, 0f,
+                0.213f * inv * bright, (0.715f + 0.285f * sat) * bright, 0.072f * inv * bright, 0f, 0f,
+                0.213f * inv * bright, 0.715f * inv * bright, (0.072f + 0.928f * sat) * bright, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f,
+            ))
+            iconEffectLayerPaint.colorFilter = ColorMatrixColorFilter(matrix)
+        }
+    }
+
+    /** 对整枚图标统一应用饱和度、亮度、尺寸与轮廓柔光，彩色/动态图标也能保持一致。 */
+    private fun drawStyledIcon(
+        canvas: Canvas,
+        icon: Icon,
+        tool: ToolbarTool?,
+        cx: Float,
+        cy: Float,
+        baseSize: Float,
+        color: Int,
+        backdrop: Bitmap?,
+        viewWidth: Int,
+        liquidGlassEnabled: Boolean,
+        selected: Boolean = false,
+    ) {
+        val size = baseSize * toolbarIconSizeScale
+        val pad = size * 0.72f + 14f * density
+        val layer = canvas.saveLayer(cx - pad, cy - pad, cx + pad, cy + pad, iconEffectLayerPaint)
+        if (selected) canvas.scale(1.035f, 1.035f, cx, cy)
+        if (toolbarIconGlowScale > 0f) drawIconGlow(canvas, icon, cx, cy, size, color, toolbarIconGlowScale)
+        when {
+            tool != null && ToolbarMotionIcons.supports(tool) -> {
+                if (ToolbarMotionIcons.draw(canvas, tool, cx, cy, size, color)) requestInvalidate()
+            }
+            ToolbarColorIcons.supports(icon) -> ToolbarColorIcons.draw(canvas, icon, cx, cy, size)
+            liquidGlassEnabled -> drawLiquidGlassIcon(canvas, icon, cx, cy, size, backdrop, viewWidth, color)
+            selected -> {
+                selectedIconPaint.color = withAlpha(color, 248)
+                selectedIconPaint.strokeWidth = 1.9f * density
+                PanelIcons.draw(canvas, icon, cx, cy, size, selectedIconPaint)
+            }
+            else -> {
+                stroke.shader = null
+                stroke.color = color
+                PanelIcons.draw(canvas, icon, cx, cy, size, stroke)
+            }
+        }
+        canvas.restoreToCount(layer)
+    }
+
+    private fun drawIconGlow(canvas: Canvas, icon: Icon, cx: Float, cy: Float, size: Float, color: Int, strength: Float) {
+        if (strength <= 0f) return
         glowPaint.style = Paint.Style.STROKE
         glowPaint.strokeCap = Paint.Cap.ROUND
         glowPaint.strokeJoin = Paint.Join.ROUND
         glowPaint.shader = null
 
         // 外层：低透明度、较宽的柔光，负责让发光效果在静止时也能辨认。
-        glowPaint.color = withAlpha(color, 92)
-        glowPaint.strokeWidth = 5.4f * density
-        glowPaint.maskFilter = BlurMaskFilter(4.2f * density, BlurMaskFilter.Blur.NORMAL)
+        glowPaint.color = withAlpha(color, (92f * strength).toInt().coerceIn(0, 255))
+        glowPaint.strokeWidth = (5.4f + 0.7f * (strength - 1f)) * density
+        glowPaint.maskFilter = BlurMaskFilter((4.2f * strength).coerceAtLeast(0.5f) * density, BlurMaskFilter.Blur.NORMAL)
         PanelIcons.draw(canvas, icon, cx, cy, size, glowPaint)
 
         // 内层：更窄、更清晰的光沿，仍然严格贴合图标笔画。
-        glowPaint.color = withAlpha(color, 112)
-        glowPaint.strokeWidth = 3.1f * density
-        glowPaint.maskFilter = BlurMaskFilter(1.65f * density, BlurMaskFilter.Blur.NORMAL)
+        glowPaint.color = withAlpha(color, (112f * strength).toInt().coerceIn(0, 255))
+        glowPaint.strokeWidth = (3.1f + 0.35f * (strength - 1f)) * density
+        glowPaint.maskFilter = BlurMaskFilter((1.65f * strength).coerceAtLeast(0.35f) * density, BlurMaskFilter.Blur.NORMAL)
         PanelIcons.draw(canvas, icon, cx, cy, size, glowPaint)
 
         // 清理可变 Paint 状态，避免模糊滤镜泄漏到后续图标或其它绘制。
@@ -842,6 +922,7 @@ class Toolbar(
 
     fun draw(canvas: Canvas, viewWidth: Int) {
         lastDrawViewWidth = viewWidth
+        syncToolbarIconEffects()
         if (compactVoiceExpanded && compactVoicePinRequested) {
             compactVoicePinRequested = false
             pinVoiceToLeadingEdge(viewWidth)
@@ -939,23 +1020,8 @@ class Toolbar(
             pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
-            canvas.save()
-            canvas.scale(1.035f, 1.035f, selectedCx, selectedCy)
-            drawIconGlow(canvas, tool.icon, selectedCx, selectedCy, 27 * density, iconColor)
-            if (ToolbarMotionIcons.supports(tool)) {
-                if (ToolbarMotionIcons.draw(canvas, tool, selectedCx, selectedCy, 27 * density, iconColor)) {
-                    requestInvalidate()
-                }
-            } else if (ToolbarColorIcons.supports(tool.icon)) {
-                ToolbarColorIcons.draw(canvas, tool.icon, selectedCx, selectedCy, 27 * density)
-            } else if (liquidGlassEnabled) {
-                drawLiquidGlassIcon(canvas, tool.icon, selectedCx, selectedCy, 27 * density, backdrop, viewWidth, iconColor)
-            } else {
-                selectedIconPaint.color = withAlpha(iconColor, 248)
-                selectedIconPaint.strokeWidth = 1.9f * density
-                PanelIcons.draw(canvas, tool.icon, selectedCx, selectedCy, 27 * density, selectedIconPaint)
-            }
-            canvas.restore()
+            drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 27 * density,
+                iconColor, backdrop, viewWidth, liquidGlassEnabled, selected = true)
             pill.drawOptics(canvas, selectedCy)
             canvas.restoreToCount(save)
             requestInvalidate()
@@ -979,18 +1045,8 @@ class Toolbar(
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
-                drawIconGlow(canvas, tool.icon, cx, iconCy, 26 * density, iconColor)
-                if (ToolbarMotionIcons.supports(tool)) {
-                    ToolbarMotionIcons.draw(canvas, tool, cx, iconCy, 26 * density, iconColor)
-                } else if (ToolbarColorIcons.supports(tool.icon)) {
-                    ToolbarColorIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density)
-                } else if (liquidGlassEnabled) {
-                    drawLiquidGlassIcon(canvas, tool.icon, cx, iconCy, 26 * density, backdrop, viewWidth, iconColor)
-                } else {
-                    stroke.shader = null
-                    stroke.color = iconColor
-                    PanelIcons.draw(canvas, tool.icon, cx, iconCy, 26 * density, stroke)
-                }
+                drawStyledIcon(canvas, tool.icon, tool, cx, iconCy, 26 * density,
+                    iconColor, backdrop, viewWidth, liquidGlassEnabled)
                 canvas.restoreToCount(save)
             }
         }
@@ -1033,13 +1089,8 @@ class Toolbar(
         canvas.restoreToCount(contentLayer)
         canvas.restore()
         val hideColor = iconColors.getOrElse(tools.size) { fixedIconColor(null) }
-        drawIconGlow(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, hideColor)
-        if (liquidGlassEnabled) drawLiquidGlassIcon(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, backdrop, viewWidth, hideColor)
-        else {
-            stroke.shader = null
-            stroke.color = hideColor
-            PanelIcons.draw(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, stroke)
-        }
+        drawStyledIcon(canvas, Icon.HIDE, null, viewWidth - hideSlot / 2, cy, 24 * density,
+            hideColor, backdrop, viewWidth, liquidGlassEnabled)
     }
 
     private companion object {
