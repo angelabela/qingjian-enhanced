@@ -273,10 +273,14 @@ class DownloadProPanel(
             gravity = Gravity.CENTER
             setPadding(dp(10), 0, dp(10), 0)
             setOnClickListener {
+                context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+                    .edit().putBoolean(DownloadProStorage.PICKER_IN_PROGRESS, true).apply()
                 runCatching {
                     context.startActivity(Intent(context, DownloadLocationPickerActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
                 }.onFailure {
+                    context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+                        .edit().putBoolean(DownloadProStorage.PICKER_IN_PROGRESS, false).apply()
                     Toast.makeText(context, "无法打开目录选择器：" + it.message, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -285,11 +289,15 @@ class DownloadProPanel(
             text = "打开本地视频"
             styleSecondary(this)
             setOnClickListener {
+                context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+                    .edit().putBoolean(DownloadProStorage.PICKER_IN_PROGRESS, true).apply()
                 runCatching {
                     context.startActivity(Intent(context, DownloadLocationPickerActivity::class.java)
                         .putExtra(DownloadLocationPickerActivity.EXTRA_PICK_VIDEO, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
                 }.onFailure {
+                    context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+                        .edit().putBoolean(DownloadProStorage.PICKER_IN_PROGRESS, false).apply()
                     Toast.makeText(context, "无法打开本地视频选择器：" + it.message, Toast.LENGTH_SHORT).show()
                 }
             }
