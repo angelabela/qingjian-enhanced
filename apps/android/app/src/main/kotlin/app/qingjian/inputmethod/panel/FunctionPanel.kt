@@ -181,12 +181,7 @@ class FunctionPanel(
                     invalidate()
                 },
                 Feature(Icon.TUNE, "图标栏效果", on = toolbarIconEffectsActive()) {
-                    toolbarIconEffectsPage = true
-                    voiceEffectPage = false
-                    textEffectPage = false
-                    aiLoadingEffectPage = false
-                    effectScroll.reset()
-                    invalidate()
+                    openPanel(PanelKind.TOOLBAR_ICON_EFFECTS)
                 },
                 Feature(Icon.PALETTE, "背景特效") { openPanel(PanelKind.DYNAMIC_BACKGROUND) },
                 Feature(Icon.TUNE, "按键效果", on = keyEffectsActive()) { openPanel(PanelKind.KEY_EFFECTS) },
