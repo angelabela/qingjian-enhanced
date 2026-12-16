@@ -26,7 +26,6 @@ class ToolbarIconEffectsPanel(
         x >= card.left && x <= card.right && y >= card.top + ink.dp(38f) && y <= card.bottom
     }
     private var activeSlider = -1
-    private var sliderNeedsRefresh = false
 
     private val labels = listOf("图标饱和度", "图标亮度", "图标大小", "图标柔和光晕")
     private val keys = listOf(
@@ -36,29 +35,46 @@ class ToolbarIconEffectsPanel(
         Settings.KEY_TOOLBAR_ICON_GLOW,
     )
     private val ranges = listOf(0..200, 40..160, 70..130, 0..200)
+    // 拖动期间只改内存预览值；松手时才写入 SharedPreferences，避免每帧触发设置监听和面板重绘链。
+    private val previewValues = IntArray(labels.size) { Int.MIN_VALUE }
 
     private fun value(index: Int): Int {
         val range = ranges[index]
         return Settings.preferences(context).getInt(keys[index], 100).coerceIn(range.first, range.last)
     }
 
+    private fun displayValue(index: Int): Int =
+        previewValues[index].takeIf { it != Int.MIN_VALUE } ?: value(index)
+
     private fun updateValue(index: Int, raw: Int, refreshNow: Boolean = true) {
         val range = ranges[index]
         val next = raw.coerceIn(range.first, range.last)
         if (next == value(index)) return
         Settings.preferences(context).edit().putInt(keys[index], next).apply()
+        previewValues[index] = Int.MIN_VALUE
         if (refreshNow) actions.refreshTextEffects()
         invalidate()
     }
 
-    private fun updateSlider(index: Int, x: Float, refreshNow: Boolean = false) {
+    private fun updateSlider(index: Int, x: Float) {
         val left = card.left + ink.dp(18f)
         val right = card.right - ink.dp(18f)
         val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
         val range = ranges[index]
-        val before = value(index)
-        updateValue(index, (range.first + fraction * (range.last - range.first)).roundToInt(), refreshNow)
-        if (value(index) != before) sliderNeedsRefresh = true
+        val next = (range.first + fraction * (range.last - range.first)).roundToInt()
+        if (displayValue(index) == next) return
+        previewValues[index] = next
+        invalidate()
+    }
+
+    private fun finishSlider(index: Int, commit: Boolean) {
+        val preview = previewValues[index]
+        previewValues[index] = Int.MIN_VALUE
+        if (commit && preview != Int.MIN_VALUE && preview != value(index)) {
+            Settings.preferences(context).edit().putInt(keys[index], preview).apply()
+            actions.refreshTextEffects()
+        }
+        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -79,7 +95,7 @@ class ToolbarIconEffectsPanel(
         labels.forEachIndexed { index, label ->
             val top = rowTop + index * rowStep
             val range = ranges[index]
-            val current = value(index)
+            val current = displayValue(index)
             val left = card.left + ink.dp(18f)
             val right = card.right - ink.dp(18f)
             val trackY = top + ink.dp(39f)
@@ -132,10 +148,14 @@ class ToolbarIconEffectsPanel(
         if (activeSlider >= 0) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> updateSlider(activeSlider, event.x)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     updateSlider(activeSlider, event.x)
-                    if (sliderNeedsRefresh) actions.refreshTextEffects()
-                    sliderNeedsRefresh = false
+                    finishSlider(activeSlider, commit = true)
+                    activeSlider = -1
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    finishSlider(activeSlider, commit = false)
                     activeSlider = -1
                     parent?.requestDisallowInterceptTouchEvent(false)
                 }
