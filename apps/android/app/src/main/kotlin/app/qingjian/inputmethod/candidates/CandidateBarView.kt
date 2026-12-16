@@ -4,6 +4,8 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -18,12 +20,14 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import kotlin.math.roundToInt
+import kotlin.math.max
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.OverScroller
@@ -102,6 +106,28 @@ class CandidateBarView(
 
     private val density = resources.displayMetrics.density
     private val fontScale = resources.displayMetrics.scaledDensity / density
+    private val aiGeneratingText = "AI正在生成"
+    private val aiGeneratingPadLeft = 12f * density
+    private val aiGeneratingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 15f * resources.displayMetrics.scaledDensity
+        color = palette.text
+        typeface = Typeface.DEFAULT
+    }
+    private val aiGeneratingDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.text }
+    private val aiGeneratingMatrix = Matrix()
+    private val aiGeneratingWidths = FloatArray(aiGeneratingText.length) { index ->
+        aiGeneratingPaint.measureText(aiGeneratingText, index, index + 1)
+    }
+    private val aiGeneratingCharX = FloatArray(aiGeneratingText.length).also { positions ->
+        var cursor = 0f
+        positions.indices.forEach { index -> positions[index] = cursor; cursor += aiGeneratingWidths[index] }
+    }
+    private val aiGeneratingTextWidth = aiGeneratingWidths.sum()
+    private val aiGeneratingFlowPeriod get() = max(aiGeneratingTextWidth * 1.2f, 80f * density)
+    private val aiGeneratingBand get() = max(aiGeneratingTextWidth * 0.5f, 40f * density)
+    private var aiGeneratingStyle = 0
+    private var aiGeneratingStartedAt = 0L
+    private var aiGeneratingShader: LinearGradient? = null
     private val networkEmojiBounds = RectF()
     private val networkEmojiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -532,6 +558,92 @@ class CandidateBarView(
     }
 
     private val expandable: Boolean get() = strip.candidates.any { !it.cloud }
+
+    /** AI 生成状态只绘制在候选栏，不再写入第三方输入框。 */
+    fun showAiGenerating(style: Int) {
+        aiGeneratingStyle = style.coerceIn(0, 3)
+        aiGeneratingStartedAt = SystemClock.uptimeMillis()
+        val flowColors = intArrayOf(0xFF4F8BFF.toInt(), 0xFFB04CFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4F8BFF.toInt())
+        aiGeneratingShader = when (aiGeneratingStyle) {
+            0 -> LinearGradient(0f, 0f, aiGeneratingBand, 0f,
+                intArrayOf(palette.text, Color.WHITE, palette.text),
+                floatArrayOf(0.2f, 0.5f, 0.8f), Shader.TileMode.CLAMP)
+            1 -> LinearGradient(0f, 0f, aiGeneratingFlowPeriod, 0f, flowColors, null, Shader.TileMode.REPEAT)
+            else -> null
+        }
+        aiGeneratingPaint.shader = aiGeneratingShader
+        invalidate()
+    }
+
+    fun hideAiGenerating() {
+        if (aiGeneratingStartedAt == 0L) return
+        aiGeneratingStartedAt = 0L
+        aiGeneratingPaint.shader = null
+        aiGeneratingShader = null
+        aiGeneratingPaint.alpha = 255
+        aiGeneratingDotPaint.alpha = 255
+        invalidate()
+    }
+
+    private fun drawAiGenerating(canvas: Canvas) {
+        val progress = ((SystemClock.uptimeMillis() - aiGeneratingStartedAt) % 1800L) / 1800f
+        val fm = aiGeneratingPaint.fontMetrics
+        val baseline = height / 2f - (fm.ascent + fm.descent) / 2f
+        when (aiGeneratingStyle) {
+            0 -> {
+                val shader = aiGeneratingShader ?: return
+                aiGeneratingMatrix.setTranslate(aiGeneratingPadLeft - aiGeneratingBand +
+                    progress * (aiGeneratingTextWidth + aiGeneratingBand), 0f)
+                shader.setLocalMatrix(aiGeneratingMatrix)
+                aiGeneratingPaint.shader = shader
+                canvas.drawText(aiGeneratingText, aiGeneratingPadLeft, baseline, aiGeneratingPaint)
+            }
+            1 -> {
+                val shader = aiGeneratingShader ?: return
+                aiGeneratingMatrix.setTranslate(aiGeneratingPadLeft + progress * aiGeneratingFlowPeriod, 0f)
+                shader.setLocalMatrix(aiGeneratingMatrix)
+                aiGeneratingPaint.shader = shader
+                canvas.drawText(aiGeneratingText, aiGeneratingPadLeft, baseline, aiGeneratingPaint)
+            }
+            2 -> {
+                aiGeneratingPaint.shader = null
+                val amplitude = 3f * density
+                aiGeneratingText.indices.forEach { index ->
+                    val wave = sin(2.0 * Math.PI * (progress - index * 0.09f)).toFloat()
+                    val amount = (wave + 1f) / 2f
+                    aiGeneratingPaint.color = palette.text
+                    aiGeneratingPaint.alpha = (255 * (0.35f + 0.65f * amount)).toInt()
+                    canvas.drawText(aiGeneratingText, index, index + 1,
+                        aiGeneratingPadLeft + aiGeneratingCharX[index], baseline - amplitude * amount, aiGeneratingPaint)
+                }
+            }
+            3 -> {
+                aiGeneratingPaint.shader = null
+                val breathe = 0.7f + 0.3f * ((sin(2.0 * Math.PI * progress).toFloat() + 1f) / 2f)
+                aiGeneratingPaint.color = palette.text
+                aiGeneratingPaint.alpha = (255 * breathe).toInt()
+                canvas.drawText(aiGeneratingText, aiGeneratingPadLeft, baseline, aiGeneratingPaint)
+                val radius = 2.5f * density
+                val gap = 8f * density
+                val startX = aiGeneratingPadLeft + aiGeneratingTextWidth + 8f * density
+                val centerY = height / 2f
+                aiGeneratingDotPaint.color = palette.text
+                repeat(3) { index ->
+                    val bounce = max(0f, sin(2.0 * Math.PI * (progress - index * 0.16f)).toFloat())
+                    aiGeneratingDotPaint.alpha = (255 * (0.35f + 0.65f * bounce)).toInt()
+                    canvas.drawCircle(startX + index * gap, centerY - 4f * density * bounce, radius, aiGeneratingDotPaint)
+                }
+            }
+        }
+        aiGeneratingPaint.alpha = 255
+        aiGeneratingDotPaint.alpha = 255
+        if (isAttachedToWindow) postInvalidateDelayed(16L)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (aiGeneratingStartedAt != 0L) invalidate()
+    }
 
     /** 动态背景切换时统一设置候选文字颜色；传 null 会恢复主题/候选样式自身的颜色。 */
     fun setAdaptiveTextColor(color: Int?) {
@@ -1023,6 +1135,7 @@ class CandidateBarView(
 
     override fun onDraw(canvas: Canvas) = when {
         resizing -> resizeHandle.draw(canvas, width)
+        aiGeneratingStartedAt != 0L -> drawAiGenerating(canvas)
         notice != null && (noticeOverridesCandidates || strip.isEmpty) -> {
             val elapsed = if (noticeFadeStartedAt == 0L) 0L else
                 android.os.SystemClock.uptimeMillis() - noticeFadeStartedAt
