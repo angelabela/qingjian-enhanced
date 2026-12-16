@@ -559,6 +559,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         0 -> 12
         2 -> 3
         1 -> 170
+        6 -> 400
         else -> 200
     }
     private fun critterControlStep(index: Int) = 1
@@ -571,7 +572,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         3 -> prefs.getInt(KEY_CRITTER_CENTIPEDE_SIZE_PERCENT, percentFromDp(critterCentipedeSize, 74)).coerceIn(50, 200)
         4 -> critterSpiderSize
         5 -> prefs.getInt(KEY_CRITTER_SNAKE_SIZE_PERCENT, percentFromDp(critterSnakeSize, 120)).coerceIn(50, 200)
-        else -> prefs.getInt(KEY_CRITTER_GECKO_SIZE_PERCENT, 100).coerceIn(50, 200)
+        else -> prefs.getInt(KEY_CRITTER_GECKO_SIZE_PERCENT, 100).coerceIn(50, 400)
     }
     private fun critterControlDisplay(index: Int, value: Int): String = when (index) {
         0 -> "${value}只"
