@@ -1420,72 +1420,57 @@ class ScanOverlayService : Service(), LifecycleOwner {
                         } else {
                             null
                         }
-                        if (nativeDecoded != null) {
-                            val value = nativeDecoded
-                            // ZXing-C++ 只读取取景框 ROI；有效结果直接提交，不再用旋转后的条码坐标二次过滤。
-                            ContextCompat.getMainExecutor(this@ScanOverlayService).execute {
-                                try {
-                                    handleZxingResult(value)
-                                } finally {
-                                    processing.set(false)
-                                    runCatching { proxy.close() }
-                                    if (shuttingDown) closeMlKitClients()
-                                }
-                            }
-                            return@setAnalyzer
-                        }
-
-                        // ZXing-C++ 已逐帧尝试；ML Kit 作为备用通道限频，避免持续占用相机分析线程。
-                        // 先判断是否需要备用识别，再复制 ROI 的 NV21，避免跳过帧仍执行整段像素拷贝。
+                        // ZXing-C++ 负责快速发现候选；最终提交必须由 ML Kit 在完整相机帧上给出边界框，
+                        // 再验证条码四边都落在明亮扫描区内。只解码裁切图无法判断条码是否有一部分在暗区。
                         val fallbackNow = android.os.SystemClock.elapsedRealtime()
-                        if (fallbackNow - lastMlKitFallbackAt < 120L) {
+                        val nativeCandidate = nativeDecoded
+                        if (nativeCandidate == null && fallbackNow - lastMlKitFallbackAt < 120L) {
                             processing.set(false)
                             runCatching { proxy.close() }
                             return@setAnalyzer
                         }
-                        lastMlKitFallbackAt = fallbackNow
-                        // ML Kit 备用通道同样只接收取景框裁剪后的 NV21，不再分析整张预览图。
-                        val mlKitImage = scanCrop?.let { proxy.toCroppedInputImage(it) }
-                        if (mlKitImage == null) {
+                        if (nativeCandidate == null) lastMlKitFallbackAt = fallbackNow
+                        val uprightScanBounds = scanCrop?.let { proxy.mapImageRectToUpright(it) }
+                        if (uprightScanBounds == null) {
                             processing.set(false)
                             runCatching { proxy.close() }
-                            if (shuttingDown) closeMlKitClients()
                             return@setAnalyzer
                         }
+                        // 必须使用完整帧进行 ML Kit 定位；如果先裁切，落在暗区的条码边缘会被裁掉，
+                        // 解码器可能把残缺部分误认为完整条码，无法满足“完整位于明区”的规则。
+                        val mlKitImage = InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees)
                         scanner.process(mlKitImage)
                             .addOnSuccessListener { codes ->
-                                // Task 可能在 Service 销毁后才完成；先检查生命周期，禁止销毁后的诊断/UI访问。
                                 if (shuttingDown || lifecycle.currentState == Lifecycle.State.DESTROYED) {
                                     return@addOnSuccessListener
                                 }
                                 if (codes.isNotEmpty()) {
                                     val hits = barcodeResultFrameCount.incrementAndGet()
-                                    scanDiag("ML Kit fallback returned ${codes.size} barcode candidates; hitFrames=$hits")
+                                    scanDiag("ML Kit full-frame candidates=${codes.size}; hitFrames=$hits")
                                 }
-                                if (!::preview.isInitialized || !::scanArea.isInitialized || scanCrop == null) return@addOnSuccessListener
                                 runCatching {
                                     if (android.os.SystemClock.elapsedRealtime() < cameraWarmupUntil) return@runCatching
-                                    val outputWidth = if (proxy.imageInfo.rotationDegrees == 90 || proxy.imageInfo.rotationDegrees == 270) scanCrop.height() else scanCrop.width()
-                                    val outputHeight = if (proxy.imageInfo.rotationDegrees == 90 || proxy.imageInfo.rotationDegrees == 270) scanCrop.width() else scanCrop.height()
-                                    val croppedBounds = RectF(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat())
                                     codes.forEach { code ->
                                         val value = (code.rawValue ?: code.displayValue)?.trim().orEmpty()
                                         if (value.isBlank() || !ScanPreferences.accepts(this@ScanOverlayService, value)) return@forEach
-                                        val bounds = code.boundingBox?.let { RectF(it) }
-                                        if (bounds != null && !croppedBounds.contains(bounds)) return@forEach
-                                        val centerX = bounds?.centerX() ?: outputWidth / 2f
-                                        val centerY = bounds?.centerY() ?: outputHeight / 2f
+                                        // 缺少定位框一律拒绝；不得以中心点或裁切图边界代替完整性判断。
+                                        val bounds = code.boundingBox?.let { RectF(it) } ?: return@forEach
+                                        if (bounds.isEmpty || !uprightScanBounds.contains(bounds)) return@forEach
+                                        // ZXing 命中的候选必须由完整帧 ML Kit 识别出同一内容后才可执行。
+                                        if (nativeCandidate != null && value != nativeCandidate) return@forEach
+                                        val centerX = bounds.centerX()
+                                        val centerY = bounds.centerY()
                                         if (!hasStableBarcode(value, centerX, centerY)) return@forEach
-                                        scanDiag("strict ROI ML Kit accepted crop=" + scanCrop.width() + "x" + scanCrop.height())
+                                        scanDiag("strict full-frame ROI accepted boundsInside=true")
                                         if (shouldDeliverCode(value)) deliverResult(value)
                                     }
-                                }.onFailure { android.util.Log.w(TAG, "Barcode ROI fallback failed", it) }
+                                }.onFailure { android.util.Log.w(TAG, "Strict full-frame barcode validation failed", it) }
                             }
                             .addOnFailureListener { error ->
                                 if (shuttingDown || lifecycle.currentState == Lifecycle.State.DESTROYED) {
                                     return@addOnFailureListener
                                 }
-                                scanDiag("ML Kit fallback frame analysis failed: ${error.javaClass.simpleName}: ${error.message}", warning = true)
+                                scanDiag("ML Kit full-frame validation failed: ${error.javaClass.simpleName}: ${error.message}", warning = true)
                             }
                             .addOnCompleteListener {
                                 processing.set(false)
@@ -1823,50 +1808,14 @@ class ScanOverlayService : Service(), LifecycleOwner {
         private val density = resources.displayMetrics.density
         private val prefs = getSharedPreferences("barcode_scan_area", MODE_PRIVATE)
         private val rect = RectF()
-        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = themePalette?.brand ?: 0xFF55E6D0.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 2f * density
-        }
+        // 扫描框不再绘制任何边线、角标或十字线，只用框外压暗、框内轻微提亮区分有效区域。
         private val outsideShade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xA8000000.toInt()
+            color = 0x99000000.toInt()
             style = Paint.Style.FILL
         }
         private val insideGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = (themePalette?.brand ?: 0xFF55E6D0.toInt()).let { (it and 0x00FFFFFF) or 0x10000000 }
+            color = 0x18FFFFFF
             style = Paint.Style.FILL
-        }
-        private val crosshair = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x66FFFFFF
-            style = Paint.Style.STROKE
-            strokeWidth = 1f * density
-        }
-        private val cornerMarks = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = themePalette?.brand ?: 0xFF55E6D0.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 3f * density
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        // Binary Eye 式单点裁切手柄：手柄固定在取景框右下角，拖动时以框中心为锚点扩张/收缩。
-        private val handleShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x66000000
-            style = Paint.Style.FILL
-        }
-        private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFF7F9FC.toInt()
-            style = Paint.Style.FILL
-        }
-        private val handleBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCC263445.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 1.2f * density
-        }
-        private val handleGrip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF657386.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 1.5f * density
-            strokeCap = Paint.Cap.ROUND
         }
         private var downX = 0f
         private var downY = 0f
@@ -1878,7 +1827,6 @@ class ScanOverlayService : Service(), LifecycleOwner {
         private var verticalZoomGesture = false
         private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
         private val handleHitRadius = 30f * density
-        private val handleDrawRadius = 11f * density
         private val edgeInset = 10f * density
         private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -1906,7 +1854,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            // Binary Eye 风格：框外压暗、框内保持清晰；四角短线与单个右下角拖动手柄明确表示 ROI。
+            // 视觉上只保留明暗差：框外变暗，框内保持原画面并轻微提亮，不画边框、角标、十字线或手柄。
             val mask = android.graphics.Path().apply {
                 fillType = android.graphics.Path.FillType.EVEN_ODD
                 addRect(0f, 0f, width.toFloat(), height.toFloat(), android.graphics.Path.Direction.CW)
@@ -1914,29 +1862,6 @@ class ScanOverlayService : Service(), LifecycleOwner {
             }
             canvas.drawPath(mask, outsideShade)
             canvas.drawRoundRect(rect, 8f * density, 8f * density, insideGlow)
-            canvas.drawRoundRect(rect, 8f * density, 8f * density, stroke)
-
-            canvas.drawLine(rect.centerX(), rect.top + 8f * density, rect.centerX(), rect.bottom - 8f * density, crosshair)
-            canvas.drawLine(rect.left + 8f * density, rect.centerY(), rect.right - 8f * density, rect.centerY(), crosshair)
-            val corner = 22f * density
-            val inset = 1.5f * density
-            val l = rect.left + inset
-            val t = rect.top + inset
-            val r = rect.right - inset
-            val b = rect.bottom - inset
-            canvas.drawLine(l, t + corner, l, t, cornerMarks); canvas.drawLine(l, t, l + corner, t, cornerMarks)
-            canvas.drawLine(r - corner, t, r, t, cornerMarks); canvas.drawLine(r, t, r, t + corner, cornerMarks)
-            canvas.drawLine(l, b - corner, l, b, cornerMarks); canvas.drawLine(l, b, l + corner, b, cornerMarks)
-            canvas.drawLine(r - corner, b, r, b, cornerMarks); canvas.drawLine(r, b - corner, r, b, cornerMarks)
-
-            val handleX = rect.right
-            val handleY = rect.bottom
-            canvas.drawCircle(handleX + 1f * density, handleY + 2f * density, handleDrawRadius + 1f * density, handleShadow)
-            canvas.drawCircle(handleX, handleY, handleDrawRadius, handleFill)
-            canvas.drawCircle(handleX, handleY, handleDrawRadius, handleBorder)
-            val gripOffset = 4f * density
-            canvas.drawLine(handleX - gripOffset, handleY + gripOffset, handleX + gripOffset, handleY - gripOffset, handleGrip)
-            canvas.drawLine(handleX - gripOffset * .25f, handleY + gripOffset, handleX + gripOffset, handleY - gripOffset * .25f, handleGrip)
         }
 
         fun boundsInView(): RectF = RectF(rect)
