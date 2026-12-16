@@ -66,6 +66,7 @@ private object DownloadProSession {
     var lastResult: String = ""
     var audioOnly: Boolean = false
     var audioPreviewCachePath: String? = null
+    var localVideoUri: String? = null
 }
 
 private data class AudioPreviewSource(
@@ -103,8 +104,15 @@ class DownloadProPanel(
     private var parsedFileSize: Long = 0L
     private val locationText = TextView(context)
     private val chooseLocationButton = Button(context)
+    private val openLocalVideoButton = Button(context)
     private val locationChangedReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) { refreshDownloadLocationLabel() }
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == DownloadProStorage.ACTION_LOCAL_VIDEO_SELECTED) {
+                val saved = context?.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+                    ?.getString(DownloadProStorage.LOCAL_VIDEO_URI, null)
+                saved?.let { runCatching { loadLocalVideo(Uri.parse(it)) } }
+            } else refreshDownloadLocationLabel()
+        }
     }
     private var locationReceiverRegistered = false
     private lateinit var previewContainer: FrameLayout
@@ -120,6 +128,10 @@ class DownloadProPanel(
     private var audioPreviewPrepared = false
     private var audioPreviewGeneration = 0
     private var audioPreviewCacheFile: File? = null
+    private var localVideoUri: Uri? = null
+    private lateinit var rangeControlRow: LinearLayout
+    private lateinit var rangeSelector: AudioRangeSelectionView
+    private val rangeTimeText = TextView(context)
 
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
@@ -239,13 +251,15 @@ class DownloadProPanel(
 
         val locationRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(7), 0, dp(2))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 0)
         }
         locationText.apply {
             textSize = 11f
             setTextColor(palette.gloss)
             maxLines = 2
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
         }
         locationRow.addView(locationText, LinearLayout.LayoutParams(0, dp(40), 1f))
         chooseLocationButton.apply {
@@ -260,8 +274,25 @@ class DownloadProPanel(
                 }
             }
         }
-        locationRow.addView(chooseLocationButton, LinearLayout.LayoutParams(dp(88), dp(38)))
+        locationRow.addView(chooseLocationButton, LinearLayout.LayoutParams(dp(88), dp(40)))
         body.addView(locationRow)
+
+        openLocalVideoButton.apply {
+            text = "打开本地视频"
+            styleSecondary(this)
+            setOnClickListener {
+                runCatching {
+                    context.startActivity(Intent(context, DownloadLocationPickerActivity::class.java)
+                        .putExtra(DownloadLocationPickerActivity.EXTRA_PICK_VIDEO, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.onFailure {
+                    Toast.makeText(context, "无法打开本地视频选择器：" + it.message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        body.addView(openLocalVideoButton, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply {
+            topMargin = dp(6)
+        })
 
         statusText.apply {
             text = "粘贴视频网址后点击搜索"
@@ -318,7 +349,7 @@ class DownloadProPanel(
             leftMargin = dp(16)
             rightMargin = dp(16)
             topMargin = dp(12)
-            bottomMargin = dp(68)
+            bottomMargin = dp(116)
         })
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
         audioArtwork.apply {
@@ -425,9 +456,35 @@ class DownloadProPanel(
         previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
-            bottomMargin = dp(16)
+            bottomMargin = dp(8)
         })
-        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280)).apply {
+        rangeControlRow = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+            background = rounded(0xCC000000.toInt(), 0x44FFFFFF)
+            visibility = View.GONE
+        }
+        rangeTimeText.apply {
+            text = "提取区间：00:00 – 00:00"
+            textSize = 10f
+            setTextColor(android.graphics.Color.WHITE)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        rangeControlRow.addView(rangeTimeText, LinearLayout.LayoutParams(-1, dp(16)))
+        rangeSelector = AudioRangeSelectionView(
+            context, 0x88FFFFFF.toInt(), palette.brand, android.graphics.Color.WHITE,
+        ) { startMs, endMs ->
+            rangeTimeText.text = "提取区间：${formatVideoTime(startMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())} – ${formatVideoTime(endMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())}"
+        }
+        rangeControlRow.addView(rangeSelector, LinearLayout.LayoutParams(-1, dp(28)))
+        previewContainer.addView(rangeControlRow, FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM).apply {
+            leftMargin = dp(12)
+            rightMargin = dp(12)
+            bottomMargin = dp(54)
+        })
+        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(330)).apply {
             topMargin = dp(10)
         })
 
@@ -459,7 +516,7 @@ class DownloadProPanel(
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 clearInputButton.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
                 DownloadProSession.url = s?.toString().orEmpty()
-                if (parsedReady) resetParsedState()
+                if (parsedReady || localVideoUri != null) resetParsedState()
             }
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
@@ -498,10 +555,13 @@ class DownloadProPanel(
             if (douyinDownloadUrl != null && player.duration > 0) {
                 infoText.text = "时长：${formatVideoTime(player.duration)}    画质：源站可用视频流    格式：MP4"
             }
-            controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
+            val hasVideoSource = parsedReady || localVideoUri != null
+            controlsRow.visibility = if (hasVideoSource) View.VISIBLE else View.GONE
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.text = "下载"
-            audioButton.visibility = if (parsedReady && !audioOnly) View.VISIBLE else View.GONE
+            audioButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
+            rangeControlRow.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
+            rangeSelector.setDuration(player.duration.toLong(), reset = true)
             if (audioOnly) {
                 currentTimeText.text = "00:00"
                 totalTimeText.text = formatVideoTime(player.duration)
@@ -534,10 +594,12 @@ class DownloadProPanel(
             statusText.text = "在线试听/预览暂不可用（$what/$extra），仍可使用下方下载控件"
             playOverlay.visibility = View.GONE
             seekBar.isEnabled = false
-            controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
+            val hasVideoSource = parsedReady || localVideoUri != null
+            controlsRow.visibility = if (hasVideoSource) View.VISIBLE else View.GONE
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.text = "下载"
-            audioButton.visibility = if (parsedReady && !audioOnly) View.VISIBLE else View.GONE
+            audioButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
+            rangeControlRow.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
             true
         }
         refreshDownloadLocationLabel()
@@ -979,6 +1041,8 @@ class DownloadProPanel(
         DownloadProSession.parsedInfo = null
         DownloadProSession.parsedReady = false
         DownloadProSession.audioOnly = false
+        DownloadProSession.localVideoUri = null
+        localVideoUri = null
         DownloadProSession.audioPreviewCachePath = null
         audioPreviewCacheFile = null
         DownloadProSession.douyinDownloadUrl = null
@@ -1008,6 +1072,7 @@ class DownloadProPanel(
         playOverlay.isEnabled = false
         playOverlay.alpha = 1f
         audioArtwork.visibility = View.GONE
+        rangeControlRow.visibility = View.GONE
         seekBar.progress = 0
         seekBar.isEnabled = false
         controlsRow.visibility = View.GONE
@@ -1593,7 +1658,12 @@ class DownloadProPanel(
 
     /** 从当前已解析的视频源提取独立 MP3 音轨，保存到系统音乐库。 */
     private fun extractAudio() {
-        if (!parsedReady || busy) return
+        if (busy) return
+        localVideoUri?.let { extractLocalAudio(it); return }
+        if (!parsedReady) {
+            Toast.makeText(context, "请先解析视频或打开本地视频", Toast.LENGTH_SHORT).show()
+            return
+        }
         val xUrl = xDownloadUrl
         val douyinUrl = douyinDownloadUrl
         val sourceUrl = when {
@@ -1624,6 +1694,10 @@ class DownloadProPanel(
                     addOption("--no-playlist")
                     addOption("--no-mtime")
                     addOption("-f", "bestaudio/best")
+                    if (rangeControlRow.visibility == View.VISIBLE && rangeSelector.endMs > rangeSelector.startMs) {
+                        addOption("--download-sections", "*${formatYtDlpTime(rangeSelector.startMs)}-${formatYtDlpTime(rangeSelector.endMs)}")
+                        addOption("--force-keyframes-at-cuts")
+                    }
                     addOption("-x")
                     addOption("--audio-format", "mp3")
                     addOption("--audio-quality", "0")
@@ -2189,7 +2263,8 @@ class DownloadProPanel(
     }
 
     private fun saveAudioToDestination(file: File): String {
-        saveToCustomFolder(file, "audio/mpeg")?.let { return it }
+        val mime = if (file.extension.equals("m4a", true) || file.extension.equals("mp4", true)) "audio/mp4" else "audio/mpeg"
+        saveToCustomFolder(file, mime)?.let { return it }
         saveAudioToMusic(file)
         return "内部存储/Music/青简下载/" + file.name
     }
@@ -2235,6 +2310,155 @@ class DownloadProPanel(
         return Uri.fromFile(target)
     }
 
+    private fun formatYtDlpTime(milliseconds: Long): String {
+        val totalSeconds = milliseconds.coerceAtLeast(0L) / 1000L
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        val millis = milliseconds.coerceAtLeast(0L) % 1000L
+        return "%02d:%02d:%02d.%03d".format(java.util.Locale.ROOT, hours, minutes, seconds, millis)
+    }
+
+    private fun loadLocalVideo(uri: Uri) {
+        runCatching { videoView.stopPlayback() }
+        releaseAudioPlayer()
+        localVideoUri = uri
+        DownloadProSession.localVideoUri = uri.toString()
+        parsedReady = false
+        audioOnly = false
+        xDownloadUrl = null
+        douyinDownloadUrl = null
+        infoPanel.visibility = View.VISIBLE
+        infoText.text = "本地视频：${uri.lastPathSegment ?: "已选择文件"}"
+        infoText.visibility = View.VISIBLE
+        progressInfoText.visibility = View.GONE
+        progressBar.visibility = View.GONE
+        previewContainer.visibility = View.VISIBLE
+        videoArea.visibility = View.VISIBLE
+        videoArea.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        videoView.visibility = View.VISIBLE
+        audioArtwork.visibility = View.GONE
+        playOverlay.visibility = View.VISIBLE
+        playOverlay.isEnabled = true
+        playOverlay.alpha = 1f
+        playOverlay.text = "▶"
+        pendingPlaybackStart = false
+        previewPrepared = false
+        seekBar.progress = 0
+        seekBar.isEnabled = false
+        currentTimeText.text = "00:00"
+        totalTimeText.text = "00:00"
+        controlsRow.visibility = View.VISIBLE
+        downloadButton.visibility = View.GONE
+        audioButton.visibility = View.VISIBLE
+        audioButton.text = "提取音频"
+        audioButton.isEnabled = true
+        rangeControlRow.visibility = View.GONE
+        rangeSelector.setDuration(1L)
+        statusText.text = "已打开本地视频，可播放预览并选择音频提取区间"
+        runCatching { videoView.setVideoURI(uri) }.onFailure {
+            statusText.text = "无法打开本地视频：${it.message ?: it.javaClass.simpleName}"
+            controlsRow.visibility = View.GONE
+        }
+    }
+
+    /** 从本地视频中按所选时间区间直接封装音轨，保留原始音频编码，不重新压缩。 */
+    private fun extractLocalAudio(uri: Uri) {
+        val startMs = rangeSelector.startMs
+        val endMs = rangeSelector.endMs
+        if (endMs <= startMs) {
+            Toast.makeText(context, "请先选择有效的音频时间段", Toast.LENGTH_SHORT).show()
+            return
+        }
+        busy = true
+        audioButton.isEnabled = false
+        audioButton.text = "提取中…"
+        downloadButton.isEnabled = false
+        progressInfoText.text = "正在提取本地音频：${formatVideoTime(startMs.toInt())} – ${formatVideoTime(endMs.toInt())}"
+        progressInfoText.visibility = View.VISIBLE
+        progressBar.isIndeterminate = true
+        progressBar.visibility = View.VISIBLE
+        infoPanel.visibility = View.VISIBLE
+        worker.execute {
+            var extractor: android.media.MediaExtractor? = null
+            var muxer: android.media.MediaMuxer? = null
+            val outputDir = File(context.cacheDir, "download-pro/local-audio-${System.currentTimeMillis()}").apply { mkdirs() }
+            val output = File(outputDir, "audio.m4a")
+            try {
+                extractor = android.media.MediaExtractor().apply { setDataSource(context, uri, null) }
+                val audioTrack = (0 until extractor.trackCount).firstOrNull { index ->
+                    extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+                } ?: error("所选视频没有可提取的音轨")
+                val format = extractor.getTrackFormat(audioTrack)
+                extractor.selectTrack(audioTrack)
+                muxer = android.media.MediaMuxer(output.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                val outputTrack = muxer.addTrack(format)
+                muxer.start()
+                val maxBuffer = if (format.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE))
+                    format.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(64 * 1024, 8 * 1024 * 1024)
+                else 1024 * 1024
+                val buffer = java.nio.ByteBuffer.allocateDirect(maxBuffer)
+                val bufferInfo = android.media.MediaCodec.BufferInfo()
+                val startUs = startMs * 1000L
+                val endUs = endMs * 1000L
+                extractor.seekTo(startUs, android.media.MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                var wroteSamples = 0
+                while (true) {
+                    buffer.clear()
+                    val size = extractor.readSampleData(buffer, 0)
+                    if (size < 0) break
+                    val timeUs = extractor.sampleTime
+                    if (timeUs < 0L || timeUs >= endUs) break
+                    if (timeUs >= startUs) {
+                        bufferInfo.set(0, size, timeUs - startUs, extractor.sampleFlags)
+                        muxer.writeSampleData(outputTrack, buffer, bufferInfo)
+                        wroteSamples++
+                    }
+                    if (!extractor.advance()) break
+                }
+                if (wroteSamples == 0) error("所选时间段内没有可提取的音频数据")
+                muxer.stop()
+                muxer.release()
+                muxer = null
+                extractor.release()
+                extractor = null
+                val savedPath = saveAudioToDestination(output)
+                val savedSize = output.length()
+                output.delete()
+                outputDir.deleteRecursively()
+                post {
+                    val resultText = "音频已保存：$savedPath\n时间段：${formatVideoTime(startMs.toInt())} – ${formatVideoTime(endMs.toInt())}\n文件大小：${formatFileSize(savedSize)}"
+                    progressBar.visibility = View.GONE
+                    progressInfoText.text = resultText
+                    progressInfoText.visibility = View.VISIBLE
+                    audioButton.text = "提取音频"
+                    audioButton.isEnabled = true
+                    downloadButton.isEnabled = true
+                    busy = false
+                    DownloadProSession.lastResult = resultText
+                    DownloadProSession.statusText = "本地视频音频提取完成"
+                    Toast.makeText(context, resultText, Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runCatching { muxer?.stop() }
+                post {
+                    progressInfoText.text = "本地音频提取失败：${error.message?.lineSequence()?.lastOrNull()?.take(100) ?: error.javaClass.simpleName}"
+                    progressInfoText.visibility = View.VISIBLE
+                    progressBar.visibility = View.GONE
+                    audioButton.text = "提取音频"
+                    audioButton.isEnabled = true
+                    downloadButton.isEnabled = true
+                    busy = false
+                }
+            } finally {
+                runCatching { muxer?.release() }
+                runCatching { extractor?.release() }
+                if (output.exists()) output.delete()
+                outputDir.deleteRecursively()
+            }
+        }
+    }
+
     private fun refreshDownloadLocationLabel() {
         val rawUri = context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
             .getString(DownloadProStorage.TREE_URI, null)
@@ -2248,7 +2472,9 @@ class DownloadProPanel(
     @Suppress("DEPRECATION")
     private fun registerLocationReceiver() {
         if (locationReceiverRegistered) return
-        val filter = IntentFilter(DownloadProStorage.ACTION_LOCATION_CHANGED)
+        val filter = IntentFilter(DownloadProStorage.ACTION_LOCATION_CHANGED).apply {
+            addAction(DownloadProStorage.ACTION_LOCAL_VIDEO_SELECTED)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(locationChangedReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
@@ -2269,6 +2495,10 @@ class DownloadProPanel(
         }
         val state = DownloadProSession
         urlInput.setText(state.url)
+        state.localVideoUri?.let { saved ->
+            runCatching { loadLocalVideo(Uri.parse(saved)) }
+            return
+        }
         parsedInfo = state.parsedInfo
         parsedReady = state.parsedReady
         audioOnly = state.audioOnly
