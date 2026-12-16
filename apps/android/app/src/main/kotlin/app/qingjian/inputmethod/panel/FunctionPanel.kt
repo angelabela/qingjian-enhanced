@@ -12,6 +12,11 @@ import app.qingjian.inputmethod.sms.SmsCodeSettingsActivity
 import app.qingjian.inputmethod.sms.SmsCodeReceiver
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.SystemClock
 import android.graphics.RectF
 import android.view.MotionEvent
 import kotlin.math.roundToInt
@@ -1301,6 +1306,140 @@ class FunctionPanel(
         canvas.restore()
     }
 
+    private val aiPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    /** 选中项使用与输入框等待提示相同方向的动态小样预览；不改变实际 AI 等待层。 */
+    private fun drawAiLoadingPreview(canvas: Canvas, bounds: RectF, index: Int, stops: IntArray, phase: Float) {
+        val save = canvas.save()
+        canvas.clipRect(bounds)
+        val cx = bounds.centerX()
+        val cy = bounds.centerY()
+        val w = bounds.width()
+        val h = bounds.height()
+        val accent = stops.getOrElse(0) { palette.brand }
+        val bright = stops.getOrElse(1) { palette.accent }
+        val third = stops.getOrElse(2) { palette.text }
+        val moving = (phase % 1f) * (w + ink.dp(18f)) - ink.dp(9f)
+        val radius = ink.dp(1.5f)
+
+        // 背景光带与扫描元素始终限制在预览区域内。
+        when (index) {
+            0, 2, 4, 6, 10, 12, 13 -> {
+                val band = RectF(bounds.left, bounds.top + h * 0.18f, bounds.right, bounds.bottom - h * 0.18f)
+                aiPreviewPaint.style = Paint.Style.FILL
+                aiPreviewPaint.shader = LinearGradient(
+                    bounds.left + moving * 0.18f, 0f, bounds.right + moving * 0.18f, 0f,
+                    stops, null, Shader.TileMode.MIRROR,
+                )
+                aiPreviewPaint.alpha = if (index == 10 || index == 12) 90 else 55
+                canvas.drawRoundRect(band, h * 0.35f, h * 0.35f, aiPreviewPaint)
+                aiPreviewPaint.shader = null
+                aiPreviewPaint.alpha = 255
+            }
+        }
+
+        val baseY = cy + aiPreviewPaint.textSize * 0.34f
+        val bounce = if (index == 15) kotlin.math.sin(phase * Math.PI * 2.0).toFloat() * ink.dp(2f) else 0f
+        val textY = baseY + bounce
+        val sample = when (index) {
+            9 -> "AI 正在生成"
+            14 -> "0101 · AI"
+            15 -> "AI 正在生成"
+            else -> "AI 正在生成"
+        }
+        aiPreviewPaint.textSize = ink.dp(10f)
+        aiPreviewPaint.style = Paint.Style.FILL
+        aiPreviewPaint.shader = null
+        aiPreviewPaint.clearShadowLayer()
+        aiPreviewPaint.alpha = 255
+        aiPreviewPaint.color = when (index) {
+            5, 6, 7, 8, 9 -> Color.rgb(235, 239, 244)
+            14 -> Color.rgb(105, 255, 150)
+            else -> Color.WHITE
+        }
+
+        when (index) {
+            0, 2, 4 -> {
+                aiPreviewPaint.shader = LinearGradient(
+                    bounds.left - moving, 0f, bounds.right - moving, 0f,
+                    stops, null, Shader.TileMode.MIRROR,
+                )
+                aiPreviewPaint.setShadowLayer(ink.dp(3f), 0f, 0f, bright)
+            }
+            1, 12 -> {
+                aiPreviewPaint.shader = LinearGradient(bounds.left, 0f, bounds.right, 0f,
+                    stops, null, Shader.TileMode.CLAMP)
+                aiPreviewPaint.setShadowLayer(ink.dp(4f), 0f, 0f, bright)
+            }
+            3, 8, 11 -> aiPreviewPaint.color = bright
+            5 -> {
+                aiPreviewPaint.color = Color.rgb(224, 230, 238)
+                aiPreviewPaint.alpha = (150 + 105 * (0.5f + 0.5f * kotlin.math.sin(phase * Math.PI * 2.0))).toInt()
+            }
+            6 -> aiPreviewPaint.shader = LinearGradient(bounds.left, 0f, bounds.right, 0f,
+                intArrayOf(0xFF777F89.toInt(), 0xFFFFFFFF.toInt(), 0xFF777F89.toInt()),
+                floatArrayOf(0f, (0.35f + 0.3f * phase).coerceIn(0f, 1f), 1f), Shader.TileMode.CLAMP)
+            7 -> aiPreviewPaint.color = Color.rgb(230, 235, 242)
+            9 -> aiPreviewPaint.color = Color.rgb(230, 235, 242)
+            10, 13 -> {
+                aiPreviewPaint.shader = LinearGradient(bounds.left - moving, 0f, bounds.right - moving, 0f,
+                    stops, null, Shader.TileMode.MIRROR)
+                aiPreviewPaint.setShadowLayer(ink.dp(3f), 0f, 0f, accent)
+            }
+            14 -> aiPreviewPaint.color = Color.rgb(110, 255, 145)
+        }
+        canvas.drawText(sample, cx, textY, aiPreviewPaint)
+        aiPreviewPaint.shader = null
+        aiPreviewPaint.clearShadowLayer()
+        aiPreviewPaint.alpha = 255
+
+        // 各预设的标志性动态细节：光点、扫线、光标、矩阵点阵。
+        aiPreviewPaint.style = Paint.Style.FILL
+        when (index) {
+            3, 4, 8, 11, 12 -> {
+                val pulse = 0.55f + 0.45f * kotlin.math.sin(phase * Math.PI * 2.0).toFloat()
+                val count = if (index == 11) 5 else 3
+                repeat(count) { i ->
+                    val x = bounds.left + ((phase + i * 0.31f) % 1f) * w
+                    aiPreviewPaint.color = if (i % 2 == 0) bright else third
+                    aiPreviewPaint.alpha = (120 + 135 * pulse).toInt().coerceIn(0, 255)
+                    canvas.drawCircle(x, bounds.top + h * (0.22f + (i % 3) * 0.25f), radius * (0.7f + pulse * 0.55f), aiPreviewPaint)
+                }
+            }
+            7, 13 -> {
+                aiPreviewPaint.color = if (index == 7) Color.WHITE else bright
+                aiPreviewPaint.alpha = if (index == 7) 220 else 190
+                val x = bounds.left + ((phase * 1.4f) % 1f) * w
+                aiPreviewPaint.strokeWidth = ink.dp(if (index == 7) 1.2f else 2f)
+                canvas.drawLine(x, bounds.bottom - ink.dp(3f), x + ink.dp(7f), bounds.bottom - ink.dp(3f), aiPreviewPaint)
+                if (index == 13) canvas.drawLine(x, bounds.top + ink.dp(2f), x, bounds.bottom - ink.dp(2f), aiPreviewPaint)
+            }
+            9 -> {
+                if (phase < 0.5f) {
+                    aiPreviewPaint.color = Color.WHITE
+                    canvas.drawRect(bounds.right - ink.dp(15f), bounds.top + ink.dp(5f),
+                        bounds.right - ink.dp(13f), bounds.bottom - ink.dp(5f), aiPreviewPaint)
+                }
+            }
+            14 -> {
+                repeat(7) { i ->
+                    val x = bounds.left + ink.dp(5f) + i * (w - ink.dp(10f)) / 7f
+                    val height = ink.dp(3f + ((i * 3 + (phase * 9f).toInt()) % 6) * 1.5f)
+                    aiPreviewPaint.color = bright
+                    aiPreviewPaint.alpha = 100 + (i * 19 % 150)
+                    canvas.drawRect(x, bounds.bottom - height, x + ink.dp(1.3f), bounds.bottom, aiPreviewPaint)
+                }
+            }
+            else -> Unit
+        }
+        aiPreviewPaint.alpha = 255
+        aiPreviewPaint.style = Paint.Style.FILL
+        canvas.restoreToCount(save)
+    }
+
     /** AI 等待提示特效选择；预览只画在面板卡片中，实际效果仅附着于输入框等待文字。 */
     private fun drawAiLoadingEffectSettings(canvas: Canvas) {
         val labels = listOf(
@@ -1362,6 +1501,10 @@ class FunctionPanel(
                 stops, null, android.graphics.Shader.TileMode.CLAMP)
             canvas.drawRoundRect(swatch, ink.dp(6f), ink.dp(6f), ink.fill)
             ink.fill.shader = null
+            if (selected) {
+                val phase = (SystemClock.uptimeMillis() % 3200L) / 3200f
+                drawAiLoadingPreview(canvas, swatch, index, stops, phase)
+            }
             ink.textStart(canvas, label, 10.5f, if (selected) palette.brand else palette.text,
                 bounds.left + ink.dp(7f), bounds.top + ink.dp(40f), bounds.right - ink.dp(5f))
             ink.textStart(canvas, descriptions[index], 9f, palette.gloss,
@@ -1372,6 +1515,9 @@ class FunctionPanel(
             }
         }
         canvas.restore()
+        if (aiLoadingEffectPage && isAttachedToWindow && windowVisibility == VISIBLE) {
+            postInvalidateDelayed(40L)
+        }
     }
 
     private fun drawFeatures(canvas: Canvas) {
