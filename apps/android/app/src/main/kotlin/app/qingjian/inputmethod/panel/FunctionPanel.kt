@@ -290,25 +290,31 @@ class FunctionPanel(
             val result = mutableListOf<AccessibilityElement>()
             val labels = VoicePanel.ANIMATION_STYLE_LABELS
             val rowTop = card.top + ink.dp(84f)
+            val columns = 3
+            val rows = (labels.size + columns - 1) / columns
+            val rowStep = ink.dp(82f)
+            val itemHeight = ink.dp(76f)
+            val gapX = ink.dp(8f)
+            val itemWidth = (card.width() - ink.dp(24f) - gapX * 2f) / columns
+            val viewportBottom = card.bottom - ink.dp(6f)
             result += AccessibilityElement(
                 "语音动效显示在候选栏，${if (compactVoiceMode) "已开启" else "已关闭"}",
                 RectF(card.left + ink.dp(12f), card.top + ink.dp(36f), card.right - ink.dp(12f), card.top + ink.dp(68f)),
                 selected = compactVoiceMode, virtualId = 9000,
             )
-            val rowStep = ink.dp(76f)
-            val itemHeight = ink.dp(68f)
-            val viewportBottom = card.bottom - ink.dp(136f)
             labels.forEachIndexed { index, label ->
-                val top = rowTop + index * rowStep - effectScroll.offset
-                val bounds = RectF(card.left + ink.dp(10f), top + (rowStep - itemHeight) / 2f,
-                    card.right - ink.dp(10f), top + (rowStep + itemHeight) / 2f)
-                val viewport = RectF(card.left, rowTop, card.right, viewportBottom)
-                val visibleBounds = RectF(bounds)
-                if (visibleBounds.intersect(viewport)) {
+                val column = index % columns
+                val row = index / columns
+                val left = card.left + ink.dp(12f) + column * (itemWidth + gapX)
+                val top = rowTop + row * rowStep - effectScroll.offset + ink.dp(1f)
+                val bounds = RectF(left, top, left + itemWidth, top + itemHeight)
+                val visible = RectF(bounds)
+                if (visible.intersect(RectF(card.left, rowTop, card.right, viewportBottom))) {
                     val selected = (if (selectedVoiceStyle == -1) VoicePanel.ANIMATION_RANDOM_INDEX else selectedVoiceStyle) == index
-                    result += AccessibilityElement(label + if (selected) "，已选中" else "", visibleBounds, selected = selected, virtualId = 10000 + index)
+                    result += AccessibilityElement(label + if (selected) "，已选中" else "", visible, selected = selected, virtualId = 10000 + index)
                 }
             }
+            val gradientTop = rowTop + rows * rowStep + ink.dp(10f) - effectScroll.offset
             val swatchLeft = card.left + ink.dp(12f)
             val swatchGap = ink.dp(4f)
             val swatchWidth = (card.width() - ink.dp(24f) - swatchGap * 5f) / 6f
@@ -316,31 +322,31 @@ class FunctionPanel(
                 val row = index / 6
                 val column = index % 6
                 val left = swatchLeft + column * (swatchWidth + swatchGap)
-                val top = card.bottom - ink.dp(if (row == 0) 119f else 91f)
-                result += AccessibilityElement(
-                    "频谱渐变颜色，${PhysicsWaveView.SPECTRUM_GRADIENT_LABELS[index]}" +
-                        if (selectedVoiceSpectrumGradient == index) "，已选中" else "",
-                    RectF(left, top, left + swatchWidth, top + ink.dp(24f)),
-                    selected = selectedVoiceSpectrumGradient == index,
-                    virtualId = 20000 + index,
-                )
+                val top = gradientTop + ink.dp(17f + row * 32f)
+                val bounds = RectF(left, top, left + swatchWidth, top + ink.dp(24f))
+                if (RectF.intersects(bounds, RectF(card.left, rowTop, card.right, viewportBottom))) {
+                    result += AccessibilityElement(
+                        "频谱渐变颜色，${PhysicsWaveView.SPECTRUM_GRADIENT_LABELS[index]}" +
+                            if (selectedVoiceSpectrumGradient == index) "，已选中" else "",
+                        bounds, selected = selectedVoiceSpectrumGradient == index, virtualId = 20000 + index,
+                    )
+                }
             }
+            val gradientContentTop = rowTop + rows * rowStep + ink.dp(10f) - effectScroll.offset
+            val sliderY = gradientContentTop + ink.dp(112f)
             val left = card.left + ink.dp(18f)
             val right = card.right - ink.dp(18f)
             result += AccessibilityElement(
-                "语音面板磨砂强度，" + voiceGlassStrength + "/50",
-                RectF(left, card.bottom - ink.dp(32f), right, card.bottom - ink.dp(12f)),
-                rangeMin = 1f,
-                rangeMax = 50f,
-                rangeCurrent = voiceGlassStrength.toFloat(),
+                "语音面板磨砂强度，$voiceGlassStrength/50",
+                RectF(left, sliderY - ink.dp(10f), right, sliderY + ink.dp(10f)),
+                rangeMin = 1f, rangeMax = 50f, rangeCurrent = voiceGlassStrength.toFloat(),
                 onSetProgress = { value -> updateVoiceGlassStrength(left + (right - left) * ((value - 1f) / 49f)) },
                 virtualId = 30000,
             )
             accessibilityScrollElement(
-                "语音动效样式列表，可滚动",
+                "语音动效样式与设置，可滚动浏览",
                 RectF(card.left, rowTop, card.right, viewportBottom),
-                effectScroll,
-                virtualId = 1000001,
+                effectScroll, virtualId = 1000001,
             )?.let(result::add)
             return result
         }
@@ -1963,34 +1969,26 @@ class FunctionPanel(
                     invalidate()
                     return
                 }
-                val swatchTop = card.bottom - ink.dp(122f)
-                val swatchBottom = card.bottom - ink.dp(68f)
-                if (y in swatchTop..swatchBottom) {
-                    val left = card.left + ink.dp(12f)
-                    val gap = ink.dp(4f)
-                    val itemWidth = (card.width() - ink.dp(24f) - gap * 5f) / 6f
-                    val row = if (y < card.bottom - ink.dp(95f)) 0 else 1
-                    val column = ((x - left) / (itemWidth + gap)).toInt()
-                    val index = row * 6 + column
-                    if (column in 0..5 && index in 0..11) {
-                        selectedVoiceSpectrumGradient = index
-                        context.getSharedPreferences("voice", Context.MODE_PRIVATE).edit()
-                            .putInt(VoicePanel.PREF_SPECTRUM_GRADIENT, index).apply()
-                        invalidate()
-                    }
-                    return
-                }
+                val contentY = y + effectScroll.offset
                 val rowTop = card.top + ink.dp(8f + 76f)
-                val rowStep = ink.dp(76f)
-                val viewportBottom = card.bottom - ink.dp(136f)
-                if (y in rowTop..viewportBottom) {
-                    val row = ((y + effectScroll.offset - rowTop) / rowStep).toInt()
-                    val index = row
-                    if (x in (card.left + ink.dp(8f))..(card.right - ink.dp(8f)) &&
-                        index in VoicePanel.ANIMATION_STYLE_LABELS.indices) {
+                val columns = 3
+                val rows = (VoicePanel.ANIMATION_STYLE_LABELS.size + columns - 1) / columns
+                val rowStep = ink.dp(82f)
+                val gapX = ink.dp(8f)
+                val itemWidth = (card.width() - ink.dp(24f) - gapX * 2f) / columns
+                val gridBottom = rowTop + rows * rowStep
+                if (contentY in rowTop until gridBottom &&
+                    x in (card.left + ink.dp(12f))..(card.right - ink.dp(12f))
+                ) {
+                    val row = ((contentY - rowTop) / rowStep).toInt()
+                    val column = ((x - (card.left + ink.dp(12f))) / (itemWidth + gapX)).toInt()
+                    val index = row * columns + column
+                    if (column in 0 until columns && index in VoicePanel.ANIMATION_STYLE_LABELS.indices) {
                         selectedVoiceStyle = when {
-                            selectedVoiceStyle == VoicePanel.ANIMATION_DISABLED -> if (index == VoicePanel.ANIMATION_RANDOM_INDEX) -1 else index
-                            (index == VoicePanel.ANIMATION_RANDOM_INDEX && selectedVoiceStyle == -1) || (index == selectedVoiceStyle) -> VoicePanel.ANIMATION_DISABLED
+                            selectedVoiceStyle == VoicePanel.ANIMATION_DISABLED ->
+                                if (index == VoicePanel.ANIMATION_RANDOM_INDEX) -1 else index
+                            (index == VoicePanel.ANIMATION_RANDOM_INDEX && selectedVoiceStyle == -1) ||
+                                (index == selectedVoiceStyle) -> VoicePanel.ANIMATION_DISABLED
                             index == VoicePanel.ANIMATION_RANDOM_INDEX -> -1
                             else -> index
                         }
@@ -1998,6 +1996,23 @@ class FunctionPanel(
                             .putInt(VoicePanel.PREF_STYLE, selectedVoiceStyle).apply()
                         invalidate()
                     }
+                    return
+                }
+                val gradientTop = gridBottom + ink.dp(10f)
+                val swatchTop = gradientTop + ink.dp(17f)
+                val swatchGap = ink.dp(4f)
+                val swatchWidth = (card.width() - ink.dp(24f) - swatchGap * 5f) / 6f
+                if (contentY in swatchTop..(swatchTop + ink.dp(64f))) {
+                    val row = ((contentY - swatchTop) / ink.dp(32f)).toInt()
+                    val column = ((x - (card.left + ink.dp(12f))) / (swatchWidth + swatchGap)).toInt()
+                    val index = row * 6 + column
+                    if (row in 0..1 && column in 0..5 && index in 0..11) {
+                        selectedVoiceSpectrumGradient = index
+                        context.getSharedPreferences("voice", Context.MODE_PRIVATE).edit()
+                            .putInt(VoicePanel.PREF_SPECTRUM_GRADIENT, index).apply()
+                        invalidate()
+                    }
+                    return
                 }
             }
             tabs.selected == 0 -> {
