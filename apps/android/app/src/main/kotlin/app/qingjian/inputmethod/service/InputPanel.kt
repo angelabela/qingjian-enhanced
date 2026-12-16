@@ -59,6 +59,7 @@ import app.qingjian.inputmethod.panel.KeyboardPickerPanel
 import app.qingjian.inputmethod.panel.PanelActions
 import app.qingjian.inputmethod.panel.PanelKind
 import app.qingjian.inputmethod.panel.ToolbarPanel
+import app.qingjian.inputmethod.panel.ToolbarIconEffectsPanel
 import app.qingjian.inputmethod.panel.VoicePanel
 import app.qingjian.inputmethod.panel.WifiPanel
 import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
@@ -1331,6 +1332,7 @@ class InputPanel(
             PanelKind.KEY_EFFECTS -> KeyEffectsPanel(context, palette, actions, header)
             PanelKind.KEYBOARDS -> KeyboardPickerPanel(context, palette, actions, header, settings.layout)
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
+            PanelKind.TOOLBAR_ICON_EFFECTS -> ToolbarIconEffectsPanel(context, palette, actions, header)
             PanelKind.WIFI -> WifiPanel(context, palette, actions, header) { showWifiKeyboard() }
             PanelKind.NETWORK_EMOJI -> CatalogPanel(
                 context, palette, actions, header, PanelKind.EMOJI,
