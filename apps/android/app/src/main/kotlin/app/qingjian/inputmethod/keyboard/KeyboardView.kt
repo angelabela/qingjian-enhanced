@@ -96,7 +96,8 @@ class KeyboardView(
         fun onHandwriting(strokesJson: String)
 
         /** 删除键按下（在它删字之前）：上划清空的撤销要记下这一刻光标前的文字。 */
-        fun onBackspaceDown()
+        /** 返回 true 表示本次删除键按压已用于取消 AI，整个按压周期都不执行删除或连删。 */
+        fun onBackspaceDown(): Boolean
 
         /** 在删除键上往上一划：清空整个输入框。 */
         fun onClearAll()
@@ -320,8 +321,10 @@ class KeyboardView(
         }
     }
     private var backspaceRepeatStarted = false
+    private var backspacePressConsumed = false
     private val repeatBackspace = object : Runnable {
         override fun run() {
+            if (backspacePressConsumed) return
             // 先等住手势判定窗口：点按在抬手时删一次，上滑则不会先误删一个字。
             backspaceRepeatStarted = true
             listener.onKey(Key.Backspace)
@@ -1985,9 +1988,9 @@ class KeyboardView(
                 if (slot.key !is Key.Space) tapFeedback()
                 when {
                     slot.key == Key.Backspace -> {
-                        listener.onBackspaceDown()
                         backspaceRepeatStarted = false
-                        timer.postDelayed(repeatBackspace, REPEAT_DELAY_MS)
+                        backspacePressConsumed = listener.onBackspaceDown()
+                        if (!backspacePressConsumed) timer.postDelayed(repeatBackspace, REPEAT_DELAY_MS)
                     }
 
                     slot.key is Key.Space -> {
@@ -2175,7 +2178,7 @@ class KeyboardView(
                     }
                     slot?.key == Key.Backspace -> {
                         timer.removeCallbacks(repeatBackspace)
-                        if (!backspaceRepeatStarted) {
+                        if (!backspacePressConsumed && !backspaceRepeatStarted) {
                             emitKeyClickBurst(event.getX(event.actionIndex), event.getY(event.actionIndex))
                             accuracyPoint?.let { point ->
                                 slot?.let {
@@ -2187,6 +2190,7 @@ class KeyboardView(
                             listener.onKey(Key.Backspace)
                         } else touchAccuracy.clearSequence()
                         backspaceRepeatStarted = false
+                        backspacePressConsumed = false
                     }
                     openClipboard -> listener.onOpenClipboard()
                     spoke -> listener.onVoiceRelease(cancel = false)
@@ -2506,6 +2510,7 @@ class KeyboardView(
             clearChoiceState()
             timer.removeCallbacks(repeatBackspace)
             backspaceRepeatStarted = false
+            backspacePressConsumed = false
             if (!started) return true
         }
         if (!surfaceCandidateMode) return false
