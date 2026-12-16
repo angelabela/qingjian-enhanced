@@ -37,7 +37,7 @@ class DownloadLocationPickerActivity : Activity() {
         if (resultCode == RESULT_OK) {
             val uri: Uri? = data?.data
             if (uri != null && requestCode == REQUEST_TREE) {
-                val flags = (data.flags) and
+                val flags = (data?.flags ?: 0) and
                     (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
                 getSharedPreferences(DownloadProStorage.PREFERENCES, MODE_PRIVATE)
@@ -54,7 +54,7 @@ class DownloadLocationPickerActivity : Activity() {
         finish()
     }
 
-    private companion object {
+    companion object {
         const val REQUEST_TREE = 8207
         const val REQUEST_VIDEO = 8208
         const val EXTRA_PICK_VIDEO = "pick_local_video"
@@ -65,4 +65,6 @@ internal object DownloadProStorage {
     const val PREFERENCES = "download_pro_preferences"
     const val TREE_URI = "download_tree_uri"
     const val ACTION_LOCATION_CHANGED = "app.qingjian.inputmethod.action.DOWNLOAD_LOCATION_CHANGED"
+    const val LOCAL_VIDEO_URI = "download_local_video_uri"
+    const val ACTION_LOCAL_VIDEO_SELECTED = "app.qingjian.inputmethod.action.DOWNLOAD_LOCAL_VIDEO_SELECTED"
 }
