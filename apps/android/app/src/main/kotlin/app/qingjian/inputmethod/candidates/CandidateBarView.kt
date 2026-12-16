@@ -640,11 +640,6 @@ class CandidateBarView(
         if (isAttachedToWindow) postInvalidateDelayed(16L)
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (aiGeneratingStartedAt != 0L) invalidate()
-    }
-
     /** 动态背景切换时统一设置候选文字颜色；传 null 会恢复主题/候选样式自身的颜色。 */
     fun setAdaptiveTextColor(color: Int?) {
         if (adaptiveVideoTextColor == color) return
@@ -1915,6 +1910,7 @@ class CandidateBarView(
         super.onAttachedToWindow()
         if (windowVisibility == View.VISIBLE) strip.resumeAll()
         updateNeonAnimator()
+        if (aiGeneratingStartedAt != 0L) invalidate()
         // 候选可能在 View 尚未 attach 时已到达；之前的 postOnAnimation 会被丢弃，必须补一次布局请求。
         if (!strip.isEmpty) scheduleRepaint()
     }
