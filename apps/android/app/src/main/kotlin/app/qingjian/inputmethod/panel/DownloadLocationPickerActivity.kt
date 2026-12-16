@@ -10,30 +10,45 @@ class DownloadLocationPickerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
-            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                addFlags(
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                        Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-                )
+            if (intent.getBooleanExtra(EXTRA_PICK_VIDEO, false)) {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "video/*"
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(picker, REQUEST_VIDEO)
+            } else {
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                    )
+                }
+                startActivityForResult(picker, REQUEST_TREE)
             }
-            startActivityForResult(picker, REQUEST_TREE)
         }
     }
 
     @Deprecated("Deprecated in Android API; retained for broad device compatibility.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_TREE && resultCode == RESULT_OK) {
+        if (resultCode == RESULT_OK) {
             val uri: Uri? = data?.data
-            if (uri != null) {
-                val flags = (data?.flags ?: 0) and
+            if (uri != null && requestCode == REQUEST_TREE) {
+                val flags = (data.flags) and
                     (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
                 getSharedPreferences(DownloadProStorage.PREFERENCES, MODE_PRIVATE)
                     .edit().putString(DownloadProStorage.TREE_URI, uri.toString()).apply()
                 sendBroadcast(Intent(DownloadProStorage.ACTION_LOCATION_CHANGED).setPackage(packageName))
+            } else if (uri != null && requestCode == REQUEST_VIDEO) {
+                val flags = (data.flags) and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
+                getSharedPreferences(DownloadProStorage.PREFERENCES, MODE_PRIVATE)
+                    .edit().putString(DownloadProStorage.LOCAL_VIDEO_URI, uri.toString()).apply()
+                sendBroadcast(Intent(DownloadProStorage.ACTION_LOCAL_VIDEO_SELECTED).setPackage(packageName))
             }
         }
         finish()
@@ -41,6 +56,8 @@ class DownloadLocationPickerActivity : Activity() {
 
     private companion object {
         const val REQUEST_TREE = 8207
+        const val REQUEST_VIDEO = 8208
+        const val EXTRA_PICK_VIDEO = "pick_local_video"
     }
 }
 
