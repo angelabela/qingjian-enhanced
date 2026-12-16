@@ -60,7 +60,7 @@ class FunctionPanel(
     // 消费一次性恢复标记；刷新时旧面板可能收到 onBack，新面板仍需继承该子页。
     private var textEffectPage = restoreTextEffectPage.also { restoreTextEffectPage = false }
     private var aiLoadingEffectPage = false
-    private var selectedAiLoadingStyle = Settings.preferences(context).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 15)
+    private var selectedAiLoadingStyle = Settings.preferences(context).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 3)
     /** 0 候选区，1 键盘区；两个范围分别保存预设。 */
     private var selectedTextTarget = 0
     private var selectedTextPreset = Settings.TextEffectPreset.of(
@@ -170,7 +170,7 @@ class FunctionPanel(
                     invalidate()
                 },
                 Feature(Icon.WAVEFORM, "AI等待特效", on = selectedAiLoadingStyle in 0..15) {
-                    selectedAiLoadingStyle = Settings.preferences(context).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 15)
+                    selectedAiLoadingStyle = Settings.preferences(context).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 3)
                     aiLoadingEffectPage = true
                     voiceEffectPage = false
                     textEffectPage = false
@@ -207,7 +207,7 @@ class FunctionPanel(
 
     fun refreshState() {
         val prefs = Settings.preferences(context)
-        selectedAiLoadingStyle = prefs.getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 15)
+        selectedAiLoadingStyle = prefs.getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 3)
         selectedVoiceStyle = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
         compactVoiceMode = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(VoicePanel.PREF_CANDIDATE_MODE, false)
@@ -452,16 +452,13 @@ class FunctionPanel(
             }
             val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
             CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
-                val gap = ink.dp(6f)
-                val itemWidth = (card.width() - ink.dp(24f) - gap * 2f) / 3f
-                val itemLeft = card.left + ink.dp(12f) + index * (itemWidth + gap)
                 result += AccessibilityElement(
                     "候选栏选中效果，$label" + if (selectedCandidateSelectionEffect == index) "，已选中" else "",
-                    RectF(itemLeft, selectionTop + ink.dp(22f), itemLeft + itemWidth, selectionTop + ink.dp(60f)),
+                    candidateSelectionBounds(index, selectionTop),
                     selected = selectedCandidateSelectionEffect == index, virtualId = 52000 + index,
                 )
             }
-            val entryTop = selectionTop + ink.dp(174f)
+            val entryTop = selectionTop + ink.dp(253f)
             val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
             val selectedEntry = Settings.preferences(context)
                 .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 10)
@@ -478,7 +475,7 @@ class FunctionPanel(
                     selected = selectedEntry == index, virtualId = 53000 + index,
                 )
             }
-            val selectionColorTop = selectionTop + ink.dp(120f)
+            val selectionColorTop = selectionTop + ink.dp(199f)
             val selectionColorLeft = card.left + ink.dp(14f)
             val selectionColorRight = card.right - ink.dp(14f)
             val selectionHsv = FloatArray(3)
@@ -496,7 +493,7 @@ class FunctionPanel(
             TEXT_PRESET_COLORS.forEachIndexed { index, color ->
                 val bounds = RectF(
                     swatchLeft + index * selectionSwatchStep,
-                    selectionTop + ink.dp(153f),
+                    selectionTop + ink.dp(232f),
                     swatchLeft + index * selectionSwatchStep + minOf(ink.dp(18f), selectionSwatchStep - ink.dp(2f)),
                     selectionTop + ink.dp(165f),
                 )
@@ -860,9 +857,20 @@ class FunctionPanel(
         card.right - ink.dp(10f), controlsTop + ink.dp(68f),
     )
 
+    /** 候选栏选中效果预设三列换行，窄屏也不会横向溢出。 */
+    private fun candidateSelectionBounds(index: Int, selectionTop: Float): RectF {
+        val gap = ink.dp(6f)
+        val itemWidth = (card.width() - ink.dp(24f) - gap * 2f) / 3f
+        val column = index % 3
+        val row = index / 3
+        val left = card.left + ink.dp(12f) + column * (itemWidth + gap)
+        val top = selectionTop + ink.dp(22f) + row * ink.dp(44f)
+        return RectF(left, top, left + itemWidth, top + ink.dp(38f))
+    }
+
     private fun selectionColorDefaultBounds(selectionTop: Float) = RectF(
-        card.right - ink.dp(58f), selectionTop + ink.dp(130f),
-        card.right - ink.dp(12f), selectionTop + ink.dp(148f),
+        card.right - ink.dp(58f), selectionTop + ink.dp(209f),
+        card.right - ink.dp(12f), selectionTop + ink.dp(227f),
     )
 
     private fun drawDefaultColorBox(canvas: Canvas, bounds: RectF, color: Int) {
@@ -919,7 +927,7 @@ class FunctionPanel(
         val presetRowTop = targetTopForScroll + ink.dp(218f)
         val rowStepForScroll = ink.dp(PanelMetrics.CONTROL_ROW_DP)
         val selectionTopForScroll = presetRowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStepForScroll + ink.dp(8f)
-        val contentBottom = selectionTopForScroll + ink.dp(370f)
+        val contentBottom = selectionTopForScroll + ink.dp(470f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
         canvas.save()
         canvas.clipRect(card.left, viewportTop, card.right, viewportBottom)
@@ -1118,11 +1126,9 @@ class FunctionPanel(
         val selectionTop = rowTop + ((labels.size + 2) / 3) * rowStep + ink.dp(8f)
         ink.textStart(canvas, "候选栏选中效果", 11f, palette.text,
             card.left + ink.dp(14f), selectionTop + ink.dp(13f), card.right - ink.dp(14f))
-        val selectionGap = ink.dp(6f)
-        val selectionWidth = (card.width() - ink.dp(24f) - selectionGap * 2f) / 3f
         CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
-            val left = card.left + ink.dp(12f) + index * (selectionWidth + selectionGap)
-            val bounds = RectF(left, selectionTop + ink.dp(22f), left + selectionWidth, selectionTop + ink.dp(60f))
+            val bounds = candidateSelectionBounds(index, selectionTop)
+            val selectionWidth = bounds.width()
             val selected = selectedCandidateSelectionEffect == index
             ink.round(canvas, bounds, 8f, if (selected) palette.functionalKey else palette.surface)
             ink.fill.style = android.graphics.Paint.Style.STROKE
@@ -1230,9 +1236,9 @@ class FunctionPanel(
         }
         val selectionColor = currentCandidateSelectionColor()
         ink.text(canvas, "候选栏选中框颜色", 11f, palette.text,
-            card.left + ink.dp(14f) + ink.dp(43f), selectionTop + ink.dp(81f))
+            card.left + ink.dp(14f) + ink.dp(43f), selectionTop + ink.dp(160f))
         drawDefaultColorBox(canvas, selectionColorDefaultBounds(selectionTop), palette.brand)
-        val selectionColorY = selectionTop + ink.dp(120f)
+        val selectionColorY = selectionTop + ink.dp(199f)
         val selectionColorRect = RectF(left, selectionColorY - ink.dp(6f), right, selectionColorY + ink.dp(6f))
         ink.fill.shader = android.graphics.LinearGradient(selectionColorRect.left, 0f, selectionColorRect.right, 0f,
             rainbow, null, android.graphics.Shader.TileMode.CLAMP)
@@ -1252,7 +1258,7 @@ class FunctionPanel(
         canvas.drawCircle(selectionMarkerX, selectionColorY, ink.dp(4.5f), ink.fill)
 
         // 与字体颜色预设一致：选中框颜色滑条下方提供快速颜色块。
-        val selectionSwatchY = selectionTop + ink.dp(153f)
+        val selectionSwatchY = selectionTop + ink.dp(232f)
         val selectionSwatchLeft = card.left + ink.dp(14f)
         val selectionSwatchRight = card.right - ink.dp(14f)
         val selectionSwatchStep = (selectionSwatchRight - selectionSwatchLeft) / TEXT_PRESET_COLORS.size
@@ -1274,7 +1280,7 @@ class FunctionPanel(
         }
 
         // 候选文字入场动画：独立于字形特效，修改后刷新候选栏以立即预览。
-        val entryTop = selectionTop + ink.dp(174f)
+        val entryTop = selectionTop + ink.dp(253f)
         ink.textStart(canvas, "候选文字入场效果", 11f, palette.text,
             card.left + ink.dp(14f), entryTop + ink.dp(10f), card.right - ink.dp(14f))
         val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
@@ -1307,217 +1313,111 @@ class FunctionPanel(
     }
 
     private val aiPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        textSize = ink.dp(10f)
     }
 
-    /** 选中项使用与输入框等待提示相同方向的动态小样预览；不改变实际 AI 等待层。 */
-    private fun drawAiLoadingPreview(canvas: Canvas, bounds: RectF, index: Int, stops: IntArray, phase: Float) {
+    /** 四种 AI 生成动效的小样；绘制范围限制在各自卡片内部。 */
+    private fun drawAiLoadingPreview(canvas: Canvas, bounds: RectF, style: Int, phase: Float) {
         val save = canvas.save()
         canvas.clipRect(bounds)
-        val cx = bounds.centerX()
-        val cy = bounds.centerY()
-        val w = bounds.width()
-        val h = bounds.height()
-        val accent = stops.getOrElse(0) { palette.brand }
-        val bright = stops.getOrElse(1) { palette.accent }
-        val third = stops.getOrElse(2) { palette.text }
-        val moving = (phase % 1f) * (w + ink.dp(18f)) - ink.dp(9f)
-        val radius = ink.dp(1.5f)
-
-        // 背景光带与扫描元素始终限制在预览区域内。
-        when (index) {
-            0, 2, 4, 6, 10, 12, 13 -> {
-                val band = RectF(bounds.left, bounds.top + h * 0.18f, bounds.right, bounds.bottom - h * 0.18f)
-                aiPreviewPaint.style = Paint.Style.FILL
-                aiPreviewPaint.shader = LinearGradient(
-                    bounds.left + moving * 0.18f, 0f, bounds.right + moving * 0.18f, 0f,
-                    stops, null, Shader.TileMode.MIRROR,
-                )
-                aiPreviewPaint.alpha = if (index == 10 || index == 12) 90 else 55
-                canvas.drawRoundRect(band, h * 0.35f, h * 0.35f, aiPreviewPaint)
-                aiPreviewPaint.shader = null
-                aiPreviewPaint.alpha = 255
-            }
-        }
-
+        val label = "AI正在生成"
+        val base = palette.text
+        val colors = intArrayOf(0xFF4F8BFF.toInt(), 0xFFB04CFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4F8BFF.toInt())
         aiPreviewPaint.textSize = ink.dp(10f)
-        val baseY = cy + aiPreviewPaint.textSize * 0.34f
-        val bounce = if (index == 15) kotlin.math.sin(phase * Math.PI * 2.0).toFloat() * ink.dp(2f) else 0f
-        val textY = baseY + bounce
-        val sample = when (index) {
-            9 -> "AI 正在生成"
-            14 -> "0101 · AI"
-            15 -> "AI 正在生成"
-            else -> "AI 正在生成"
-        }
         aiPreviewPaint.style = Paint.Style.FILL
         aiPreviewPaint.shader = null
-        aiPreviewPaint.clearShadowLayer()
-        aiPreviewPaint.alpha = 255
-        aiPreviewPaint.color = when (index) {
-            5, 6, 7, 8, 9 -> Color.rgb(235, 239, 244)
-            14 -> Color.rgb(105, 255, 150)
-            else -> Color.WHITE
+        val widths = FloatArray(label.length) { aiPreviewPaint.measureText(label, it, it + 1) }
+        val total = widths.sum()
+        var x = bounds.left + ink.dp(8f)
+        val baseline = bounds.centerY() + aiPreviewPaint.textSize * 0.34f
+        label.forEachIndexed { index, char ->
+            val position = index.toFloat() / (label.length - 1).coerceAtLeast(1)
+            val wave = (sin(2.0 * Math.PI * (phase - index * 0.09f)).toFloat() + 1f) / 2f
+            aiPreviewPaint.color = when (style) {
+                0 -> blendPreviewColor(base, Color.WHITE, (1f - kotlin.math.abs(position - phase) * 5f).coerceIn(0f, 1f))
+                1 -> {
+                    val p = ((position + phase) % 1f) * (colors.size - 1)
+                    val segment = p.toInt().coerceIn(0, colors.size - 2)
+                    blendPreviewColor(colors[segment], colors[segment + 1], p - segment)
+                }
+                else -> base
+            }
+            aiPreviewPaint.alpha = when (style) {
+                2 -> (90 + 165 * wave).toInt()
+                3 -> (180 + 75 * (0.5f + 0.5f * sin(phase * Math.PI * 2.0))).toInt()
+                else -> 255
+            }
+            canvas.drawText(char.toString(), x, baseline - if (style == 2) ink.dp(2f) * wave else 0f, aiPreviewPaint)
+            x += widths[index]
         }
-
-        when (index) {
-            0, 2, 4 -> {
-                aiPreviewPaint.shader = LinearGradient(
-                    bounds.left - moving, 0f, bounds.right - moving, 0f,
-                    stops, null, Shader.TileMode.MIRROR,
-                )
-                aiPreviewPaint.setShadowLayer(ink.dp(3f), 0f, 0f, bright)
+        if (style == 3) {
+            val radius = ink.dp(2f)
+            val dotStart = (bounds.left + ink.dp(8f) + total + ink.dp(7f)).coerceAtMost(bounds.right - ink.dp(25f))
+            repeat(3) { index ->
+                val bounce = maxOf(0f, sin(2.0 * Math.PI * (phase - index * 0.16f)).toFloat())
+                aiPreviewPaint.color = base
+                aiPreviewPaint.alpha = (90 + 165 * bounce).toInt()
+                canvas.drawCircle(dotStart + index * ink.dp(8f), bounds.centerY() - ink.dp(3f) * bounce, radius, aiPreviewPaint)
             }
-            1, 12 -> {
-                aiPreviewPaint.shader = LinearGradient(bounds.left, 0f, bounds.right, 0f,
-                    stops, null, Shader.TileMode.CLAMP)
-                aiPreviewPaint.setShadowLayer(ink.dp(4f), 0f, 0f, bright)
-            }
-            3, 8, 11 -> aiPreviewPaint.color = bright
-            5 -> {
-                aiPreviewPaint.color = Color.rgb(224, 230, 238)
-                aiPreviewPaint.alpha = (150 + 105 * (0.5f + 0.5f * kotlin.math.sin(phase * Math.PI * 2.0))).toInt()
-            }
-            6 -> aiPreviewPaint.shader = LinearGradient(bounds.left, 0f, bounds.right, 0f,
-                intArrayOf(0xFF777F89.toInt(), 0xFFFFFFFF.toInt(), 0xFF777F89.toInt()),
-                floatArrayOf(0f, (0.35f + 0.3f * phase).coerceIn(0f, 1f), 1f), Shader.TileMode.CLAMP)
-            7 -> aiPreviewPaint.color = Color.rgb(230, 235, 242)
-            9 -> aiPreviewPaint.color = Color.rgb(230, 235, 242)
-            10, 13 -> {
-                aiPreviewPaint.shader = LinearGradient(bounds.left - moving, 0f, bounds.right - moving, 0f,
-                    stops, null, Shader.TileMode.MIRROR)
-                aiPreviewPaint.setShadowLayer(ink.dp(3f), 0f, 0f, accent)
-            }
-            14 -> aiPreviewPaint.color = Color.rgb(110, 255, 145)
-        }
-        canvas.drawText(sample, cx, textY, aiPreviewPaint)
-        aiPreviewPaint.shader = null
-        aiPreviewPaint.clearShadowLayer()
-        aiPreviewPaint.alpha = 255
-
-        // 各预设的标志性动态细节：光点、扫线、光标、矩阵点阵。
-        aiPreviewPaint.style = Paint.Style.FILL
-        when (index) {
-            3, 4, 8, 11, 12 -> {
-                val pulse = 0.55f + 0.45f * kotlin.math.sin(phase * Math.PI * 2.0).toFloat()
-                val count = if (index == 11) 5 else 3
-                repeat(count) { i ->
-                    val x = bounds.left + ((phase + i * 0.31f) % 1f) * w
-                    aiPreviewPaint.color = if (i % 2 == 0) bright else third
-                    aiPreviewPaint.alpha = (120 + 135 * pulse).toInt().coerceIn(0, 255)
-                    canvas.drawCircle(x, bounds.top + h * (0.22f + (i % 3) * 0.25f), radius * (0.7f + pulse * 0.55f), aiPreviewPaint)
-                }
-            }
-            7, 13 -> {
-                aiPreviewPaint.color = if (index == 7) Color.WHITE else bright
-                aiPreviewPaint.alpha = if (index == 7) 220 else 190
-                val x = bounds.left + ((phase * 1.4f) % 1f) * w
-                aiPreviewPaint.strokeWidth = ink.dp(if (index == 7) 1.2f else 2f)
-                canvas.drawLine(x, bounds.bottom - ink.dp(3f), x + ink.dp(7f), bounds.bottom - ink.dp(3f), aiPreviewPaint)
-                if (index == 13) canvas.drawLine(x, bounds.top + ink.dp(2f), x, bounds.bottom - ink.dp(2f), aiPreviewPaint)
-            }
-            9 -> {
-                if (phase < 0.5f) {
-                    aiPreviewPaint.color = Color.WHITE
-                    canvas.drawRect(bounds.right - ink.dp(15f), bounds.top + ink.dp(5f),
-                        bounds.right - ink.dp(13f), bounds.bottom - ink.dp(5f), aiPreviewPaint)
-                }
-            }
-            14 -> {
-                repeat(7) { i ->
-                    val x = bounds.left + ink.dp(5f) + i * (w - ink.dp(10f)) / 7f
-                    val height = ink.dp(3f + ((i * 3 + (phase * 9f).toInt()) % 6) * 1.5f)
-                    aiPreviewPaint.color = bright
-                    aiPreviewPaint.alpha = 100 + (i * 19 % 150)
-                    canvas.drawRect(x, bounds.bottom - height, x + ink.dp(1.3f), bounds.bottom, aiPreviewPaint)
-                }
-            }
-            else -> Unit
         }
         aiPreviewPaint.alpha = 255
-        aiPreviewPaint.style = Paint.Style.FILL
         canvas.restoreToCount(save)
     }
 
-    /** AI 等待提示特效选择；预览只画在面板卡片中，实际效果仅附着于输入框等待文字。 */
+    private fun blendPreviewColor(from: Int, to: Int, fraction: Float): Int {
+        val t = fraction.coerceIn(0f, 1f)
+        return Color.rgb(
+            (Color.red(from) + (Color.red(to) - Color.red(from)) * t).toInt(),
+            (Color.green(from) + (Color.green(to) - Color.green(from)) * t).toInt(),
+            (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * t).toInt(),
+        )
+    }
+
+    /** 仅保留与 AiGeneratingView 对应的四种生成状态。 */
     private fun drawAiLoadingEffectSettings(canvas: Canvas) {
-        val labels = listOf(
-            "345 流光渐变文字", "霓虹彩色发光文字", "彩虹渐变动态文字", "简约彩色光点 + 文字", "渐变 + 光点 + 扫光组合",
-            "单色呼吸文字", "银灰金属流光", "白色下划线扫光", "单色光点脉冲", "打字机光标闪烁",
-            "极光呼吸光带", "星尘流光点阵", "液态霓虹脉冲", "全息扫描光束", "数字矩阵闪烁", "字符跳动弹跳文字",
-        )
-        val descriptions = listOf(
-            "紫蓝粉平滑流动", "霓虹色与柔和彩色底光", "完整彩虹色带持续流动", "单色光点呼吸，文字清晰", "渐变文字叠加光点与扫光",
-            "灰白亮度缓慢呼吸", "银灰明暗连续流动", "单色文字与移动下划线", "单色圆点柔和脉冲", "末尾光标明暗闪烁",
-            "青绿蓝紫色雾状流动", "星点闪烁并沿文字掠过", "液态色带与明暗脉冲", "彩色高光逐字扫描", "绿色数字与矩阵脉冲", "字符依次上下弹跳，伴随柔和渐变",
-        )
-        val colors = listOf(
-            intArrayOf(0xFF8B72FF.toInt(), 0xFF42B8F5.toInt(), 0xFFFF78B7.toInt()),
-            intArrayOf(0xFF00E5FF.toInt(), 0xFFFF35C8.toInt(), 0xFFFFD54F.toInt()),
-            intArrayOf(0xFFFF3B5C.toInt(), 0xFFFFA52F.toInt(), 0xFF45E879.toInt(), 0xFF36CFFF.toInt(), 0xFFD65BFF.toInt()),
-            intArrayOf(palette.brand, palette.accent, palette.text),
-            intArrayOf(0xFF8B72FF.toInt(), 0xFF42B8F5.toInt(), 0xFFFF78B7.toInt()),
-            intArrayOf(0xFF737B84.toInt(), 0xFFE1E5E9.toInt(), 0xFF737B84.toInt()),
-            intArrayOf(0xFF858585.toInt(), 0xFFF0F0F0.toInt(), 0xFF858585.toInt()),
-            intArrayOf(0xFFB8BEC7.toInt(), 0xFFE9EDF1.toInt(), 0xFFB8BEC7.toInt()),
-            intArrayOf(0xFF8A929A.toInt(), 0xFFF2F4F6.toInt(), 0xFF8A929A.toInt()),
-            intArrayOf(0xFF7C858E.toInt(), 0xFFE7EBEF.toInt(), 0xFF7C858E.toInt()),
-            intArrayOf(0xFF2DE2C5.toInt(), 0xFF3E8BFF.toInt(), 0xFF9B62FF.toInt()),
-            intArrayOf(0xFFC7D7FF.toInt(), 0xFF8BA7FF.toInt(), 0xFFFFFFFF.toInt()),
-            intArrayOf(0xFF00E5FF.toInt(), 0xFF8B5CFF.toInt(), 0xFFFF4FC8.toInt()),
-            intArrayOf(0xFFF6E7FF.toInt(), 0xFF6DE7FF.toInt(), 0xFFA88BFF.toInt()),
-            intArrayOf(0xFF49FF88.toInt(), 0xFFA8FFB9.toInt(), 0xFF2BCA70.toInt()),
-            intArrayOf(0xFF38E8FF.toInt(), 0xFF8B72FF.toInt(), 0xFFFF78B7.toInt()),
-        )
-        ink.textStart(canvas, "仅改变 AI 一键生成时输入框内的等待提示", 11f, palette.gloss,
+        val labels = listOf("流光扫字", "渐变流动", "逐字波浪", "呼吸文字 + 三点弹跳")
+        val descriptions = listOf("高光带从文字左侧扫向右侧", "蓝紫粉渐变连续无缝流动",
+            "字符依次起伏并明暗变化", "文字呼吸，三个光点依次弹跳")
+        ink.textStart(canvas, "AI 一键生成期间显示；颜色随键盘主题文字色调整", 11f, palette.gloss,
             card.left + ink.dp(14f), card.top + ink.dp(24f), card.right - ink.dp(12f))
         val rowTop = card.top + ink.dp(38f)
-        val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
-        val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-        val itemHeight = ink.dp(PanelMetrics.EFFECT_CARD_HEIGHT_DP)
+        val rowStep = ink.dp(76f)
+        val gapX = ink.dp(8f)
+        val itemHeight = ink.dp(68f)
         val itemWidth = (card.width() - ink.dp(20f) - gapX) / 2f
-        effectScroll.max = maxOf(((labels.size + 1) / 2) * rowStep - (card.bottom - rowTop - ink.dp(6f)), ink.dp(30f))
+        val viewportBottom = card.bottom - ink.dp(6f)
+        effectScroll.max = (2 * rowStep - (viewportBottom - rowTop)).coerceAtLeast(0f)
         canvas.save()
-        canvas.clipRect(card.left, rowTop, card.right, card.bottom - ink.dp(6f))
+        canvas.clipRect(card.left, rowTop, card.right, viewportBottom)
         canvas.translate(0f, -effectScroll.offset)
         labels.forEachIndexed { index, label ->
-            val col = index % 2
+            val column = index % 2
             val row = index / 2
-            val left = card.left + ink.dp(10f) + col * (itemWidth + gapX)
+            val left = card.left + ink.dp(10f) + column * (itemWidth + gapX)
             val top = rowTop + row * rowStep
             val bounds = RectF(left, top, left + itemWidth, top + itemHeight)
             val selected = selectedAiLoadingStyle == index
-            ink.round(canvas, bounds, PanelMetrics.EFFECT_CARD_RADIUS_DP, if (selected) palette.functionalKey else palette.surface)
-            ink.fill.style = android.graphics.Paint.Style.STROKE
+            ink.round(canvas, bounds, 10f, if (selected) palette.functionalKey else palette.surface)
+            ink.fill.style = Paint.Style.STROKE
             ink.fill.strokeWidth = ink.dp(if (selected) 1.3f else 0.65f)
             ink.fill.color = if (selected) palette.brand else palette.faint
-            canvas.drawRoundRect(bounds, ink.dp(PanelMetrics.EFFECT_CARD_RADIUS_DP), ink.dp(PanelMetrics.EFFECT_CARD_RADIUS_DP), ink.fill)
-            ink.fill.style = android.graphics.Paint.Style.FILL
-            val swatch = RectF(bounds.left + ink.dp(8f), bounds.top + ink.dp(9f),
-                bounds.right - ink.dp(8f), bounds.top + ink.dp(29f))
-            val stops = colors[index]
-            ink.fill.shader = android.graphics.LinearGradient(swatch.left, 0f, swatch.right, 0f,
-                stops, null, android.graphics.Shader.TileMode.CLAMP)
-            canvas.drawRoundRect(swatch, ink.dp(6f), ink.dp(6f), ink.fill)
-            ink.fill.shader = null
-            if (selected) {
-                val phase = (SystemClock.uptimeMillis() % 3200L) / 3200f
-                drawAiLoadingPreview(canvas, swatch, index, stops, phase)
-            }
+            canvas.drawRoundRect(bounds, ink.dp(10f), ink.dp(10f), ink.fill)
+            ink.fill.style = Paint.Style.FILL
+            val preview = RectF(bounds.left + ink.dp(7f), bounds.top + ink.dp(5f),
+                bounds.right - ink.dp(7f), bounds.top + ink.dp(32f))
+            drawAiLoadingPreview(canvas, preview, index, (SystemClock.uptimeMillis() % 1800L) / 1800f)
             ink.textStart(canvas, label, 10.5f, if (selected) palette.brand else palette.text,
-                bounds.left + ink.dp(7f), bounds.top + ink.dp(40f), bounds.right - ink.dp(5f))
-            ink.textStart(canvas, descriptions[index], 9f, palette.gloss,
-                bounds.left + ink.dp(7f), bounds.top + ink.dp(51f), bounds.right - ink.dp(5f))
+                bounds.left + ink.dp(7f), bounds.top + ink.dp(46f), bounds.right - ink.dp(5f))
+            ink.textStart(canvas, descriptions[index], 8.5f, palette.gloss,
+                bounds.left + ink.dp(7f), bounds.top + ink.dp(59f), bounds.right - ink.dp(5f))
             if (selected) {
                 ink.fill.color = palette.brand
-                canvas.drawCircle(bounds.right - ink.dp(8f), bounds.top + ink.dp(8f), ink.dp(2.5f), ink.fill)
+                canvas.drawCircle(bounds.right - ink.dp(7f), bounds.top + ink.dp(7f), ink.dp(2.4f), ink.fill)
             }
         }
         canvas.restore()
-        if (aiLoadingEffectPage && isAttachedToWindow && windowVisibility == VISIBLE) {
-            postInvalidateDelayed(40L)
-        }
+        if (aiLoadingEffectPage && isAttachedToWindow && windowVisibility == VISIBLE) postInvalidateDelayed(40L)
     }
 
     private fun drawFeatures(canvas: Canvas) {
@@ -1608,7 +1508,7 @@ class FunctionPanel(
             val sliderTrackY = when (slider) {
                 0 -> controlsTop + ink.dp(49f)
                 1, 2 -> controlsTop + ink.dp(118f)
-                3 -> targetTop + ink.dp(218f) + ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(128f)
+                3 -> targetTop + ink.dp(218f) + ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(207f)
                 else -> -1f
             }
             val trackLeft = when (slider) {
@@ -1674,7 +1574,7 @@ class FunctionPanel(
         val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
         val contentY = y + effectScroll.offset
         val selectionHit = contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(170f))
-        val entryTop = selectionTop + ink.dp(174f)
+        val entryTop = selectionTop + ink.dp(253f)
         val entryHit = contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(140f))
         return x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f)) && (selectionHit || entryHit)
     }
@@ -1743,14 +1643,14 @@ class FunctionPanel(
             !card.contains(x, y) -> Unit
             tabs.selected == 0 && aiLoadingEffectPage -> {
                 val rowTop = card.top + ink.dp(38f)
-                val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
-                val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
+                val rowStep = ink.dp(76f)
+                val gapX = ink.dp(8f)
                 val itemWidth = (card.width() - ink.dp(20f) - gapX) / 2f
                 if (y >= rowTop - effectScroll.offset) {
                     val row = ((y + effectScroll.offset - rowTop) / rowStep).toInt()
                     val col = if (x < card.left + ink.dp(10f) + itemWidth) 0 else 1
                     val index = row * 2 + col
-                    if (index in 0 until 16) {
+                    if (index in 0 until 4) {
                         selectedAiLoadingStyle = index
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_AI_LOADING_EFFECT, index).apply()
@@ -1850,11 +1750,11 @@ class FunctionPanel(
                 }
                 if (selectedTextTarget == 0) {
                 val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
-                if (contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(64f)) &&
+                if (contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(152f)) &&
                     x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f))) {
-                    val gap = ink.dp(6f)
-                    val itemWidth = (card.width() - ink.dp(24f) - gap * 2f) / 3f
-                    val index = ((x - (card.left + ink.dp(12f))) / (itemWidth + gap)).toInt()
+                    val index = CANDIDATE_SELECTION_LABELS.indices.firstOrNull {
+                        candidateSelectionBounds(it, selectionTop).contains(x, contentY)
+                    } ?: -1
                     if (index in CANDIDATE_SELECTION_LABELS.indices) {
                         selectedCandidateSelectionEffect = index
                         Settings.preferences(context).edit()
@@ -1875,7 +1775,7 @@ class FunctionPanel(
                 }
                 // 选中框 RGB 色带既支持拖动，也支持单击定位；单击必须在本面板内消费，
                 // 不能落入 PanelView 的默认点击/返回处理。
-                val selectionColorY = selectionTop + ink.dp(120f)
+                val selectionColorY = selectionTop + ink.dp(199f)
                 val selectionColorRect = RectF(
                     card.left + ink.dp(14f), selectionColorY - ink.dp(16f),
                     card.right - ink.dp(14f), selectionColorY + ink.dp(16f),
@@ -1885,7 +1785,7 @@ class FunctionPanel(
                     invalidate()
                     return
                 }
-                val selectionSwatchY = selectionTop + ink.dp(153f)
+                val selectionSwatchY = selectionTop + ink.dp(232f)
                 if (contentY in selectionSwatchY..(selectionSwatchY + ink.dp(15f))) {
                     val swatchLeft = card.left + ink.dp(14f)
                     val swatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
@@ -1898,7 +1798,7 @@ class FunctionPanel(
                     }
                     return
                 }
-                val entryTop = selectionTop + ink.dp(174f)
+                val entryTop = selectionTop + ink.dp(253f)
                 if (contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(140f))) {
                     val gap = ink.dp(6f)
                     val width = (card.width() - ink.dp(24f) - gap * 2f) / 3f
