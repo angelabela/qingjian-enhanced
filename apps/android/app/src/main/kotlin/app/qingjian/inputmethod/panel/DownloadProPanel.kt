@@ -599,7 +599,7 @@ class DownloadProPanel(
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.text = "下载"
             audioButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
-            rangeControlRow.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
+            rangeControlRow.visibility = View.GONE
             true
         }
         refreshDownloadLocationLabel()
@@ -1043,6 +1043,8 @@ class DownloadProPanel(
         DownloadProSession.audioOnly = false
         DownloadProSession.localVideoUri = null
         localVideoUri = null
+        context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+            .edit().remove(DownloadProStorage.LOCAL_VIDEO_URI).apply()
         DownloadProSession.audioPreviewCachePath = null
         audioPreviewCacheFile = null
         DownloadProSession.douyinDownloadUrl = null
@@ -2495,7 +2497,10 @@ class DownloadProPanel(
         }
         val state = DownloadProSession
         urlInput.setText(state.url)
-        state.localVideoUri?.let { saved ->
+        val savedLocalVideo = state.localVideoUri ?: context.getSharedPreferences(
+            DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE,
+        ).getString(DownloadProStorage.LOCAL_VIDEO_URI, null)
+        savedLocalVideo?.let { saved ->
             runCatching { loadLocalVideo(Uri.parse(saved)) }
             return
         }
