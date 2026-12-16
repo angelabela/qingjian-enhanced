@@ -44,7 +44,7 @@ class DownloadLocationPickerActivity : Activity() {
                     .edit().putString(DownloadProStorage.TREE_URI, uri.toString()).apply()
                 sendBroadcast(Intent(DownloadProStorage.ACTION_LOCATION_CHANGED).setPackage(packageName))
             } else if (uri != null && requestCode == REQUEST_VIDEO) {
-                val flags = (data.flags) and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                val flags = (data?.flags ?: 0) and Intent.FLAG_GRANT_READ_URI_PERMISSION
                 runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
                 getSharedPreferences(DownloadProStorage.PREFERENCES, MODE_PRIVATE)
                     .edit().putString(DownloadProStorage.LOCAL_VIDEO_URI, uri.toString()).apply()
