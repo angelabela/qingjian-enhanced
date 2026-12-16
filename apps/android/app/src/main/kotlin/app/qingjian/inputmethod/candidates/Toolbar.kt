@@ -219,7 +219,13 @@ class Toolbar(
     private var logoAnimationStarted = false
     private var logoLastFrame = 0L
     private val logoSlot = 62f * density
-    private val hideSlot = 62f * density
+    // 右侧收起图标随自定义尺寸放大时，动态扩大保留槽位，确保图标及柔光图层都在 View 内。
+    private val hideSlot: Float
+        get() {
+            val iconSize = 24f * density * toolbarIconSizeScale
+            val effectLayerPad = iconSize * 0.72f + 14f * density
+            return maxOf(62f * density, effectLayerPad * 2f + 2f * density)
+        }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint().apply { color = palette.faint }
     private val edgeFadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
