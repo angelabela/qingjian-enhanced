@@ -582,68 +582,72 @@ class FunctionPanel(
             card.left + ink.dp(16f), top + ink.dp(22f), card.right - ink.dp(12f))
 
         val labels = VoicePanel.ANIMATION_STYLE_LABELS
-        val rows = (labels.size + 2) / 3
         val modeY = top + ink.dp(49f)
         ink.textStart(canvas, "候选栏显示语音动效", 11.5f, palette.text,
             card.left + ink.dp(14f), modeY + ink.dp(4f), card.right - ink.dp(70f))
         drawSwitch(canvas, card.right - ink.dp(38f), modeY, compactVoiceMode)
+
+        // 三列网格直接展开到面板主体的完整高度；整页统一滚动，不再把样式塞进窄小的短列表。
         val rowTop = top + ink.dp(76f)
-        // 全宽纵向预览列表：每种动效独占一行，列表可滚动浏览全部样式；
-        // 配色与磨砂强度仍固定在列表下方，不改变原有设置入口。
-        val viewportBottom = card.bottom - ink.dp(136f)
-        val viewportHeight = (viewportBottom - rowTop).coerceAtLeast(0f)
-        val rowStep = ink.dp(76f)
-        val itemHeight = ink.dp(68f)
-        effectScroll.max = (labels.size * rowStep - viewportHeight).coerceAtLeast(0f)
-        val itemLeft = card.left + ink.dp(10f)
-        val cardWidth = card.width() - ink.dp(20f)
+        val columns = 3
+        val rows = (labels.size + columns - 1) / columns
+        val rowStep = ink.dp(82f)
+        val itemHeight = ink.dp(76f)
+        val gapX = ink.dp(8f)
+        val itemWidth = (card.width() - ink.dp(24f) - gapX * 2f) / columns
+        val gridBottom = rowTop + rows * rowStep
+        val gradientTop = gridBottom + ink.dp(10f)
+        val viewportBottom = card.bottom - ink.dp(6f)
+        val sliderLabelY = gradientTop + ink.dp(88f)
+        val sliderY = gradientTop + ink.dp(112f)
+        val contentBottom = sliderY + ink.dp(24f)
+        effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
 
         canvas.save()
         canvas.clipRect(card.left, rowTop, card.right, viewportBottom)
         canvas.translate(0f, -effectScroll.offset)
-        labels.forEachIndexed { index, label ->
-            val y = rowTop + index * rowStep
-            val bounds = RectF(itemLeft, y + (rowStep - itemHeight) / 2f,
-                itemLeft + cardWidth, y + (rowStep + itemHeight) / 2f)
-            val selected = (if (selectedVoiceStyle == -1) VoicePanel.ANIMATION_RANDOM_INDEX else selectedVoiceStyle) == index
 
-            ink.round(canvas, bounds, 12f, if (selected) palette.functionalKey else palette.surface)
+        labels.forEachIndexed { index, label ->
+            val column = index % columns
+            val row = index / columns
+            val left = card.left + ink.dp(12f) + column * (itemWidth + gapX)
+            val rowY = rowTop + row * rowStep
+            val bounds = RectF(left, rowY + (rowStep - itemHeight) / 2f,
+                left + itemWidth, rowY + (rowStep + itemHeight) / 2f)
+            val selected = (if (selectedVoiceStyle == -1) VoicePanel.ANIMATION_RANDOM_INDEX else selectedVoiceStyle) == index
+            ink.round(canvas, bounds, 10f, if (selected) palette.functionalKey else palette.surface)
             ink.fill.style = android.graphics.Paint.Style.STROKE
             ink.fill.strokeWidth = ink.dp(if (selected) 1.35f else 0.65f)
             ink.fill.color = if (selected) palette.brand else palette.faint
-            canvas.drawRoundRect(bounds, ink.dp(12f), ink.dp(12f), ink.fill)
+            canvas.drawRoundRect(bounds, ink.dp(10f), ink.dp(10f), ink.fill)
             ink.fill.style = android.graphics.Paint.Style.FILL
 
-            // 放大预览图形，名称与图形分区排列；选中态沿用主题强调色。
-            val previewX = bounds.left + ink.dp(27f)
+            val previewBounds = RectF(bounds.centerX() - ink.dp(22f), bounds.top + ink.dp(5f),
+                bounds.centerX() + ink.dp(22f), bounds.top + ink.dp(49f))
             canvas.save()
-            canvas.scale(1.48f, 1.48f, previewX, bounds.centerY())
-            drawVoiceStylePreview(canvas, bounds, index, selected)
+            canvas.scale(1.18f, 1.18f, previewBounds.centerX(), previewBounds.centerY())
+            drawVoiceStylePreview(canvas, previewBounds, index, selected)
             canvas.restore()
-            val textColor = if (selected) palette.brand else palette.text
-            ink.textStart(canvas, label, 12f, textColor, bounds.left + ink.dp(62f),
-                bounds.centerY() - ink.dp(1f), bounds.right - ink.dp(24f))
+            ink.text(canvas, label, 10.5f, if (selected) palette.brand else palette.text,
+                bounds.centerX(), bounds.bottom - ink.dp(10f))
             if (selected) {
                 ink.fill.color = palette.brand
-                canvas.drawCircle(bounds.right - ink.dp(12f), bounds.centerY(), ink.dp(3f), ink.fill)
+                canvas.drawCircle(bounds.right - ink.dp(7f), bounds.top + ink.dp(7f), ink.dp(2.4f), ink.fill)
             }
         }
-        canvas.restore()
 
-        // 12 组频谱配色分两行展示；保留原有六组并增加六组双色渐变。
-        val gradientLabelY = card.bottom - ink.dp(126f)
+        // 频谱配色保留在网格下方，随整页一起滚动，不挤占样式网格的可视高度。
         ink.textStart(canvas, "频谱渐变颜色", 10.5f, palette.gloss,
-            card.left + ink.dp(14f), gradientLabelY, card.right - ink.dp(10f))
+            card.left + ink.dp(14f), gradientTop + ink.dp(10f), card.right - ink.dp(10f))
         val swatchLeft = card.left + ink.dp(12f)
-        val swatchRight = card.right - ink.dp(12f)
         val swatchGap = ink.dp(4f)
-        val swatchWidth = (swatchRight - swatchLeft - swatchGap * 5f) / 6f
+        val swatchWidth = (card.width() - ink.dp(24f) - swatchGap * 5f) / 6f
         PhysicsWaveView.SPECTRUM_GRADIENT_COLORS.forEachIndexed { index, stops ->
             val row = index / 6
             val column = index % 6
-            val top = card.bottom - ink.dp(if (row == 0) 119f else 91f)
+            val swatchTop = gradientTop + ink.dp(17f + row * 32f)
             val left = swatchLeft + column * (swatchWidth + swatchGap)
-            val bounds = RectF(left, top, left + swatchWidth, top + ink.dp(13f))
+            val bounds = RectF(left, swatchTop, left + swatchWidth, swatchTop + ink.dp(13f))
             ink.fill.style = android.graphics.Paint.Style.STROKE
             ink.fill.strokeWidth = ink.dp(if (selectedVoiceSpectrumGradient == index) 1.5f else 0.55f)
             ink.fill.color = if (selectedVoiceSpectrumGradient == index) palette.brand else palette.faint
@@ -651,7 +655,6 @@ class FunctionPanel(
             ink.fill.style = android.graphics.Paint.Style.FILL
             val inset = ink.dp(1.5f)
             ink.fill.shader = if (index >= 6) {
-                // 新增六组双色预设上下渐变；原有多色预设继续保持横向色带。
                 android.graphics.LinearGradient(0f, bounds.top + inset, 0f, bounds.bottom - inset,
                     stops, null, android.graphics.Shader.TileMode.CLAMP)
             } else {
@@ -663,25 +666,23 @@ class FunctionPanel(
             ink.fill.shader = null
             ink.text(canvas, PhysicsWaveView.SPECTRUM_GRADIENT_LABELS[index], 7.5f,
                 if (selectedVoiceSpectrumGradient == index) palette.brand else palette.gloss,
-                bounds.centerX(), top + ink.dp(22f))
+                bounds.centerX(), swatchTop + ink.dp(22f))
         }
 
-        // 固定在样式列表下方的磨砂强度滑动条（1–50），拖动时即时保存。
-        val labelY = card.bottom - ink.dp(50f)
         ink.textStart(canvas, "语音面板磨砂强度", 12f, palette.text,
-            card.left + ink.dp(16f), labelY, card.right - ink.dp(64f))
+            card.left + ink.dp(16f), sliderLabelY, card.right - ink.dp(64f))
         ink.text(canvas, "$voiceGlassStrength/50", 11f, palette.gloss,
-            card.right - ink.dp(32f), labelY)
+            card.right - ink.dp(32f), sliderLabelY)
         val sliderLeft = card.left + ink.dp(18f)
-        val right = card.right - ink.dp(18f)
-        val y = card.bottom - ink.dp(22f)
-        val track = RectF(sliderLeft, y - ink.dp(2f), right, y + ink.dp(2f))
+        val sliderRight = card.right - ink.dp(18f)
+        val track = RectF(sliderLeft, sliderY - ink.dp(2f), sliderRight, sliderY + ink.dp(2f))
         ink.round(canvas, track, 2f, palette.faint)
-        val progressX = sliderLeft + (right - sliderLeft) * ((voiceGlassStrength - 1) / 49f)
-        val progress = RectF(sliderLeft, y - ink.dp(2f), progressX, y + ink.dp(2f))
+        val progressX = sliderLeft + (sliderRight - sliderLeft) * ((voiceGlassStrength - 1) / 49f)
+        val progress = RectF(sliderLeft, sliderY - ink.dp(2f), progressX, sliderY + ink.dp(2f))
         ink.round(canvas, progress, 2f, palette.brand)
         ink.fill.color = palette.brand
-        canvas.drawCircle(progressX, y, ink.dp(6f), ink.fill)
+        canvas.drawCircle(progressX, sliderY, ink.dp(6f), ink.fill)
+        canvas.restore()
     }
 
     /** 迷你频谱预览使用当前主题色绘制，选中态不引入独立配色。 */
