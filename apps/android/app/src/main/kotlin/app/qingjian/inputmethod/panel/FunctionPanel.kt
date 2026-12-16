@@ -64,7 +64,7 @@ class FunctionPanel(
     private var selectedCandidateFontSize = Settings.preferences(context)
         .getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
     private var selectedCandidateSelectionEffect = Settings.preferences(context)
-        .getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 2)
+        .getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 6)
     private var selectedFontWeight = Settings.FontWeight.of(
         Settings.preferences(context).getString(Settings.KEY_FONT_WEIGHT, null))
     private var adjustingCandidateFontSize = false
@@ -157,7 +157,7 @@ class FunctionPanel(
                     selectedTextPreset = Settings.TextEffectPreset.of(
                         textPrefs.getString(Settings.KEY_CANDIDATE_TEXT_PRESET, null))
                     selectedCandidateFontSize = textPrefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
-                    selectedCandidateSelectionEffect = textPrefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 2)
+                    selectedCandidateSelectionEffect = textPrefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 6)
                     selectedFontWeight = Settings.FontWeight.of(textPrefs.getString(Settings.KEY_FONT_WEIGHT, null))
                     textEffectPage = true
                     restoreTextEffectPage = true
@@ -209,7 +209,7 @@ class FunctionPanel(
         selectedVoiceSpectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 11)
         selectedCandidateFontSize = prefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
-        selectedCandidateSelectionEffect = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 2)
+        selectedCandidateSelectionEffect = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 6)
         selectedFontWeight = Settings.FontWeight.of(prefs.getString(Settings.KEY_FONT_WEIGHT, null))
         selectedTextPreset = Settings.TextEffectPreset.of(prefs.getString(
             if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, null))
@@ -1111,7 +1111,7 @@ class FunctionPanel(
         }
         if (selectedTextTarget == 0) {
         val selectionTop = rowTop + ((labels.size + 2) / 3) * rowStep + ink.dp(8f)
-        ink.textStart(canvas, "候选栏选中效果（保留弹性胶囊，新增两种）", 11f, palette.text,
+        ink.textStart(canvas, "候选栏选中效果", 11f, palette.text,
             card.left + ink.dp(14f), selectionTop + ink.dp(13f), card.right - ink.dp(14f))
         val selectionGap = ink.dp(6f)
         val selectionWidth = (card.width() - ink.dp(24f) - selectionGap * 2f) / 3f
@@ -1154,19 +1154,61 @@ class FunctionPanel(
                 }
                 2 -> {
                     val radius = preview.height() * 0.24f
+                    val accent = currentCandidateSelectionColor()
+                    val hsv = FloatArray(3)
+                    android.graphics.Color.colorToHSV(accent, hsv)
+                    val glow = android.graphics.Color.HSVToColor(0x55, floatArrayOf(hsv[0], 0.72f, 1f))
+                    val bright = android.graphics.Color.HSVToColor(0xFF, floatArrayOf(hsv[0], 0.28f, 1f))
                     ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(3.2f)
-                    ink.fill.color = 0x224A9DFF
+                    ink.fill.strokeWidth = ink.dp(2.2f)
+                    ink.fill.color = glow
                     canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    ink.fill.strokeWidth = ink.dp(1f)
-                    ink.fill.color = 0xFFB4D6EC.toInt()
+                    ink.fill.strokeWidth = ink.dp(1.2f)
+                    ink.fill.color = bright
                     canvas.drawRoundRect(preview, radius, radius, ink.fill)
                     ink.fill.style = android.graphics.Paint.Style.FILL
-                    ink.fill.color = 0xCC9AD8FF.toInt()
-                    canvas.drawCircle(preview.centerX(), preview.top, ink.dp(2f), ink.fill)
-                    canvas.drawCircle(preview.left, preview.centerY(), ink.dp(2f), ink.fill)
-                    canvas.drawCircle(preview.right, preview.centerY(), ink.dp(2f), ink.fill)
-                    canvas.drawCircle(preview.centerX(), preview.bottom, ink.dp(2f), ink.fill)
+                    ink.fill.color = bright
+                    canvas.drawCircle(preview.centerX(), preview.top, ink.dp(1.4f), ink.fill)
+                    canvas.drawCircle(preview.right, preview.centerY(), ink.dp(1.4f), ink.fill)
+                }
+                3 -> {
+                    val radius = preview.height() * 0.24f
+                    ink.fill.style = android.graphics.Paint.Style.STROKE
+                    ink.fill.strokeWidth = ink.dp(2.2f)
+                    ink.fill.color = currentCandidateSelectionColor()
+                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
+                    ink.fill.strokeWidth = ink.dp(4f)
+                    ink.fill.alpha = 75
+                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
+                    ink.fill.alpha = 255
+                    ink.fill.style = android.graphics.Paint.Style.FILL
+                }
+                4 -> {
+                    val radius = preview.height() * 0.24f
+                    ink.fill.style = android.graphics.Paint.Style.STROKE
+                    ink.fill.strokeWidth = ink.dp(1.4f)
+                    ink.fill.color = currentCandidateSelectionColor()
+                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
+                    val flowX = preview.left + preview.width() * 0.66f
+                    ink.fill.strokeWidth = ink.dp(3f)
+                    canvas.drawLine(flowX - ink.dp(4f), preview.top, flowX + ink.dp(4f), preview.top, ink.fill)
+                    ink.fill.style = android.graphics.Paint.Style.FILL
+                }
+                5 -> {
+                    ink.fill.color = (currentCandidateSelectionColor() and 0x00FFFFFF) or 0x55303030
+                    canvas.drawRoundRect(preview, preview.height() * 0.24f, preview.height() * 0.24f, ink.fill)
+                    ink.fill.style = android.graphics.Paint.Style.STROKE
+                    ink.fill.strokeWidth = ink.dp(1.2f)
+                    ink.fill.color = currentCandidateSelectionColor()
+                    canvas.drawRoundRect(preview, preview.height() * 0.24f, preview.height() * 0.24f, ink.fill)
+                    ink.fill.style = android.graphics.Paint.Style.FILL
+                }
+                6 -> {
+                    ink.fill.style = android.graphics.Paint.Style.STROKE
+                    ink.fill.strokeWidth = ink.dp(1.2f)
+                    ink.fill.color = currentCandidateSelectionColor()
+                    canvas.drawRoundRect(preview, preview.height() * 0.24f, preview.height() * 0.24f, ink.fill)
+                    ink.fill.style = android.graphics.Paint.Style.FILL
                 }
                 else -> {
                     ink.fill.color = (currentCandidateSelectionColor() and 0x00FFFFFF) or 0x55303030
@@ -1182,7 +1224,7 @@ class FunctionPanel(
                 bounds.centerX(), bounds.bottom - ink.dp(5f), maxWidth = selectionWidth - ink.dp(3f))
         }
         val selectionColor = currentCandidateSelectionColor()
-        ink.text(canvas, "弹性胶囊颜色 RGB", 11f, palette.text,
+        ink.text(canvas, "候选栏选中框颜色", 11f, palette.text,
             card.left + ink.dp(14f) + ink.dp(43f), selectionTop + ink.dp(81f))
         drawDefaultColorBox(canvas, selectionColorDefaultBounds(selectionTop), palette.brand)
         val selectionColorY = selectionTop + ink.dp(120f)
@@ -1813,7 +1855,7 @@ class FunctionPanel(
 
     private companion object {
         /** 文字颜色滑块下方的固定预设色。 */
-        val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "渐变玻璃胶囊", "四点流光霓虹")
+        val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "渐变玻璃胶囊", "四点流光霓虹", "霓虹描边", "边缘流彩", "实心强调", "简洁边框")
         val TEXT_PRESET_COLORS = intArrayOf(
             0xFFD4042D.toInt(), 0xFF9D1F2F.toInt(), 0xFFEB6127.toInt(),
             0xFFDB7A0E.toInt(), 0xFF5A92E5.toInt(), 0xFF5E8034.toInt(),
