@@ -26,6 +26,7 @@ class ToolbarIconEffectsPanel(
         x >= card.left && x <= card.right && y >= card.top + ink.dp(38f) && y <= card.bottom
     }
     private var activeSlider = -1
+    private var sliderNeedsRefresh = false
 
     private val labels = listOf("图标饱和度", "图标亮度", "图标大小", "图标柔和光晕")
     private val keys = listOf(
@@ -41,22 +42,23 @@ class ToolbarIconEffectsPanel(
         return Settings.preferences(context).getInt(keys[index], 100).coerceIn(range.first, range.last)
     }
 
-    private fun updateValue(index: Int, raw: Int) {
+    private fun updateValue(index: Int, raw: Int, refreshNow: Boolean = true) {
         val range = ranges[index]
         val next = raw.coerceIn(range.first, range.last)
         if (next == value(index)) return
         Settings.preferences(context).edit().putInt(keys[index], next).apply()
-        // refreshTextEffects 只刷新现有键盘/候选栏绘制器，不重建当前面板。
-        actions.refreshTextEffects()
+        if (refreshNow) actions.refreshTextEffects()
         invalidate()
     }
 
-    private fun updateSlider(index: Int, x: Float) {
+    private fun updateSlider(index: Int, x: Float, refreshNow: Boolean = false) {
         val left = card.left + ink.dp(18f)
         val right = card.right - ink.dp(18f)
         val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
         val range = ranges[index]
-        updateValue(index, (range.first + fraction * (range.last - range.first)).roundToInt())
+        val before = value(index)
+        updateValue(index, (range.first + fraction * (range.last - range.first)).roundToInt(), refreshNow)
+        if (value(index) != before) sliderNeedsRefresh = true
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -132,6 +134,8 @@ class ToolbarIconEffectsPanel(
                 MotionEvent.ACTION_MOVE -> updateSlider(activeSlider, event.x)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     updateSlider(activeSlider, event.x)
+                    if (sliderNeedsRefresh) actions.refreshTextEffects()
+                    sliderNeedsRefresh = false
                     activeSlider = -1
                     parent?.requestDisallowInterceptTouchEvent(false)
                 }
@@ -146,6 +150,7 @@ class ToolbarIconEffectsPanel(
             val trackY = rowTop + index * rowStep + ink.dp(39f)
             if (index in labels.indices && abs(contentY - trackY) <= ink.dp(18f)) {
                 activeSlider = index
+                sliderNeedsRefresh = false
                 parent?.requestDisallowInterceptTouchEvent(true)
                 updateSlider(index, event.x)
                 return true
