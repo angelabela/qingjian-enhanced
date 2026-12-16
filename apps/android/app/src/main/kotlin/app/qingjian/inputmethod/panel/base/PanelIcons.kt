@@ -19,7 +19,7 @@ object PanelIcons {
             Icon.CHEVRON -> polyline(9.5f, 6f, 15.5f, 12f, 9.5f, 18f)
             Icon.EXPAND -> polyline(6f, 9.5f, 12f, 15.5f, 18f, 9.5f)
             Icon.COLLAPSE -> polyline(6f, 14.5f, 12f, 8.5f, 18f, 14.5f)
-            Icon.HIDE -> polyline(5f, 9f, 12f, 16f, 19f, 9f)
+            Icon.HIDE -> hideKeyboard()
             Icon.EMOJI -> emoji()
             Icon.KEYBOARD -> keyboard()
             Icon.SYMBOLS -> symbols()
@@ -401,6 +401,19 @@ object PanelIcons {
         oval.set(4f, 4f, 20f, 20f)
         path.addRoundRect(oval, 1.5f, 1.5f, Path.Direction.CW)
         polyline(8f, 12f, 16f, 12f)
+    }
+
+    /** 键盘向下收起：键盘主体配合向下箭头，避免继续使用单独的 V 形符号。 */
+    private fun hideKeyboard() {
+        oval.set(3.5f, 3.5f, 20.5f, 13.5f)
+        path.addRoundRect(oval, 2f, 2f, Path.Direction.CW)
+        polyline(7f, 7f, 7f, 8.5f)
+        polyline(10f, 7f, 10f, 8.5f)
+        polyline(13f, 7f, 13f, 8.5f)
+        polyline(16f, 7f, 16f, 8.5f)
+        polyline(6f, 11f, 18f, 11f)
+        polyline(12f, 15f, 12f, 21f)
+        polyline(9f, 18f, 12f, 21f, 15f, 18f)
     }
 
     private fun flashlight(on: Boolean) {
