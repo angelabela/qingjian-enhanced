@@ -1110,6 +1110,11 @@ class DownloadProPanel(
             statusText.text = "请粘贴有效的 http 或 https 媒体网址"
             return
         }
+        // 开始解析网络媒体时清除先前的本地文件来源，避免按钮误把网络视频当成本地视频提取。
+        localVideoUri = null
+        DownloadProSession.localVideoUri = null
+        context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+            .edit().remove(DownloadProStorage.LOCAL_VIDEO_URI).apply()
         if (isDouyinHost(uri.host.orEmpty()) && musicShare?.platform != "汽水音乐") {
             searchDouyin(sourceUrl)
             return
@@ -2328,6 +2333,11 @@ class DownloadProPanel(
         DownloadProSession.localVideoUri = uri.toString()
         parsedReady = false
         audioOnly = false
+        DownloadProSession.parsedInfo = null
+        DownloadProSession.parsedReady = false
+        DownloadProSession.audioOnly = false
+        DownloadProSession.xDownloadUrl = null
+        DownloadProSession.douyinDownloadUrl = null
         xDownloadUrl = null
         douyinDownloadUrl = null
         infoPanel.visibility = View.VISIBLE
