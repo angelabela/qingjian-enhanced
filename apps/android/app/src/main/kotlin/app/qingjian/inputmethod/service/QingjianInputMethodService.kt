@@ -3132,7 +3132,7 @@ class QingjianInputMethodService :
     override fun onBackspaceDown(): Boolean {
         if (ClipboardPanel.isSearchEditorActive(this)) return false
         // 删除键优先清除候选栏上方的临时提示，不触碰系统剪贴板或历史记录。
-        if (panel?.bar?.fadeNoticeForBackspace() == true) return false
+        if (panel?.bar?.fadeNoticeForBackspace() == true) return true
         // 剪贴板/常用语面板打开时，删除键先收起该面板，不误删宿主输入框文字。
         if (isClipboardPanel()) {
             closePanel()
