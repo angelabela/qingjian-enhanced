@@ -2387,15 +2387,17 @@ class DownloadProPanel(
             val outputDir = File(context.cacheDir, "download-pro/local-audio-${System.currentTimeMillis()}").apply { mkdirs() }
             val output = File(outputDir, "audio.m4a")
             try {
-                extractor = android.media.MediaExtractor().apply { setDataSource(context, uri, null) }
-                val audioTrack = (0 until extractor.trackCount).firstOrNull { index ->
-                    extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+                val activeExtractor = android.media.MediaExtractor().apply { setDataSource(context, uri, null) }
+                extractor = activeExtractor
+                val audioTrack = (0 until activeExtractor.trackCount).firstOrNull { index ->
+                    activeExtractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
                 } ?: error("所选视频没有可提取的音轨")
-                val format = extractor.getTrackFormat(audioTrack)
-                extractor.selectTrack(audioTrack)
-                muxer = android.media.MediaMuxer(output.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                val outputTrack = muxer.addTrack(format)
-                muxer.start()
+                val format = activeExtractor.getTrackFormat(audioTrack)
+                activeExtractor.selectTrack(audioTrack)
+                val activeMuxer = android.media.MediaMuxer(output.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                muxer = activeMuxer
+                val outputTrack = activeMuxer.addTrack(format)
+                activeMuxer.start()
                 val maxBuffer = if (format.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE))
                     format.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(64 * 1024, 8 * 1024 * 1024)
                 else 1024 * 1024
@@ -2403,26 +2405,26 @@ class DownloadProPanel(
                 val bufferInfo = android.media.MediaCodec.BufferInfo()
                 val startUs = startMs * 1000L
                 val endUs = endMs * 1000L
-                extractor.seekTo(startUs, android.media.MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                activeExtractor.seekTo(startUs, android.media.MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
                 var wroteSamples = 0
                 while (true) {
                     buffer.clear()
-                    val size = extractor.readSampleData(buffer, 0)
+                    val size = activeExtractor.readSampleData(buffer, 0)
                     if (size < 0) break
-                    val timeUs = extractor.sampleTime
+                    val timeUs = activeExtractor.sampleTime
                     if (timeUs < 0L || timeUs >= endUs) break
                     if (timeUs >= startUs) {
-                        bufferInfo.set(0, size, timeUs - startUs, extractor.sampleFlags)
-                        muxer.writeSampleData(outputTrack, buffer, bufferInfo)
+                        bufferInfo.set(0, size, timeUs - startUs, activeExtractor.sampleFlags)
+                        activeMuxer.writeSampleData(outputTrack, buffer, bufferInfo)
                         wroteSamples++
                     }
-                    if (!extractor.advance()) break
+                    if (!activeExtractor.advance()) break
                 }
                 if (wroteSamples == 0) error("所选时间段内没有可提取的音频数据")
-                muxer.stop()
-                muxer.release()
+                activeMuxer.stop()
+                activeMuxer.release()
                 muxer = null
-                extractor.release()
+                activeExtractor.release()
                 extractor = null
                 val savedPath = saveAudioToDestination(output)
                 val savedSize = output.length()
