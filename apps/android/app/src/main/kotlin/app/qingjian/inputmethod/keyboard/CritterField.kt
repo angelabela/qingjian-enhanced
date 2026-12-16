@@ -2599,3 +2599,162 @@ class CritterField(
             strokeP.color = withAlpha(centiLeg, a); strokeP.strokeWidth = 3f * u
             c.drawPath(path, strokeP)
             strokeP.color = withAlpha(0xFFF1CE7A.toInt(), (a * 0.5f).toInt()); strokeP.strokeWidth = 1.1f * u
+            c.drawPath(path, strokeP)
+            val idx = base + N_TAIL                             // 末端爪尖
+            val ang = segA[idx]
+            val lat = (6f + 12f * sin(PI_F * 1f) + 3f) * u * s
+            c.drawCircle(segX[idx] - sin(ang) * lat, segY[idx] + cos(ang) * lat, 1.6f * u, fill(centiClaw, a))
+        }
+    }
+
+    private fun drawCentiLegs(c: Canvas, k: Int, u: Float, a: Int) {
+        val sc = u * (1f + 0.08f * segE[k])
+        c.save()
+        c.translate(segX[k], segY[k]); c.rotate(deg(segA[k] + HALF_PI)); c.scale(sc, sc)
+        strokeP.color = withAlpha(centiLeg, a)
+        val legK = 0.85f + 0.35f * k / (N_SEG - 1f)
+        val hipX = 8f * taper(k)
+        for (si in 0..1) {
+            val s = if (si == 0) -1f else 1f
+            var ph = cGait - k * 0.16f + si * 0.5f
+            ph -= floor(ph)
+            val f: Float
+            val lift: Float
+            if (ph < C_BETA) {
+                val t = ph / C_BETA
+                f = C_S * (1f - 2f * t); lift = 0f
+            } else {
+                val t = (ph - C_BETA) / (1f - C_BETA)
+                val e = t * t * (3f - 2f * t)
+                f = C_S * (-1f + 2f * e); lift = sin(PI_F * t)
+            }
+            val fx = s * ((10f + 22f * legK) - 4f * lift)
+            val fy = -f * (1f - cRest)
+            solveLeg(s * hipX, 0f, fx, fy, 13f * legK, 15f * legK, s * 0.8f)
+            val kx = legBuf[0]; val ky = legBuf[1]; val ex = legBuf[2]; val ey = legBuf[3]
+            strokeP.strokeWidth = 2.3f; c.drawLine(s * hipX, 0f, kx, ky, strokeP)
+            strokeP.strokeWidth = 1.8f; c.drawLine(kx, ky, ex, ey, strokeP)
+            c.drawCircle(ex, ey, 1.2f, fill(centiClaw, a))
+        }
+        c.restore()
+    }
+
+    private fun drawPlate(c: Canvas, k: Int, u: Float, a: Int) {
+        val sc = u * (1f + 0.08f * segE[k])
+        val w = 12f * taper(k)
+        c.save()
+        c.translate(segX[k], segY[k]); c.rotate(deg(segA[k] + HALF_PI)); c.scale(sc, sc)
+        if (k == N_SEG - 1) {                                   // 尾尖：末节后面再接一个小尖尾
+            path.rewind()
+            path.moveTo(-w * 0.6f, 6f)
+            path.quadTo(0f, 20f, w * 0.6f, 6f)
+            path.close()
+            c.drawPath(path, fill(plateCol[k], a))
+            strokeP.color = withAlpha(plateEdge[k], a); strokeP.strokeWidth = 1.2f
+            c.drawPath(path, strokeP)
+            for (s in floatArrayOf(-1f, 1f)) {                  // 一对短尾须
+                c.drawLine(s * 2.5f, 15f, s * 5.5f, 22f, strokeP)
+            }
+        }
+        rf.set(-w, -7.6f, w, 7.6f)
+        c.drawRoundRect(rf, 6.5f, 6.5f, fill(plateCol[k], a))
+        strokeP.color = withAlpha(plateEdge[k], a); strokeP.strokeWidth = 1.4f
+        c.drawRoundRect(rf, 6.5f, 6.5f, strokeP)
+        rf.set(-w * 0.66f, -5.6f, w * 0.5f, 0.4f)
+        c.drawOval(rf, fill(0xFFFFFFFF.toInt(), (a * 0.16f).toInt()))
+        strokeP.color = withAlpha(plateEdge[k], (a * 0.5f).toInt()); strokeP.strokeWidth = 1f
+        c.drawLine(0f, -6f, 0f, 6f, strokeP)
+        c.restore()
+    }
+
+    private fun drawHead(c: Canvas, u: Float, a: Int) {
+        val sc = u * (1f + 0.08f * segE[0] + 0.05f * cJaw)
+        c.save()
+        c.translate(segX[0], segY[0]); c.rotate(deg(cAng + HALF_PI)); c.scale(sc, sc)
+
+        val scan = if (cState == C_PAUSE || (cState == C_ENTER && cTimer < 0.9f)) 0.5f else 0.22f
+        strokeP.color = withAlpha(0xFF5A2A14.toInt(), a)
+        strokeP.strokeWidth = 1.6f
+        for (si in 0..1) {
+            val s = if (si == 0) -1f else 1f
+            var phi = s * 0.55f
+            var px = s * 8f
+            var py = -9f
+            path.rewind(); path.moveTo(px, py)
+            for (j in 0 until 9) {
+                phi += scan * 0.28f * sin(clock * 3.3f + j * 0.55f + si) - s * 0.03f
+                px += sin(phi) * 6f; py -= cos(phi) * 6f
+                path.lineTo(px, py)
+            }
+            c.drawPath(path, strokeP)
+        }
+
+        rf.set(-13f, -11f, 13f, 10f)
+        c.drawRoundRect(rf, 8f, 8f, fill(headCol, a))
+        strokeP.color = withAlpha(lerpColor(headCol, 0xFF000000.toInt(), 0.55f), a)
+        strokeP.strokeWidth = 1.4f
+        c.drawRoundRect(rf, 8f, 8f, strokeP)
+        rf.set(-8f, -8f, 6f, -1f)
+        c.drawOval(rf, fill(0xFFFFFFFF.toInt(), (a * 0.18f).toInt()))
+        for (s in floatArrayOf(-1f, 1f)) {
+            c.drawCircle(s * 9f, -5f, 1.3f, fill(0xFF0A0504.toInt(), a))
+            c.drawCircle(s * 10f, -2.2f, 1.2f, fill(0xFF0A0504.toInt(), a))
+            c.drawCircle(s * 9.4f, 0.8f, 1.1f, fill(0xFF0A0504.toInt(), a))
+        }
+
+        val jaw = cJaw
+        val bloody = cState == C_EAT
+        for (s in floatArrayOf(-1f, 1f)) {
+            path.rewind()
+            path.moveTo(s * 2f, -9f)
+            path.quadTo(s * (3f + 8f * jaw), -17f, s * (1f + 9f * jaw), -25f)
+            path.quadTo(s * (8f + 6f * jaw), -16f, s * 8f, -9f)
+            path.close()
+            c.drawPath(path, fill(if (bloody) 0xFF7A0C12.toInt() else centiClaw, a))
+        }
+        c.restore()
+    }
+}
+
+enum class CritterPreset { GENTLE, NORMAL, WILD }
+
+/* ═════════════ 接入键盘 View（当前版本）═════════════
+
+private val critters = CritterField(dp, antCount = 5)
+
+// 布局变化时（onSizeChanged）：先设 area，再 setKeys。
+// setKeys 会按按键范围自动收窄 area（autoArea），虫子就不会爬到候选栏、顶栏上；
+// 不想自动收窄就设 critters.autoArea = false。键盘布局变了（含切换符号键盘）要重新调用 setKeys。
+critters.area.set(0f, 0f, w.toFloat(), h.toFloat())
+critters.setKeys(keys.map { it.rect })
+
+// onDraw：先画按键，再画虫子
+val cMoving = critters.update(dt)                // dt 单位是秒，内部限制在 0.05 以内
+keys.forEachIndexed { i, k ->
+    c.save()
+    val tilt = critters.keyTilt(i)               // 可选：正 = 底部被顶起，负 = 背面被顶起
+    if (tilt > 0f) c.translate(0f, -tilt * 1.8f * dp)
+    else if (tilt < 0f) c.scale(1f, 1f - tilt * 0.08f, k.rect.centerX(), k.rect.bottom)
+    // ... 画按键 ...
+    c.restore()
+}
+critters.draw(canvas)                             // 蛛网、血迹、洞口、蚂蚁、蜈蚣、蛇、蜘蛛都在里面，已按层次排好
+if (moving || cMoving) postInvalidateDelayed(critters.frameDelayMs())   // 或 postInvalidateOnAnimation()
+
+// 触摸按下
+critters.onDown(e.x, e.y)
+
+// 视图销毁
+critters.release()
+
+// 常用开关
+critters.applyPreset(CritterPreset.GENTLE)        // 温和：无蛇、无血、无捕食
+critters.debug = true                              // 排查转圈、消失时打开：画出活动区域、洞口、每个虫子的状态
+critters.typingDim = 0.45f                         // 打字时虫子变淡的程度，0 = 关闭
+// 新物种：critters.addCreature(Gecko(dp))，写法见 Species.kt
+// 投食：宿主检测到长按（长按按键之间的空隙、键盘背景，或设置里的“投食”按钮）后调用
+if (critters.dropFood(e.x, e.y)) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+critters.lowPower = true                           // 省电模式
+critters.spiderEnabled / snakeEnabled / bloodEnabled / eatChance / backChance / antRecoverSec ...
+
+══════════════════════════════════════════ */
