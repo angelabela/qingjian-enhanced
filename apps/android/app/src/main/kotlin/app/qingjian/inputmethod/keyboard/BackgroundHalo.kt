@@ -5,6 +5,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 
@@ -89,6 +90,23 @@ internal class BackgroundHalo(private val dp: Float) {
             }
         }
         return has
+    }
+
+    /** 判断当前扩散光晕是否覆盖该键帽；仅让受光键帽短暂透光，避免整排键同时变透明。 */
+    fun affects(bounds: RectF, now: Long = SystemClock.uptimeMillis()): Boolean {
+        for (glow in glows) {
+            val elapsed = now - glow.startTime
+            if (elapsed < 0L || elapsed >= duration) continue
+            val t = (elapsed / duration.toFloat()).coerceIn(0f, 1f)
+            val ease = 1f - (1f - t) * (1f - t)
+            val r = radius * (0.45f + 0.55f * ease)
+            val nearestX = glow.cx.coerceIn(bounds.left, bounds.right)
+            val nearestY = glow.cy.coerceIn(bounds.top, bounds.bottom)
+            val dx = glow.cx - nearestX
+            val dy = glow.cy - nearestY
+            if (dx * dx + dy * dy <= r * r) return true
+        }
+        return false
     }
 
     fun cleanup(now: Long = SystemClock.uptimeMillis()): Boolean {
