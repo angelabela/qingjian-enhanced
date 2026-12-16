@@ -201,9 +201,11 @@ class QingjianInputMethodService :
 
     private fun shouldKeepActivePanel(info: EditorInfo): Boolean {
         // SAF 文件选择期间允许系统短暂切换到 DocumentsUI/文件提供器，但不丢弃原宿主的制作面板状态。
-        val pickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
+        val customPickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
             .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.CUSTOM_ANIMATIONS
-        if (pickerHoldingPanel) return true
+        val downloadPickerHoldingPanel = getSharedPreferences("download_pro_preferences", MODE_PRIVATE)
+            .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.DOWNLOAD_PRO
+        if (customPickerHoldingPanel || downloadPickerHoldingPanel) return true
         // 九宫格数字页是同一宿主应用内的显式面板状态，不依赖 fieldId；
         // 表格/表单切换单元格时保留现有 InputPanel 实例和滚动状态。
         if (composer.page == Composer.Page.NUMBERS &&
@@ -1042,8 +1044,11 @@ class QingjianInputMethodService :
             Handler(mainLooper).post { refreshPasswordEcho() }
         }
         val keepActivePanel = shouldKeepActivePanel(info)
-        val pickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
+        val customPickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
             .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.CUSTOM_ANIMATIONS
+        val downloadPickerHoldingPanel = getSharedPreferences("download_pro_preferences", MODE_PRIVATE)
+            .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.DOWNLOAD_PRO
+        val pickerHoldingPanel = customPickerHoldingPanel || downloadPickerHoldingPanel
         val returningToPickerOwner = pickerHoldingPanel && info.packageName == activePanelEditorPackage
         val inputPanelStale = panel?.stale() == true
         AppLog.info("[CLIPBOARD_LIFECYCLE] startInputView editor=${info.packageName}/${info.fieldId} restarting=$restarting active=$activePanelState open=${panel?.openPanel} keep=$keepActivePanel picker=$pickerHoldingPanel stale=$inputPanelStale panelId=${panel?.let { System.identityHashCode(it) }}")
@@ -1058,9 +1063,16 @@ class QingjianInputMethodService :
             AppLog.info("restored active panel after input view restart: $activePanelState")
         }
         if (returningToPickerOwner) {
-            getSharedPreferences("custom_animations", MODE_PRIVATE).edit()
-                .putBoolean("picker_in_progress", false).apply()
-            AppLog.info("[CUSTOM_ANIMATION_PICKER] restored maker panel to owner=${info.packageName}")
+            if (customPickerHoldingPanel) {
+                getSharedPreferences("custom_animations", MODE_PRIVATE).edit()
+                    .putBoolean("picker_in_progress", false).apply()
+                AppLog.info("[CUSTOM_ANIMATION_PICKER] restored maker panel to owner=${info.packageName}")
+            }
+            if (downloadPickerHoldingPanel) {
+                getSharedPreferences("download_pro_preferences", MODE_PRIVATE).edit()
+                    .putBoolean("picker_in_progress", false).apply()
+                AppLog.info("[DOWNLOAD_PRO_PICKER] restored download panel to owner=${info.packageName}")
+            }
         }
         // Same-app field/cell changes are common in spreadsheets and forms. Even if
         // Android briefly reports a different navigation inset during that hand-off,
