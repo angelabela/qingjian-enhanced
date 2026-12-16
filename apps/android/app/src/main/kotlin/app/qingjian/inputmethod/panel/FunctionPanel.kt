@@ -1434,6 +1434,88 @@ class FunctionPanel(
         if (aiLoadingEffectPage && isAttachedToWindow && windowVisibility == VISIBLE) postInvalidateDelayed(40L)
     }
 
+    private fun toolbarIconEffectsActive(): Boolean {
+        val prefs = Settings.preferences(context)
+        return prefs.getInt(Settings.KEY_TOOLBAR_ICON_SATURATION, 100) != 100 ||
+            prefs.getInt(Settings.KEY_TOOLBAR_ICON_BRIGHTNESS, 100) != 100 ||
+            prefs.getInt(Settings.KEY_TOOLBAR_ICON_SIZE, 100) != 100 ||
+            prefs.getInt(Settings.KEY_TOOLBAR_ICON_GLOW, 100) != 100
+    }
+
+    private fun toolbarIconRange(index: Int): IntRange = when (index) {
+        0 -> 0..200
+        1 -> 40..160
+        2 -> 70..130
+        else -> 0..200
+    }
+
+    private fun toolbarIconValue(index: Int): Int {
+        val prefs = Settings.preferences(context)
+        return when (index) {
+            0 -> prefs.getInt(Settings.KEY_TOOLBAR_ICON_SATURATION, 100).coerceIn(0, 200)
+            1 -> prefs.getInt(Settings.KEY_TOOLBAR_ICON_BRIGHTNESS, 100).coerceIn(40, 160)
+            2 -> prefs.getInt(Settings.KEY_TOOLBAR_ICON_SIZE, 100).coerceIn(70, 130)
+            else -> prefs.getInt(Settings.KEY_TOOLBAR_ICON_GLOW, 100).coerceIn(0, 200)
+        }
+    }
+
+    private fun setToolbarIconValue(index: Int, rawValue: Int) {
+        val range = toolbarIconRange(index)
+        val value = rawValue.coerceIn(range.first, range.last)
+        if (value == toolbarIconValue(index)) return
+        val key = when (index) {
+            0 -> Settings.KEY_TOOLBAR_ICON_SATURATION
+            1 -> Settings.KEY_TOOLBAR_ICON_BRIGHTNESS
+            2 -> Settings.KEY_TOOLBAR_ICON_SIZE
+            else -> Settings.KEY_TOOLBAR_ICON_GLOW
+        }
+        Settings.preferences(context).edit().putInt(key, value).apply()
+        actions.refreshTextEffects()
+        invalidate()
+    }
+
+    private fun updateToolbarIconSlider(x: Float, index: Int) {
+        val left = card.left + ink.dp(18f)
+        val right = card.right - ink.dp(18f)
+        val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val range = toolbarIconRange(index)
+        setToolbarIconValue(index, (range.first + fraction * (range.last - range.first)).roundToInt())
+    }
+
+    private fun drawToolbarIconEffects(canvas: Canvas) {
+        ink.textStart(canvas, "调整后立即应用；图标栏和动态彩色图标同步生效", 11f, palette.gloss,
+            card.left + ink.dp(14f), card.top + ink.dp(25f), card.right - ink.dp(12f))
+        val labels = listOf("图标饱和度", "图标亮度", "图标大小", "图标柔和光晕")
+        val rowTop = card.top + ink.dp(42f)
+        val rowStep = ink.dp(54f)
+        val viewportBottom = card.bottom - ink.dp(8f)
+        effectScroll.max = (labels.size * rowStep - (viewportBottom - rowTop)).coerceAtLeast(0f)
+        canvas.save()
+        canvas.clipRect(card.left, rowTop, card.right, viewportBottom)
+        canvas.translate(0f, -effectScroll.offset)
+        labels.forEachIndexed { index, label ->
+            val top = rowTop + index * rowStep
+            val range = toolbarIconRange(index)
+            val value = toolbarIconValue(index)
+            val left = card.left + ink.dp(18f)
+            val right = card.right - ink.dp(18f)
+            val trackY = top + ink.dp(39f)
+            ink.textStart(canvas, label, 12f, palette.text, left, top + ink.dp(16f), right - ink.dp(54f))
+            ink.text(canvas, "${value}%", 11f, palette.brand, right - ink.dp(2f), top + ink.dp(16f))
+            val fraction = (value - range.first).toFloat() / (range.last - range.first).coerceAtLeast(1)
+            ink.fill.style = Paint.Style.STROKE
+            ink.fill.strokeCap = Paint.Cap.ROUND
+            ink.fill.strokeWidth = ink.dp(4f)
+            ink.fill.color = palette.faint
+            canvas.drawLine(left, trackY, right, trackY, ink.fill)
+            ink.fill.color = palette.brand
+            canvas.drawLine(left, trackY, left + (right - left) * fraction, trackY, ink.fill)
+            ink.fill.style = Paint.Style.FILL
+            canvas.drawCircle(left + (right - left) * fraction, trackY, ink.dp(6f), ink.fill)
+        }
+        canvas.restore()
+    }
+
     private fun drawFeatures(canvas: Canvas) {
         val top = card.top + ink.dp(8f)
         features.forEachIndexed { i, feature ->
