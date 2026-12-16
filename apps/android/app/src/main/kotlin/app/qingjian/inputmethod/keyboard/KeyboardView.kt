@@ -112,6 +112,8 @@ class KeyboardView(
         settings.keyFontSize / 20f,
     )
     private val keyEffectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+    private val backgroundHalo = BackgroundHalo(metrics.density)
+    private val backgroundHaloDirty = Rect()
     @Volatile private var keyImageLoadSequence = 0
     private var loadedKeyImage: Bitmap? = null
     private val borderColors = intArrayOf(0, 0xFF5B8CFF.toInt(), 0xFF28D7C5.toInt(), 0xFFFFB45B.toInt(), 0xFFFF6B9A.toInt())
@@ -1237,6 +1239,8 @@ class KeyboardView(
         val configuredGlow = keyEffectPrefs.getInt("keyboard_key_press_glow_color", 0)
         val glowColor = configuredGlow.takeIf { it != 0 } ?: palette.brand
         val now = android.os.SystemClock.uptimeMillis()
+        val backgroundHaloEnabled = keyEffectPrefs.getBoolean("keyboard_key_background_halo", false)
+        if (backgroundHaloEnabled) backgroundHalo.color = palette.brand else backgroundHalo.clear()
         val clickBurstEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)
         keyClickBurst.enabled = clickBurstEnabled
         var clickBurstMoving = false
@@ -1446,6 +1450,18 @@ class KeyboardView(
         if (waterRippleEnabled) {
             waterSurface.drawWater(canvas)
             waterSurface.drawKeyContact(canvas)
+        }
+        // 背景层光晕必须位于所有键帽底色之前，透过半透明键帽与键缝显现。
+        if (backgroundHaloEnabled) {
+            backgroundHalo.draw(canvas, now)
+            if (backgroundHalo.cleanup(now) &&
+                backgroundHalo.getDirtyRect(backgroundHaloDirty, now)
+            ) {
+                postInvalidateOnAnimation(
+                    backgroundHaloDirty.left, backgroundHaloDirty.top,
+                    backgroundHaloDirty.right, backgroundHaloDirty.bottom,
+                )
+            }
         }
         for (slot in drawSlots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
@@ -1820,6 +1836,12 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (keyEffectPrefs.getBoolean("keyboard_key_background_halo", false) &&
+                    slot.bounds.contains(event.getX(index), event.getY(index))
+                ) {
+                    backgroundHalo.trigger(event.getX(index), event.getY(index))
+                    postInvalidateOnAnimation()
+                }
                 if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 7) {
                     val motion = styleOnePressMotions.getOrPut(slot) { CartoonSpring(0f, 0f, 980f, 42f) }
                     motion.target = 1f
