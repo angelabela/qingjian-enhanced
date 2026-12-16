@@ -1975,13 +1975,11 @@ class ScanOverlayService : Service(), LifecycleOwner {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.x - downX
                     val dy = event.y - downY
-                    // 扫描框内部的单指纵向滑动优先作为相机变焦手势；
-                    // 轻微斜向移动也允许识别，避免手指在取景框内被误判为移动 ROI。
-                    // 即使从右下角附近开始，只要移动方向明显纵向，也先进入变焦，不锁死在缩放框操作。
-                    val verticalDominance = if (touchInScanArea) 1.0f else 1.15f
-                    if (!resizing && !verticalZoomGesture &&
+                    // 单指上下滑动仅在扫描选择框以外触发相机变焦；
+                    // 选择框以内保留原有的移动/调整 ROI 操作，避免误触改变镜头远近。
+                    if (!touchInScanArea && !resizing && !verticalZoomGesture &&
                         kotlin.math.abs(dy) > touchSlop &&
-                        kotlin.math.abs(dy) > kotlin.math.abs(dx) * verticalDominance
+                        kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.15f
                     ) {
                         verticalZoomGesture = true
                     }
