@@ -1724,155 +1724,86 @@ class QingjianInputMethodService :
         }.getOrDefault("")
     }
 
-    /** 按常用功能面板选择的样式绘制 AI 等待提示；所有 span 仅附着于这段 composing 文本。 */
+    /**
+     * AI 等待提示写入当前第三方编辑框的 composing 文本，不能把输入法自己的 View
+     * 嵌入目标应用窗口；这里把 AiGeneratingView 的四种动效映射为逐字 Span。
+     */
     private fun quickAiLoadingFrame(phase: Int): CharSequence {
-        val style = Settings.preferences(this).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 15)
-        val counter = (phase % 100).toString().padStart(2, '0')
-        val label = when (style) {
-            3, 8 -> "● AI 正在生成"
-            4 -> "● ✦ AI 正在生成"
-            9 -> "AI 正在生成 |"
-            10 -> "✧ AI 正在生成"
-            11 -> "${listOf("✦", "✧", "✺", "✧")[((phase / 4) % 4)]} · AI 正在生成 ·"
-            12 -> "◉ AI 正在生成"
-            13 -> "AI 正在生成 ▰"
-            14 -> "AI 正在生成 $counter"
-            15 -> "AI 正在生成"
-            else -> "✦ AI 正在生成"
+        val style = Settings.preferences(this).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 3)
+        val baseColor = Palette.of(this).text
+        val progress = (phase % 23) / 23f
+        val label = if (style == 3) "AI正在生成..." else "AI正在生成"
+        val density = resources.displayMetrics.density
+
+        fun blend(from: Int, to: Int, amount: Float): Int {
+            val t = amount.coerceIn(0f, 1f)
+            return android.graphics.Color.rgb(
+                (android.graphics.Color.red(from) + (android.graphics.Color.red(to) - android.graphics.Color.red(from)) * t).toInt(),
+                (android.graphics.Color.green(from) + (android.graphics.Color.green(to) - android.graphics.Color.green(from)) * t).toInt(),
+                (android.graphics.Color.blue(from) + (android.graphics.Color.blue(to) - android.graphics.Color.blue(from)) * t).toInt(),
+            )
         }
-        val themeText = Palette.of(this).text
-        val palettes = when (style) {
-            1 -> intArrayOf(0xFF00E5FF.toInt(), 0xFFFF35C8.toInt(), 0xFFFFD54F.toInt(), 0xFF7CFF6B.toInt(), 0xFF00E5FF.toInt())
-            2 -> intArrayOf(0xFFFF3B5C.toInt(), 0xFFFFA52F.toInt(), 0xFFFFEA45.toInt(), 0xFF45E879.toInt(), 0xFF36CFFF.toInt(), 0xFF6577FF.toInt(), 0xFFD65BFF.toInt(), 0xFFFF3B5C.toInt())
-            5 -> intArrayOf(0xFF747C85.toInt(), 0xFFE7EBEF.toInt(), 0xFF747C85.toInt())
-            6 -> intArrayOf(0xFF858585.toInt(), 0xFFF2F2F2.toInt(), 0xFF858585.toInt())
-            7, 9 -> intArrayOf(themeText, themeText)
-            8 -> intArrayOf(0xFF929AA2.toInt(), 0xFFE7EBEF.toInt(), 0xFF929AA2.toInt())
-            10 -> intArrayOf(0xFF2DE2C5.toInt(), 0xFF3E8BFF.toInt(), 0xFF9B62FF.toInt(), 0xFF2DE2C5.toInt())
-            11 -> intArrayOf(0xFFC7D7FF.toInt(), 0xFF8BA7FF.toInt(), 0xFFFFFFFF.toInt(), 0xFFC7D7FF.toInt())
-            12 -> intArrayOf(0xFF00E5FF.toInt(), 0xFF8B5CFF.toInt(), 0xFFFF4FC8.toInt(), 0xFF00E5FF.toInt())
-            13 -> intArrayOf(0xFFF6E7FF.toInt(), 0xFF6DE7FF.toInt(), 0xFFFFFFFF.toInt(), 0xFFA88BFF.toInt())
-            14 -> intArrayOf(0xFF49FF88.toInt(), 0xFFA8FFB9.toInt(), 0xFF2BCA70.toInt(), 0xFF49FF88.toInt())
-            15 -> intArrayOf(0xFF38E8FF.toInt(), 0xFF8B72FF.toInt(), 0xFFFF78B7.toInt(), 0xFF38E8FF.toInt())
-            else -> intArrayOf(0xFF8B72FF.toInt(), 0xFF42B8F5.toInt(), 0xFFFF78B7.toInt(), 0xFF8B72FF.toInt())
-        }
-        fun colorAt(position: Float): Int {
-            val wrapped = ((position % 1f) + 1f) % 1f
-            val point = wrapped * (palettes.size - 1)
-            val segment = point.toInt().coerceIn(0, palettes.size - 2)
-            val fraction = point - segment
-            val a = palettes[segment]
-            val b = palettes[segment + 1]
-            fun channel(shift: Int): Int {
-                val from = (a ushr shift) and 0xFF
-                val to = (b ushr shift) and 0xFF
-                return (from + (to - from) * fraction).toInt().coerceIn(0, 255)
-            }
-            return android.graphics.Color.rgb(channel(16), channel(8), channel(0))
+        val flowColors = intArrayOf(0xFF4F8BFF.toInt(), 0xFFB04CFF.toInt(), 0xFFFF5C8A.toInt(), 0xFF4F8BFF.toInt())
+        fun flowColor(position: Float): Int {
+            val p = (((position % 1f) + 1f) % 1f) * (flowColors.size - 1)
+            val segment = p.toInt().coerceIn(0, flowColors.size - 2)
+            return blend(flowColors[segment], flowColors[segment + 1], p - segment)
         }
 
         return SpannableString(label).apply {
             label.forEachIndexed { index, char ->
                 if (char.isWhitespace()) return@forEachIndexed
+                val position = index.toFloat() / (label.length - 1).coerceAtLeast(1)
                 when (style) {
-                    3 -> {
-                        val color = if (index == 0) colorAt(phase * 0.02f) else themeText
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    0 -> {
+                        val highlight = (1f - kotlin.math.abs(position - progress) * 5f).coerceIn(0f, 1f)
+                        setSpan(ForegroundColorSpan(blend(baseColor, android.graphics.Color.WHITE, highlight)),
+                            index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
-                    5 -> {
-                        val pulse = (0.5 + 0.5 * kotlin.math.sin(phase * 0.075)).toFloat()
-                        val color = android.graphics.Color.rgb((116 + pulse * 115).toInt(), (124 + pulse * 111).toInt(), (133 + pulse * 106).toInt())
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    6 -> {
-                        val p = index.toFloat() / (label.length - 1).coerceAtLeast(1)
-                        setSpan(ForegroundColorSpan(colorAt(p + phase * 0.026f)), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        setSpan(StyleSpan(android.graphics.Typeface.BOLD), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    7 -> {
-                        setSpan(ForegroundColorSpan(themeText), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        if (index == phase % label.length) {
-                            setSpan(UnderlineSpan(), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            setSpan(StyleSpan(android.graphics.Typeface.BOLD), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        }
-                    }
-                    8 -> {
-                        val pulse = (0.5 + 0.5 * kotlin.math.sin(phase * 0.09)).toFloat()
-                        val color = if (index == 0) android.graphics.Color.rgb((110 + pulse * 130).toInt(), (116 + pulse * 130).toInt(), (124 + pulse * 130).toInt()) else themeText
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    9 -> {
-                        val color = if (char == '|') {
-                            if (phase % 12 < 6) android.graphics.Color.WHITE else 0xFF777777.toInt()
-                        } else themeText
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        if (char == '|') setSpan(StyleSpan(android.graphics.Typeface.BOLD), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    10 -> {
-                        val p = index.toFloat() / (label.length - 1).coerceAtLeast(1)
-                        val color = colorAt(p + phase * 0.018f + kotlin.math.sin(phase * 0.035f) * 0.025f)
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        if (index == phase % label.length) setSpan(UnderlineSpan(), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    11 -> {
-                        val pulse = (0.5 + 0.5 * kotlin.math.sin(phase * 0.11)).toFloat()
-                        val color = if (index == 0 || char == '·') {
-                            android.graphics.Color.rgb((150 + pulse * 105).toInt(), (175 + pulse * 80).toInt(), 255)
-                        } else colorAt(index.toFloat() / label.length + phase * 0.012f)
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    12 -> {
-                        val p = index.toFloat() / (label.length - 1).coerceAtLeast(1)
-                        val color = colorAt(p + phase * 0.024f)
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        setSpan(StyleSpan(android.graphics.Typeface.BOLD), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        if (index == phase % label.length) setSpan(BackgroundColorSpan((color and 0x00FFFFFF) or 0x44000000), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    13 -> {
-                        val p = index.toFloat() / (label.length - 1).coerceAtLeast(1)
-                        setSpan(ForegroundColorSpan(colorAt(p + phase * 0.016f)), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        if (index == phase % label.length) {
-                            setSpan(ForegroundColorSpan(android.graphics.Color.WHITE), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            setSpan(UnderlineSpan(), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        }
-                    }
-                    14 -> {
-                        val pulse = (0.5 + 0.5 * kotlin.math.sin(phase * 0.10)).toFloat()
-                        val color = if (char.isDigit()) android.graphics.Color.rgb(80, (190 + pulse * 65).toInt(), (110 + pulse * 100).toInt())
-                            else colorAt(index.toFloat() / label.length + phase * 0.008f)
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        if (char.isDigit()) setSpan(StyleSpan(android.graphics.Typeface.BOLD), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                    15 -> {
-                        val position = index.toFloat() / (label.length - 1).coerceAtLeast(1)
-                        setSpan(ForegroundColorSpan(colorAt(position + phase * 0.018f)), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        val lift = (maxOf(0.0, kotlin.math.sin(phase * 0.24 - index * 0.82)) * 5.5f * resources.displayMetrics.density).toInt()
-                        if (lift > 0) setSpan(object : MetricAffectingSpan() {
-                            override fun updateDrawState(textPaint: TextPaint) { textPaint.baselineShift = -lift }
-                            override fun updateMeasureState(textPaint: TextPaint) { textPaint.baselineShift = -lift }
+                    1 -> setSpan(ForegroundColorSpan(flowColor(position + progress)),
+                        index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    2 -> {
+                        val wave = ((kotlin.math.sin(2.0 * Math.PI * (progress - index * 0.09f)) + 1.0) / 2.0).toFloat()
+                        setSpan(ForegroundColorSpan(baseColor), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        val alpha = (90 + 165 * wave).toInt().coerceIn(0, 255)
+                        val lift = (3f * density * wave).toInt()
+                        setSpan(object : MetricAffectingSpan() {
+                            override fun updateDrawState(textPaint: TextPaint) {
+                                textPaint.alpha = alpha
+                                textPaint.baselineShift = -lift
+                            }
+                            override fun updateMeasureState(textPaint: TextPaint) {
+                                textPaint.alpha = alpha
+                                textPaint.baselineShift = -lift
+                            }
                         }, index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
-                    else -> {
-                        val gradientPosition = index.toFloat() / (label.length - 1).coerceAtLeast(1)
-                        val color = colorAt(gradientPosition + phase * if (style == 2) 0.031f else 0.02f)
-                        setSpan(ForegroundColorSpan(color), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        if (style == 1) {
-                            // 用低透明度彩色底光衬托霓虹字，避免改变输入框或键盘背景。
-                            setSpan(BackgroundColorSpan((color and 0x00FFFFFF) or 0x28000000),
-                                index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            setSpan(StyleSpan(android.graphics.Typeface.BOLD), index, index + 1,
-                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        }
-                        if (style == 4) {
-                            val sweepIndex = phase % label.length
-                            if (index == sweepIndex) {
-                                setSpan(ForegroundColorSpan(android.graphics.Color.WHITE), index, index + 1,
-                                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                                setSpan(BackgroundColorSpan(0x55FFFFFF), index, index + 1,
-                                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                            }
-                            if (index == 0) setSpan(ForegroundColorSpan(colorAt(phase * 0.02f)),
-                                index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    3 -> {
+                        val dotsStart = "AI正在生成".length
+                        if (index < dotsStart) {
+                            val breathe = 0.7f + 0.3f * ((kotlin.math.sin(2.0 * Math.PI * progress) + 1.0) / 2.0).toFloat()
+                            setSpan(ForegroundColorSpan(baseColor), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            val alpha = (255 * breathe).toInt()
+                            setSpan(object : MetricAffectingSpan() {
+                                override fun updateDrawState(textPaint: TextPaint) { textPaint.alpha = alpha }
+                                override fun updateMeasureState(textPaint: TextPaint) { textPaint.alpha = alpha }
+                            }, index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        } else {
+                            val dotIndex = index - dotsStart
+                            val bounce = maxOf(0f, kotlin.math.sin(2.0 * Math.PI * (progress - dotIndex * 0.16f)).toFloat())
+                            setSpan(ForegroundColorSpan(baseColor), index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            val alpha = (90 + 165 * bounce).toInt()
+                            val lift = (4f * density * bounce).toInt()
+                            setSpan(object : MetricAffectingSpan() {
+                                override fun updateDrawState(textPaint: TextPaint) {
+                                    textPaint.alpha = alpha
+                                    textPaint.baselineShift = -lift
+                                }
+                                override fun updateMeasureState(textPaint: TextPaint) {
+                                    textPaint.alpha = alpha
+                                    textPaint.baselineShift = -lift
+                                }
+                            }, index, index + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
                     }
                 }
