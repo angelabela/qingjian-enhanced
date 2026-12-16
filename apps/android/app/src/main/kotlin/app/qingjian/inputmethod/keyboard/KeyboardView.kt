@@ -1456,28 +1456,26 @@ class KeyboardView(
             waterSurface.drawKeyContact(canvas)
         }
         // 背景层光晕必须位于所有键帽底色之前，透过半透明键帽与键缝显现。
+        var haloStillVisible = false
         if (backgroundHaloEnabled) {
             backgroundHalo.draw(canvas, now)
-            val haloStillVisible = backgroundHalo.cleanup(now)
-            // 普通键帽底色默认完全不透明，会把“键帽下方”的光晕彻底遮住。
-            // 只在这 400ms 的光晕动画期间轻微提高键帽透光度，动画结束立即恢复原设置。
-            val surfaceAlpha = if (haloStillVisible) activeKeyBackgroundAlpha * 0.72f
-                else activeKeyBackgroundAlpha
-            if (renderedKeySurfaceAlpha != surfaceAlpha) {
-                renderedKeySurfaceAlpha = surfaceAlpha
-                painter.setKeySurface(surfaceAlpha, activeKeyBackgroundFrosted)
-            }
+            haloStillVisible = backgroundHalo.cleanup(now)
             if (haloStillVisible && backgroundHalo.getDirtyRect(backgroundHaloDirty, now)) {
                 postInvalidateOnAnimation(
                     backgroundHaloDirty.left, backgroundHaloDirty.top,
                     backgroundHaloDirty.right, backgroundHaloDirty.bottom,
                 )
             }
-        } else if (renderedKeySurfaceAlpha != activeKeyBackgroundAlpha) {
-            renderedKeySurfaceAlpha = activeKeyBackgroundAlpha
-            painter.setKeySurface(activeKeyBackgroundAlpha, activeKeyBackgroundFrosted)
         }
         for (slot in drawSlots) {
+            // 只降低光晕实际覆盖到的键帽透明度；其他键保持原有外观不变。
+            val surfaceAlpha = if (backgroundHaloEnabled && haloStillVisible &&
+                backgroundHalo.affects(slot.bounds, now)
+            ) activeKeyBackgroundAlpha * 0.72f else activeKeyBackgroundAlpha
+            if (renderedKeySurfaceAlpha != surfaceAlpha) {
+                renderedKeySurfaceAlpha = surfaceAlpha
+                painter.setKeySurface(surfaceAlpha, activeKeyBackgroundFrosted)
+            }
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
                 .filter { it.slot === slot }
                 .maxOfOrNull { state ->
@@ -1583,6 +1581,10 @@ class KeyboardView(
                 gestureHintLabel(slot.key, upward = false),
             )
             canvas.restoreToCount(keySave)
+        }
+        if (renderedKeySurfaceAlpha != activeKeyBackgroundAlpha) {
+            renderedKeySurfaceAlpha = activeKeyBackgroundAlpha
+            painter.setKeySurface(activeKeyBackgroundAlpha, activeKeyBackgroundFrosted)
         }
         if (fireflyEnabled) {
             val overlayInvalidate = fireflyOverlayInvalidate
