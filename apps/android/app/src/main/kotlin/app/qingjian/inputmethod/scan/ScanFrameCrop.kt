@@ -49,6 +49,30 @@ internal fun ImageProxy.mapViewRoiToImageRect(viewWidth: Int, viewHeight: Int, v
     return Rect(l, t, r, b)
 }
 
+/**
+ * 把原始 ImageProxy 坐标中的扫描 ROI 转为 ML Kit InputImage 的旋转后坐标。
+ * ML Kit 的 boundingBox 基于完整、已按 rotationDegrees 校正的图像，因此必须在同一坐标系比较。
+ */
+internal fun ImageProxy.mapImageRectToUpright(region: Rect): RectF? {
+    val clipped = Rect(region)
+    if (!clipped.intersect(cropRect) || clipped.width() < 2 || clipped.height() < 2) return null
+    return when (imageInfo.rotationDegrees) {
+        90 -> RectF(
+            height - clipped.bottom.toFloat(), clipped.left.toFloat(),
+            height - clipped.top.toFloat(), clipped.right.toFloat(),
+        )
+        180 -> RectF(
+            width - clipped.right.toFloat(), height - clipped.bottom.toFloat(),
+            width - clipped.left.toFloat(), height - clipped.top.toFloat(),
+        )
+        270 -> RectF(
+            clipped.top.toFloat(), width - clipped.right.toFloat(),
+            clipped.bottom.toFloat(), width - clipped.left.toFloat(),
+        )
+        else -> RectF(clipped)
+    }
+}
+
 /** 把 ROI 像素复制为紧凑 NV21，ML Kit 备用通道也不会接触取景框外画面。 */
 internal fun ImageProxy.toCroppedInputImage(region: Rect): InputImage? {
     return runCatching {
