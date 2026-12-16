@@ -1248,6 +1248,8 @@ class CandidateBarView(
         // 胶囊双弹簧是选中框自身的移动反馈，不应被文字入场动画状态整体关闭。
         // 文字的真实位置已先同步到 rect，再由胶囊弹簧产生轻微滞后与回弹。
         rect.set(selectionFrameMotion.update(rect))
+        // 候选字词四周留出呼吸间距；仅扩大绘制框，不改变候选命中区域。
+        rect.inset(-3f * density, -2.5f * density)
         // View 的滚动变换会统一作用于 onDraw 画布；这里仅补候选内容的左内边距，
         // 不能再次减 scrollX，否则滚动时选中框会比候选文字多移动一倍。
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
