@@ -920,7 +920,7 @@ class KeyboardView(
         val centipedeSize = keyEffectPrefs.getInt("keyboard_key_critter_centipede_size_dp", 74).coerceIn(40, 180).toFloat()
         val spiderSize = keyEffectPrefs.getInt("keyboard_key_critter_spider_size", 100).coerceIn(50, 200) / 100f
         val snakeSize = keyEffectPrefs.getInt("keyboard_key_critter_snake_size_dp", 120).coerceIn(60, 280).toFloat()
-        val geckoSize = keyEffectPrefs.getInt("keyboard_key_critter_gecko_size_percent", 100).coerceIn(50, 200) / 100f
+        val geckoSize = keyEffectPrefs.getInt("keyboard_key_critter_gecko_size_percent", 100).coerceIn(50, 400) / 100f
         geckoCreature.sizeScale = geckoSize
         critterField.antSizeDp = antSize
         critterField.centipedeLenDp = centipedeSize
