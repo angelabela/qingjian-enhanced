@@ -497,6 +497,8 @@ class CandidateBarView(
         maskFilter = android.graphics.BlurMaskFilter(5f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
     }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
+    private val selectionAccentFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val selectionAccentStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val segmentGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -1540,23 +1542,17 @@ class CandidateBarView(
     }
 
     private fun drawSolidEmphasisSelection(canvas: Canvas, rect: RectF, accent: Int) {
-        fillPaint.shader = null
-        fillPaint.color = (accent and 0x00FFFFFF) or 0x3A000000
-        canvas.drawRoundRect(rect, rect.height() * 0.24f, rect.height() * 0.24f, fillPaint)
-        linePaint.shader = null
-        linePaint.style = Paint.Style.STROKE
-        linePaint.strokeWidth = 1.4f * density
-        linePaint.color = accent
-        canvas.drawRoundRect(rect, rect.height() * 0.24f, rect.height() * 0.24f, linePaint)
-        linePaint.style = Paint.Style.STROKE
+        selectionAccentFillPaint.color = (accent and 0x00FFFFFF) or 0x3A000000
+        canvas.drawRoundRect(rect, rect.height() * 0.24f, rect.height() * 0.24f, selectionAccentFillPaint)
+        selectionAccentStrokePaint.strokeWidth = 1.4f * density
+        selectionAccentStrokePaint.color = accent
+        canvas.drawRoundRect(rect, rect.height() * 0.24f, rect.height() * 0.24f, selectionAccentStrokePaint)
     }
 
     private fun drawSimpleBorderSelection(canvas: Canvas, rect: RectF, accent: Int) {
-        linePaint.shader = null
-        linePaint.style = Paint.Style.STROKE
-        linePaint.strokeWidth = 1.35f * density
-        linePaint.color = accent
-        canvas.drawRoundRect(rect, rect.height() * 0.24f, rect.height() * 0.24f, linePaint)
+        selectionAccentStrokePaint.strokeWidth = 1.35f * density
+        selectionAccentStrokePaint.color = accent
+        canvas.drawRoundRect(rect, rect.height() * 0.24f, rect.height() * 0.24f, selectionAccentStrokePaint)
     }
 
     /** 沿选中框路径绘制光点线段，自动处理轮廓首尾环绕。 */
