@@ -102,6 +102,8 @@ class QingjianInputMethodService :
     private lateinit var composer: Composer
     private var panel: InputPanel? = null
     private var hasActiveSelection = false
+    /** 密码框仅把当前输入内容临时显示在候选栏，不进入 Composer 候选、学习或日志。 */
+    private var passwordEchoEnabled = false
     private var lastInputEditorPackage: String? = null
     private var lastInputEditorFieldId: Int? = null
     private var quickAiSequence = 0
@@ -997,6 +999,11 @@ class QingjianInputMethodService :
             AppLog.info("active panel retained: panel=$activePanelState app=${attribute.packageName} field=${attribute.fieldId}")
         }
         hasActiveSelection = false
+        val wasPasswordEchoEnabled = passwordEchoEnabled
+        passwordEchoEnabled = isPasswordField(attribute)
+        if (wasPasswordEchoEnabled && !passwordEchoEnabled) {
+            panel?.bar?.show("", emptyList(), animateCandidates = false)
+        }
         val passwordSuggestions = attribute.wantsPasswordSuggestions()
         // 密码框保留本地拼音组句/候选，但绝不学习或上传；邮箱等其他直输框行为不变。
         composer.directInput = attribute.wantsDirectInput() && !passwordSuggestions
@@ -1031,6 +1038,9 @@ class QingjianInputMethodService :
                 "imeOptions 0x${Integer.toHexString(info.imeOptions)}, restarting $restarting",
         )
         game.rememberLandscapeApp(info.packageName)
+        if (passwordEchoEnabled) {
+            Handler(mainLooper).post { refreshPasswordEcho() }
+        }
         val keepActivePanel = shouldKeepActivePanel(info)
         val pickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
             .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.CUSTOM_ANIMATIONS
@@ -1241,6 +1251,37 @@ class QingjianInputMethodService :
         }
     }
 
+    private fun isPasswordField(info: EditorInfo?): Boolean {
+        if (info == null) return false
+        val variation = info.inputType and android.text.InputType.TYPE_MASK_VARIATION
+        return variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+    }
+
+    /**
+     * 密码回显只存在于候选栏视图内存中。优先读取编辑器提供的完整快照；
+     * 若宿主不支持快照，则按光标前、选区、光标后的顺序拼接。绝不记录或持久化文本。
+     */
+    private fun refreshPasswordEcho() {
+        if (!passwordEchoEnabled) return
+        val bar = panel?.bar ?: return
+        val connection = currentInputConnection ?: run {
+            bar.show("", emptyList(), animateCandidates = false)
+            return
+        }
+        val extracted = runCatching {
+            connection.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
+        }.getOrNull()
+        val visibleText = extracted ?: runCatching {
+            connection.getTextBeforeCursor(32768, 0)?.toString().orEmpty() +
+                connection.getSelectedText(0)?.toString().orEmpty() +
+                connection.getTextAfterCursor(32768, 0)?.toString().orEmpty()
+        }.getOrDefault("")
+        bar.show(visibleText, emptyList(), animateCandidates = false)
+    }
+
     override fun onUpdateSelection(
         oldSelStart: Int, oldSelEnd: Int,
         newSelStart: Int, newSelEnd: Int,
@@ -1254,6 +1295,11 @@ class QingjianInputMethodService :
             "[IME_DIAG] selection old=$oldSelStart/$oldSelEnd new=$newSelStart/$newSelEnd " +
                 "candidates=$candidatesStart/$candidatesEnd selected=$hasActiveSelection editor=${currentInputEditorInfo?.packageName}",
         )
+        // 密码框只回显当前字段内容；不进入普通联想、补全或 AI 建议流程。
+        if (passwordEchoEnabled) {
+            refreshPasswordEcho()
+            return
+        }
         // 表格粘贴后可能连续触发多次 selection 更新；只更新选区状态，不重建候选或切换面板。
         if (isClipboardPanel()) return
         if (editor != null) return
@@ -1656,6 +1702,7 @@ class QingjianInputMethodService :
                 android.util.Log.w("QJ_INPUT_PERF", "composerOnKey_ms=" +
                     String.format(java.util.Locale.US, "%.2f", elapsedMs) + " key=" + key)
             }
+            if (passwordEchoEnabled) refreshPasswordEcho()
         }
     }
 
