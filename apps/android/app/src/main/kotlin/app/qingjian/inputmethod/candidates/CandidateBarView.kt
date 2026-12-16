@@ -836,7 +836,29 @@ class CandidateBarView(
     }
 
     /** 拼音行右侧的提示（删候选的结果）由渲染器从 Rust 那边的帧里取，这里只要拼音和候选。 */
+    // 引擎在连续退格时可能先发出一帧空候选、紧接着再发出新联想词。
+    // 短暂延后空快照提交，避免候选栏瞬间切换成工具栏，再切回候选栏。
+    private var pendingEmptyCandidateShow: Runnable? = null
+
     fun show(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
+        if (preedit.isEmpty() && candidates.isEmpty() && !strip.isEmpty &&
+            !lastShownCandidates.isNullOrEmpty()
+        ) {
+            if (pendingEmptyCandidateShow != null) return
+            val pending = Runnable {
+                pendingEmptyCandidateShow = null
+                showNow(preedit, candidates, animateCandidates)
+            }
+            pendingEmptyCandidateShow = pending
+            postDelayed(pending, 120L)
+            return
+        }
+        pendingEmptyCandidateShow?.let(::removeCallbacks)
+        pendingEmptyCandidateShow = null
+        showNow(preedit, candidates, animateCandidates)
+    }
+
+    private fun showNow(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean) {
         // 空候选快照立即生效：退格清除最后一个拼音字母/汉字时不做 320ms 延迟。
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
 
