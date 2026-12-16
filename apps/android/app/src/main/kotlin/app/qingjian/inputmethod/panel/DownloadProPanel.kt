@@ -258,19 +258,19 @@ class DownloadProPanel(
 
         val locationRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
         }
         locationText.apply {
-            textSize = 11f
+            textSize = 10f
             setTextColor(palette.gloss)
-            maxLines = 2
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
         }
-        locationRow.addView(locationText, LinearLayout.LayoutParams(0, dp(40), 1f))
         chooseLocationButton.apply {
-            text = "选择目录"
+            text = "保存位置"
             styleSecondary(this)
             setOnClickListener {
                 runCatching {
@@ -294,10 +294,16 @@ class DownloadProPanel(
                 }
             }
         }
+        val saveLocationColumn = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER
+            addView(locationText, LinearLayout.LayoutParams(dp(124), dp(18)))
+            addView(chooseLocationButton, LinearLayout.LayoutParams(dp(124), dp(40)))
+        }
         locationRow.addView(openLocalVideoButton, LinearLayout.LayoutParams(dp(104), dp(40)).apply {
-            marginEnd = dp(6)
+            marginEnd = dp(8)
         })
-        locationRow.addView(chooseLocationButton, LinearLayout.LayoutParams(dp(88), dp(40)))
+        locationRow.addView(saveLocationColumn, LinearLayout.LayoutParams(dp(124), ViewGroup.LayoutParams.WRAP_CONTENT))
         body.addView(locationRow)
 
         statusText.apply {
@@ -532,7 +538,6 @@ class DownloadProPanel(
             }
             override fun afterTextChanged(s: android.text.Editable?) = Unit
         })
-        searchButton.setOnClickListener { searchVideo() }
         downloadButton.setOnClickListener { downloadVideo() }
         audioButton.setOnClickListener { extractAudio() }
         videoView.setOnClickListener {
@@ -2506,8 +2511,8 @@ class DownloadProPanel(
         val folderName = rawUri?.let {
             runCatching { DocumentFile.fromTreeUri(context, Uri.parse(it))?.name }.getOrNull()
         }
-        locationText.text = if (!folderName.isNullOrBlank()) "保存位置：自定义目录 / " + folderName
-            else "保存位置：内部存储 / DCIM/青简下载"
+        locationText.text = if (!folderName.isNullOrBlank()) "自定义目录 / " + folderName
+            else "内部存储 / DCIM/青简下载"
     }
 
     @Suppress("DEPRECATION")
