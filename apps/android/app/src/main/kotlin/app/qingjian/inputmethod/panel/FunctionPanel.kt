@@ -355,13 +355,37 @@ class FunctionPanel(
             )?.let(result::add)
             return result
         }
+        if (toolbarIconEffectsPage) {
+            val labels = listOf("图标饱和度", "图标亮度", "图标大小", "图标柔和光晕")
+            val rowTop = card.top + ink.dp(42f) - effectScroll.offset
+            val rowStep = ink.dp(54f)
+            val left = card.left + ink.dp(18f)
+            val right = card.right - ink.dp(18f)
+            val result = labels.mapIndexed { index, label ->
+                val range = toolbarIconRange(index)
+                val value = toolbarIconValue(index)
+                val top = rowTop + index * rowStep
+                AccessibilityElement(
+                    "$label，${value}%",
+                    RectF(left, top + ink.dp(25f), right, top + ink.dp(50f)),
+                    rangeMin = range.first.toFloat(),
+                    rangeMax = range.last.toFloat(),
+                    rangeCurrent = value.toFloat(),
+                    onSetProgress = { next -> setToolbarIconValue(index, next.roundToInt()) },
+                    virtualId = 35000 + index,
+                )
+            }.filter { RectF.intersects(it.bounds, RectF(card.left, card.top + ink.dp(38f), card.right, card.bottom)) }
+            val mutable = result.toMutableList()
+            accessibilityScrollElement(
+                "图标栏效果设置列表，可滚动",
+                RectF(card.left, card.top + ink.dp(38f), card.right, card.bottom - ink.dp(6f)),
+                effectScroll,
+                virtualId = 1000005,
+            )?.let(mutable::add)
+            return mutable
+        }
         if (aiLoadingEffectPage) {
-            val labels = listOf(
-                "345 流光渐变文字", "霓虹彩色发光文字", "彩虹渐变动态文字", "简约彩色光点 + 文字",
-                "渐变 + 光点 + 扫光组合", "单色呼吸文字", "银灰金属流光", "白色下划线扫光",
-                "单色光点脉冲", "打字机光标闪烁", "极光呼吸光带", "星尘流光点阵",
-                "液态霓虹脉冲", "全息扫描光束", "数字矩阵闪烁", "字符跳动弹跳文字",
-            )
+            val labels = listOf("流光扫字", "渐变流动", "逐字波浪", "呼吸文字 + 三点弹跳")
             val rowTop = card.top + ink.dp(38f)
             val rowStep = ink.dp(PanelMetrics.EFFECT_CARD_ROW_DP)
             val gapX = ink.dp(PanelMetrics.CONTROL_GAP_DP)
@@ -1574,6 +1598,32 @@ class FunctionPanel(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (toolbarIconEffectsPage && tabs.selected == 0) {
+            val rowTop = card.top + ink.dp(42f)
+            val rowStep = ink.dp(54f)
+            if (adjustingToolbarIconSlider >= 0) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> updateToolbarIconSlider(event.x, adjustingToolbarIconSlider)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        updateToolbarIconSlider(event.x, adjustingToolbarIconSlider)
+                        adjustingToolbarIconSlider = -1
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return true
+            }
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
+                val contentY = event.y + effectScroll.offset
+                val index = ((contentY - rowTop) / rowStep).toInt()
+                val trackY = rowTop + index * rowStep + ink.dp(39f)
+                if (index in 0..3 && kotlin.math.abs(contentY - trackY) <= ink.dp(18f)) {
+                    adjustingToolbarIconSlider = index
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    updateToolbarIconSlider(event.x, index)
+                    return true
+                }
+            }
+        }
         if (textEffectPage && tabs.selected == 0) {
             val targetTop = card.top + ink.dp(8f + 28f)
             val rowTopForRgb = targetTop + ink.dp(218f)
@@ -1726,10 +1776,10 @@ class FunctionPanel(
 
     override fun onTap(x: Float, y: Float) {
         when {
-            (voiceEffectPage || textEffectPage || aiLoadingEffectPage) &&
+            (voiceEffectPage || textEffectPage || aiLoadingEffectPage || toolbarIconEffectsPage) &&
                 y < headerHeight && x < ink.dp(48f) -> onBack()
             isRightIcon(x, y) -> actions.openSettings()
-            y < headerHeight -> if (!voiceEffectPage && !textEffectPage && !aiLoadingEffectPage) tabs.indexAt(x)?.let {
+            y < headerHeight -> if (!voiceEffectPage && !textEffectPage && !aiLoadingEffectPage && !toolbarIconEffectsPage) tabs.indexAt(x)?.let {
                 tabs.selected = it
                 lastTab = it
                 if (it == 1) toggleScroll.reset()
@@ -1737,6 +1787,7 @@ class FunctionPanel(
             }
 
             !card.contains(x, y) -> Unit
+            tabs.selected == 0 && toolbarIconEffectsPage -> Unit
             tabs.selected == 0 && aiLoadingEffectPage -> {
                 val rowTop = card.top + ink.dp(38f)
                 val rowStep = ink.dp(76f)
@@ -1978,11 +2029,13 @@ class FunctionPanel(
     override fun onBack() {
         // 键盘设置刷新会重建面板并先通知旧面板返回；若有待恢复标记，此次返回仅让位给新实例。
         if (restoreTextEffectPage) restoreTextEffectPage = false
-        if (voiceEffectPage || textEffectPage || aiLoadingEffectPage) {
+        if (voiceEffectPage || textEffectPage || aiLoadingEffectPage || toolbarIconEffectsPage) {
             val leavingTextEffects = textEffectPage
             voiceEffectPage = false
             textEffectPage = false
             aiLoadingEffectPage = false
+            toolbarIconEffectsPage = false
+            adjustingToolbarIconSlider = -1
             if (leavingTextEffects) {
                 restoreTextEffectPage = false
                 effectScroll.reset()
