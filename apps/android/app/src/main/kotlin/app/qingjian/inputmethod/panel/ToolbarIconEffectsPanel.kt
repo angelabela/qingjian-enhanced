@@ -13,7 +13,7 @@ import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** 工具栏图标外观设置：滑动即应用，保持在当前面板，不重建键盘或工具栏。 */
+/** 工具栏图标外观设置：拖动只预览，松手一次性保存并应用，不重建键盘或工具栏。 */
 @SuppressLint("ViewConstructor")
 class ToolbarIconEffectsPanel(
     context: android.content.Context,
@@ -170,7 +170,6 @@ class ToolbarIconEffectsPanel(
             val trackY = rowTop + index * rowStep + ink.dp(39f)
             if (index in labels.indices && abs(contentY - trackY) <= ink.dp(18f)) {
                 activeSlider = index
-                sliderNeedsRefresh = false
                 parent?.requestDisallowInterceptTouchEvent(true)
                 updateSlider(index, event.x)
                 return true
