@@ -157,6 +157,7 @@ class DownloadProPanel(
                 if (audioPreviewPrepared && player != null && player.duration > 0 && !seekBar.isPressed) {
                     seekBar.max = player.duration
                     seekBar.progress = player.currentPosition.coerceIn(0, player.duration)
+                    rangeSelector.setPlayhead(player.currentPosition.toLong())
                     currentTimeText.text = formatVideoTime(player.currentPosition)
                 }
                 if (player?.isPlaying == true) postDelayed(this, 400L)
@@ -165,6 +166,7 @@ class DownloadProPanel(
             if (videoView.duration > 0 && !seekBar.isPressed) {
                 seekBar.max = videoView.duration
                 seekBar.progress = videoView.currentPosition.coerceIn(0, videoView.duration)
+                rangeSelector.setPlayhead(videoView.currentPosition.toLong())
                 currentTimeText.text = formatVideoTime(videoView.currentPosition)
             }
             if (videoView.isPlaying) postDelayed(this, 400L)
@@ -261,7 +263,7 @@ class DownloadProPanel(
             setPadding(0, 0, 0, 0)
         }
         chooseLocationButton.apply {
-            text = "内部存储 / DCIM/青简下载"
+            text = "保存位置：DCIM/青简下载"
             styleSecondary(this)
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
@@ -273,7 +275,7 @@ class DownloadProPanel(
             setOnClickListener {
                 runCatching {
                     context.startActivity(Intent(context, DownloadLocationPickerActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
                 }.onFailure {
                     Toast.makeText(context, "无法打开目录选择器：" + it.message, Toast.LENGTH_SHORT).show()
                 }
@@ -286,7 +288,7 @@ class DownloadProPanel(
                 runCatching {
                     context.startActivity(Intent(context, DownloadLocationPickerActivity::class.java)
                         .putExtra(DownloadLocationPickerActivity.EXTRA_PICK_VIDEO, true)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
                 }.onFailure {
                     Toast.makeText(context, "无法打开本地视频选择器：" + it.message, Toast.LENGTH_SHORT).show()
                 }
@@ -296,7 +298,9 @@ class DownloadProPanel(
             marginEnd = dp(8)
         })
         locationRow.addView(chooseLocationButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
-        body.addView(locationRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        body.addView(locationRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
 
         statusText.apply {
             text = "粘贴视频网址后点击搜索"
@@ -430,7 +434,6 @@ class DownloadProPanel(
                 }
             })
         }
-        controlsRow.addView(seekBar, LinearLayout.LayoutParams(0, dp(38), 1f))
         timeLabel(totalTimeText)
         totalTimeText.text = "00:00"
         controlsRow.addView(totalTimeText, LinearLayout.LayoutParams(dp(38), -1))
@@ -476,18 +479,39 @@ class DownloadProPanel(
             gravity = Gravity.CENTER
             includeFontPadding = false
         }
-        rangeControlRow.addView(rangeTimeText, LinearLayout.LayoutParams(-1, dp(16)))
         rangeSelector = AudioRangeSelectionView(
-            context, 0x88FFFFFF.toInt(), palette.brand, android.graphics.Color.WHITE,
-        ) { startMs, endMs ->
-            rangeTimeText.text = "提取区间：${formatVideoTime(startMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())} – ${formatVideoTime(endMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())}"
+            context,
+            0x88FFFFFF.toInt(),
+            palette.brand,
+            android.graphics.Color.WHITE,
+            onRangeChanged = { startMs, endMs ->
+                rangeTimeText.text = "提取区间：${formatVideoTime(startMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())} – ${formatVideoTime(endMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())}"
+            },
+            onPlayheadChanged = { positionMs ->
+                val position = positionMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                seekBar.progress = position
+                currentTimeText.text = formatVideoTime(position)
+                if (audioOnly) {
+                    if (audioPreviewPrepared) runCatching { audioPlayer?.seekTo(position) }
+                } else if (previewPrepared) {
+                    runCatching { videoView.seekTo(position) }
+                }
+            },
+        )
+        val timelineColumn = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        rangeControlRow.addView(rangeSelector, LinearLayout.LayoutParams(-1, dp(28)))
-        previewContainer.addView(rangeControlRow, FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM).apply {
-            leftMargin = dp(12)
-            rightMargin = dp(12)
-            bottomMargin = dp(54)
-        })
+        rangeTimeText.apply {
+            text = "提取区间：00:00 – 00:00"
+            textSize = 9f
+            setTextColor(android.graphics.Color.WHITE)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+        }
+        timelineColumn.addView(rangeTimeText, LinearLayout.LayoutParams(-1, dp(13)))
+        timelineColumn.addView(rangeSelector, LinearLayout.LayoutParams(-1, dp(25)))
+        controlsRow.addView(timelineColumn, 1, LinearLayout.LayoutParams(0, dp(38), 1f))
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(330)).apply {
             topMargin = dp(10)
         })
@@ -559,6 +583,7 @@ class DownloadProPanel(
             seekBar.max = player.duration.coerceAtLeast(1)
             seekBar.progress = 0
             seekBar.isEnabled = player.duration > 0
+            rangeSelector.setPlayhead(0L)
             currentTimeText.text = "00:00"
             totalTimeText.text = formatVideoTime(player.duration)
             if (douyinDownloadUrl != null && player.duration > 0) {
@@ -683,6 +708,8 @@ class DownloadProPanel(
                 seekBar.max = duration.coerceAtLeast(1)
                 seekBar.progress = 0
                 seekBar.isEnabled = duration > 0
+                rangeSelector.setDuration(duration.toLong(), reset = true)
+                rangeSelector.setPlayhead(0L)
                 currentTimeText.text = "00:00"
                 totalTimeText.text = if (duration > 0) formatVideoTime(duration) else {
                     parsedInfo?.duration?.takeIf { it > 0 }?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "未知"
@@ -2507,9 +2534,9 @@ class DownloadProPanel(
         val folderName = rawUri?.let {
             runCatching { DocumentFile.fromTreeUri(context, Uri.parse(it))?.name }.getOrNull()
         }
-        chooseLocationButton.text = if (!folderName.isNullOrBlank()) folderName
+        chooseLocationButton.text = "保存位置：" + if (!folderName.isNullOrBlank()) folderName
             else "DCIM/青简下载"
-        chooseLocationButton.contentDescription = "保存位置：${chooseLocationButton.text}，点击更改目录"
+        chooseLocationButton.contentDescription = "${chooseLocationButton.text}，点击更改目录"
         chooseLocationButton.post {
             val row = chooseLocationButton.parent as? ViewGroup ?: return@post
             val available = (row.width - openLocalVideoButton.width - dp(8) - row.paddingLeft - row.paddingRight)
