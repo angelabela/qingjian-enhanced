@@ -62,6 +62,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val simulatedFloat get() = prefs.getBoolean(KEY_SIMULATED_FLOAT, false)
     private val borderless get() = prefs.getBoolean(KEY_BORDERLESS, false)
     private val pressGlow get() = prefs.getBoolean(KEY_PRESS_GLOW, false)
+    private val backgroundHalo get() = prefs.getBoolean(KEY_BACKGROUND_HALO, false)
     private val pressGlowColor get() = prefs.getInt(KEY_PRESS_GLOW_COLOR, 0).takeIf { it != 0 } ?: palette.brand
     private val borderColor get() = prefs.getInt(KEY_BORDER_COLOR, 0).takeIf { it != 0 }
         ?: BORDER_COLORS[prefs.getInt(KEY_BORDER_INDEX, 0).coerceIn(0, BORDER_COLORS.lastIndex)]
@@ -119,7 +120,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun simulatedFloatTop() = neonTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderlessTop() = simulatedFloatTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun pressGlowTop() = borderlessTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun pressGlowColorTop() = pressGlowTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun backgroundHaloTop() = pressGlowTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun pressGlowColorTop() = backgroundHaloTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun borderTop() = pressGlowColorTop() + ink.dp(82f)
     private fun borderTrackY() = borderTop() + ink.dp(36f)
     private fun backgroundTop() = borderTop() + ink.dp(82f)
@@ -191,6 +193,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat),
             Triple(borderlessTop(), "去掉按键边框", borderless),
             Triple(pressGlowTop(), "按下发光效果", pressGlow),
+            Triple(backgroundHaloTop(), "点击按键背景光晕", backgroundHalo),
             Triple(dandelionTop(), "蒲公英种子", dandelion),
             Triple(fallingPetalsTop(), "飘落花瓣", fallingPetals),
             Triple(plantsTop(), "植物和花朵", plants),
@@ -396,6 +399,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, simulatedFloatTop(), "模拟真实浮动效果", simulatedFloat, "按下键帽放大，周围按键向外挤压，松手后弹簧回位")
         drawToggle(canvas, borderlessTop(), "去掉按键边框", borderless, "隐藏键帽描边，保留背景、发光、按压和形变效果")
         drawToggle(canvas, pressGlowTop(), "按下发光效果", pressGlow, "按住按键发光，松手后渐淡；关闭不影响按键触摸")
+        drawToggle(canvas, backgroundHaloTop(), "点击按键背景光晕", backgroundHalo, "光晕从触点向外扩散，绘制在半透明键帽下方")
         drawColorChoice(canvas, pressGlowColorTop(), "按下发光颜色", pressGlowColor, isBackground = false)
         drawDefaultColorBox(canvas, pressGlowColorTop(), palette.brand)
         drawColorChoice(canvas, borderTop(), "按键边框效果 RGB", borderColor, isBackground = false)
@@ -838,8 +842,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= borderlessTop() && contentY < pressGlowTop()) {
             prefs.edit().putBoolean(KEY_BORDERLESS, !borderless).apply()
             notifyChanged()
-        } else if (contentY >= pressGlowTop() && contentY < pressGlowColorTop()) {
+        } else if (contentY >= pressGlowTop() && contentY < backgroundHaloTop()) {
             prefs.edit().putBoolean(KEY_PRESS_GLOW, !pressGlow).apply()
+            notifyChanged()
+        } else if (contentY >= backgroundHaloTop() && contentY < pressGlowColorTop()) {
+            prefs.edit().putBoolean(KEY_BACKGROUND_HALO, !backgroundHalo).apply()
             notifyChanged()
         } else if (contentY >= pressGlowColorTop() && contentY < borderTop()) {
             if (defaultColorBounds(pressGlowColorTop()).contains(x, contentY)) {
@@ -1050,6 +1057,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_SIMULATED_FLOAT = "keyboard_key_simulated_float"
         const val KEY_BORDERLESS = "keyboard_key_borderless"
         const val KEY_PRESS_GLOW = "keyboard_key_press_glow"
+        const val KEY_BACKGROUND_HALO = "keyboard_key_background_halo"
         const val KEY_PRESS_GLOW_COLOR = "keyboard_key_press_glow_color"
         const val KEY_BORDER_INDEX = "keyboard_key_border_index"
         const val KEY_BACKGROUND_INDEX = "keyboard_key_background_index"
