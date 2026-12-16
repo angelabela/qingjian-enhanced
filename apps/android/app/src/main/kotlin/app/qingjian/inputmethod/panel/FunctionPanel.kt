@@ -1341,6 +1341,7 @@ class FunctionPanel(
             }
         }
 
+        aiPreviewPaint.textSize = ink.dp(10f)
         val baseY = cy + aiPreviewPaint.textSize * 0.34f
         val bounce = if (index == 15) kotlin.math.sin(phase * Math.PI * 2.0).toFloat() * ink.dp(2f) else 0f
         val textY = baseY + bounce
@@ -1350,7 +1351,6 @@ class FunctionPanel(
             15 -> "AI 正在生成"
             else -> "AI 正在生成"
         }
-        aiPreviewPaint.textSize = ink.dp(10f)
         aiPreviewPaint.style = Paint.Style.FILL
         aiPreviewPaint.shader = null
         aiPreviewPaint.clearShadowLayer()
