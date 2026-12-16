@@ -595,7 +595,7 @@ class FunctionPanel(
         val rowStep = ink.dp(76f)
         val itemHeight = ink.dp(68f)
         effectScroll.max = (labels.size * rowStep - viewportHeight).coerceAtLeast(0f)
-        val left = card.left + ink.dp(10f)
+        val itemLeft = card.left + ink.dp(10f)
         val cardWidth = card.width() - ink.dp(20f)
 
         canvas.save()
@@ -603,8 +603,8 @@ class FunctionPanel(
         canvas.translate(0f, -effectScroll.offset)
         labels.forEachIndexed { index, label ->
             val y = rowTop + index * rowStep
-            val bounds = RectF(left, y + (rowStep - itemHeight) / 2f,
-                left + cardWidth, y + (rowStep + itemHeight) / 2f)
+            val bounds = RectF(itemLeft, y + (rowStep - itemHeight) / 2f,
+                itemLeft + cardWidth, y + (rowStep + itemHeight) / 2f)
             val selected = (if (selectedVoiceStyle == -1) VoicePanel.ANIMATION_RANDOM_INDEX else selectedVoiceStyle) == index
 
             ink.round(canvas, bounds, 12f, if (selected) palette.functionalKey else palette.surface)
@@ -672,13 +672,13 @@ class FunctionPanel(
             card.left + ink.dp(16f), labelY, card.right - ink.dp(64f))
         ink.text(canvas, "$voiceGlassStrength/50", 11f, palette.gloss,
             card.right - ink.dp(32f), labelY)
-        val left = card.left + ink.dp(18f)
+        val sliderLeft = card.left + ink.dp(18f)
         val right = card.right - ink.dp(18f)
         val y = card.bottom - ink.dp(22f)
-        val track = RectF(left, y - ink.dp(2f), right, y + ink.dp(2f))
+        val track = RectF(sliderLeft, y - ink.dp(2f), right, y + ink.dp(2f))
         ink.round(canvas, track, 2f, palette.faint)
-        val progressX = left + (right - left) * ((voiceGlassStrength - 1) / 49f)
-        val progress = RectF(left, y - ink.dp(2f), progressX, y + ink.dp(2f))
+        val progressX = sliderLeft + (right - sliderLeft) * ((voiceGlassStrength - 1) / 49f)
+        val progress = RectF(sliderLeft, y - ink.dp(2f), progressX, y + ink.dp(2f))
         ink.round(canvas, progress, 2f, palette.brand)
         ink.fill.color = palette.brand
         canvas.drawCircle(progressX, y, ink.dp(6f), ink.fill)
