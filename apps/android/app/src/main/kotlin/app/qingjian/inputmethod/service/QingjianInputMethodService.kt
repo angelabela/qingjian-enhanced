@@ -3129,19 +3129,21 @@ class QingjianInputMethodService :
         return true
     }
 
-    override fun onBackspaceDown() {
-        if (ClipboardPanel.isSearchEditorActive(this)) return
+    override fun onBackspaceDown(): Boolean {
+        if (ClipboardPanel.isSearchEditorActive(this)) return false
         // 删除键优先清除候选栏上方的临时提示，不触碰系统剪贴板或历史记录。
-        if (panel?.bar?.fadeNoticeForBackspace() == true) return
+        if (panel?.bar?.fadeNoticeForBackspace() == true) return false
         // 剪贴板/常用语面板打开时，删除键先收起该面板，不误删宿主输入框文字。
         if (isClipboardPanel()) {
             closePanel()
-            return
+            return true
         }
-        if (panel?.cancelAiGeneration() == true) return
-        if (cancelQuickAiGeneration()) return
+        // AI 取消必须消费整次按压（包括长按连删），不能在松手时继续删除输入框字符。
+        if (panel?.cancelAiGeneration() == true) return true
+        if (cancelQuickAiGeneration()) return true
         // 无拼音时删除键不再清空候选栏或触发淡出；正常删除后由 Composer 按新光标上下文刷新联想。
         composer.onBackspaceDown()
+        return false
     }
 
     override fun onClearAll() {
