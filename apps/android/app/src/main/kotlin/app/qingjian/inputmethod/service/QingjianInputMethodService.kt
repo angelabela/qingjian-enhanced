@@ -1225,6 +1225,10 @@ class QingjianInputMethodService :
     }
 
     override fun onFinishInput() {
+        if (passwordEchoEnabled) {
+            passwordEchoEnabled = false
+            panel?.bar?.show("", emptyList(), animateCandidates = false)
+        }
         AppLog.info("[NUMERIC_LIFECYCLE] finishInput page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         AppLog.info("finish input: editor=${currentInputEditorInfo?.packageName}, panelState=$activePanelState")
         super.onFinishInput()
