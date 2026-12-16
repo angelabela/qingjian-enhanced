@@ -1979,7 +1979,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     // 轻微斜向移动也允许识别，避免手指在取景框内被误判为移动 ROI。
                     // 即使从右下角附近开始，只要移动方向明显纵向，也先进入变焦，不锁死在缩放框操作。
                     val verticalDominance = if (touchInScanArea) 1.0f else 1.15f
-                    if (!verticalZoomGesture &&
+                    if (!resizing && !verticalZoomGesture &&
                         kotlin.math.abs(dy) > touchSlop &&
                         kotlin.math.abs(dy) > kotlin.math.abs(dx) * verticalDominance
                     ) {
