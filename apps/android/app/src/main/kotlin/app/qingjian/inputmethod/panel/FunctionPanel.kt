@@ -1981,7 +1981,7 @@ class FunctionPanel(
                 val gapX = ink.dp(8f)
                 val itemWidth = (card.width() - ink.dp(24f) - gapX * 2f) / columns
                 val gridBottom = rowTop + rows * rowStep
-                if (contentY in rowTop until gridBottom &&
+                if (contentY >= rowTop && contentY < gridBottom &&
                     x in (card.left + ink.dp(12f))..(card.right - ink.dp(12f))
                 ) {
                     val row = ((contentY - rowTop) / rowStep).toInt()
