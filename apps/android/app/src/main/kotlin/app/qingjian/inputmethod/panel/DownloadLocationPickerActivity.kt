@@ -66,5 +66,6 @@ internal object DownloadProStorage {
     const val TREE_URI = "download_tree_uri"
     const val ACTION_LOCATION_CHANGED = "app.qingjian.inputmethod.action.DOWNLOAD_LOCATION_CHANGED"
     const val LOCAL_VIDEO_URI = "download_local_video_uri"
+    const val PICKER_IN_PROGRESS = "picker_in_progress"
     const val ACTION_LOCAL_VIDEO_SELECTED = "app.qingjian.inputmethod.action.DOWNLOAD_LOCAL_VIDEO_SELECTED"
 }
