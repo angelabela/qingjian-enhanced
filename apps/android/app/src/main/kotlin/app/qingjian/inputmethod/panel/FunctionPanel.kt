@@ -43,7 +43,7 @@ class FunctionPanel(
 ) : PanelView(context, palette, actions, headerHeight) {
     // 动效子页自己处理返回热区，避免通用表头手势误吞设置区触摸。
     override val hasHeader: Boolean
-        get() = !(voiceEffectPage || textEffectPage || aiLoadingEffectPage)
+        get() = !(voiceEffectPage || textEffectPage || aiLoadingEffectPage || toolbarIconEffectsPage)
 
     /** 一格功能；[on] 是开关类功能开着（品牌色加对勾，同键盘选择）。 */
     private class Feature(
@@ -61,6 +61,8 @@ class FunctionPanel(
     // 消费一次性恢复标记；刷新时旧面板可能收到 onBack，新面板仍需继承该子页。
     private var textEffectPage = restoreTextEffectPage.also { restoreTextEffectPage = false }
     private var aiLoadingEffectPage = false
+    private var toolbarIconEffectsPage = false
+    private var adjustingToolbarIconSlider = -1
     private var selectedAiLoadingStyle = Settings.preferences(context).getInt(Settings.KEY_AI_LOADING_EFFECT, 0).coerceIn(0, 3)
     /** 0 候选区，1 键盘区；两个范围分别保存预设。 */
     private var selectedTextTarget = 0
@@ -178,6 +180,14 @@ class FunctionPanel(
                     effectScroll.reset()
                     invalidate()
                 },
+                Feature(Icon.TUNE, "图标栏效果", on = toolbarIconEffectsActive()) {
+                    toolbarIconEffectsPage = true
+                    voiceEffectPage = false
+                    textEffectPage = false
+                    aiLoadingEffectPage = false
+                    effectScroll.reset()
+                    invalidate()
+                },
                 Feature(Icon.PALETTE, "背景特效") { openPanel(PanelKind.DYNAMIC_BACKGROUND) },
                 Feature(Icon.TUNE, "按键效果", on = keyEffectsActive()) { openPanel(PanelKind.KEY_EFFECTS) },
                 Feature(Icon.KEYBOARD, "切换键盘") { openPanel(PanelKind.KEYBOARDS) },
@@ -246,7 +256,7 @@ class FunctionPanel(
     private val knob = RectF()
     // 两个动效选择页共用竖向惯性滚动，内容始终裁切在面板卡片内部。
     private val effectScroll = scrollable(false) { x, y ->
-        (voiceEffectPage || textEffectPage || aiLoadingEffectPage) &&
+        (voiceEffectPage || textEffectPage || aiLoadingEffectPage || toolbarIconEffectsPage) &&
             x >= card.left && x <= card.right &&
             y >= card.top + ink.dp(38f) && y <= card.bottom - ink.dp(6f)
     }
@@ -258,13 +268,15 @@ class FunctionPanel(
     private val columns = 5
 
     override fun onDraw(canvas: Canvas) {
-        drawHeader(canvas, if (voiceEffectPage || textEffectPage || aiLoadingEffectPage) null else tabs, Icon.SETTINGS)
+        drawHeader(canvas, if (voiceEffectPage || textEffectPage || aiLoadingEffectPage || toolbarIconEffectsPage) null else tabs, Icon.SETTINGS)
         if (voiceEffectPage) {
             ink.text(canvas, "语音面板动效", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
         } else if (textEffectPage) {
             ink.text(canvas, "文字效果", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
         } else if (aiLoadingEffectPage) {
             ink.text(canvas, "AI等待特效", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
+        } else if (toolbarIconEffectsPage) {
+            ink.text(canvas, "图标栏效果", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
         }
         card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
         ink.round(canvas, card, PanelMetrics.CARD_RADIUS_DP, palette.surface)
@@ -272,6 +284,7 @@ class FunctionPanel(
             if (voiceEffectPage) drawVoiceEffectSettings(canvas)
             else if (textEffectPage) drawTextEffectSettings(canvas)
             else if (aiLoadingEffectPage) drawAiLoadingEffectSettings(canvas)
+            else if (toolbarIconEffectsPage) drawToolbarIconEffects(canvas)
             else drawFeatures(canvas)
         } else drawToggles(canvas)
     }
