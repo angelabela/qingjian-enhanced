@@ -63,6 +63,12 @@ interface Creature {
     fun update(dt: Float, env: CreatureEnv)     // 不在场时也会被调用，用来计时和出生
     fun draw(c: Canvas, alpha: Int)
     fun sortY(): Float = y                      // 分层排序用的纵坐标
+    /** 身体上用来做"不互相穿过"判断的点（默认只有头一个点）。蜈蚣、蛇、蚂蚁走到这些点附近会被推开 */
+    val bodyPoints: Int get() = 1
+    fun bodyPoint(k: Int, out: FloatArray) { out[0] = x; out[1] = y }
+    val bodyRadiusDp: Float get() = 6f
+    /** 被别的虫子挤开时，把自己平移 (dx, dy) */
+    fun nudge(dx: Float, dy: Float) {}
     fun onTouch(px: Float, py: Float)
 }
 

@@ -45,6 +45,10 @@ class Gecko(private val dp: Float) : Creature {
     override var y = 0f
     override val alive: Boolean get() = st != G_WAIT
     override fun sortY(): Float = gy[min(4, N - 1)]
+    override val bodyPoints: Int get() = 6
+    override fun bodyPoint(k: Int, out: FloatArray) { val j = min(k * 2, N - 1); out[0] = gx[j]; out[1] = gy[j] }
+    override val bodyRadiusDp: Float get() = 7f
+    override fun nudge(dx: Float, dy: Float) { x += dx; y += dy }
 
     private var st = G_WAIT
     private var timer = 0f
@@ -124,6 +128,7 @@ class Gecko(private val dp: Float) : Creature {
     private val rf = RectF()
     private val rr = FloatArray(N)
     private val out = FloatArray(2)
+    private val antSet = setOf("ant")
     private val kneeA = FloatArray(2)
     private val headPath = Path().apply {
         moveTo(0f, -14f)
@@ -336,7 +341,7 @@ class Gecko(private val dp: Float) : Creature {
                 scan(env)
             }
             G_STALK -> {
-                if (!env.nearest(x, y, 170f * dp, setOf("ant"), out) || timer > 8f) { st = G_WALK; cd = 3f; timer = 0f }
+                if (!env.nearest(x, y, 170f * dp, antSet, out) || timer > 8f) { st = G_WALK; cd = 3f; timer = 0f }
                 else {
                     val dx = out[0] - x; val dy = out[1] - y
                     val d = hypot(dx, dy)
@@ -353,7 +358,7 @@ class Gecko(private val dp: Float) : Creature {
             G_LUNGE -> {
                 lungeT += dt
                 want = 150f * dp; mouthT = 1f
-                if (env.nearest(x, y, 40f * dp, setOf("ant"), out)) ang = turnToward(ang, atan2(out[1] - y, out[0] - x), 14f, dt)
+                if (env.nearest(x, y, 40f * dp, antSet, out)) ang = turnToward(ang, atan2(out[1] - y, out[0] - x), 14f, dt)
                 val mx = x + cos(ang) * 9f * dp; val my = y + sin(ang) * 9f * dp
                 if (lungeT > 0.04f && env.eat("ant", mx, my, 10f * dp)) { st = G_EAT; timer = 0f; eatT = 0f; spd = 0f }
                 else if (lungeT >= 0.22f) { st = G_PAUSE; pauseKind = 2; pauseDur = 1.2f; timer = 0f; cd = 4f }   // 扑空
@@ -411,7 +416,7 @@ class Gecko(private val dp: Float) : Creature {
     /** 发现猎物就潜行；有天敌就逃 */
     private fun scan(env: CreatureEnv) {
         if (cd <= 0f && Random.nextFloat() < 0.15f) {
-            if (env.nearest(x, y, SPECIES.senseFood * dp, setOf("ant"), out)) { st = G_STALK; timer = 0f; stalkT = 0f; return }
+            if (env.nearest(x, y, SPECIES.senseFood * dp, antSet, out)) { st = G_STALK; timer = 0f; stalkT = 0f; return }
         }
         if (env.hasThreat(x, y, SPECIES.senseDanger * dp, SPECIES, out)) startFlee(out[0], out[1])
     }
@@ -483,7 +488,7 @@ class Gecko(private val dp: Float) : Creature {
         }
         // 横纹（壁虎的身体、所有种类没断过的尾巴）
         strokeP.color = withAlpha(bandC, (a * 0.7f).toInt())
-        strokeP.strokeWidth = 1.6f * u * (if (kind == 1) 1.2f else 1f)
+        strokeP.strokeWidth = 3.4f * u * (if (kind == 1) 1.2f else 1f)
         val from = if (kind == 1) 3 else BODY
         val to = if (regen) BODY else nv
         var k = from
@@ -531,28 +536,31 @@ class Gecko(private val dp: Float) : Creature {
             val footX = r + (if (front) 15f else 14f) - 3f * lift
             val footY = (if (front) 6f else -5f) + f * strideK * (1f - rest)
             solveOut(hipX, hipY, footX, footY, 14f, 13f)
-            val dx = cos(ga[seg]); val dy = sin(ga[seg])                               // 前进方向
-            val px = -dy; val py = dx                                                  // 侧向
-            fun wx(lx: Float, ly: Float) = gx[seg] + (px * s * lx + dx * ly) * u
-            fun wy(lx: Float, ly: Float) = gy[seg] + (py * s * lx + dy * ly) * u
             val kx = kneeA[0]; val ky = kneeA[1]
             strokeP.color = withAlpha(legC, a); strokeP.strokeWidth = 3.4f * u
-            c.drawLine(wx(hipX, hipY), wy(hipX, hipY), wx(kx, ky), wy(kx, ky), strokeP)
+            c.drawLine(wX(seg, s, u, hipX, hipY), wY(seg, s, u, hipX, hipY), wX(seg, s, u, kx, ky), wY(seg, s, u, kx, ky), strokeP)
             strokeP.strokeWidth = 2.6f * u
-            c.drawLine(wx(kx, ky), wy(kx, ky), wx(footX, footY), wy(footX, footY), strokeP)
+            c.drawLine(wX(seg, s, u, kx, ky), wY(seg, s, u, kx, ky), wX(seg, s, u, footX, footY), wY(seg, s, u, footX, footY), strokeP)
             // 五个张开的脚趾，末端是趾垫
             val toeDir = if (front) 0.9f else 1.1f                                     // 趾尖朝向（相对侧向，朝前）
             for (j in 0..4) {
                 val ta = toeDir + (j - 2) * 0.4f
                 val tl = if (j == 2) 7.5f else if (j == 1 || j == 3) 6.5f else 5f
-                val lx = footX + cos(ta) * tl * -1f * -1f
+                val lx = footX + cos(ta) * tl
                 val ly = footY + sin(ta) * tl
                 strokeP.color = withAlpha(legC, a); strokeP.strokeWidth = 1.3f * u
-                c.drawLine(wx(footX, footY), wy(footX, footY), wx(lx, ly), wy(lx, ly), strokeP)
-                c.drawCircle(wx(lx, ly), wy(lx, ly), 1.3f * u, fill(mixC(base, 0xFFFFFFFF.toInt(), 0.35f), a))
+                c.drawLine(wX(seg, s, u, footX, footY), wY(seg, s, u, footX, footY), wX(seg, s, u, lx, ly), wY(seg, s, u, lx, ly), strokeP)
+                c.drawCircle(wX(seg, s, u, lx, ly), wY(seg, s, u, lx, ly), 1.3f * u, fill(mixC(base, 0xFFFFFFFF.toInt(), 0.35f), a))
             }
         }
     }
+
+    /** 腿的局部坐标（lx 向外、ly 向前，单位坐标）换算成屏幕坐标；s 为左右（-1 左、1 右） */
+    private fun wX(seg: Int, s: Float, u: Float, lx: Float, ly: Float) =
+        gx[seg] + (-sin(ga[seg]) * s * lx + cos(ga[seg]) * ly) * u
+
+    private fun wY(seg: Int, s: Float, u: Float, lx: Float, ly: Float) =
+        gy[seg] + (cos(ga[seg]) * s * lx + sin(ga[seg]) * ly) * u
 
     /** 两段腿的 IK，膝盖朝外（x 更大的那一侧）。结果在 kneeA */
     private fun solveOut(hx0: Float, hy0: Float, fx0: Float, fy0: Float, l1: Float, l2: Float) {
@@ -573,7 +581,6 @@ class Gecko(private val dp: Float) : Creature {
         val headAng = ga[0] + headTurn
         c.save()
         c.translate(gx[1], gy[1]); c.rotate(deg(headAng) + 90f); c.scale(u, u)
-        c.rotate(deg(headTilt * 0f))
         c.drawPath(headPath, fill(mixC(base, 0xFFFFFFFF.toInt(), 0.08f), a))
         strokeP.color = withAlpha(0x44000000, a); strokeP.strokeWidth = 1f
         c.drawPath(headPath, strokeP)

@@ -544,6 +544,7 @@ class SpiderField(private val dp: Float) {
         val px0 = x; val py0 = y; val ang0 = ang
         val w = world
         want = 0f
+        if ((st == S_SIT || st == S_BUILD) && !webOn) startLeave()      // 网被扯没了，蜘蛛离开
         var controlled = false                           // 位置由状态自己控制，不走统一的速度积分
 
         when (st) {
@@ -794,6 +795,22 @@ class SpiderField(private val dp: Float) {
     val posY: Float get() = y
     val sortY: Float get() = y                       // 与其他虫子按纵坐标排序时用
     val hunter: Boolean get() = !isWeb()             // 跳蛛、狼蛛会主动捕猎，蚂蚁靠近会躲
+
+    /** 点 (x, y) 是否落在一张织好的网上：蚂蚁、蜈蚣走进去会被粘住 */
+    fun webCatches(px: Float, py: Float): Boolean {
+        if (!webOn || webAlpha < 0.4f) return false
+        if (building && buildT / buildDur < 0.6f) return false
+        return hypot(px - hubX, py - hubY) < webR * 0.95f
+    }
+
+    /** 有东西在网上挣扎，整张网颤动 */
+    fun shakeWeb() { webShake = max(webShake, 0.8f) }
+
+    /** 网被扯破一部分（amount 0..1）；破得太厉害整张网就没了 */
+    fun damageWeb(amount: Float) {
+        webAlpha -= amount
+        if (webAlpha <= 0.05f) { webOn = false; building = false; webFading = false } else webShake = 1f
+    }
 
     /** 地面层：蛛网。要画在虫子下面 */
     fun drawGround(c: Canvas) {
