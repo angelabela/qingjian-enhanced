@@ -1688,9 +1688,13 @@ class FunctionPanel(
             }
         }
         if (voiceEffectPage && tabs.selected == 0) {
-            val sliderTop = card.bottom - ink.dp(68f)
+            val rows = (VoicePanel.ANIMATION_STYLE_LABELS.size + 2) / 3
+            val rowTop = card.top + ink.dp(8f + 76f)
+            val gridBottom = rowTop + rows * ink.dp(82f)
+            val sliderY = gridBottom + ink.dp(10f + 112f) - effectScroll.offset
+            val sliderTop = sliderY - ink.dp(16f)
             if (event.actionMasked == MotionEvent.ACTION_DOWN &&
-                card.contains(event.x, event.y) && event.y >= sliderTop
+                card.contains(event.x, event.y) && event.y >= sliderTop && event.y <= sliderY + ink.dp(16f)
             ) {
                 adjustingVoiceGlass = true
                 updateVoiceGlassStrength(event.x)
