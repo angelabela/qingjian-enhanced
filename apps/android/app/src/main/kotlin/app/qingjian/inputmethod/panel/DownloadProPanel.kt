@@ -136,7 +136,6 @@ class DownloadProPanel(
     private val urlInput = EditText(context)
     private val searchButton = Button(context)
     private val audioArtwork = TextView(context)
-    private val pasteButton = Button(context)
     private val statusText = TextView(context)
     private val infoText = TextView(context)
     private val infoPanel = LinearLayout(context)
@@ -195,6 +194,17 @@ class DownloadProPanel(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
         addView(scroll, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // 给面板底部内容预留系统手势区域，避免最底部控件贴近返回/主页手势边缘。
+        setOnApplyWindowInsetsListener { _, insets ->
+            val gestureBottom = if (Build.VERSION.SDK_INT >= 29) {
+                insets.systemGestureInsets.bottom
+            } else {
+                insets.systemWindowInsetBottom
+            }
+            body.setPadding(dp(12), dp(10), dp(12), dp(18) + gestureBottom)
+            insets
+        }
+        post { requestApplyInsets() }
 
         val urlRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -241,12 +251,9 @@ class DownloadProPanel(
         urlRow.addView(inputFrame, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             marginEnd = dp(6)
         })
-        pasteButton.text = "粘贴"
-        styleSecondary(pasteButton)
-        urlRow.addView(pasteButton, LinearLayout.LayoutParams(dp(64), dp(48)).apply { marginEnd = dp(6) })
-        searchButton.text = "搜索"
+        searchButton.text = "粘贴"
         stylePrimary(searchButton)
-        urlRow.addView(searchButton, LinearLayout.LayoutParams(dp(64), dp(48)))
+        urlRow.addView(searchButton, LinearLayout.LayoutParams(dp(76), dp(48)))
         body.addView(urlRow)
 
         val locationRow = LinearLayout(context).apply {
@@ -274,9 +281,6 @@ class DownloadProPanel(
                 }
             }
         }
-        locationRow.addView(chooseLocationButton, LinearLayout.LayoutParams(dp(88), dp(40)))
-        body.addView(locationRow)
-
         openLocalVideoButton.apply {
             text = "打开本地视频"
             styleSecondary(this)
@@ -290,9 +294,11 @@ class DownloadProPanel(
                 }
             }
         }
-        body.addView(openLocalVideoButton, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply {
-            topMargin = dp(6)
+        locationRow.addView(openLocalVideoButton, LinearLayout.LayoutParams(dp(104), dp(40)).apply {
+            marginEnd = dp(6)
         })
+        locationRow.addView(chooseLocationButton, LinearLayout.LayoutParams(dp(88), dp(40)))
+        body.addView(locationRow)
 
         statusText.apply {
             text = "粘贴视频网址后点击搜索"
@@ -496,25 +502,31 @@ class DownloadProPanel(
         }
         body.addView(note)
 
-        pasteButton.setOnClickListener {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            val copied = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-            if (!copied.isNullOrBlank()) {
-                val extracted = extractUrl(copied)
-                if (extracted.isNotBlank()) {
-                    urlInput.setText(extracted)
-                    urlInput.setSelection(urlInput.text.length)
+        searchButton.setOnClickListener {
+            if (urlInput.text.isNullOrBlank()) {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                val copied = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(context)?.toString()
+                if (!copied.isNullOrBlank()) {
+                    val extracted = extractUrl(copied)
+                    if (extracted.isNotBlank()) {
+                        urlInput.setText(extracted)
+                        urlInput.setSelection(urlInput.text.length)
+                    } else {
+                        Toast.makeText(context, "剪贴板中没有识别到视频网址", Toast.LENGTH_SHORT).show()
+                    }
                 } else {
-                    Toast.makeText(context, "剪贴板中没有识别到视频网址", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "剪贴板没有可粘贴的网址", Toast.LENGTH_SHORT).show()
                 }
             } else {
-                Toast.makeText(context, "剪贴板没有可粘贴的网址", Toast.LENGTH_SHORT).show()
+                searchVideo()
             }
         }
         urlInput.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 clearInputButton.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+                searchButton.text = if (s.isNullOrBlank()) "粘贴" else "搜索"
                 DownloadProSession.url = s?.toString().orEmpty()
                 if (parsedReady || localVideoUri != null) resetParsedState()
             }
@@ -2327,7 +2339,14 @@ class DownloadProPanel(
     }
 
     private fun loadLocalVideo(uri: Uri) {
+        // 每次重新选择都彻底释放上一条视频的播放器/Surface 状态，避免 VideoView 只响应首次 setVideoURI。
+        removeCallbacks(playbackUpdate)
+        pendingPlaybackStart = false
+        previewPrepared = false
+        videoWidth = 0
+        videoHeight = 0
         runCatching { videoView.stopPlayback() }
+        runCatching { videoView.suspend() }
         releaseAudioPlayer()
         localVideoUri = uri
         DownloadProSession.localVideoUri = uri.toString()
@@ -2368,9 +2387,17 @@ class DownloadProPanel(
         rangeControlRow.visibility = View.GONE
         rangeSelector.setDuration(1L)
         statusText.text = "已打开本地视频，可播放预览并选择音频提取区间"
-        runCatching { videoView.setVideoURI(uri) }.onFailure {
-            statusText.text = "无法打开本地视频：${it.message ?: it.javaClass.simpleName}"
-            controlsRow.visibility = View.GONE
+        // 文件选择 Activity 返回时可能伴随 Surface 重建；等当前 View 队列稳定后再绑定新 URI。
+        post {
+            if (localVideoUri == uri && isAttachedToWindow) {
+                runCatching { videoView.setVideoURI(uri) }.onFailure {
+                    statusText.text = "无法打开本地视频：${it.message ?: it.javaClass.simpleName}"
+                    controlsRow.visibility = View.GONE
+                }
+                urlInput.clearFocus()
+                clearFocus()
+                requestFocus()
+            }
         }
     }
 
@@ -2764,6 +2791,17 @@ class DownloadProPanel(
             unit++
         }
         return if (unit == 0) bytes.toString() + " B" else "%.2f %s".format(value, units[unit])
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        registerLocationReceiver()
+        // 文件选择器返回时面板可能经历 detach/attach；补读最新 URI，避免广播在未注册期间丢失。
+        val saved = context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
+            .getString(DownloadProStorage.LOCAL_VIDEO_URI, null)
+        if (!saved.isNullOrBlank() && localVideoUri?.toString() != saved) {
+            post { runCatching { loadLocalVideo(Uri.parse(saved)) } }
+        }
     }
 
     override fun onDetachedFromWindow() {
