@@ -124,6 +124,8 @@ class KeyboardView(
         ?: backgroundColors[keyEffectPrefs.getInt("keyboard_key_background_index", 0).coerceIn(0, backgroundColors.lastIndex)]
     private var activeKeyBackgroundColor = backgroundColor
     private var activeKeyBackgroundAlpha = keyBackgroundAlpha.coerceIn(0f, 1f)
+    private var activeKeyBackgroundFrosted = keyBackgroundFrosted
+    private var renderedKeySurfaceAlpha = Float.NaN
     private val painter = KeyPainter(
         palette, metrics, settings.keyFontSize / 20f, settings.keySkin, settings.keyboardFontWeight,
         keyBackgroundAlpha, keyBackgroundFrosted, settings.keyboardTextPreset,
@@ -803,6 +805,8 @@ class KeyboardView(
 
     fun setKeySurface(alpha: Float, frosted: Boolean) {
         activeKeyBackgroundAlpha = alpha.coerceIn(0f, 1f)
+        activeKeyBackgroundFrosted = frosted
+        renderedKeySurfaceAlpha = Float.NaN
         painter.setKeySurface(alpha, frosted)
         invalidate()
     }
@@ -1454,14 +1458,24 @@ class KeyboardView(
         // 背景层光晕必须位于所有键帽底色之前，透过半透明键帽与键缝显现。
         if (backgroundHaloEnabled) {
             backgroundHalo.draw(canvas, now)
-            if (backgroundHalo.cleanup(now) &&
-                backgroundHalo.getDirtyRect(backgroundHaloDirty, now)
-            ) {
+            val haloStillVisible = backgroundHalo.cleanup(now)
+            // 普通键帽底色默认完全不透明，会把“键帽下方”的光晕彻底遮住。
+            // 只在这 400ms 的光晕动画期间轻微提高键帽透光度，动画结束立即恢复原设置。
+            val surfaceAlpha = if (haloStillVisible) activeKeyBackgroundAlpha * 0.72f
+                else activeKeyBackgroundAlpha
+            if (renderedKeySurfaceAlpha != surfaceAlpha) {
+                renderedKeySurfaceAlpha = surfaceAlpha
+                painter.setKeySurface(surfaceAlpha, activeKeyBackgroundFrosted)
+            }
+            if (haloStillVisible && backgroundHalo.getDirtyRect(backgroundHaloDirty, now)) {
                 postInvalidateOnAnimation(
                     backgroundHaloDirty.left, backgroundHaloDirty.top,
                     backgroundHaloDirty.right, backgroundHaloDirty.bottom,
                 )
             }
+        } else if (renderedKeySurfaceAlpha != activeKeyBackgroundAlpha) {
+            renderedKeySurfaceAlpha = activeKeyBackgroundAlpha
+            painter.setKeySurface(activeKeyBackgroundAlpha, activeKeyBackgroundFrosted)
         }
         for (slot in drawSlots) {
             val slotGlowAlpha = if (!glowEnabled) 0 else pressGlowStates.values
