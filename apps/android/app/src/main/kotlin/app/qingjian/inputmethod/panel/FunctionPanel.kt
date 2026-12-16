@@ -20,6 +20,7 @@ import android.os.SystemClock
 import android.graphics.RectF
 import android.view.MotionEvent
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.PanelMetrics
@@ -495,7 +496,7 @@ class FunctionPanel(
                     swatchLeft + index * selectionSwatchStep,
                     selectionTop + ink.dp(232f),
                     swatchLeft + index * selectionSwatchStep + minOf(ink.dp(18f), selectionSwatchStep - ink.dp(2f)),
-                    selectionTop + ink.dp(165f),
+                    selectionTop + ink.dp(244f),
                 )
                 result += AccessibilityElement(
                     "候选栏选中框颜色预设 ${index + 1}" + if (currentCandidateSelectionColor() == color) "，已选中" else "",
@@ -1483,7 +1484,7 @@ class FunctionPanel(
             val rowTopForRgb = targetTop + ink.dp(218f)
             val selectionTopForRgb = rowTopForRgb +
                 ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(8f)
-            val rgbY = selectionTopForRgb + ink.dp(120f) - effectScroll.offset
+            val rgbY = selectionTopForRgb + ink.dp(199f) - effectScroll.offset
             val rgbHit = RectF(card.left + ink.dp(8f), rgbY - ink.dp(18f),
                 card.right - ink.dp(8f), rgbY + ink.dp(18f))
             if (selectedTextTarget == 0 && event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) &&
