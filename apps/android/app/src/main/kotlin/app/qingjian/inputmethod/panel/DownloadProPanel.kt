@@ -102,7 +102,6 @@ class DownloadProPanel(
     private var xDownloadUrl: String? = null
     private var xTitle: String? = null
     private var parsedFileSize: Long = 0L
-    private val locationText = TextView(context)
     private val chooseLocationButton = Button(context)
     private val openLocalVideoButton = Button(context)
     private val locationChangedReceiver = object : BroadcastReceiver() {
@@ -261,17 +260,16 @@ class DownloadProPanel(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 0)
         }
-        locationText.apply {
-            textSize = 10f
-            setTextColor(palette.gloss)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            gravity = Gravity.CENTER
-            textAlignment = View.TEXT_ALIGNMENT_CENTER
-        }
         chooseLocationButton.apply {
-            text = "保存位置"
+            text = "内部存储 / DCIM/青简下载"
             styleSecondary(this)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+            marqueeRepeatLimit = -1
+            isSelected = true
+            setHorizontallyScrolling(true)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
             setOnClickListener {
                 runCatching {
                     context.startActivity(Intent(context, DownloadLocationPickerActivity::class.java)
@@ -294,17 +292,11 @@ class DownloadProPanel(
                 }
             }
         }
-        val saveLocationColumn = LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.CENTER
-            addView(locationText, LinearLayout.LayoutParams(dp(124), dp(18)))
-            addView(chooseLocationButton, LinearLayout.LayoutParams(dp(124), dp(40)))
-        }
         locationRow.addView(openLocalVideoButton, LinearLayout.LayoutParams(dp(104), dp(40)).apply {
             marginEnd = dp(8)
         })
-        locationRow.addView(saveLocationColumn, LinearLayout.LayoutParams(dp(124), ViewGroup.LayoutParams.WRAP_CONTENT))
-        body.addView(locationRow)
+        locationRow.addView(chooseLocationButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+        body.addView(locationRow, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         statusText.apply {
             text = "粘贴视频网址后点击搜索"
@@ -532,7 +524,7 @@ class DownloadProPanel(
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 clearInputButton.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
-                searchButton.text = if (s.isNullOrBlank()) "粘贴" else "搜索"
+                updateSearchButtonLabel()
                 DownloadProSession.url = s?.toString().orEmpty()
                 if (parsedReady || localVideoUri != null) resetParsedState()
             }
@@ -1100,7 +1092,7 @@ class DownloadProPanel(
         downloadButton.visibility = View.GONE
         audioButton.visibility = View.GONE
         removeCallbacks(playbackUpdate)
-        searchButton.text = "搜索"
+        updateSearchButtonLabel()
         infoText.visibility = View.GONE
         progressInfoText.visibility = View.GONE
         progressBar.visibility = View.GONE
@@ -2505,14 +2497,33 @@ class DownloadProPanel(
         }
     }
 
+    private fun updateSearchButtonLabel() {
+        searchButton.text = if (urlInput.text.isNullOrBlank()) "粘贴" else "搜索"
+    }
+
     private fun refreshDownloadLocationLabel() {
         val rawUri = context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
             .getString(DownloadProStorage.TREE_URI, null)
         val folderName = rawUri?.let {
             runCatching { DocumentFile.fromTreeUri(context, Uri.parse(it))?.name }.getOrNull()
         }
-        locationText.text = if (!folderName.isNullOrBlank()) "自定义目录 / " + folderName
-            else "内部存储 / DCIM/青简下载"
+        chooseLocationButton.text = if (!folderName.isNullOrBlank()) folderName
+            else "DCIM/青简下载"
+        chooseLocationButton.contentDescription = "保存位置：${chooseLocationButton.text}，点击更改目录"
+        chooseLocationButton.post {
+            val row = chooseLocationButton.parent as? ViewGroup ?: return@post
+            val available = (row.width - openLocalVideoButton.width - dp(8) - row.paddingLeft - row.paddingRight)
+                .coerceAtLeast(dp(80))
+            val textWidth = chooseLocationButton.paint.measureText(chooseLocationButton.text.toString()).toInt()
+            val desired = textWidth + chooseLocationButton.paddingLeft + chooseLocationButton.paddingRight + dp(4)
+            val targetWidth = desired.coerceAtMost(available)
+            val params = chooseLocationButton.layoutParams as? LinearLayout.LayoutParams ?: return@post
+            if (params.width != targetWidth) {
+                params.width = targetWidth
+                chooseLocationButton.layoutParams = params
+            }
+            chooseLocationButton.isSelected = true
+        }
     }
 
     @Suppress("DEPRECATION")
