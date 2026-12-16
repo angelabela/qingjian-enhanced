@@ -1826,18 +1826,18 @@ class ScanOverlayService : Service(), LifecycleOwner {
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = themePalette?.brand ?: 0xFF55E6D0.toInt()
             style = Paint.Style.STROKE
-            strokeWidth = 3f * density
+            strokeWidth = 2f * density
         }
         private val outsideShade = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xB8000000.toInt()
+            color = 0xA8000000.toInt()
             style = Paint.Style.FILL
         }
         private val insideGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = (themePalette?.brand ?: 0xFF55E6D0.toInt()).let { (it and 0x00FFFFFF) or 0x18000000 }
+            color = (themePalette?.brand ?: 0xFF55E6D0.toInt()).let { (it and 0x00FFFFFF) or 0x10000000 }
             style = Paint.Style.FILL
         }
         private val crosshair = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x88FFFFFF.toInt()
+            color = 0x66FFFFFF
             style = Paint.Style.STROKE
             strokeWidth = 1f * density
         }
@@ -1848,6 +1848,26 @@ class ScanOverlayService : Service(), LifecycleOwner {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
+        // Binary Eye 式单点裁切手柄：手柄固定在取景框右下角，拖动时以框中心为锚点扩张/收缩。
+        private val handleShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x66000000
+            style = Paint.Style.FILL
+        }
+        private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF7F9FC.toInt()
+            style = Paint.Style.FILL
+        }
+        private val handleBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xCC263445.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f * density
+        }
+        private val handleGrip = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF657386.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * density
+            strokeCap = Paint.Cap.ROUND
+        }
         private var downX = 0f
         private var downY = 0f
         private var start = RectF()
@@ -1857,6 +1877,9 @@ class ScanOverlayService : Service(), LifecycleOwner {
         private var downZoomRatio = 1f
         private var verticalZoomGesture = false
         private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+        private val handleHitRadius = 30f * density
+        private val handleDrawRadius = 11f * density
+        private val edgeInset = 10f * density
         private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val activeCamera = camera ?: return false
@@ -1883,16 +1906,16 @@ class ScanOverlayService : Service(), LifecycleOwner {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            // 使用偶奇填充只压暗扫描框外部；框内保持清晰，并叠加轻微主题色高亮。
+            // Binary Eye 风格：框外压暗、框内保持清晰；四角短线与单个右下角拖动手柄明确表示 ROI。
             val mask = android.graphics.Path().apply {
                 fillType = android.graphics.Path.FillType.EVEN_ODD
                 addRect(0f, 0f, width.toFloat(), height.toFloat(), android.graphics.Path.Direction.CW)
-                addRect(rect, android.graphics.Path.Direction.CW)
+                addRoundRect(rect, 8f * density, 8f * density, android.graphics.Path.Direction.CW)
             }
             canvas.drawPath(mask, outsideShade)
-            canvas.drawRoundRect(rect, 10f * density, 10f * density, insideGlow)
-            canvas.drawRoundRect(rect, 10f * density, 10f * density, stroke)
-            // Binary Eye 风格取景辅助线与四角定位标记；实际识别 ROI 与这个框完全一致。
+            canvas.drawRoundRect(rect, 8f * density, 8f * density, insideGlow)
+            canvas.drawRoundRect(rect, 8f * density, 8f * density, stroke)
+
             canvas.drawLine(rect.centerX(), rect.top + 8f * density, rect.centerX(), rect.bottom - 8f * density, crosshair)
             canvas.drawLine(rect.left + 8f * density, rect.centerY(), rect.right - 8f * density, rect.centerY(), crosshair)
             val corner = 22f * density
@@ -1905,6 +1928,15 @@ class ScanOverlayService : Service(), LifecycleOwner {
             canvas.drawLine(r - corner, t, r, t, cornerMarks); canvas.drawLine(r, t, r, t + corner, cornerMarks)
             canvas.drawLine(l, b - corner, l, b, cornerMarks); canvas.drawLine(l, b, l + corner, b, cornerMarks)
             canvas.drawLine(r - corner, b, r, b, cornerMarks); canvas.drawLine(r, b - corner, r, b, cornerMarks)
+
+            val handleX = rect.right
+            val handleY = rect.bottom
+            canvas.drawCircle(handleX + 1f * density, handleY + 2f * density, handleDrawRadius + 1f * density, handleShadow)
+            canvas.drawCircle(handleX, handleY, handleDrawRadius, handleFill)
+            canvas.drawCircle(handleX, handleY, handleDrawRadius, handleBorder)
+            val gripOffset = 4f * density
+            canvas.drawLine(handleX - gripOffset, handleY + gripOffset, handleX + gripOffset, handleY - gripOffset, handleGrip)
+            canvas.drawLine(handleX - gripOffset * .25f, handleY + gripOffset, handleX + gripOffset, handleY - gripOffset * .25f, handleGrip)
         }
 
         fun boundsInView(): RectF = RectF(rect)
@@ -1954,10 +1986,36 @@ class ScanOverlayService : Service(), LifecycleOwner {
             val minW = 100f * density
             val minH = 48f * density
             if (width <= 0 || height <= 0) return
-            rect.left = rect.left.coerceIn(0f, (width - minW).coerceAtLeast(0f))
-            rect.top = rect.top.coerceIn(0f, (height - minH).coerceAtLeast(0f))
-            rect.right = rect.right.coerceIn(rect.left + minW, width.toFloat())
-            rect.bottom = rect.bottom.coerceIn(rect.top + minH, height.toFloat())
+            val minX = edgeInset.coerceAtMost(width / 4f)
+            val minY = edgeInset.coerceAtMost(height / 4f)
+            rect.left = rect.left.coerceIn(minX, (width - minX - minW).coerceAtLeast(minX))
+            rect.top = rect.top.coerceIn(minY, (height - minY - minH).coerceAtLeast(minY))
+            rect.right = rect.right.coerceIn(rect.left + minW, (width - minX).coerceAtLeast(rect.left + minW))
+            rect.bottom = rect.bottom.coerceIn(rect.top + minH, (height - minY).coerceAtLeast(rect.top + minH))
+        }
+
+        private fun resizeFromHandle(x: Float, y: Float) {
+            val centerX = start.centerX()
+            val centerY = start.centerY()
+            val minHalfW = 50f * density
+            val minHalfH = 24f * density
+            val maxHalfW = minOf(centerX - edgeInset, width - edgeInset - centerX).coerceAtLeast(minHalfW)
+            val maxHalfH = minOf(centerY - edgeInset, height - edgeInset - centerY).coerceAtLeast(minHalfH)
+            val halfW: Float
+            val halfH: Float
+            if (squareMode) {
+                // 正方形模式按较短轴约束，拖动手柄不会把扫描框拉成矩形。
+                val maxHalf = minOf(maxHalfW, maxHalfH)
+                val requested = minOf(kotlin.math.abs(x - centerX), kotlin.math.abs(y - centerY))
+                val half = requested.coerceIn(minOf(minHalfW, maxHalf), maxHalf)
+                halfW = half
+                halfH = half
+            } else {
+                halfW = kotlin.math.abs(x - centerX).coerceIn(minHalfW, maxHalfW)
+                halfH = kotlin.math.abs(y - centerY).coerceIn(minHalfH, maxHalfH)
+            }
+            rect.set(centerX - halfW, centerY - halfH, centerX + halfW, centerY + halfH)
+            invalidate()
         }
 
         private fun saveRect() {
@@ -1977,23 +2035,21 @@ class ScanOverlayService : Service(), LifecycleOwner {
             }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    // 在悬浮窗预览/扫描区域点击即结束前缀编辑；输入已由 TextWatcher 即时保存，无需回车确认。
                     finishPrefixEditing()
                     downX = event.x
                     downY = event.y
                     start = RectF(rect)
                     downZoomRatio = camera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1f
                     verticalZoomGesture = false
-                    resizing = event.x >= start.right - 28f * density && event.y >= start.bottom - 28f * density
-                    touchInScanArea = rect.contains(event.x, event.y)
-                    // 整个预览层都接收触摸：双指捏合缩放；单指上下滑变焦；横向拖动仍可调整扫描框。
+                    val handleDx = event.x - start.right
+                    val handleDy = event.y - start.bottom
+                    resizing = kotlin.math.hypot(handleDx.toDouble(), handleDy.toDouble()) <= handleHitRadius
+                    touchInScanArea = rect.contains(event.x, event.y) || resizing
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.x - downX
                     val dy = event.y - downY
-                    // 预览区上下滑统一控制镜头远近；扫描框通过横向拖动移动，右下角控制点调整大小。
-                    // 单指上下滑在整个预览区变焦；右下角控制点仍保留尺寸调整手势。
                     if (!resizing && !verticalZoomGesture &&
                         kotlin.math.abs(dy) > touchSlop &&
                         kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.15f
@@ -2003,9 +2059,6 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     if (verticalZoomGesture) {
                         val activeCamera = camera ?: return true
                         val zoom = activeCamera.cameraInfo.zoomState.value ?: return true
-                        // 预览区任意位置上下滑均用于镜头变焦；横向拖动仍可移动扫描框。
-                        // 单指纵向变焦采用相对倍率曲线：手指上移即放大，下移即缩小。
-                        // 以按下时倍率为锚点，避免每帧累加误差；手指回到起点也会回到原倍率。
                         val travel = (height * 0.55f).coerceAtLeast(1f)
                         val scale = kotlin.math.exp((-dy / travel).toDouble()).toFloat()
                         val next = (downZoomRatio * scale)
@@ -2015,21 +2068,14 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     }
                     if (!touchInScanArea) return true
                     if (resizing) {
-                        if (squareMode) {
-                            val maxSide = minOf(width - start.left, height - start.top)
-                            val side = (start.width() + maxOf(dx, dy)).coerceIn(100f * density, maxSide)
-                            rect.right = start.left + side
-                            rect.bottom = start.top + side
-                        } else {
-                            rect.right = (start.right + dx).coerceIn(start.left + 100f * density, width.toFloat())
-                            rect.bottom = (start.bottom + dy).coerceIn(start.top + 48f * density, height.toFloat())
-                        }
+                        // 与 Binary Eye 一样：单一角点手柄拖动，以扫描框中心为锚点改变 ROI。
+                        resizeFromHandle(event.x, event.y)
                     } else {
                         val w = start.width()
                         val h = start.height()
                         rect.set(
-                            (start.left + dx).coerceIn(0f, (width - w).coerceAtLeast(0f)),
-                            (start.top + dy).coerceIn(0f, (height - h).coerceAtLeast(0f)),
+                            (start.left + dx).coerceIn(edgeInset, (width - edgeInset - w).coerceAtLeast(edgeInset)),
+                            (start.top + dy).coerceIn(edgeInset, (height - edgeInset - h).coerceAtLeast(edgeInset)),
                             0f,
                             0f,
                         )
@@ -2045,10 +2091,16 @@ class ScanOverlayService : Service(), LifecycleOwner {
                         focusOnScanArea()
                     }
                     touchInScanArea = false
+                    resizing = false
                     verticalZoomGesture = false
                     return true
                 }
-                MotionEvent.ACTION_CANCEL -> { verticalZoomGesture = false; return true }
+                MotionEvent.ACTION_CANCEL -> {
+                    touchInScanArea = false
+                    resizing = false
+                    verticalZoomGesture = false
+                    return true
+                }
             }
             return true
         }
