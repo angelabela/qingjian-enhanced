@@ -108,8 +108,20 @@ class ToolbarIconEffectsPanel(
             ink.fill.strokeWidth = ink.dp(3f)
             ink.fill.color = palette.faint
             canvas.drawLine(left, trackY, right, trackY, ink.fill)
-            ink.fill.color = palette.brand
-            canvas.drawLine(left, trackY, left + (right - left) * fraction, trackY, ink.fill)
+            if (index == 4) {
+                val hueColors = intArrayOf(
+                    0xFFFF3030.toInt(), 0xFFFFD430.toInt(), 0xFF55E85A.toInt(),
+                    0xFF25DDE8.toInt(), 0xFF397BFF.toInt(), 0xFFB34DFF.toInt(),
+                    0xFFFF3030.toInt(),
+                )
+                ink.fill.shader = android.graphics.LinearGradient(left, trackY, right, trackY,
+                    hueColors, null, android.graphics.Shader.TileMode.CLAMP)
+                canvas.drawLine(left, trackY, right, trackY, ink.fill)
+                ink.fill.shader = null
+            } else {
+                ink.fill.color = palette.brand
+                canvas.drawLine(left, trackY, left + (right - left) * fraction, trackY, ink.fill)
+            }
             ink.fill.style = Paint.Style.FILL
             canvas.drawCircle(left + (right - left) * fraction, trackY, ink.dp(5f), ink.fill)
         }
@@ -127,11 +139,15 @@ class ToolbarIconEffectsPanel(
             0f, 0f, 0f, 1f, 0f,
         ))
         matrix.postConcat(android.graphics.ColorMatrix().apply { setRotate(0, displayValue(4).toFloat()) })
+        val previewBounds = RectF(previewCx - ink.dp(34f), previewCy - ink.dp(42f),
+            previewCx + ink.dp(34f), previewCy + ink.dp(42f))
+        ink.round(canvas, previewBounds, 14f, palette.functionalKey)
+        ink.text(canvas, "实时预览", 9.5f, palette.gloss, previewCx, previewBounds.top + ink.dp(12f))
         ink.fill.color = palette.text
         ink.fill.colorFilter = android.graphics.ColorMatrixColorFilter(matrix)
         val iconSize = ink.dp(32f) * displayValue(2) / 100f
         canvas.save()
-        canvas.translate(previewCx, previewCy)
+        canvas.translate(previewCx, previewCy + ink.dp(7f))
         canvas.scale(displayValue(2) / 100f, displayValue(2) / 100f)
         PanelIcons.draw(canvas, PanelIcons.Icon.TUNE, 0f, 0f, ink.dp(32f), ink.fill)
         canvas.restore()
@@ -140,8 +156,8 @@ class ToolbarIconEffectsPanel(
         if (glow > 0f) {
             ink.fill.color = palette.brand
             ink.fill.alpha = (glow.coerceAtMost(2f) * 32f).toInt().coerceIn(0, 64)
-            ink.fill.setShadowLayer(ink.dp(4f) * glow, 0f, 0f, palette.brand)
-            canvas.drawCircle(previewCx, previewCy, iconSize * 0.22f, ink.fill)
+            ink.fill.setShadowLayer(ink.dp(5f) * glow, 0f, 0f, palette.brand)
+            canvas.drawCircle(previewCx, previewCy + ink.dp(7f), iconSize * 0.32f, ink.fill)
             ink.fill.clearShadowLayer()
             ink.fill.alpha = 255
         }
