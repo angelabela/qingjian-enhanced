@@ -1093,8 +1093,10 @@ class InputPanel(
         val brightness = prefs.getInt("video_brightness", 100).coerceIn(0, 200)
         val blur = if (prefs.getBoolean("video_frosted", true)) prefs.getInt("video_blur", 8).coerceIn(0, 30) else 0
         stack.updateVideoBackground(uri, alpha, brightness, blur)
-        val keyAlpha = prefs.getInt("keyboard_key_alpha", 100).coerceIn(0, 100) / 100f * if (uri != null) 0.48f else 1f
-        val keyFrosted = prefs.getBoolean("keyboard_key_frosted", false)
+        // 视频透明度只作用于视频底层；键帽始终保持不透明，且不叠加键帽磨砂透明。
+        val keyAlpha = if (uri != null) 1f
+            else prefs.getInt("keyboard_key_alpha", 100).coerceIn(0, 100) / 100f
+        val keyFrosted = uri == null && prefs.getBoolean("keyboard_key_frosted", false)
         keyboard.setKeySurface(keyAlpha, keyFrosted)
         keyboard.setMarqueeEnabled(prefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false))
         // 边缘发光、立体键帽和自定义颜色在同一 Painter 中立即刷新，不依赖关闭/重开面板。
@@ -2306,8 +2308,8 @@ class InputPanel(
         private var videoBackground: DynamicVideoBackgroundView? = currentVideoUri?.let {
             DynamicVideoBackgroundView(context, Uri.parse(it), videoAlpha, videoBlur, videoBackgroundFilter).apply {
                 onAverageLuminance = { luminance ->
-                    onVideoLuminance(luminance)
-                    updateBackgroundContrast(luminance)
+                    this@Stack.onVideoLuminance.invoke(luminance)
+                    this@Stack.updateBackgroundContrast(luminance)
                 }
             }
         }

@@ -344,9 +344,23 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.text(canvas, "按键效果", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
         card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
         val masterBounds = RectF(card.left + ink.dp(12f), card.top + ink.dp(8f), card.right - ink.dp(12f), card.top + ink.dp(42f))
-        ink.round(canvas, masterBounds, 10f, if (effectsMasterEnabled) palette.brand else palette.functionalKey)
-        ink.text(canvas, if (effectsMasterEnabled) "总开关：按键效果已开启" else "总开关：按键效果已关闭", 13f, if (effectsMasterEnabled) palette.onBrand else palette.text, masterBounds.centerX(), masterBounds.centerY() + ink.dp(4f))
         ink.round(canvas, card, PanelMetrics.CARD_RADIUS_DP, palette.surface)
+        // 总开关必须在卡片背景之后绘制，否则按钮、提示文字和图标会被卡片盖住。
+        ink.round(canvas, masterBounds, 10f, if (effectsMasterEnabled) palette.brand else palette.functionalKey)
+        ink.textStart(canvas, if (effectsMasterEnabled) "按键效果总开关 · 已开启" else "按键效果总开关 · 已关闭",
+            13f, if (effectsMasterEnabled) palette.onBrand else palette.text,
+            masterBounds.left + ink.dp(12f), masterBounds.centerY() + ink.dp(4f), masterBounds.right - ink.dp(62f))
+        val switchWidth = ink.dp(38f)
+        val switchHeight = ink.dp(22f)
+        val switchLeft = masterBounds.right - ink.dp(12f) - switchWidth
+        val switchTop = masterBounds.centerY() - switchHeight / 2f
+        val switchRect = RectF(switchLeft, switchTop, switchLeft + switchWidth, switchTop + switchHeight)
+        ink.round(canvas, switchRect, 11f, if (effectsMasterEnabled) palette.onBrand else palette.gloss)
+        val thumbRadius = ink.dp(8f)
+        val thumbX = if (effectsMasterEnabled) switchRect.right - thumbRadius - ink.dp(3f)
+            else switchRect.left + thumbRadius + ink.dp(3f)
+        ink.fill.color = if (effectsMasterEnabled) palette.brand else palette.surface
+        canvas.drawCircle(thumbX, switchRect.centerY(), thumbRadius, ink.fill)
         val viewportBottom = card.bottom - ink.dp(6f)
         scroll.max = (contentBottom() - viewportBottom).coerceAtLeast(0f)
         canvas.save()

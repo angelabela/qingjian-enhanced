@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.view.MotionEvent
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import app.qingjian.inputmethod.background.DynamicBackgroundActivity
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.PanelMetrics
@@ -31,11 +33,28 @@ class DynamicBackgroundPanel(
     private val effectGridGap get() = ink.dp(PanelMetrics.CONTROL_GAP_DP)
     private val labels = listOf("导入或更换视频/图片", "背景显示模式", "背景磨砂效果", "背景透明度", "背景亮度", "模糊程度")
     private val effectListExpanded get() = prefs.getBoolean("background_effect_style_list_expanded", true)
-    private val effectRows get() = if (effectListExpanded) (effectStyles.size + 3) / 4 else 1
+    private val effectRowsMax get() = (effectStyles.size + 3) / 4
+    private var effectExpansionProgress = if (effectListExpanded) 1f else 0f
+    private var effectExpansionAnimator: ValueAnimator? = null
+    private val effectRows get() = (1f + (effectRowsMax - 1) * effectExpansionProgress).toInt().coerceAtLeast(1)
     private fun settingsRowsTop(top: Float) = top + ink.dp(30f)
     private fun effectTitleY(top: Float) = settingsRowsTop(top) + rowHeight * (if (DynamicBackgroundActivity.displayMode(context) == DynamicBackgroundActivity.MODE_VIDEO) 4 else 3) + ink.dp(20f)
     private fun effectGridTop(top: Float) = settingsRowsTop(top) + rowHeight * (if (DynamicBackgroundActivity.displayMode(context) == DynamicBackgroundActivity.MODE_VIDEO) 4 else 3) + ink.dp(32f)
-    private fun effectGridBottom(top: Float) = effectGridTop(top) + effectRows * effectCellHeight + (effectRows - 1) * effectGridGap
+    private fun effectGridHeight() = effectCellHeight + (effectRowsMax - 1) * (effectCellHeight + effectGridGap) * effectExpansionProgress
+    private fun effectGridBottom(top: Float) = effectGridTop(top) + effectGridHeight()
+    private fun animateEffectList(expanded: Boolean) {
+        effectExpansionAnimator?.cancel()
+        val target = if (expanded) 1f else 0f
+        effectExpansionAnimator = ValueAnimator.ofFloat(effectExpansionProgress, target).apply {
+            duration = 280L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                effectExpansionProgress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
     private fun adaptiveIconRowTop(top: Float) = effectGridBottom(top) + ink.dp(34f)
     private fun slidersTop(top: Float) = adaptiveIconRowTop(top) + rowHeight + ink.dp(20f)
     private fun sliderRowTop(top: Float, index: Int) = slidersTop(top) + (index - 3) * rowHeight
@@ -224,6 +243,9 @@ class DynamicBackgroundPanel(
         val cellGap = effectGridGap
         val cellWidth = (gridRight - gridLeft - cellGap * 3) / 4f
         val selected = selectedEffectStyle()
+        // 网格裁剪高度与下方控件位置同步插值，展开/收起不再瞬间跳变。
+        canvas.save()
+        canvas.clipRect(card.left, gridTop, card.right, gridTop + effectGridHeight())
         effectStyles.forEachIndexed { index, style ->
             val row = index / 4
             val col = index % 4
@@ -242,6 +264,7 @@ class DynamicBackgroundPanel(
             }
             ink.text(canvas, style.second, 10f, if (isSelected) palette.brand else palette.text, rect.centerX(), rect.centerY() + ink.dp(4f))
         }
+        canvas.restore()
 
         // 液态玻璃图标：半透明玻璃底片、高光与主题色图标；关闭后恢复普通主题图标。
         val adaptiveTop = adaptiveIconRowTop(top)
@@ -317,7 +340,9 @@ class DynamicBackgroundPanel(
                 if (index in videoFilterLabels.indices) update { putInt("video_filter_mode", index) }
             }
             contentY >= effectTitleY(top) - ink.dp(18f) && contentY < effectTitleY(top) + ink.dp(10f) -> {
-                prefs.edit().putBoolean("background_effect_style_list_expanded", !effectListExpanded).apply()
+                val expanded = !effectListExpanded
+                prefs.edit().putBoolean("background_effect_style_list_expanded", expanded).apply()
+                animateEffectList(expanded)
                 notifyChanged()
             }
             contentY >= effectGridTop(top) && contentY < effectGridBottom(top) + effectGridGap -> {
