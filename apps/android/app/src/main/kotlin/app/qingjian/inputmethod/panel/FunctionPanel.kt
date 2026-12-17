@@ -85,9 +85,7 @@ class FunctionPanel(
         .getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 6)
     private var selectedFontWeight = Settings.FontWeight.of(
         Settings.preferences(context).getString(Settings.KEY_FONT_WEIGHT, null))
-    private var adjustingCandidateFontSize = false
     private var adjustingTextSlider = -1
-    private var textEffectsExpanded = false
     private var textOptionPopup: PopupWindow? = null
     private var textOptionPopupAnimator: ValueAnimator? = null
     private var textStepperTracking = false
@@ -895,17 +893,6 @@ class FunctionPanel(
         card.right - ink.dp(10f), controlsTop + ink.dp(68f),
     )
 
-    /** 候选栏选中效果预设三列换行，窄屏也不会横向溢出。 */
-    private fun candidateSelectionBounds(index: Int, selectionTop: Float): RectF {
-        val gap = ink.dp(6f)
-        val itemWidth = (card.width() - ink.dp(24f) - gap * 2f) / 3f
-        val column = index % 3
-        val row = index / 3
-        val left = card.left + ink.dp(12f) + column * (itemWidth + gap)
-        val top = selectionTop + ink.dp(22f) + row * ink.dp(44f)
-        return RectF(left, top, left + itemWidth, top + ink.dp(38f))
-    }
-
     private fun selectionColorDefaultBounds(selectionTop: Float) = RectF(
         card.right - ink.dp(58f), selectionTop + ink.dp(57f),
         card.right - ink.dp(12f), selectionTop + ink.dp(75f),
@@ -1087,7 +1074,8 @@ class FunctionPanel(
         val selectionColorY = selectionTop + ink.dp(92f)
         val swatchY = selectionTop + ink.dp(120f)
         val entryTop = selectionTop + ink.dp(156f)
-        effectScroll.max = (entryTop + ink.dp(46f) - viewportBottom).coerceAtLeast(0f)
+        val contentBottom = if (selectedTextTarget == 0) entryTop + ink.dp(46f) else effectTop + ink.dp(46f)
+        effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
 
         canvas.save()
         canvas.clipRect(card.left, viewportTop, card.right, viewportBottom)
@@ -1714,17 +1702,6 @@ class FunctionPanel(
             ).apply()
         }
         actions.refreshTextEffects()
-        invalidate()
-    }
-
-    private fun updateCandidateFontSize(x: Float) {
-        val left = card.left + ink.dp(18f)
-        val right = card.right - ink.dp(18f)
-        val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
-        val value = (1 + fraction * 49f).roundToInt().coerceIn(1, 50)
-        if (value == selectedCandidateFontSize) return
-        selectedCandidateFontSize = value
-        actions.setIntChoice(Settings.KEY_CANDIDATE_FONT_SIZE, value)
         invalidate()
     }
 
