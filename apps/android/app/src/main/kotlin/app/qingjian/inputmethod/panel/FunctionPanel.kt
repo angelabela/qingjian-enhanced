@@ -1074,6 +1074,36 @@ class FunctionPanel(
         invalidate()
     }
 
+    /** 两条色相轨统一用独立满不透明 Paint 绘制，避免复用 ink.fill 的 alpha/Shader 状态导致彩虹发暗。 */
+    private fun drawHueTrack(canvas: Canvas, bounds: RectF, selectedColor: Int, centerY: Float) {
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            alpha = 255
+            shader = LinearGradient(
+                bounds.left, bounds.top, bounds.right, bounds.top,
+                intArrayOf(
+                    0xFFFF0000.toInt(), 0xFFFFD400.toInt(), 0xFF00FF00.toInt(),
+                    0xFF00FFFF.toInt(), 0xFF004CFF.toInt(), 0xFFB000FF.toInt(),
+                    0xFFFF0000.toInt(),
+                ), null, Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRoundRect(bounds, ink.dp(6f), ink.dp(6f), trackPaint)
+        trackPaint.shader = null
+        trackPaint.style = Paint.Style.STROKE
+        trackPaint.strokeWidth = ink.dp(1f)
+        trackPaint.color = palette.text
+        canvas.drawRoundRect(bounds, ink.dp(6f), ink.dp(6f), trackPaint)
+        val hsv = FloatArray(3)
+        Color.colorToHSV(selectedColor, hsv)
+        val markerX = bounds.left + bounds.width() * (hsv[0] / 360f)
+        trackPaint.style = Paint.Style.FILL
+        trackPaint.color = Color.WHITE
+        canvas.drawCircle(markerX, centerY, ink.dp(7f), trackPaint)
+        trackPaint.color = selectedColor
+        canvas.drawCircle(markerX, centerY, ink.dp(4.5f), trackPaint)
+    }
+
     private fun drawTextEffectSettings(canvas: Canvas) {
         val viewportTop = card.top + ink.dp(6f)
         val viewportBottom = card.bottom - ink.dp(6f)
@@ -1120,22 +1150,7 @@ class FunctionPanel(
         val colorRect = RectF(left, colorY - ink.dp(6f), right, colorY + ink.dp(6f))
         val rainbow = intArrayOf(0xFFFF3030.toInt(), 0xFFFFD430.toInt(), 0xFF55E85A.toInt(),
             0xFF25DDE8.toInt(), 0xFF397BFF.toInt(), 0xFFB34DFF.toInt(), 0xFFFF3030.toInt())
-        ink.fill.shader = android.graphics.LinearGradient(colorRect.left, 0f, colorRect.right, 0f,
-            rainbow, null, android.graphics.Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(colorRect, ink.dp(6f), ink.dp(6f), ink.fill)
-        ink.fill.shader = null
-        ink.fill.style = Paint.Style.STROKE
-        ink.fill.strokeWidth = ink.dp(1f)
-        ink.fill.color = palette.text
-        canvas.drawRoundRect(colorRect, ink.dp(6f), ink.dp(6f), ink.fill)
-        ink.fill.style = Paint.Style.FILL
-        val hsv = FloatArray(3)
-        Color.colorToHSV(textColor, hsv)
-        val colorMarker = left + (right - left) * (hsv[0] / 360f)
-        ink.fill.color = Color.WHITE
-        canvas.drawCircle(colorMarker, colorY, ink.dp(7f), ink.fill)
-        ink.fill.color = textColor
-        canvas.drawCircle(colorMarker, colorY, ink.dp(4.5f), ink.fill)
+        drawHueTrack(canvas, colorRect, textColor, colorY)
         val swatchRight = right - ink.dp(52f)
         val swatchStep = minOf(ink.dp(22f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
         val swatchWidth = minOf(ink.dp(18f), swatchStep - ink.dp(2f))
@@ -1256,22 +1271,7 @@ class FunctionPanel(
                 card.left + ink.dp(14f), selectionTop + ink.dp(69f), card.right - ink.dp(70f))
             drawDefaultColorBox(canvas, selectionColorDefaultBounds(selectionTop), palette.brand)
             val selectionRect = RectF(left, selectionColorY - ink.dp(6f), right, selectionColorY + ink.dp(6f))
-            ink.fill.shader = android.graphics.LinearGradient(selectionRect.left, 0f, selectionRect.right, 0f,
-                rainbow, null, android.graphics.Shader.TileMode.CLAMP)
-            canvas.drawRoundRect(selectionRect, ink.dp(6f), ink.dp(6f), ink.fill)
-            ink.fill.shader = null
-            ink.fill.style = Paint.Style.STROKE
-            ink.fill.strokeWidth = ink.dp(1f)
-            ink.fill.color = palette.text
-            canvas.drawRoundRect(selectionRect, ink.dp(6f), ink.dp(6f), ink.fill)
-            ink.fill.style = Paint.Style.FILL
-            val selectionHsv = FloatArray(3)
-            Color.colorToHSV(currentCandidateSelectionColor(), selectionHsv)
-            val selectionMarkerX = left + (right - left) * (selectionHsv[0] / 360f)
-            ink.fill.color = Color.WHITE
-            canvas.drawCircle(selectionMarkerX, selectionColorY, ink.dp(7f), ink.fill)
-            ink.fill.color = currentCandidateSelectionColor()
-            canvas.drawCircle(selectionMarkerX, selectionColorY, ink.dp(4.5f), ink.fill)
+            drawHueTrack(canvas, selectionRect, currentCandidateSelectionColor(), selectionColorY)
 
             val selectionSwatchLeft = card.left + ink.dp(14f)
             val selectionSwatchRight = card.right - ink.dp(14f)
