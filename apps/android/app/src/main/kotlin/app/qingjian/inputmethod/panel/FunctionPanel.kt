@@ -1756,7 +1756,7 @@ class FunctionPanel(
             }
             tabs.selected == 0 && textEffectPage -> {
                 val contentY = y + effectScroll.offset
-                val targetTop = card.top + ink.dp(8f + 28f)
+                val targetTop = card.top + ink.dp(8f + 48f)
                 if (contentY in targetTop..(targetTop + ink.dp(36f))) {
                     selectedTextTarget = if (x < card.centerX()) 0 else 1
                     selectedTextPreset = Settings.TextEffectPreset.of(Settings.preferences(context).getString(
