@@ -1599,51 +1599,78 @@ class FunctionPanel(
             }
         }
         if (textEffectPage && tabs.selected == 0) {
-            val targetTop = card.top + ink.dp(8f + 28f)
-            val rowTopForRgb = targetTop + ink.dp(218f)
-            val selectionTopForRgb = rowTopForRgb +
-                ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(8f)
-            val rgbY = selectionTopForRgb + ink.dp(199f) - effectScroll.offset
-            val rgbHit = RectF(card.left + ink.dp(8f), rgbY - ink.dp(18f),
-                card.right - ink.dp(8f), rgbY + ink.dp(18f))
-            if (selectedTextTarget == 0 && event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) &&
-                rgbHit.contains(event.x, event.y)) {
-                adjustingTextSlider = 3
-                parent?.requestDisallowInterceptTouchEvent(true)
-                updateTextSlider(event.x, 3)
+            if (textStepperTracking) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val contentY = event.y + effectScroll.offset
+                        val stillOnButton = kotlin.math.abs(event.x - textStepperX) <= ink.dp(20f) &&
+                            kotlin.math.abs(contentY - textStepperY) <= ink.dp(18f)
+                        if (!stillOnButton) {
+                            removeCallbacks(textStepperRepeat)
+                            textStepperTracking = false
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        removeCallbacks(textStepperRepeat)
+                        textStepperTracking = false
+                        textStepperRepeating = false
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
                 return true
             }
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
+                val targetTop = card.top + ink.dp(8f + 28f)
+                val controlsTop = targetTop + ink.dp(48f)
+                val sizeY = controlsTop + ink.dp(112f)
+                val weightY = controlsTop + ink.dp(150f)
+                val mid = card.centerX()
+                val minusX = mid - ink.dp(18f)
+                val plusX = mid + ink.dp(18f)
+                val contentY = event.y + effectScroll.offset
+                val kind = when {
+                    kotlin.math.abs(contentY - sizeY) <= ink.dp(15f) -> 0
+                    kotlin.math.abs(contentY - weightY) <= ink.dp(15f) -> 1
+                    else -> -1
+                }
+                val delta = when {
+                    kind >= 0 && kotlin.math.abs(event.x - minusX) <= ink.dp(16f) -> -1
+                    kind >= 0 && kotlin.math.abs(event.x - plusX) <= ink.dp(16f) -> 1
+                    else -> 0
+                }
+                if (kind >= 0 && delta != 0) {
+                    textStepperTracking = true
+                    textStepperRepeating = false
+                    textStepperKind = kind
+                    textStepperDelta = delta
+                    textStepperX = if (delta < 0) minusX else plusX
+                    textStepperY = if (kind == 0) sizeY else weightY
+                    adjustTextStepper()
+                    postDelayed(textStepperRepeat, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
+            }
+
+            val targetTop = card.top + ink.dp(8f + 28f)
             val controlsTop = targetTop + ink.dp(48f)
+            val effectTop = targetTop + ink.dp(236f)
+            val selectionTop = effectTop + ink.dp(46f)
             val contentY = event.y + effectScroll.offset
             val slider = when {
                 contentY in (controlsTop + ink.dp(34f))..(controlsTop + ink.dp(62f)) -> 0
-                contentY in (controlsTop + ink.dp(104f))..(controlsTop + ink.dp(132f)) ->
-                    if (event.x < card.centerX()) 1 else 2
-                else -> {
-                    val rowTop = targetTop + ink.dp(218f)
-                    val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(8f)
-                    if (selectedTextTarget == 0 && contentY in (selectionTop + ink.dp(104f))..(selectionTop + ink.dp(136f))) 3 else -1
-                }
+                selectedTextTarget == 0 &&
+                    contentY in (selectionTop + ink.dp(76f))..(selectionTop + ink.dp(108f)) -> 3
+                else -> -1
             }
             val sliderTrackY = when (slider) {
                 0 -> controlsTop + ink.dp(49f)
-                1, 2 -> controlsTop + ink.dp(118f)
-                3 -> targetTop + ink.dp(218f) + ((Settings.TextEffectPreset.entries.size + 2) / 3) * ink.dp(52f) + ink.dp(207f)
+                3 -> selectionTop + ink.dp(92f)
                 else -> -1f
-            }
-            val trackLeft = when (slider) {
-                1 -> card.left + ink.dp(18f)
-                2 -> card.centerX() + ink.dp(8f)
-                else -> card.left + ink.dp(14f)
-            }
-            val trackRight = when (slider) {
-                1 -> card.centerX() - ink.dp(8f)
-                2 -> card.right - ink.dp(18f)
-                else -> card.right - ink.dp(14f)
             }
             val nearTrack = slider >= 0 &&
                 kotlin.math.abs(event.y - (sliderTrackY - effectScroll.offset)) <= ink.dp(20f) &&
-                event.x in (trackLeft - ink.dp(16f))..(trackRight + ink.dp(16f))
+                event.x in (card.left + ink.dp(4f))..(card.right - ink.dp(4f))
             if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) && nearTrack) {
                 adjustingTextSlider = slider
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -1657,7 +1684,6 @@ class FunctionPanel(
                         updateTextSlider(event.x, adjustingTextSlider)
                         adjustingTextSlider = -1
                         parent?.requestDisallowInterceptTouchEvent(false)
-                        // 只结束本次拖动；文字样式已在每个 MOVE 中原位应用，保留当前页面和焦点。
                     }
                 }
                 return true
@@ -1714,11 +1740,6 @@ class FunctionPanel(
             0 -> {
                 val color = android.graphics.Color.HSVToColor(floatArrayOf(fraction * 360f, 0.86f, 1f))
                 setTextInt(textColorKey(), color)
-            }
-            1 -> setTextInt(textSizeKey(), (1 + fraction * 49f).roundToInt().coerceIn(1, 50))
-            2 -> {
-                val index = (fraction * (Settings.FontWeight.entries.size - 1)).roundToInt()
-                setTextChoice(textWeightKey(), Settings.FontWeight.entries[index].name)
             }
             3 -> Settings.preferences(context).edit().putInt(
                 Settings.KEY_CANDIDATE_SELECTION_COLOR,
@@ -1796,18 +1817,14 @@ class FunctionPanel(
                     return
                 }
                 val controlsTop = targetTop + ink.dp(48f)
-                val restoreThemeRect = textColorDefaultBounds(controlsTop)
-                if (restoreThemeRect.contains(x, contentY)) {
-                    // 写入 0 表示不保存自定义色，绘制与输入时自动跟随当前主题色。
+                if (textColorDefaultBounds(controlsTop).contains(x, contentY)) {
                     setTextInt(textColorKey(), 0)
                     actions.refreshTextEffects()
-                    if (selectedTextTarget == 0) Settings.preferences(context).edit()
-                        .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
                     invalidate()
                     return
                 }
-                val swatchY = controlsTop + ink.dp(68f)
-                if (contentY in (swatchY - ink.dp(3f))..(swatchY + ink.dp(17f))) {
+                val swatchY = controlsTop + ink.dp(75f)
+                if (contentY in (swatchY - ink.dp(3f))..(swatchY + ink.dp(15f))) {
                     val swatchLeft = card.left + ink.dp(14f)
                     val swatchRight = card.right - ink.dp(14f) - ink.dp(52f)
                     val swatchStep = minOf(ink.dp(22f), (swatchRight - swatchLeft).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
@@ -1819,31 +1836,11 @@ class FunctionPanel(
                     }
                     return
                 }
-                val colorSlider = contentY in (controlsTop + ink.dp(34f))..(controlsTop + ink.dp(62f))
-                if (colorSlider) {
+                if (contentY in (controlsTop + ink.dp(34f))..(controlsTop + ink.dp(62f))) {
                     updateTextSlider(x, 0)
                     return
                 }
-                val sizeY = controlsTop + ink.dp(100f)
-                val weightY = controlsTop + ink.dp(128f)
-                if (contentY in (sizeY - ink.dp(12f))..(sizeY + ink.dp(12f))) {
-                    val delta = if (x >= card.centerX()) 1 else -1
-                    val value = (currentTextSize() + delta).coerceIn(1, 50)
-                    setTextInt(textSizeKey(), value)
-                    actions.refreshTextEffects()
-                    invalidate()
-                    return
-                }
-                if (contentY in (weightY - ink.dp(12f))..(weightY + ink.dp(12f))) {
-                    val entries = Settings.FontWeight.entries
-                    val current = entries.indexOf(currentTextWeight()).coerceAtLeast(0)
-                    val next = (current + if (x >= card.centerX()) 1 else -1).coerceIn(0, entries.lastIndex)
-                    setTextChoice(textWeightKey(), entries[next].name)
-                    actions.refreshTextEffects()
-                    invalidate()
-                    return
-                }
-                val syncY = controlsTop + ink.dp(151f)
+                val syncY = controlsTop + ink.dp(190f)
                 if (contentY in (syncY - ink.dp(16f))..(syncY + ink.dp(16f))) {
                     val enable = !syncTextEffectsEnabled()
                     Settings.preferences(context).edit().putBoolean("text_effect_sync_targets", enable).apply()
@@ -1869,97 +1866,79 @@ class FunctionPanel(
                     invalidate()
                     return
                 }
-                val rowTop = targetTop + ink.dp(218f)
-                if (contentY in rowTop..(rowTop + ink.dp(34f))) {
-                    textEffectsExpanded = !textEffectsExpanded
-                    invalidate()
-                    return
-                }
-                if (!textEffectsExpanded) return
-                val rowStep = ink.dp(52f)
-                val row = ((contentY - rowTop) / rowStep).toInt()
-                val gridGap = ink.dp(8f)
-                val gridWidth = (card.width() - ink.dp(24f) - gridGap * 2f) / 3f
-                val column = ((x - (card.left + ink.dp(12f))) / (gridWidth + gridGap)).toInt()
-                val index = row * 3 + column
-                val preset = Settings.TextEffectPreset.entries.getOrNull(index)
-                if (preset != null && row >= 0 && column in 0..2 && contentY >= rowTop &&
-                    contentY < rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep &&
-                    x in (card.left + ink.dp(12f))..(card.right - ink.dp(12f))) {
-                    selectedTextPreset = preset
-                    setTextChoice(if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, preset.name)
-                    // 候选栏与键盘样式引擎原位接收新预设，不重建输入视图。
-                    actions.refreshTextEffects()
-                    invalidate()
+
+                val effectTop = targetTop + ink.dp(236f)
+                val effectBounds = RectF(card.left + ink.dp(12f), effectTop,
+                    card.right - ink.dp(12f), effectTop + ink.dp(34f))
+                if (effectBounds.contains(x, contentY)) {
+                    val labels = Settings.TextEffectPreset.entries.map { it.label }
+                    val selected = Settings.TextEffectPreset.entries.indexOf(selectedTextPreset).coerceAtLeast(0)
+                    showTextOptionPopup("选择文字特效", labels, selected, effectBounds) { index ->
+                        val preset = Settings.TextEffectPreset.entries[index]
+                        selectedTextPreset = preset
+                        setTextChoice(if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, preset.name)
+                        actions.refreshTextEffects()
+                    }
                     return
                 }
                 if (selectedTextTarget == 0) {
-                val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
-                if (contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(152f)) &&
-                    x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f))) {
-                    val index = CANDIDATE_SELECTION_LABELS.indices.firstOrNull {
-                        candidateSelectionBounds(it, selectionTop).contains(x, contentY)
-                    } ?: -1
-                    if (index in CANDIDATE_SELECTION_LABELS.indices) {
-                        selectedCandidateSelectionEffect = index
+                    val selectionTop = effectTop + ink.dp(46f)
+                    val selectionBounds = RectF(card.left + ink.dp(12f), selectionTop,
+                        card.right - ink.dp(12f), selectionTop + ink.dp(34f))
+                    if (selectionBounds.contains(x, contentY)) {
+                        showTextOptionPopup("选择候选栏选中效果", CANDIDATE_SELECTION_LABELS,
+                            selectedCandidateSelectionEffect, selectionBounds) { index ->
+                            selectedCandidateSelectionEffect = index
+                            Settings.preferences(context).edit()
+                                .putInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, index).apply()
+                            actions.refreshTextEffects()
+                        }
+                        return
+                    }
+                    if (selectionColorDefaultBounds(selectionTop).contains(x, contentY)) {
                         Settings.preferences(context).edit()
-                            .putInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, index).apply()
+                            .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
                         actions.refreshTextEffects()
                         invalidate()
+                        return
                     }
-                    return
-                }
-                val selectionRestoreRect = selectionColorDefaultBounds(selectionTop)
-                if (selectionRestoreRect.contains(x, contentY)) {
-                    Settings.preferences(context).edit()
-                        .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
-                    actions.refreshTextEffects()
-                    // 恢复主题色只更新本页预览，不重建输入视图，焦点留在文字效果页。
-                    invalidate()
-                    return
-                }
-                // 选中框 RGB 色带既支持拖动，也支持单击定位；单击必须在本面板内消费，
-                // 不能落入 PanelView 的默认点击/返回处理。
-                val selectionColorY = selectionTop + ink.dp(199f)
-                val selectionColorRect = RectF(
-                    card.left + ink.dp(14f), selectionColorY - ink.dp(16f),
-                    card.right - ink.dp(14f), selectionColorY + ink.dp(16f),
-                )
-                if (selectionColorRect.contains(x, contentY)) {
-                    updateTextSlider(x, 3)
-                    invalidate()
-                    return
-                }
-                val selectionSwatchY = selectionTop + ink.dp(232f)
-                if (contentY in selectionSwatchY..(selectionSwatchY + ink.dp(15f))) {
-                    val swatchLeft = card.left + ink.dp(14f)
-                    val swatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
-                    val index = ((x - swatchLeft) / swatchStep.coerceAtLeast(1f)).toInt()
-                    if (index in TEXT_PRESET_COLORS.indices) {
-                        Settings.preferences(context).edit()
-                            .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, TEXT_PRESET_COLORS[index]).apply()
-                        actions.refreshTextEffects()
+                    val selectionColorY = selectionTop + ink.dp(92f)
+                    val selectionColorRect = RectF(card.left + ink.dp(8f), selectionColorY - ink.dp(16f),
+                        card.right - ink.dp(8f), selectionColorY + ink.dp(16f))
+                    if (selectionColorRect.contains(x, contentY)) {
+                        updateTextSlider(x, 3)
                         invalidate()
+                        return
                     }
-                    return
-                }
-                val entryTop = selectionTop + ink.dp(253f)
-                if (contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(140f))) {
-                    val gap = ink.dp(6f)
-                    val width = (card.width() - ink.dp(24f) - gap * 2f) / 3f
-                    val col = ((x - (card.left + ink.dp(12f))) / (width + gap)).toInt()
-                    val row = ((contentY - (entryTop + ink.dp(18f))) / ink.dp(30f)).toInt()
-                    val index = row * 3 + col
-                    if (col in 0..2 && row in 0..3 && index in 0..10) {
-                        Settings.preferences(context).edit()
-                            .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
-                        actions.refreshTextEffects()
-                        invalidate()
+                    val selectionSwatchY = selectionTop + ink.dp(120f)
+                    if (contentY in selectionSwatchY..(selectionSwatchY + ink.dp(15f))) {
+                        val swatchLeft = card.left + ink.dp(14f)
+                        val swatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
+                        val index = ((x - swatchLeft) / swatchStep.coerceAtLeast(1f)).toInt()
+                        if (index in TEXT_PRESET_COLORS.indices) {
+                            Settings.preferences(context).edit()
+                                .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, TEXT_PRESET_COLORS[index]).apply()
+                            actions.refreshTextEffects()
+                            invalidate()
+                        }
+                        return
                     }
-                    return
+                    val entryTop = selectionTop + ink.dp(156f)
+                    val entryBounds = RectF(card.left + ink.dp(12f), entryTop,
+                        card.right - ink.dp(12f), entryTop + ink.dp(34f))
+                    if (entryBounds.contains(x, contentY)) {
+                        val labels = CANDIDATE_ENTRY_LABELS
+                        val selected = Settings.preferences(context)
+                            .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, labels.lastIndex)
+                        showTextOptionPopup("选择候选栏文字入场效果", labels, selected, entryBounds) { index ->
+                            Settings.preferences(context).edit()
+                                .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
+                            actions.refreshTextEffects()
+                        }
+                        return
+                    }
                 }
             }
-                }
             tabs.selected == 0 && voiceEffectPage -> {
                 val modeY = card.top + ink.dp(8f + 49f)
                 if (y in (modeY - ink.dp(17f))..(modeY + ink.dp(17f))) {
@@ -2035,6 +2014,12 @@ class FunctionPanel(
         // 键盘设置刷新会重建面板并先通知旧面板返回；若有待恢复标记，此次返回仅让位给新实例。
         if (restoreTextEffectPage) restoreTextEffectPage = false
         if (voiceEffectPage || textEffectPage || aiLoadingEffectPage || toolbarIconEffectsPage) {
+            textOptionPopup?.dismiss()
+            textOptionPopup = null
+            textOptionPopupAnimator?.cancel()
+            textOptionPopupAnimator = null
+            removeCallbacks(textStepperRepeat)
+            textStepperTracking = false
             val leavingTextEffects = textEffectPage
             voiceEffectPage = false
             textEffectPage = false
