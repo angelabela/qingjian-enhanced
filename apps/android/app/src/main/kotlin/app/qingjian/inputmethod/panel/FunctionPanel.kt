@@ -961,7 +961,7 @@ class FunctionPanel(
         ink.textStart(canvas, title, 11.5f, palette.text,
             bounds.left + ink.dp(10f), bounds.centerY() + ink.dp(4f), titleMaxWidth)
         ink.text(canvas, value, 10.5f, palette.brand,
-            bounds.right - ink.dp(25f), bounds.centerY() + ink.dp(4f), maxWidth = valueWidth + ink.dp(2f))
+            bounds.right - ink.dp(38f), bounds.centerY() + ink.dp(4f), maxWidth = valueWidth + ink.dp(2f))
         ink.text(canvas, "⌄", 14f, palette.text, bounds.right - ink.dp(10f), bounds.centerY() + ink.dp(4f))
     }
 
