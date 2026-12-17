@@ -1151,7 +1151,7 @@ class FunctionPanel(
         }
 
         ink.textStart(canvas, "文字大小", 11.5f, palette.text, left, sizeY + ink.dp(4f), card.centerX() - left - ink.dp(68f))
-        ink.textStart(canvas, "文字粗细", 11.5f, palette.text, left, weightY + ink.dp(4f), card.centerX() - left - ink.dp(40f))
+        ink.textStart(canvas, "文字粗细", 11.5f, palette.text, left, weightY + ink.dp(4f), card.centerX() - left - ink.dp(68f))
         fun stepper(y: Float, value: String) {
             val mid = card.centerX()
             val minusX = mid - ink.dp(42f)
