@@ -2308,8 +2308,8 @@ class InputPanel(
         private var videoBackground: DynamicVideoBackgroundView? = currentVideoUri?.let {
             DynamicVideoBackgroundView(context, Uri.parse(it), videoAlpha, videoBlur, videoBackgroundFilter).apply {
                 onAverageLuminance = { luminance ->
-                    this@Stack.onVideoLuminance.invoke(luminance)
-                    this@Stack.updateBackgroundContrast(luminance)
+                    onVideoLuminance(luminance)
+                    updateBackgroundContrast(luminance)
                 }
             }
         }
