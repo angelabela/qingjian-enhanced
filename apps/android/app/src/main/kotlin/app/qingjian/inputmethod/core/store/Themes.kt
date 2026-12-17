@@ -13,7 +13,7 @@ object Themes {
         List(array.length()) { i ->
             val theme = array.getJSONObject(i)
             ThemeChoice(theme.getString("id"), theme.getString("name"))
-        }
+        }.filterNot { it.name in setOf("玻璃", "深海蓝", "极光紫") }
     }
 
     /** 主题名；不认识的 id 给缺省主题的名字。 */
