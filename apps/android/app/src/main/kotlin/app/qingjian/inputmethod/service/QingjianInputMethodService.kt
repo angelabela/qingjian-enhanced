@@ -1679,30 +1679,37 @@ class QingjianInputMethodService :
         KeySounds.play(this, key)
         if (panel?.dispatchInternalKey(key) == true) return
         if (ClipboardPanel.handleSearchKey(key)) return
-        // 候选栏正在显示纯拼音/拉丁字母时，点 Shift 先把这段拼音大写化并直接上屏；
-        // 随后继续走原有 Shift 处理，大小写键状态、单次大写和锁定大写行为不变。
-        if ((key == Key.Shift || (key is Key.Text && key.text.length == 1 && key.text[0] in 'A'..'Z')) &&
+        // 候选栏仍在组合纯拼音/拉丁字母时，Shift 负责先把拼音原样大写上屏，
+        // 然后仍由 Composer 处理这一次 Shift，保持单次大写/双击锁定/解锁语义。
+        // 这里只拦截 Shift；普通大写字母 Key.Text 必须继续作为普通字符处理。
+        if (key == Key.Shift &&
             shownPreedit.isNotEmpty() &&
             shownPreedit.all { it in 'a'..'z' || it in 'A'..'Z' } &&
+            shownCandidates.isNotEmpty() &&
             !composer.privateInput && !composer.directInput
         ) {
             val uppercase = shownPreedit.uppercase(java.util.Locale.ROOT)
-            val connection = currentInputConnection
-            if (connection != null) {
+            val targetConnection = connection
+            if (targetConnection != null) {
+                var committed = false
                 runCatching {
-                    connection.beginBatchEdit()
+                    targetConnection.beginBatchEdit()
                     try {
-                        connection.commitText(uppercase, 1)
-                        composer.abandon()
-                        shownPreedit = ""
-                        shownCandidates = emptyList()
-                        candidateIndexMap = emptyList()
-                        panel?.bar?.show("", emptyList(), animateCandidates = false)
+                        committed = targetConnection.commitText(uppercase, 1)
                     } finally {
-                        connection.endBatchEdit()
+                        targetConnection.endBatchEdit()
                     }
                 }.onFailure {
                     AppLog.warn("[SHIFT_PREEDIT] uppercase commit failed: ${it.javaClass.simpleName}")
+                }
+                if (committed) {
+                    // abandon 会清空引擎组合态，但也会把 Shift 重置为 OFF；
+                    // 保存并恢复原状态，再让下面唯一的 Key.Shift 分支正常切换。
+                    val shiftBeforeCommit = shift
+                    composer.abandon(preservePage = true)
+                    shift = shiftBeforeCommit
+                } else {
+                    AppLog.warn("[SHIFT_PREEDIT] uppercase commit rejected; keep composition and process Shift normally")
                 }
             }
         }
