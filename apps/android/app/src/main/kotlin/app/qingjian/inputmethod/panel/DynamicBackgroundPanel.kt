@@ -33,8 +33,8 @@ class DynamicBackgroundPanel(
     private val effectListExpanded get() = prefs.getBoolean("background_effect_style_list_expanded", true)
     private val effectRows get() = if (effectListExpanded) (effectStyles.size + 3) / 4 else 1
     private fun settingsRowsTop(top: Float) = top + ink.dp(30f)
-    private fun effectTitleY(top: Float) = settingsRowsTop(top) + rowHeight * 3 + ink.dp(20f)
-    private fun effectGridTop(top: Float) = settingsRowsTop(top) + rowHeight * 3 + ink.dp(32f)
+    private fun effectTitleY(top: Float) = settingsRowsTop(top) + rowHeight * (if (DynamicBackgroundActivity.displayMode(context) == DynamicBackgroundActivity.MODE_VIDEO) 4 else 3) + ink.dp(20f)
+    private fun effectGridTop(top: Float) = settingsRowsTop(top) + rowHeight * (if (DynamicBackgroundActivity.displayMode(context) == DynamicBackgroundActivity.MODE_VIDEO) 4 else 3) + ink.dp(32f)
     private fun effectGridBottom(top: Float) = effectGridTop(top) + effectRows * effectCellHeight + (effectRows - 1) * effectGridGap
     private fun adaptiveIconRowTop(top: Float) = effectGridBottom(top) + ink.dp(34f)
     private fun slidersTop(top: Float) = adaptiveIconRowTop(top) + rowHeight + ink.dp(20f)
@@ -49,6 +49,9 @@ class DynamicBackgroundPanel(
         settingsPrefs.getString(Settings.KEY_BACKGROUND_STYLE, "0")?.toIntOrNull() ?: 0
     )
     private val modeLabels = listOf("视频", "光效", "常规")
+    private val videoFilterLabels = listOf("原色", "鲜明", "黑白", "冷调", "暖调")
+    private fun videoFilterMode() = prefs.getInt("video_filter_mode", 0).coerceIn(0, 4)
+    private fun videoFilterRowTop(top: Float) = settingsRowsTop(top) + rowHeight * 3
     private fun modeChipGap() = ink.dp(4f)
     private fun modeChipWidth(): Float = minOf(ink.dp(43f), (card.width() - ink.dp(180f) - modeChipGap() * 2f).coerceAtLeast(ink.dp(28f)) / 3f)
     private fun modeChipLeft(): Float = card.right - ink.dp(12f) - modeChipWidth() * 3f - modeChipGap() * 2f
@@ -198,6 +201,20 @@ class DynamicBackgroundPanel(
             ink.line(canvas, card.left + ink.dp(16f), y + rowHeight, card.right - ink.dp(16f), y + rowHeight, palette.faint)
         }
 
+        if (DynamicBackgroundActivity.displayMode(context) == DynamicBackgroundActivity.MODE_VIDEO) {
+            val filterTop = videoFilterRowTop(top)
+            ink.textStart(canvas, "视频滤镜", 13f, palette.text, card.left + ink.dp(16f), filterTop + ink.dp(22f), card.right - ink.dp(16f))
+            val gap = ink.dp(4f)
+            val width = (card.width() - ink.dp(32f) - gap * 4f) / 5f
+            videoFilterLabels.forEachIndexed { index, label ->
+                val left = card.left + ink.dp(16f) + index * (width + gap)
+                val rect = RectF(left, filterTop + ink.dp(7f), left + width, filterTop + ink.dp(39f))
+                val chosen = videoFilterMode() == index
+                ink.round(canvas, rect, 8f, if (chosen) palette.brand else palette.functionalKey)
+                ink.text(canvas, label, 10f, if (chosen) palette.onBrand else palette.text, rect.centerX(), rect.centerY() + ink.dp(3f))
+            }
+            ink.line(canvas, card.left + ink.dp(16f), filterTop + rowHeight, card.right - ink.dp(16f), filterTop + rowHeight, palette.faint)
+        }
         // 背景光效样式：固定四列紧凑网格；超出可视区域由整个内容区上下滚动。
         val gridTop = effectGridTop(top)
         ink.textStart(canvas, "背景光效样式", 13f, palette.text, card.left + ink.dp(16f), effectTitleY(top), card.right - ink.dp(48f))
@@ -291,6 +308,13 @@ class DynamicBackgroundPanel(
                     }
                     2 -> update { putBoolean(DynamicBackgroundActivity.KEY_FROSTED, !prefs.getBoolean(DynamicBackgroundActivity.KEY_FROSTED, true)) }
                 }
+            }
+            DynamicBackgroundActivity.displayMode(context) == DynamicBackgroundActivity.MODE_VIDEO &&
+                contentY >= videoFilterRowTop(top) && contentY < videoFilterRowTop(top) + rowHeight -> {
+                val gap = ink.dp(4f)
+                val width = (card.width() - ink.dp(32f) - gap * 4f) / 5f
+                val index = ((x - card.left - ink.dp(16f)) / (width + gap)).toInt()
+                if (index in videoFilterLabels.indices) update { putInt("video_filter_mode", index) }
             }
             contentY >= effectTitleY(top) - ink.dp(18f) && contentY < effectTitleY(top) + ink.dp(10f) -> {
                 prefs.edit().putBoolean("background_effect_style_list_expanded", !effectListExpanded).apply()
