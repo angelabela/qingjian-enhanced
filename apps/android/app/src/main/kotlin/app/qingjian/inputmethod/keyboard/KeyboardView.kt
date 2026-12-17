@@ -113,6 +113,7 @@ class KeyboardView(
         settings.keyFontSize / 20f,
     )
     private val keyEffectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+    private val keyEffectsMasterEnabled get() = keyEffectPrefs.getBoolean("keyboard_key_effects_master", true)
     private val backgroundHalo = BackgroundHalo(metrics.density)
     private val backgroundHaloDirty = Rect()
     @Volatile private var keyImageLoadSequence = 0
@@ -217,7 +218,7 @@ class KeyboardView(
 
     /** 根据所有当前按下的键重新叠加排斥目标，支持快速多点触控。 */
     private fun updateFloatingTargets() {
-        if (!keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) return
+        if (!keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) return
         val active = pressed.values.distinct()
         val push = metrics.density * 10f
         val range = metrics.density * 140f
@@ -271,7 +272,7 @@ class KeyboardView(
     private val pressGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun emitKeyClickBurst(x: Float, y: Float) {
-        if (!keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)) return
+        if (!keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)) return
         val shape = when (keyEffectPrefs.getInt("keyboard_key_click_burst_shape", 0).coerceIn(0, 4)) {
             1 -> BurstShape.HEART
             2 -> BurstShape.PETAL
@@ -950,7 +951,7 @@ class KeyboardView(
 
     /** 由覆盖整个输入面板的透明 View 绘制；粒子与键帽共享 Stack 坐标。 */
     fun drawFireflyOverlay(canvas: Canvas) {
-        if (!isShown || !keyEffectPrefs.getBoolean("keyboard_key_firefly", false)) return
+        if (!isShown || !keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_firefly", false)) return
         for (keyIndex in slots.indices) {
             fireflyField.drawKeyLit(canvas, keyIndex, 8f * metrics.density)
         }
@@ -1018,13 +1019,13 @@ class KeyboardView(
         activeKeyBackgroundColor = background
         painter.setCustomKeyColors(border, background)
         painter.setBorderlessKeys(keyEffectPrefs.getBoolean("keyboard_key_borderless", false))
-        painter.setKeyVisualStyle(keyEffectPrefs.getInt("keyboard_key_visual_style", 0).let { if (it in intArrayOf(0, 2, 3, 4, 5, 6, 7)) it else 0 })
+        painter.setKeyVisualStyle(if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0).let { if (it in intArrayOf(0, 2, 3, 4, 5, 6, 7)) it else 0 } else 0)
         painter.setStyleOnePreset(keyEffectPrefs.getInt("keyboard_key_style_one_preset", 0))
         painter.setKeyStyleEffects(
             edgeGlow = false,
             threeDimensional = false,
-            floating = keyEffectPrefs.getBoolean("keyboard_key_floating", false),
-            keyHighlight = keyEffectPrefs.getBoolean("keyboard_key_highlight", false),
+            floating = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_floating", false),
+            keyHighlight = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_highlight", false),
         )
         invalidate()
     }
@@ -1241,14 +1242,14 @@ class KeyboardView(
 
     override fun onDraw(canvas: Canvas) {
         val drawStartedAtNs = android.os.SystemClock.elapsedRealtimeNanos()
-        val glowEnabled = keyEffectPrefs.getBoolean("keyboard_key_press_glow", false)
+        val glowEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_press_glow", false)
         if (!glowEnabled) pressGlowStates.clear()
         val configuredGlow = keyEffectPrefs.getInt("keyboard_key_press_glow_color", 0)
         val glowColor = configuredGlow.takeIf { it != 0 } ?: palette.brand
         val now = android.os.SystemClock.uptimeMillis()
-        val backgroundHaloEnabled = keyEffectPrefs.getBoolean("keyboard_key_background_halo", false)
+        val backgroundHaloEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_background_halo", false)
         if (backgroundHaloEnabled) backgroundHalo.color = palette.brand else backgroundHalo.clear()
-        val clickBurstEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)
+        val clickBurstEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)
         keyClickBurst.enabled = clickBurstEnabled
         var clickBurstMoving = false
         if (clickBurstEnabled) {
@@ -1260,8 +1261,8 @@ class KeyboardView(
             burstLastFrame = 0L
             keyClickBurst.clear()
         }
-        val fireflyEnabled = keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
-        val keyStretchEnabled = keyEffectPrefs.getBoolean("keyboard_key_stretch", false)
+        val fireflyEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
+        val keyStretchEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_stretch", false)
         var keyStretchMoving = false
         if (keyStretchEnabled) {
             val dt = if (keyStretchLastFrame == 0L) 0.016f
@@ -1299,7 +1300,7 @@ class KeyboardView(
             if (fireflyWasEnabled) fireflyField.clear()
             fireflyWasEnabled = false
         }
-        val crittersEnabled = keyEffectPrefs.getBoolean("keyboard_key_critters", false)
+        val crittersEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_critters", false)
         syncCritterSettings()
         critterField.active = crittersEnabled
         extraCentipedeFields.forEach { it.active = crittersEnabled }
@@ -1308,7 +1309,7 @@ class KeyboardView(
         critterLastFrame = now
         var crittersMoving = critterField.update(critterDt)
         for (field in extraCentipedeFields) crittersMoving = field.update(critterDt) || crittersMoving
-        val plantsEnabled = keyEffectPrefs.getBoolean("keyboard_key_plants", false)
+        val plantsEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_plants", false)
         plantField.enabled = true
         plantField.active = plantsEnabled
         val plantDt = if (plantLastFrame == 0L) 0.016f
@@ -1324,7 +1325,7 @@ class KeyboardView(
             }
             if (alpha <= 0 || !glowEnabled) iterator.remove()
         }
-        val keyVisualStyle = keyEffectPrefs.getInt("keyboard_key_visual_style", 0)
+        val keyVisualStyle = if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0) else 0
         val cartoonSpringEnabled = keyVisualStyle == 5
         val styleOneEnabled = keyVisualStyle == 7
         val styleOneTimeSec = now / 1000f
@@ -1342,8 +1343,8 @@ class KeyboardView(
             styleOnePressMotions.clear()
         }
         val jellyEnabled = keyVisualStyle == 6
-        val dropEnabled = keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
-        val neonEnabled = keyEffectPrefs.getBoolean("keyboard_key_neon", false)
+        val dropEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
+        val neonEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_neon", false)
         var neonMoving = false
         var neonSparksMoving = false
         if (neonEnabled) {
@@ -1410,15 +1411,15 @@ class KeyboardView(
             cartoonLastFrame = 0L
             cartoonKeyMotions.clear()
         }
-        val waterRippleEnabled = keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
+        val waterRippleEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
         waterSurface.enabled = waterRippleEnabled
         val waterDt = if (waterLastFrame == 0L) 0.016f
             else ((now - waterLastFrame) / 1000f).coerceIn(0f, 0.05f)
         waterLastFrame = if (waterRippleEnabled) now else 0L
         val waterMoving = waterRippleEnabled && waterSurface.update(waterDt)
-        val physicalPressEnabled = keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
-        val clickWaveEnabled = keyEffectPrefs.getBoolean("keyboard_key_click_wave", false)
-        val simulatedFloatEnabled = keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)
+        val physicalPressEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_physical_press", false)
+        val clickWaveEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_click_wave", false)
+        val simulatedFloatEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)
         var floatingMoving = false
         if (!simulatedFloatEnabled) {
             floatingKeyMotions.clear()
@@ -1855,7 +1856,7 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
-                if (keyEffectPrefs.getBoolean("keyboard_key_background_halo", false) &&
+                if (keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_background_halo", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
                     backgroundHalo.trigger(event.getX(index), event.getY(index))
@@ -1868,32 +1869,32 @@ class KeyboardView(
                 }
                 accuracyDownPoints[pointer] = event.getX(index) to event.getY(index)
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
-                    keyEffectPrefs.getBoolean("keyboard_key_critters", false)
+                    keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_critters", false)
                 ) {
                     syncCritterSettings()
                     critterField.onDown(event.getX(index), event.getY(index))
                     extraCentipedeFields.forEach { it.onDown(event.getX(index), event.getY(index)) }
                     postInvalidateOnAnimation()
                 }
-                if (keyEffectPrefs.getBoolean("keyboard_key_stretch", false) &&
+                if (keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_stretch", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
                     keyStretchTouches[pointer] = KeyStretchTouch(event.getX(index), event.getY(index))
                     keyStretchMotions.getOrPut(slot) { KeyStretchMotion() }
                 }
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
-                    keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
+                    keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
                 ) {
                     fireflyField.onDown(event.getX(index) + fireflyOverlayOffsetX, event.getY(index) + fireflyOverlayOffsetY)
                     postInvalidateOnAnimation()
                 }
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
-                    keyEffectPrefs.getBoolean("keyboard_key_plants", false)
+                    keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_plants", false)
                 ) {
                     plantField.onPress(event.getX(index), event.getY(index))
                     postInvalidateOnAnimation()
                 }
-                if (keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false) &&
+                if (keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
                     val waterKeyIndex = slots.indexOf(slot)
@@ -1904,7 +1905,7 @@ class KeyboardView(
                         postInvalidateOnAnimation()
                     }
                 }
-                if (keyEffectPrefs.getBoolean("keyboard_key_neon", false)) {
+                if (keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_neon", false)) {
                     val neon = neonKeyStates.getOrPut(slot) {
                         val hue = ((slot.bounds.centerX() / width.coerceAtLeast(1) * 300f + slot.bounds.centerY() * 0.2f) % 360f)
                         NeonState(hue)
@@ -1917,7 +1918,7 @@ class KeyboardView(
                     }
                     postInvalidateOnAnimation()
                 }
-                if (keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false) &&
+                if (keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))) {
                     val density = resources.displayMetrics.density.coerceAtLeast(0.01f)
                     val originX = slot.bounds.centerX()
@@ -1949,9 +1950,9 @@ class KeyboardView(
                         postInvalidateDelayed(16L)
                     }
                 }
-                if (keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) updateFloatingTargets()
+                if (keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) updateFloatingTargets()
                 pressGlowStates[pointer] = PressGlowState(slot)
-                if (keyEffectPrefs.getBoolean("keyboard_key_click_wave", false) &&
+                if (keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_click_wave", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
                     val density = resources.displayMetrics.density
@@ -2231,7 +2232,7 @@ class KeyboardView(
 
     /** 将当前触点相对按下点的位移转换为橡皮筋拉伸，不参与任何输入手势判定。 */
     private fun trackKeyStretch(event: MotionEvent) {
-        if (!keyEffectPrefs.getBoolean("keyboard_key_stretch", false)) return
+        if (!keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_stretch", false)) return
         var changed = false
         for (index in 0 until event.pointerCount) {
             val pointer = event.getPointerId(index)

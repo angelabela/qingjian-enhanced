@@ -31,7 +31,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             postDelayed(this, 72L)
         }
     }
-    private val alpha get() = prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100)
+    private val effectsMasterEnabled get() = prefs.getBoolean(KEY_EFFECTS_MASTER, true)
+    private val alpha get() = if (effectsMasterEnabled) prefs.getInt(KEY_ALPHA, 100).coerceIn(0, 100) else 100
     private val keyVisualStyle get() = prefs.getInt(KEY_VISUAL_STYLE, 0).let { if (it in KEY_STYLE_VALUES) it else 0 }
     private val keyVisualStyleIndex get() = KEY_STYLE_VALUES.indexOf(keyVisualStyle).coerceAtLeast(0)
     private val styleOnePreset get() = prefs.getInt(KEY_STYLE_ONE_PRESET, 0).coerceIn(0, 4)
@@ -341,13 +342,16 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     override fun onDraw(canvas: Canvas) {
         drawHeader(canvas, null, app.qingjian.inputmethod.panel.base.PanelIcons.Icon.SETTINGS)
         ink.text(canvas, "按键效果", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
+        val masterBounds = RectF(card.left + ink.dp(12f), card.top + ink.dp(8f), card.right - ink.dp(12f), card.top + ink.dp(42f))
+        ink.round(canvas, masterBounds, 10f, if (effectsMasterEnabled) palette.brand else palette.functionalKey)
+        ink.text(canvas, if (effectsMasterEnabled) "总开关：按键效果已开启" else "总开关：按键效果已关闭", 13f, if (effectsMasterEnabled) palette.onBrand else palette.text, masterBounds.centerX(), masterBounds.centerY() + ink.dp(4f))
         card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
         ink.round(canvas, card, PanelMetrics.CARD_RADIUS_DP, palette.surface)
         val viewportBottom = card.bottom - ink.dp(6f)
         scroll.max = (contentBottom() - viewportBottom).coerceAtLeast(0f)
         canvas.save()
-        canvas.clipRect(card.left, card.top + ink.dp(6f), card.right, viewportBottom)
-        canvas.translate(0f, -scroll.offset)
+        canvas.clipRect(card.left, card.top + ink.dp(46f), card.right, viewportBottom)
+        canvas.translate(0f, -scroll.offset + ink.dp(38f))
         ink.textStart(canvas, "按键透明度", 13f, palette.text, card.left + ink.dp(14f), alphaTop() + ink.dp(17f), card.right - ink.dp(68f))
         ink.text(canvas, "$alpha%", 12f, palette.brand, card.right - ink.dp(28f), alphaTop() + ink.dp(17f))
         val left = card.left + ink.dp(18f)
@@ -727,7 +731,14 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     override fun onTap(x: Float, y: Float) {
         if (isRightIcon(x, y)) { actions.openSettings(); return }
         if (!card.contains(x, y)) return
-        val contentY = y + scroll.offset
+        val masterBounds = RectF(card.left + ink.dp(12f), card.top + ink.dp(8f), card.right - ink.dp(12f), card.top + ink.dp(42f))
+        if (masterBounds.contains(x, y)) {
+            prefs.edit().putBoolean(KEY_EFFECTS_MASTER, !effectsMasterEnabled).apply()
+            notifyChanged()
+            return
+        }
+        if (!card.contains(x, y)) return
+        val contentY = y + scroll.offset - ink.dp(38f)
         if (contentY >= keyStyleTop() && contentY < styleOnePresetTop()) {
             val step = (card.width() - ink.dp(28f)) / 4f
             val col = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 3)
@@ -1013,6 +1024,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
 
     override fun onBack() = actions.openPanel(PanelKind.FUNCTIONS)
     private companion object {
+        const val KEY_EFFECTS_MASTER = "keyboard_key_effects_master"
         const val KEY_ALPHA = "keyboard_key_alpha"
         const val KEY_VISUAL_STYLE = "keyboard_key_visual_style"
         const val KEY_STYLE_ONE_PRESET = "keyboard_key_style_one_preset"

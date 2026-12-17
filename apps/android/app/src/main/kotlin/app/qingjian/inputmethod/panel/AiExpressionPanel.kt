@@ -66,7 +66,10 @@ class AiExpressionPanel(
                 textSize = 32f
                 gravity = Gravity.CENTER
                 setTextColor(palette.text)
-                setOnClickListener { onClose() }
+                alpha = 0f
+                            translationY = dp(10).toFloat()
+                            animate().alpha(1f).translationY(0f).setDuration(420L).start()
+                            setOnClickListener { onClose() }
             }, LayoutParams(dp(48), LayoutParams.MATCH_PARENT))
             addView(TextView(context).apply {
                 text = "AI 情境表达"
