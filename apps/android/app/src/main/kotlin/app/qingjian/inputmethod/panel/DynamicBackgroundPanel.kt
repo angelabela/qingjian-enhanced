@@ -58,6 +58,14 @@ class DynamicBackgroundPanel(
     private fun adaptiveIconRowTop(top: Float) = effectGridBottom(top) + ink.dp(34f)
     private fun slidersTop(top: Float) = adaptiveIconRowTop(top) + rowHeight + ink.dp(20f)
     private fun sliderRowTop(top: Float, index: Int) = slidersTop(top) + (index - 3) * rowHeight
+    private fun edgeSettingsTop(top: Float) = sliderRowTop(top, 5) + rowHeight + ink.dp(8f)
+    private val edgeEnabled get() = prefs.getBoolean("panel_edge_highlight_enabled", true)
+    private val edgeColorMode get() = prefs.getInt("panel_edge_highlight_color", 0).coerceIn(0, 2)
+    private val edgeColorLabels = listOf("自动", "冰白", "青蓝")
+    private fun edgeSliderLabel(index: Int) = when (index) { 6 -> "高光强度"; 7 -> "倒角厚度"; else -> "外部光晕" }
+    private fun edgeSliderKey(index: Int) = when (index) { 6 -> "panel_edge_highlight_intensity"; 7 -> "panel_edge_highlight_bevel"; else -> "panel_edge_highlight_glow" }
+    private fun edgeSliderMax(index: Int) = if (index == 7) 8 else 100
+    private fun edgeSliderDefault(index: Int) = when (index) { 6 -> 55; 7 -> 4; else -> 35 }
     private val effectStyles = listOf(
         0 to "极光流彩", 1 to "深海蓝潮", 2 to "日落熔金", 4 to "冰晶星雾",
         7 to "霓虹光幕", 8 to "星环脉冲",
@@ -140,15 +148,11 @@ class DynamicBackgroundPanel(
             selected = glassOn,
             checked = glassOn,
         )
-        for (index in 3..5) {
+        for (index in 3..8) {
             val rowTop = sliderRowTop(top, index)
-            val max = when (index) { 4 -> 200f; 5 -> 30f; else -> 100f }
-            val key = when (index) {
-                3 -> DynamicBackgroundActivity.KEY_ALPHA
-                4 -> DynamicBackgroundActivity.KEY_BRIGHTNESS
-                else -> DynamicBackgroundActivity.KEY_BLUR
-            }
-            val default = when (index) { 3 -> 72; 4 -> 100; else -> 8 }
+            val max = when (index) { 4 -> 200f; 5 -> 30f; 7 -> 8f; else -> 100f }
+            val key = when (index) { 3 -> DynamicBackgroundActivity.KEY_ALPHA; 4 -> DynamicBackgroundActivity.KEY_BRIGHTNESS; 5 -> DynamicBackgroundActivity.KEY_BLUR; else -> edgeSliderKey(index) }
+            val default = when (index) { 3 -> 72; 4 -> 100; 5 -> 8; else -> edgeSliderDefault(index) }
             val current = prefs.getInt(key, default).coerceIn(0, max.toInt())
             val railLeft = card.left + ink.dp(18f)
             val railRight = card.right - ink.dp(18f)
@@ -166,6 +170,21 @@ class DynamicBackgroundPanel(
                 },
             )
         }
+        val edgeTop = edgeSettingsTop(top)
+        elements += AccessibilityElement("面板边缘立体高光，${if (edgeEnabled) "开启" else "关闭"}",
+            RectF(left, edgeTop - offset, right, edgeTop + rowHeight - offset), selected = edgeEnabled, checked = edgeEnabled)
+        elements += AccessibilityElement("边缘高光颜色，${edgeColorLabels[edgeColorMode]}",
+            RectF(left, edgeTop + rowHeight - offset, right, edgeTop + rowHeight * 2 - offset))
+        for (index in 6..8) {
+            val max = edgeSliderMax(index)
+            val current = prefs.getInt(edgeSliderKey(index), edgeSliderDefault(index)).coerceIn(0, max)
+            val rowTop = sliderRowTop(top, index)
+            val railY = rowTop + ink.dp(49f) - offset
+            elements += AccessibilityElement("${edgeSliderLabel(index)}，当前$current${if (index == 7) " dp" else "%"}",
+                RectF(card.left + ink.dp(18f), railY - ink.dp(14f), card.right - ink.dp(18f), railY + ink.dp(14f)),
+                rangeMin = 0f, rangeMax = max.toFloat(), rangeCurrent = current.toFloat(),
+                onSetProgress = { value -> prefs.edit().putInt(edgeSliderKey(index), value.toInt().coerceIn(0, max)).apply(); notifyChanged() })
+        }
         val viewport = RectF(card.left, top, card.right, card.bottom - ink.dp(8f))
         accessibilityScrollElement("背景设置列表，可滚动", viewport, scroll)?.let(elements::add)
         return elements.mapNotNull { element ->
@@ -182,7 +201,7 @@ class DynamicBackgroundPanel(
         val top = card.top + ink.dp(8f)
         val viewportTop = top
         val viewportBottom = card.bottom - ink.dp(20f)
-        val totalHeight = sliderRowTop(top, 5) + rowHeight + ink.dp(18f) - top
+        val totalHeight = sliderRowTop(top, 8) + rowHeight + ink.dp(18f) - top
         scroll.max = (totalHeight - (viewportBottom - viewportTop)).coerceAtLeast(0f)
         if (restoreScrollPending) {
             scroll.drag(prefs.getFloat(scrollStateKey, 0f))
@@ -303,6 +322,24 @@ class DynamicBackgroundPanel(
             canvas.drawLine(left, cy, left + (right - left) * (current / max), cy, ink.fill)
             canvas.drawCircle(left + (right - left) * (current / max), cy, ink.dp(6f), ink.fill)
         }
+        val edgeTop = edgeSettingsTop(top)
+        ink.textStart(canvas, "面板边缘立体高光", 13f, palette.text, card.left + ink.dp(16f), edgeTop + ink.dp(22f), card.right - ink.dp(104f))
+        ink.text(canvas, if (edgeEnabled) "已开启" else "已关闭", 12f, if (edgeEnabled) palette.brand else palette.gloss, card.right - ink.dp(54f), edgeTop + ink.dp(22f))
+        ink.line(canvas, card.left + ink.dp(16f), edgeTop + rowHeight, card.right - ink.dp(16f), edgeTop + rowHeight, palette.faint)
+        ink.textStart(canvas, "高光颜色", 13f, palette.text, card.left + ink.dp(16f), edgeTop + rowHeight + ink.dp(22f), card.right - ink.dp(100f))
+        ink.text(canvas, edgeColorLabels[edgeColorMode], 12f, palette.brand, card.right - ink.dp(54f), edgeTop + rowHeight + ink.dp(22f))
+        ink.line(canvas, card.left + ink.dp(16f), edgeTop + rowHeight * 2, card.right - ink.dp(16f), edgeTop + rowHeight * 2, palette.faint)
+        for (index in 6..8) {
+            val y = sliderRowTop(top, index); val max = edgeSliderMax(index).toFloat()
+            val current = prefs.getInt(edgeSliderKey(index), edgeSliderDefault(index)).coerceIn(0, max.toInt())
+            ink.textStart(canvas, edgeSliderLabel(index), 13f, palette.text, card.left + ink.dp(16f), y + ink.dp(22f), card.right - ink.dp(16f))
+            ink.text(canvas, if (index == 7) "$current dp" else "$current%", 12f, palette.brand, card.right - ink.dp(54f), y + ink.dp(22f))
+            val left = card.left + ink.dp(18f); val right = card.right - ink.dp(18f); val cy = y + ink.dp(49f)
+            ink.fill.color = palette.functionalKey; ink.fill.strokeWidth = ink.dp(4f); ink.fill.strokeCap = android.graphics.Paint.Cap.ROUND
+            canvas.drawLine(left, cy, right, cy, ink.fill); ink.fill.color = palette.brand
+            canvas.drawLine(left, cy, left + (right - left) * (current / max), cy, ink.fill)
+            canvas.drawCircle(left + (right - left) * (current / max), cy, ink.dp(6f), ink.fill)
+        }
         canvas.restore()
     }
 
@@ -373,8 +410,10 @@ class DynamicBackgroundPanel(
                 settingsPrefs.edit().putBoolean(Settings.KEY_LIQUID_GLASS_ICONS, !enabled).apply()
                 notifyChanged()
             }
+            contentY >= edgeSettingsTop(top) && contentY < edgeSettingsTop(top) + rowHeight -> update { putBoolean("panel_edge_highlight_enabled", !edgeEnabled) }
+            contentY >= edgeSettingsTop(top) + rowHeight && contentY < edgeSettingsTop(top) + rowHeight * 2 -> update { putInt("panel_edge_highlight_color", (edgeColorMode + 1) % edgeColorLabels.size) }
             else -> {
-                val sliderIndex = (3..5).firstOrNull { index ->
+                val sliderIndex = (3..8).firstOrNull { index ->
                     val rowTop = sliderRowTop(top, index)
                     contentY >= rowTop && contentY < rowTop + rowHeight
                 } ?: return
@@ -398,6 +437,7 @@ class DynamicBackgroundPanel(
                 3 -> putInt(DynamicBackgroundActivity.KEY_ALPHA, (value * 100).toInt())
                 4 -> putInt(DynamicBackgroundActivity.KEY_BRIGHTNESS, (value * 200).toInt())
                 5 -> putInt(DynamicBackgroundActivity.KEY_BLUR, (value * 30).toInt())
+                in 6..8 -> putInt(edgeSliderKey(index), (value * edgeSliderMax(index)).toInt())
             }
         }.apply()
     }
@@ -415,11 +455,12 @@ class DynamicBackgroundPanel(
                 val railY = sliderRowTop(top, sliderIndex) + ink.dp(49f)
                 val left = card.left + ink.dp(18f)
                 val right = card.right - ink.dp(18f)
-                val max = when (sliderIndex) { 4 -> 200f; 5 -> 30f; else -> 100f }
+                val max = when (sliderIndex) { 4 -> 200f; 5 -> 30f; 7 -> 8f; else -> 100f }
                 val current = when (sliderIndex) {
                     3 -> prefs.getInt(DynamicBackgroundActivity.KEY_ALPHA, 72)
                     4 -> prefs.getInt(DynamicBackgroundActivity.KEY_BRIGHTNESS, 100)
-                    else -> prefs.getInt(DynamicBackgroundActivity.KEY_BLUR, 8)
+                    5 -> prefs.getInt(DynamicBackgroundActivity.KEY_BLUR, 8)
+                    else -> prefs.getInt(edgeSliderKey(sliderIndex), edgeSliderDefault(sliderIndex))
                 }.coerceIn(0, max.toInt())
                 val knobX = left + (right - left) * (current / max)
                 val onThumb = kotlin.math.abs(contentY - railY) <= ink.dp(15f) &&
