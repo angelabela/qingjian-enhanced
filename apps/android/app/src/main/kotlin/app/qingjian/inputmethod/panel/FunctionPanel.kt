@@ -1184,7 +1184,6 @@ class FunctionPanel(
         ink.text(canvas, selectedTextPreset.label, 10f, palette.brand, effectHeader.right - ink.dp(28f), effectHeader.centerY() + ink.dp(4f))
         ink.text(canvas, if (textEffectsExpanded) "⌃" else "⌄", 14f, palette.text, effectHeader.right - ink.dp(10f), effectHeader.centerY() + ink.dp(4f))
         if (textEffectsExpanded) {
-        if (textEffectsExpanded) {
         labels.forEachIndexed { index, preset ->
             val column = index % 3
             val row = index / 3
