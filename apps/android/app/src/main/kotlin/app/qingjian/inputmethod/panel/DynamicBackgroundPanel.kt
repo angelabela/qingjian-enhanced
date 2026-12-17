@@ -57,7 +57,8 @@ class DynamicBackgroundPanel(
     }
     private fun adaptiveIconRowTop(top: Float) = effectGridBottom(top) + ink.dp(34f)
     private fun slidersTop(top: Float) = adaptiveIconRowTop(top) + rowHeight + ink.dp(20f)
-    private fun sliderRowTop(top: Float, index: Int) = slidersTop(top) + (index - 3) * rowHeight
+    private fun sliderRowTop(top: Float, index: Int) =
+        slidersTop(top) + (index - 3 + if (index >= 6) 2 else 0) * rowHeight + if (index >= 6) ink.dp(8f) else 0f
     private fun edgeSettingsTop(top: Float) = sliderRowTop(top, 5) + rowHeight + ink.dp(8f)
     private val edgeEnabled get() = prefs.getBoolean("panel_edge_highlight_enabled", true)
     private val edgeColorMode get() = prefs.getInt("panel_edge_highlight_color", 0).coerceIn(0, 2)
@@ -157,9 +158,9 @@ class DynamicBackgroundPanel(
             val railLeft = card.left + ink.dp(18f)
             val railRight = card.right - ink.dp(18f)
             val railY = rowTop + ink.dp(49f) - offset
-            val label = labels[index]
+            val label = if (index <= 5) labels[index] else edgeSliderLabel(index)
             elements += AccessibilityElement(
-                "$label，当前$current${if (index == 5) " dp" else "%"}",
+                "$label，当前$current${if (index == 5 || index == 7) " dp" else "%"}",
                 RectF(railLeft, railY - ink.dp(14f), railRight, railY + ink.dp(14f)),
                 rangeMin = 0f,
                 rangeMax = max,
