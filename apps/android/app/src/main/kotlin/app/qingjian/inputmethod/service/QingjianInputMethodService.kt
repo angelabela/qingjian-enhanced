@@ -1681,7 +1681,8 @@ class QingjianInputMethodService :
         if (ClipboardPanel.handleSearchKey(key)) return
         // 候选栏正在显示纯拼音/拉丁字母时，点 Shift 先把这段拼音大写化并直接上屏；
         // 随后继续走原有 Shift 处理，大小写键状态、单次大写和锁定大写行为不变。
-        if (key == Key.Shift && shownPreedit.isNotEmpty() &&
+        if ((key == Key.Shift || (key is Key.Text && key.text.length == 1 && key.text[0] in 'A'..'Z')) &&
+            shownPreedit.isNotEmpty() &&
             shownPreedit.all { it in 'a'..'z' || it in 'A'..'Z' } &&
             !composer.privateInput && !composer.directInput
         ) {
