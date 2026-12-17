@@ -437,7 +437,7 @@ class FunctionPanel(
         }
         if (textEffectPage) {
             val result = mutableListOf<AccessibilityElement>()
-            val targetTop = card.top + ink.dp(36f) - effectScroll.offset
+            val targetTop = card.top + ink.dp(56f) - effectScroll.offset
             val targetWidth = (card.width() - ink.dp(36f)) / 2f
             listOf("候选区", "键盘区").forEachIndexed { index, label ->
                 val left = card.left + ink.dp(14f) + index * (targetWidth + ink.dp(8f))
@@ -445,7 +445,7 @@ class FunctionPanel(
                     RectF(left, targetTop, left + targetWidth, targetTop + ink.dp(36f)),
                     selected = selectedTextTarget == index, virtualId = 50000 + index)
             }
-            val controlsTop = card.top + ink.dp(84f) - effectScroll.offset
+            val controlsTop = card.top + ink.dp(104f) - effectScroll.offset
             val left = card.left + ink.dp(14f)
             val right = card.right - ink.dp(14f)
             result += AccessibilityElement("字体颜色默认主题色",
@@ -473,8 +473,8 @@ class FunctionPanel(
             val mid = card.centerX()
             val sizeY = controlsTop + ink.dp(112f)
             val weightY = controlsTop + ink.dp(150f)
-            val minusX = mid - ink.dp(18f)
-            val plusX = mid + ink.dp(18f)
+            val minusX = mid - ink.dp(42f)
+            val plusX = mid + ink.dp(42f)
             result += AccessibilityElement("减小文字大小，当前 ${currentTextSize()}sp",
                 RectF(minusX - ink.dp(16f), sizeY - ink.dp(15f), minusX + ink.dp(16f), sizeY + ink.dp(15f)),
                 virtualId = 50012)
@@ -487,20 +487,18 @@ class FunctionPanel(
             result += AccessibilityElement("增大文字粗细，当前 ${currentTextWeight().label}",
                 RectF(plusX - ink.dp(16f), weightY - ink.dp(15f), plusX + ink.dp(16f), weightY + ink.dp(15f)),
                 virtualId = 50015)
-            val syncY = controlsTop + ink.dp(190f)
+            val syncY = top + ink.dp(18f)
             result += AccessibilityElement("候选区与键盘区同步调节，" + if (syncTextEffectsEnabled()) "已开启" else "已关闭",
                 RectF(card.left + ink.dp(12f), syncY - ink.dp(16f), card.right - ink.dp(12f), syncY + ink.dp(16f)),
                 selected = syncTextEffectsEnabled(), checked = syncTextEffectsEnabled(), virtualId = 50016)
 
-            val effectTop = card.top + ink.dp(8f + 28f + 260f) - effectScroll.offset
-            val effectBounds = RectF(card.left + ink.dp(12f), effectTop,
-                card.right - ink.dp(12f), effectTop + ink.dp(34f))
+            val effectTop = card.top + ink.dp(8f + 48f + 260f) - effectScroll.offset
+            val effectBounds = optionHeaderBounds("文字特效", selectedTextPreset.label, effectTop)
             result += AccessibilityElement("文字特效，当前 ${selectedTextPreset.label}，点击选择",
                 effectBounds, selected = true, virtualId = 51000)
             if (selectedTextTarget == 0) {
                 val selectionTop = effectTop + ink.dp(46f)
-                val selectionBounds = RectF(card.left + ink.dp(12f), selectionTop,
-                    card.right - ink.dp(12f), selectionTop + ink.dp(34f))
+                val selectionBounds = optionHeaderBounds("候选栏选中效果", CANDIDATE_SELECTION_LABELS[selectedCandidateSelectionEffect], selectionTop)
                 result += AccessibilityElement("候选栏选中效果，当前 ${CANDIDATE_SELECTION_LABELS[selectedCandidateSelectionEffect]}，点击选择",
                     selectionBounds, selected = true, virtualId = 52000)
 
@@ -532,7 +530,7 @@ class FunctionPanel(
                 val entrySelected = Settings.preferences(context)
                     .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
                 result += AccessibilityElement("候选栏文字入场效果，当前 ${CANDIDATE_ENTRY_LABELS[entrySelected]}，点击选择",
-                    RectF(card.left + ink.dp(12f), entryTop, card.right - ink.dp(12f), entryTop + ink.dp(34f)),
+                    optionHeaderBounds("候选栏文字入场效果", CANDIDATE_ENTRY_LABELS[entrySelected], entryTop),
                     selected = true, virtualId = 53000)
             }
             val viewport = RectF(card.left, card.top + ink.dp(6f), card.right, card.bottom - ink.dp(6f))
@@ -945,6 +943,16 @@ class FunctionPanel(
         edit.apply()
     }
 
+    private fun optionHeaderBounds(title: String, value: String, y: Float): RectF {
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ink.dp(11.5f) }
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ink.dp(10.5f) }
+        val desiredWidth = titlePaint.measureText(title) + valuePaint.measureText(value) + ink.dp(42f)
+        val maxWidth = (card.width() - ink.dp(24f)).coerceAtLeast(ink.dp(116f))
+        val width = desiredWidth.coerceIn(ink.dp(116f), maxWidth)
+        val left = card.left + ink.dp(12f)
+        return RectF(left, y, left + width, y + ink.dp(34f))
+    }
+
     private fun drawOptionHeader(canvas: Canvas, title: String, value: String, bounds: RectF) {
         ink.round(canvas, bounds, 9f, palette.functionalKey)
         ink.textStart(canvas, title, 11.5f, palette.text,
@@ -1064,11 +1072,11 @@ class FunctionPanel(
         val viewportTop = card.top + ink.dp(6f)
         val viewportBottom = card.bottom - ink.dp(6f)
         val top = card.top + ink.dp(8f)
-        val targetTop = top + ink.dp(28f)
+        val targetTop = top + ink.dp(48f)
         val controlsTop = targetTop + ink.dp(48f)
         val sizeY = controlsTop + ink.dp(112f)
         val weightY = controlsTop + ink.dp(150f)
-        val syncY = controlsTop + ink.dp(190f)
+        val syncY = card.top + ink.dp(26f) - effectScroll.offset
         val effectTop = targetTop + ink.dp(260f)
         val selectionTop = effectTop + ink.dp(46f)
         val selectionColorY = selectionTop + ink.dp(92f)
@@ -1080,8 +1088,6 @@ class FunctionPanel(
         canvas.save()
         canvas.clipRect(card.left, viewportTop, card.right, viewportBottom)
         canvas.translate(0f, -effectScroll.offset)
-        ink.textStart(canvas, "分别调节候选区与键盘区的字体颜色、字号和粗细",
-            11f, palette.gloss, card.left + ink.dp(14f), top + ink.dp(18f), card.right - ink.dp(12f))
 
         val targetGap = ink.dp(8f)
         val targetWidth = (card.width() - ink.dp(28f) - targetGap) / 2f
@@ -1141,17 +1147,17 @@ class FunctionPanel(
             }
         }
 
-        ink.textStart(canvas, "文字大小", 11.5f, palette.text, left, sizeY + ink.dp(4f), card.centerX() - left - ink.dp(40f))
+        ink.textStart(canvas, "文字大小", 11.5f, palette.text, left, sizeY + ink.dp(4f), card.centerX() - left - ink.dp(68f))
         ink.textStart(canvas, "文字粗细", 11.5f, palette.text, left, weightY + ink.dp(4f), card.centerX() - left - ink.dp(40f))
         fun stepper(y: Float, value: String) {
             val mid = card.centerX()
-            val minusX = mid - ink.dp(18f)
-            val plusX = mid + ink.dp(18f)
+            val minusX = mid - ink.dp(42f)
+            val plusX = mid + ink.dp(42f)
             ink.round(canvas, RectF(minusX - ink.dp(13f), y - ink.dp(12f), minusX + ink.dp(13f), y + ink.dp(12f)), 8f, palette.functionalKey)
             ink.round(canvas, RectF(plusX - ink.dp(13f), y - ink.dp(12f), plusX + ink.dp(13f), y + ink.dp(12f)), 8f, palette.functionalKey)
             ink.text(canvas, "−", 15f, palette.text, minusX, y + ink.dp(4f))
             ink.text(canvas, "+", 15f, palette.text, plusX, y + ink.dp(4f))
-            ink.text(canvas, value, 10.5f, palette.brand, mid + ink.dp(54f), y + ink.dp(4f))
+            ink.text(canvas, value, 10.5f, palette.brand, mid, y + ink.dp(4f))
         }
         stepper(sizeY, textSize.toString() + "sp")
         stepper(weightY, weight.label)
@@ -1231,16 +1237,13 @@ class FunctionPanel(
             card.left + ink.dp(14f), syncY + ink.dp(4f), card.right - ink.dp(70f))
         drawSwitch(canvas, card.right - ink.dp(38f), syncY, syncTextEffectsEnabled())
 
-        val effectBounds = RectF(card.left + ink.dp(12f), effectTop,
-            card.right - ink.dp(12f), effectTop + ink.dp(34f))
+        val effectBounds = optionHeaderBounds("文字特效", selectedTextPreset.label, effectTop)
         drawOptionHeader(canvas, "文字特效", selectedTextPreset.label, effectBounds)
 
         if (selectedTextTarget == 0) {
-            val selectionBounds = RectF(card.left + ink.dp(12f), selectionTop,
-                card.right - ink.dp(12f), selectionTop + ink.dp(34f))
-            drawOptionHeader(canvas, "候选栏选中效果",
-                CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() },
-                selectionBounds)
+            val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
+            val selectionBounds = optionHeaderBounds("候选栏选中效果", selectionLabel, selectionTop)
+            drawOptionHeader(canvas, "候选栏选中效果", selectionLabel, selectionBounds)
 
             ink.textStart(canvas, "候选栏选中框颜色", 11f, palette.text,
                 card.left + ink.dp(14f), selectionTop + ink.dp(69f), card.right - ink.dp(70f))
@@ -1284,9 +1287,9 @@ class FunctionPanel(
 
             val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5)
                 .coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
-            val entryBounds = RectF(card.left + ink.dp(12f), entryTop,
-                card.right - ink.dp(12f), entryTop + ink.dp(34f))
-            drawOptionHeader(canvas, "候选栏文字入场效果", CANDIDATE_ENTRY_LABELS[selectedEntry], entryBounds)
+            val entryLabel = CANDIDATE_ENTRY_LABELS[selectedEntry]
+            val entryBounds = optionHeaderBounds("候选栏文字入场效果", entryLabel, entryTop)
+            drawOptionHeader(canvas, "候选栏文字入场效果", entryLabel, entryBounds)
         }
         canvas.restore()
     }
@@ -1588,13 +1591,13 @@ class FunctionPanel(
                 return true
             }
             if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
-                val targetTop = card.top + ink.dp(8f + 28f)
+                val targetTop = card.top + ink.dp(8f + 48f)
                 val controlsTop = targetTop + ink.dp(48f)
                 val sizeY = controlsTop + ink.dp(112f)
                 val weightY = controlsTop + ink.dp(150f)
                 val mid = card.centerX()
-                val minusX = mid - ink.dp(18f)
-                val plusX = mid + ink.dp(18f)
+                val minusX = mid - ink.dp(42f)
+                val plusX = mid + ink.dp(42f)
                 val contentY = event.y + effectScroll.offset
                 val kind = when {
                     kotlin.math.abs(contentY - sizeY) <= ink.dp(15f) -> 0
@@ -1788,8 +1791,8 @@ class FunctionPanel(
                 val weightY = controlsTop + ink.dp(150f)
                 val mid = card.centerX()
                 val stepperDelta = when {
-                    kotlin.math.abs(x - (mid - ink.dp(18f))) <= ink.dp(16f) -> -1
-                    kotlin.math.abs(x - (mid + ink.dp(18f))) <= ink.dp(16f) -> 1
+                    kotlin.math.abs(x - (mid - ink.dp(42f))) <= ink.dp(16f) -> -1
+                    kotlin.math.abs(x - (mid + ink.dp(42f))) <= ink.dp(16f) -> 1
                     else -> 0
                 }
                 if (stepperDelta != 0 && kotlin.math.abs(contentY - sizeY) <= ink.dp(15f)) {
@@ -1832,8 +1835,7 @@ class FunctionPanel(
                 }
 
                 val effectTop = targetTop + ink.dp(260f)
-                val effectBounds = RectF(card.left + ink.dp(12f), effectTop,
-                    card.right - ink.dp(12f), effectTop + ink.dp(34f))
+                val effectBounds = optionHeaderBounds("文字特效", selectedTextPreset.label, effectTop)
                 if (effectBounds.contains(x, contentY)) {
                     val labels = Settings.TextEffectPreset.entries.map { it.label }
                     val selected = Settings.TextEffectPreset.entries.indexOf(selectedTextPreset).coerceAtLeast(0)
@@ -1847,8 +1849,8 @@ class FunctionPanel(
                 }
                 if (selectedTextTarget == 0) {
                     val selectionTop = effectTop + ink.dp(46f)
-                    val selectionBounds = RectF(card.left + ink.dp(12f), selectionTop,
-                        card.right - ink.dp(12f), selectionTop + ink.dp(34f))
+                    val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
+                    val selectionBounds = optionHeaderBounds("候选栏选中效果", selectionLabel, selectionTop)
                     if (selectionBounds.contains(x, contentY)) {
                         showTextOptionPopup("选择候选栏选中效果", CANDIDATE_SELECTION_LABELS,
                             selectedCandidateSelectionEffect, selectionBounds) { index ->
@@ -1888,8 +1890,9 @@ class FunctionPanel(
                         return
                     }
                     val entryTop = selectionTop + ink.dp(156f)
-                    val entryBounds = RectF(card.left + ink.dp(12f), entryTop,
-                        card.right - ink.dp(12f), entryTop + ink.dp(34f))
+                    val entrySelected = Settings.preferences(context)
+                        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
+                    val entryBounds = optionHeaderBounds("候选栏文字入场效果", CANDIDATE_ENTRY_LABELS[entrySelected], entryTop)
                     if (entryBounds.contains(x, contentY)) {
                         val labels = CANDIDATE_ENTRY_LABELS
                         val selected = Settings.preferences(context)
