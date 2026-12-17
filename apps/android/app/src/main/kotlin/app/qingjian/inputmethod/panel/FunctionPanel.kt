@@ -1097,7 +1097,7 @@ class FunctionPanel(
         stepper(weightY, weight.label)
         val centeredPreview = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
-            textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 28f))
+            this.textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 28f))
             textAlign = android.graphics.Paint.Align.CENTER
             typeface = weight.typeface
             isFakeBoldText = weight.weight >= 600
@@ -1109,6 +1109,7 @@ class FunctionPanel(
             card.left + ink.dp(14f), syncY + ink.dp(4f), card.right - ink.dp(70f))
         drawSwitch(canvas, card.right - ink.dp(38f), syncY, syncTextEffectsEnabled())
 
+        val labels = Settings.TextEffectPreset.entries
         val rowTop = targetTop + ink.dp(218f)
         val rowStep = ink.dp(PanelMetrics.CONTROL_ROW_DP)
         val itemGap = ink.dp(PanelMetrics.CONTROL_GAP_DP)
@@ -1123,8 +1124,9 @@ class FunctionPanel(
             val column = index % 3
             val row = index / 3
             val itemLeft = card.left + ink.dp(12f) + column * (itemWidth + itemGap)
-            val bounds = RectF(itemLeft, rowTop + row * rowStep,
-                itemLeft + itemWidth, rowTop + row * rowStep + ink.dp(44f))
+            val itemTop = rowTop + ink.dp(34f) + row * rowStep
+            val bounds = RectF(itemLeft, itemTop,
+                itemLeft + itemWidth, itemTop + ink.dp(44f))
             val selected = selectedTextPreset == preset
             ink.round(canvas, bounds, 11f, if (selected) palette.functionalKey else palette.surface)
             ink.fill.style = android.graphics.Paint.Style.STROKE
@@ -1209,7 +1211,7 @@ class FunctionPanel(
         }
         }
         if (selectedTextTarget == 0) {
-        val selectionTop = rowTop + (if (textEffectsExpanded) ((labels.size + 2) / 3) * rowStep else ink.dp(34f)) + ink.dp(8f)
+        val selectionTop = rowTop + ink.dp(34f) + (if (textEffectsExpanded) ((labels.size + 2) / 3) * rowStep else 0f) + ink.dp(8f)
         ink.textStart(canvas, "候选栏选中效果", 11f, palette.text,
             card.left + ink.dp(14f), selectionTop + ink.dp(13f), card.right - ink.dp(14f))
         CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
