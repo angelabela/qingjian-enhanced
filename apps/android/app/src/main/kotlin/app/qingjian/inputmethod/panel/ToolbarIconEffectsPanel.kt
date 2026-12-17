@@ -27,21 +27,21 @@ class ToolbarIconEffectsPanel(
     }
     private var activeSlider = -1
 
-    private val labels = listOf("饱和度", "亮度", "图标大小", "柔和光晕", "色相")
+    private val labels = listOf("色相 Hue", "饱和度 Saturation", "亮度 Value", "图标大小", "柔和光晕")
     private val keys = listOf(
+        Settings.KEY_TOOLBAR_ICON_HUE,
         Settings.KEY_TOOLBAR_ICON_SATURATION,
         Settings.KEY_TOOLBAR_ICON_BRIGHTNESS,
         Settings.KEY_TOOLBAR_ICON_SIZE,
         Settings.KEY_TOOLBAR_ICON_GLOW,
-        Settings.KEY_TOOLBAR_ICON_HUE,
     )
-    private val ranges = listOf(0..200, 40..160, 70..130, 0..200, 0..360)
+    private val ranges = listOf(0..360, 0..200, 40..160, 70..130, 0..200)
     // 拖动期间只改内存预览值；松手时才写入 SharedPreferences，避免每帧触发设置监听和面板重绘链。
     private val previewValues = IntArray(labels.size) { Int.MIN_VALUE }
 
     private fun value(index: Int): Int {
         val range = ranges[index]
-        return Settings.preferences(context).getInt(keys[index], if (index == 4) 0 else 100).coerceIn(range.first, range.last)
+        return Settings.preferences(context).getInt(keys[index], if (index == 0) 0 else 100).coerceIn(range.first, range.last)
     }
 
     private fun displayValue(index: Int): Int =
@@ -101,7 +101,7 @@ class ToolbarIconEffectsPanel(
             val right = card.left + card.width() * 0.66f
             val trackY = top + ink.dp(31f)
             ink.textStart(canvas, label, 11f, palette.text, left, top + ink.dp(13f), right - left - ink.dp(40f))
-            ink.text(canvas, if (index == 4) "${current}°" else "${current}%", 10f, palette.brand, right, top + ink.dp(13f))
+            ink.text(canvas, if (index == 0) "${current}°" else "${current}%", 10f, palette.brand, right, top + ink.dp(13f))
             val fraction = (current - range.first).toFloat() / (range.last - range.first).coerceAtLeast(1)
             ink.fill.style = Paint.Style.STROKE
             ink.fill.strokeCap = Paint.Cap.ROUND
@@ -110,24 +110,24 @@ class ToolbarIconEffectsPanel(
             canvas.drawLine(left, trackY, right, trackY, ink.fill)
             // HSV 三要素色带：色相为完整彩虹；饱和度从纯色渐变到白色；
             // 明度从当前纯色渐变到黑色。S/V 色带随当前色相联动。
-            val hue = displayValue(4).toFloat().coerceIn(0f, 360f)
+            val hue = displayValue(0).toFloat().coerceIn(0f, 360f)
             val hsvColor = android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f))
             val trackColors = when (index) {
-                0 -> intArrayOf(
+                1 -> intArrayOf(
                     hsvColor,
                     android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.75f, 1f)),
                     android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.5f, 1f)),
                     android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.25f, 1f)),
                     android.graphics.Color.WHITE,
                 )
-                1 -> intArrayOf(
+                2 -> intArrayOf(
                     hsvColor,
                     android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.75f)),
                     android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.5f)),
                     android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.25f)),
                     android.graphics.Color.BLACK,
                 )
-                4 -> intArrayOf(
+                0 -> intArrayOf(
                     0xFFFF3030.toInt(), 0xFFFFD430.toInt(), 0xFF55E85A.toInt(),
                     0xFF25DDE8.toInt(), 0xFF397BFF.toInt(), 0xFFB34DFF.toInt(),
                     0xFFFF3030.toInt(),
@@ -155,16 +155,16 @@ class ToolbarIconEffectsPanel(
         // 右侧独立预览区：跟随饱和度、亮度、尺寸、辉光和色相即时变化。
         val previewCx = card.left + card.width() * 0.82f
         val previewCy = rowTop + labels.size * rowStep * 0.5f
-        val sat = displayValue(0) / 100f
+        val sat = displayValue(1) / 100f
         val inv = 1f - sat
-        val bright = displayValue(1) / 100f
+        val bright = displayValue(2) / 100f
         val matrix = android.graphics.ColorMatrix(floatArrayOf(
             (0.213f + 0.787f * sat) * bright, 0.715f * inv * bright, 0.072f * inv * bright, 0f, 0f,
             0.213f * inv * bright, (0.715f + 0.285f * sat) * bright, 0.072f * inv * bright, 0f, 0f,
             0.213f * inv * bright, 0.715f * inv * bright, (0.072f + 0.928f * sat) * bright, 0f, 0f,
             0f, 0f, 0f, 1f, 0f,
         ))
-        matrix.postConcat(android.graphics.ColorMatrix().apply { setRotate(0, displayValue(4).toFloat()) })
+        matrix.postConcat(android.graphics.ColorMatrix().apply { setRotate(0, displayValue(0).toFloat()) })
         val previewBounds = RectF(previewCx - ink.dp(34f), previewCy - ink.dp(42f),
             previewCx + ink.dp(34f), previewCy + ink.dp(42f))
         ink.round(canvas, previewBounds, 14f, palette.functionalKey)
@@ -175,7 +175,7 @@ class ToolbarIconEffectsPanel(
         canvas.save()
         canvas.translate(previewCx, previewCy + ink.dp(7f))
         canvas.scale(displayValue(2) / 100f, displayValue(2) / 100f)
-        PanelIcons.draw(canvas, PanelIcons.Icon.TUNE, 0f, 0f, ink.dp(32f), ink.fill)
+        PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(32f), ink.fill)
         canvas.restore()
         ink.fill.colorFilter = null
         val glow = displayValue(3) / 100f
@@ -197,7 +197,7 @@ class ToolbarIconEffectsPanel(
         val elements = labels.mapIndexed { index, label ->
             val range = ranges[index]
             AccessibilityElement(
-                "$label，${value(index)}${if (index == 4) "度" else "%"}",
+                "$label，${value(index)}${if (index == 0) "度" else "%"}",
                 RectF(left, rowTop + index * rowStep + ink.dp(18f), right,
                     rowTop + index * rowStep + ink.dp(40f)),
                 rangeMin = range.first.toFloat(),

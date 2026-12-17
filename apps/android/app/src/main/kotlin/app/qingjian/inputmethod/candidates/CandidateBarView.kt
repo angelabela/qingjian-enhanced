@@ -1412,6 +1412,13 @@ class CandidateBarView(
         // View 的滚动变换会统一作用于 onDraw 画布；这里仅补候选内容的左内边距，
         // 不能再次减 scrollX，否则滚动时选中框会比候选文字多移动一倍。
         rect.offset(strip.leftInsetPx(stripWidth), 0f)
+        // 动画/横滑可能把选中候选的几何推到视口外；先确认与可见区相交，
+        // 再将选中框边缘约束到候选栏视口，避免高亮跳到待显示候选的区域。
+        val visibleLeft = (scrollX + strip.leftInsetPx(stripWidth)).toFloat()
+        val visibleRight = (scrollX + stripWidth).toFloat()
+        if (rect.right <= visibleLeft || rect.left >= visibleRight) return
+        rect.left = rect.left.coerceAtLeast(visibleLeft)
+        rect.right = rect.right.coerceAtMost(visibleRight)
         selectionDiagnosticRect.set(rect)
         rect.top = rect.top.coerceAtLeast(3f * density)
         rect.bottom = rect.bottom.coerceAtMost(height - 3f * density)
