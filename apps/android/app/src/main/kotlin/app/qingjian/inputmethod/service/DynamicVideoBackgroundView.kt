@@ -15,12 +15,14 @@ import android.os.Build
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Matrix
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
 import app.qingjian.inputmethod.core.AppLog
 
 /** Muted looping MP4 background, released whenever the IME surface detaches. */
-internal class DynamicVideoBackgroundView(context: Context, private val videoUri: Uri, alpha: Float, blurRadiusDp: Int = 0) : TextureView(context), TextureView.SurfaceTextureListener {
+internal class DynamicVideoBackgroundView(context: Context, private val videoUri: Uri, alpha: Float, blurRadiusDp: Int = 0, filterMode: Int = 0) : TextureView(context), TextureView.SurfaceTextureListener {
     private var player: MediaPlayer? = null
     private var output: Surface? = null
     private var prepared = false
@@ -32,6 +34,7 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
     var onAverageLuminance: ((Float) -> Unit)? = null
     private var lastLuminanceSampleAt = 0L
     private var currentBlurRadiusDp = blurRadiusDp
+    private var currentFilterMode = filterMode.coerceIn(0, 4)
 
     init {
         isOpaque = false
@@ -54,8 +57,10 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
         }
     }
 
-    fun updateAppearance(alpha: Float, blurRadiusDp: Int) {
+    fun updateAppearance(alpha: Float, blurRadiusDp: Int, filterMode: Int = currentFilterMode) {
         animateBackgroundAlpha(alpha.coerceIn(0f, 1f))
+        val nextFilter = filterMode.coerceIn(0, 4)
+        if (currentFilterMode != nextFilter) { currentFilterMode = nextFilter; applyVideoFilter(nextFilter) }
         val nextBlur = blurRadiusDp.coerceIn(0, 30)
         if (currentBlurRadiusDp != nextBlur) {
             currentBlurRadiusDp = nextBlur
@@ -64,13 +69,23 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
         invalidate()
     }
 
+    private fun applyVideoFilter(mode: Int) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val matrix = ColorMatrix()
+            when (mode) {
+                1 -> matrix.setSaturation(1.45f)
+                2 -> matrix.setSaturation(0f)
+                3 -> matrix.set(floatArrayOf(0.92f,0f,0f,0f,8f, 0f,0.98f,0f,0f,10f, 0f,0f,1.12f,0f,14f, 0f,0f,0f,1f,0f))
+                4 -> matrix.set(floatArrayOf(1.12f,0f,0f,0f,12f, 0f,0.98f,0f,0f,4f, 0f,0f,0.86f,0f,0f, 0f,0f,0f,1f,0f))
+            }
+            val colorEffect = if (mode == 0) null else RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix))
+            val blurEffect = if (currentBlurRadiusDp > 0) RenderEffect.createBlurEffect(currentBlurRadiusDp * resources.displayMetrics.density, currentBlurRadiusDp * resources.displayMetrics.density, Shader.TileMode.CLAMP) else null
+            setRenderEffect(if (colorEffect != null && blurEffect != null) RenderEffect.createChainEffect(blurEffect, colorEffect) else colorEffect ?: blurEffect)
+        }
+    }
     private fun applyBlur(blurRadiusDp: Int) {
         if (Build.VERSION.SDK_INT >= 31) {
-            val effect = if (blurRadiusDp > 0) {
-                val radius = blurRadiusDp * resources.displayMetrics.density
-                RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
-            } else null
-            setRenderEffect(effect)
+            applyVideoFilter(currentFilterMode)
         }
     }
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
