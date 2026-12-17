@@ -1037,7 +1037,7 @@ class FunctionPanel(
         val screenHeight = resources.displayMetrics.heightPixels
         val x = (location[0] + anchor.left.toInt())
             .coerceIn(dp(8), (screenWidth - popupWidth - dp(8)).coerceAtLeast(dp(8)))
-        val y = (location[1] + anchor.bottom.toInt())
+        val y = (location[1] + (anchor.bottom - effectScroll.offset).toInt())
             .coerceIn(dp(24), (screenHeight - dp(340)).coerceAtLeast(dp(24)))
         popup.showAtLocation(this, Gravity.TOP or Gravity.START, x, y)
         content.alpha = 0f
@@ -1582,7 +1582,8 @@ class FunctionPanel(
                             kotlin.math.abs(contentY - textStepperY) <= ink.dp(18f)
                         if (!stillOnButton) {
                             removeCallbacks(textStepperRepeat)
-                            textStepperTracking = false
+                            textStepperRepeating = false
+                            // 仍保留本次触摸跟踪直到抬手，防止滑出后把 ACTION_UP 误判成面板点击。
                         }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
