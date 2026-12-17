@@ -1095,15 +1095,79 @@ class FunctionPanel(
         }
         stepper(sizeY, textSize.toString() + "sp")
         stepper(weightY, weight.label)
-        val centeredPreview = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        // 单一共享预览区：字号、字重与当前文字特效始终在同一位置呈现。
+        val previewBounds = RectF(mid + ink.dp(76f), sizeY - ink.dp(13f),
+            card.right - ink.dp(12f), weightY + ink.dp(18f))
+        ink.round(canvas, previewBounds, 10f, palette.surface)
+        ink.fill.style = android.graphics.Paint.Style.STROKE
+        ink.fill.strokeWidth = ink.dp(0.7f)
+        ink.fill.color = palette.faint
+        canvas.drawRoundRect(previewBounds, ink.dp(10f), ink.dp(10f), ink.fill)
+        ink.fill.style = android.graphics.Paint.Style.FILL
+        val previewPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
-            this.textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 28f))
+            textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 27f))
             textAlign = android.graphics.Paint.Align.CENTER
             typeface = weight.typeface
             isFakeBoldText = weight.weight >= 600
         }
-        canvas.drawText("青简 Aa", right - ink.dp(44f), sizeY + ink.dp(12f), centeredPreview)
-        canvas.drawText("青简 Aa", right - ink.dp(44f), weightY + ink.dp(12f), centeredPreview)
+        val previewText = "青简 Aa"
+        val previewX = previewBounds.centerX()
+        val previewY = previewBounds.centerY() - (previewPaint.ascent() + previewPaint.descent()) / 2f
+        val outlineColor = if (textLuminance(textColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        when (selectedTextPreset) {
+            Settings.TextEffectPreset.BOLD_DEPTH -> {
+                previewPaint.isFakeBoldText = true
+                previewPaint.setShadowLayer(ink.dp(1.2f), 0f, ink.dp(1f), 0x66000000)
+            }
+            Settings.TextEffectPreset.SOFT_GLOW ->
+                previewPaint.setShadowLayer(ink.dp(3f), 0f, 0f, textColor)
+            Settings.TextEffectPreset.NEON_OUTLINE -> {
+                previewPaint.style = android.graphics.Paint.Style.STROKE
+                previewPaint.strokeWidth = ink.dp(1.8f)
+                val hsv = FloatArray(3)
+                android.graphics.Color.colorToHSV(textColor, hsv)
+                hsv[0] = (hsv[0] + 155f) % 360f
+                hsv[1] = 0.96f
+                hsv[2] = 1f
+                previewPaint.color = android.graphics.Color.HSVToColor(0xFF, hsv)
+                previewPaint.setShadowLayer(ink.dp(1.9f), 0f, 0f, previewPaint.color)
+            }
+            Settings.TextEffectPreset.CONTRAST_OUTLINE -> {
+                previewPaint.style = android.graphics.Paint.Style.STROKE
+                previewPaint.strokeWidth = ink.dp(2.1f)
+                previewPaint.color = outlineColor
+            }
+            Settings.TextEffectPreset.SOFT_SHADOW ->
+                previewPaint.setShadowLayer(ink.dp(1.6f), ink.dp(0.3f), ink.dp(1.1f), 0x55000000)
+            Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
+                previewPaint.style = android.graphics.Paint.Style.STROKE
+                previewPaint.strokeWidth = ink.dp(2.2f)
+                previewPaint.color = outlineColor
+            }
+            Settings.TextEffectPreset.EMBOSS ->
+                previewPaint.setShadowLayer(ink.dp(1f), ink.dp(0.8f), ink.dp(1f), 0x88000000)
+            else -> Unit
+        }
+        canvas.drawText(previewText, previewX, previewY, previewPaint)
+        if (selectedTextPreset == Settings.TextEffectPreset.NEON_OUTLINE ||
+            selectedTextPreset == Settings.TextEffectPreset.CONTRAST_OUTLINE ||
+            selectedTextPreset == Settings.TextEffectPreset.DOUBLE_OUTLINE) {
+            previewPaint.clearShadowLayer()
+            previewPaint.style = android.graphics.Paint.Style.FILL
+            previewPaint.color = textColor
+            canvas.drawText(previewText, previewX, previewY, previewPaint)
+        }
+        if (selectedTextPreset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
+            previewPaint.style = android.graphics.Paint.Style.STROKE
+            previewPaint.strokeWidth = ink.dp(1.7f)
+            previewPaint.color = textColor
+            canvas.drawLine(previewBounds.left + ink.dp(12f), previewY + ink.dp(8f),
+                previewBounds.right - ink.dp(12f), previewY + ink.dp(8f), previewPaint)
+        }
+        previewPaint.clearShadowLayer()
+        previewPaint.shader = null
+        previewPaint.style = android.graphics.Paint.Style.FILL
         val syncY = controlsTop + ink.dp(151f)
         ink.textStart(canvas, "按键区与候选区同步调节", 11.5f, palette.text,
             card.left + ink.dp(14f), syncY + ink.dp(4f), card.right - ink.dp(70f))
@@ -1120,6 +1184,7 @@ class FunctionPanel(
         ink.text(canvas, selectedTextPreset.label, 10f, palette.brand, effectHeader.right - ink.dp(28f), effectHeader.centerY() + ink.dp(4f))
         ink.text(canvas, if (textEffectsExpanded) "⌃" else "⌄", 14f, palette.text, effectHeader.right - ink.dp(10f), effectHeader.centerY() + ink.dp(4f))
         if (textEffectsExpanded) {
+        if (textEffectsExpanded) {
         labels.forEachIndexed { index, preset ->
             val column = index % 3
             val row = index / 3
@@ -1134,76 +1199,9 @@ class FunctionPanel(
             ink.fill.color = if (selected) palette.brand else palette.faint
             canvas.drawRoundRect(bounds, 11f, 11f, ink.fill)
             ink.fill.style = android.graphics.Paint.Style.FILL
-            val sample = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                this.textSize = ink.dp((15f * textSize / 20f).coerceIn(10f, 25f))
-                textAlign = android.graphics.Paint.Align.CENTER
-                color = textColor
-                typeface = weight.typeface
-                isFakeBoldText = weight.weight >= 600
-            }
-            val sampleX = bounds.centerX()
-            val sampleY = bounds.top + ink.dp(21f)
-            when (preset) {
-                Settings.TextEffectPreset.BOLD_DEPTH -> { sample.isFakeBoldText = true; sample.setShadowLayer(1.2f * ink.dp(1f), 0f, ink.dp(1f), 0x66000000) }
-                Settings.TextEffectPreset.SOFT_GLOW -> sample.setShadowLayer(ink.dp(3f), 0f, 0f, textColor)
-                Settings.TextEffectPreset.SOFT_SHADOW -> sample.setShadowLayer(ink.dp(1.6f), 0f, ink.dp(1.1f), 0x66000000)
-                Settings.TextEffectPreset.EMBOSS -> sample.setShadowLayer(ink.dp(1f), 0f, ink.dp(1f), 0x77000000)
-                Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
-                    sample.style = android.graphics.Paint.Style.STROKE
-                    sample.strokeWidth = ink.dp(2.4f)
-                    sample.color = if (textLuminance(textColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-                }
-                Settings.TextEffectPreset.UNDERLINE_ACCENT -> Unit
-                Settings.TextEffectPreset.NEON_OUTLINE -> {
-                    sample.style = android.graphics.Paint.Style.STROKE
-                    sample.strokeWidth = ink.dp(1.8f)
-                    val hsv = FloatArray(3)
-                    android.graphics.Color.colorToHSV(textColor, hsv)
-                    hsv[0] = (hsv[0] + 155f) % 360f
-                    hsv[1] = 0.96f
-                    hsv[2] = 1f
-                    sample.color = android.graphics.Color.HSVToColor(0xFF, hsv)
-                    sample.setShadowLayer(ink.dp(1.9f), 0f, 0f, sample.color)
-                }
-                Settings.TextEffectPreset.CONTRAST_OUTLINE -> {
-                    sample.style = android.graphics.Paint.Style.STROKE
-                    sample.strokeWidth = ink.dp(2.1f)
-                    sample.color = if (textLuminance(textColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-                }
-                Settings.TextEffectPreset.SOFT_SHADOW -> {
-                    sample.setShadowLayer(ink.dp(1.6f), ink.dp(0.3f), ink.dp(1.1f), 0x55000000)
-                }
-                Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
-                    sample.style = android.graphics.Paint.Style.STROKE
-                    sample.strokeWidth = ink.dp(2.2f)
-                    sample.color = if (textLuminance(textColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-                }
-                Settings.TextEffectPreset.UNDERLINE_ACCENT -> Unit
-                Settings.TextEffectPreset.EMBOSS -> {
-                    sample.setShadowLayer(ink.dp(1f), ink.dp(0.8f), ink.dp(1f), 0x88000000)
-                }
-                else -> Unit
-            }
-            canvas.drawText("青简 Aa", sampleX, sampleY, sample)
-            if (preset == Settings.TextEffectPreset.NEON_OUTLINE ||
-                preset == Settings.TextEffectPreset.CONTRAST_OUTLINE ||
-                preset == Settings.TextEffectPreset.DOUBLE_OUTLINE
-            ) {
-                sample.style = android.graphics.Paint.Style.FILL
-                sample.color = textColor
-                canvas.drawText("青简 Aa", sampleX, sampleY, sample)
-            }
-            if (preset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
-                sample.style = android.graphics.Paint.Style.STROKE
-                sample.strokeWidth = ink.dp(1.7f)
-                sample.color = textColor
-                canvas.drawLine(bounds.left + ink.dp(13f), sampleY + ink.dp(5f),
-                    bounds.right - ink.dp(13f), sampleY + ink.dp(5f), sample)
-            }
-            sample.clearShadowLayer()
-            sample.shader = null
-            ink.text(canvas, preset.label, 10.5f, if (selected) palette.brand else palette.text,
-                bounds.centerX(), bounds.bottom - ink.dp(5f), maxWidth = itemWidth - ink.dp(10f))
+            // 列表仅保留特效名称与选中标记，所有视觉样例统一显示在上方共享预览区。
+            ink.text(canvas, preset.label, 11f, if (selected) palette.brand else palette.text,
+                bounds.centerX(), bounds.centerY() + ink.dp(4f), maxWidth = itemWidth - ink.dp(10f))
             if (selected) {
                 ink.fill.color = palette.brand
                 canvas.drawCircle(bounds.right - ink.dp(8f), bounds.top + ink.dp(8f), ink.dp(3f), ink.fill)
