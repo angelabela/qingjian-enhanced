@@ -448,7 +448,7 @@ class FunctionPanel(
             val controlsTop = card.top + ink.dp(104f) - effectScroll.offset
             val left = card.left + ink.dp(14f)
             val right = card.right - ink.dp(14f)
-            result += AccessibilityElement("字体颜色默认主题色",
+            result += AccessibilityElement("字体颜色恢复到主题色",
                 RectF(textColorDefaultBounds(controlsTop)), virtualId = 50010)
             val colorY = controlsTop + ink.dp(49f)
             val hsv = FloatArray(3)
@@ -880,6 +880,7 @@ class FunctionPanel(
 
     private fun textColorKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_COLOR else Settings.KEY_KEYBOARD_TEXT_COLOR
     private fun textSizeKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_FONT_SIZE else Settings.KEY_KEY_FONT_SIZE
+    private fun textPresetKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET
     private fun textWeightKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_FONT_WEIGHT else Settings.KEY_KEYBOARD_FONT_WEIGHT
     private fun currentTextColor(): Int = Settings.preferences(context).getInt(textColorKey(), 0).takeIf { it != 0 } ?: palette.text
     private fun currentCandidateSelectionColor(): Int = Settings.preferences(context)
