@@ -18,7 +18,17 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.animation.ValueAnimator
+import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.ScrollView
+import android.widget.TextView
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
@@ -78,6 +88,22 @@ class FunctionPanel(
     private var adjustingCandidateFontSize = false
     private var adjustingTextSlider = -1
     private var textEffectsExpanded = false
+    private var textOptionPopup: PopupWindow? = null
+    private var textOptionPopupAnimator: ValueAnimator? = null
+    private var textStepperTracking = false
+    private var textStepperRepeating = false
+    private var textStepperKind = 0
+    private var textStepperDelta = 0
+    private var textStepperX = 0f
+    private var textStepperY = 0f
+    private val textStepperRepeat = object : Runnable {
+        override fun run() {
+            if (!textStepperTracking) return
+            textStepperRepeating = true
+            adjustTextStepper()
+            postDelayed(this, 88L)
+        }
+    }
     private var selectedVoiceStyle = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
     private var compactVoiceMode = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(VoicePanel.PREF_CANDIDATE_MODE, false)
     private var voiceGlassStrength = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -906,8 +932,8 @@ class FunctionPanel(
     }
 
     private fun selectionColorDefaultBounds(selectionTop: Float) = RectF(
-        card.right - ink.dp(58f), selectionTop + ink.dp(209f),
-        card.right - ink.dp(12f), selectionTop + ink.dp(227f),
+        card.right - ink.dp(58f), selectionTop + ink.dp(57f),
+        card.right - ink.dp(12f), selectionTop + ink.dp(75f),
     )
 
     private fun drawDefaultColorBox(canvas: Canvas, bounds: RectF, color: Int) {
@@ -957,85 +983,158 @@ class FunctionPanel(
         edit.apply()
     }
 
+    private fun drawOptionHeader(canvas: Canvas, title: String, value: String, bounds: RectF) {
+        ink.round(canvas, bounds, 9f, palette.functionalKey)
+        ink.textStart(canvas, title, 11.5f, palette.text,
+            bounds.left + ink.dp(10f), bounds.centerY() + ink.dp(4f), bounds.width() * 0.48f)
+        ink.text(canvas, value, 10.5f, palette.brand,
+            bounds.right - ink.dp(25f), bounds.centerY() + ink.dp(4f), maxWidth = bounds.width() * 0.38f)
+        ink.text(canvas, "⌄", 14f, palette.text, bounds.right - ink.dp(10f), bounds.centerY() + ink.dp(4f))
+    }
+
+    /** 复用剪贴板长按日期目录的圆角弹出列表与渐显缩放动画。 */
+    private fun showTextOptionPopup(title: String, labels: List<String>, selectedIndex: Int,
+        anchor: RectF, onSelected: (Int) -> Unit) {
+        if (labels.isEmpty()) return
+        textOptionPopup?.dismiss()
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                setColor(palette.surface)
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), palette.faint)
+            }
+            elevation = dp(16).toFloat()
+        }
+        content.addView(TextView(context).apply {
+            text = title
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(palette.text)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(5), dp(10), dp(9))
+        }, LinearLayout.LayoutParams(-1, -2))
+        val scroll = ScrollView(context).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        labels.forEachIndexed { index, label ->
+            rows.addView(TextView(context).apply {
+                text = label
+                textSize = 13.5f
+                setTextColor(if (index == selectedIndex) palette.brand else palette.text)
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = dp(44)
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (index == selectedIndex) (palette.brand and 0x18FFFFFF) else Color.TRANSPARENT)
+                }
+                setOnClickListener {
+                    textOptionPopup?.dismiss()
+                    textOptionPopup = null
+                    onSelected(index)
+                    invalidate()
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        scroll.addView(rows)
+        content.addView(scroll, LinearLayout.LayoutParams(-1, dp(minOf(292, labels.size * 44))))
+        val popupWidth = minOf(dp(252), (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(200)))
+        val popup = PopupWindow(content, popupWidth, WindowManager.LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            elevation = dp(16).toFloat()
+        }
+        textOptionPopup = popup
+        popup.setOnDismissListener {
+            if (textOptionPopup === popup) textOptionPopup = null
+            textOptionPopupAnimator?.cancel()
+            textOptionPopupAnimator = null
+        }
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val x = (location[0] + anchor.left.toInt())
+            .coerceIn(dp(8), (screenWidth - popupWidth - dp(8)).coerceAtLeast(dp(8)))
+        val y = (location[1] + anchor.bottom.toInt())
+            .coerceIn(dp(24), (screenHeight - dp(340)).coerceAtLeast(dp(24)))
+        popup.showAtLocation(this, Gravity.TOP or Gravity.START, x, y)
+        content.alpha = 0f
+        content.scaleX = 0.94f
+        content.scaleY = 0.94f
+        textOptionPopupAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 520L
+            interpolator = android.view.animation.DecelerateInterpolator(1.15f)
+            addUpdateListener {
+                val progress = it.animatedValue as Float
+                content.alpha = progress
+                content.scaleX = 0.94f + 0.06f * progress
+                content.scaleY = 0.94f + 0.06f * progress
+            }
+            start()
+        }
+    }
+
+    private fun adjustTextStepper() {
+        if (textStepperKind == 0) {
+            setTextInt(textSizeKey(), (currentTextSize() + textStepperDelta).coerceIn(1, 50))
+        } else {
+            val entries = Settings.FontWeight.entries
+            val current = entries.indexOf(currentTextWeight()).coerceAtLeast(0)
+            val next = (current + textStepperDelta).coerceIn(0, entries.lastIndex)
+            setTextChoice(textWeightKey(), entries[next].name)
+        }
+        actions.refreshTextEffects()
+        invalidate()
+    }
+
     private fun drawTextEffectSettings(canvas: Canvas) {
         val viewportTop = card.top + ink.dp(6f)
         val viewportBottom = card.bottom - ink.dp(6f)
-        val targetTopForScroll = card.top + ink.dp(8f + 28f)
-        val presetRowTop = targetTopForScroll + ink.dp(218f)
-        val rowStepForScroll = ink.dp(PanelMetrics.CONTROL_ROW_DP)
-        val selectionTopForScroll = presetRowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStepForScroll + ink.dp(8f)
-        val contentBottom = selectionTopForScroll + ink.dp(470f)
-        effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
+        val top = card.top + ink.dp(8f)
+        val targetTop = top + ink.dp(28f)
+        val controlsTop = targetTop + ink.dp(48f)
+        val sizeY = controlsTop + ink.dp(112f)
+        val weightY = controlsTop + ink.dp(150f)
+        val syncY = controlsTop + ink.dp(190f)
+        val effectTop = targetTop + ink.dp(236f)
+        val selectionTop = effectTop + ink.dp(46f)
+        val selectionColorY = selectionTop + ink.dp(92f)
+        val swatchY = selectionTop + ink.dp(120f)
+        val entryTop = selectionTop + ink.dp(156f)
+        effectScroll.max = (entryTop + ink.dp(46f) - viewportBottom).coerceAtLeast(0f)
+
         canvas.save()
         canvas.clipRect(card.left, viewportTop, card.right, viewportBottom)
-        canvas.translate(0f, -effectScroll.offset);
-        val top = card.top + ink.dp(8f)
-        ink.textStart(canvas, "分别调节候选区与键盘区的字体颜色、字号和粗细", 11f, palette.gloss,
-            card.left + ink.dp(14f), top + ink.dp(18f), card.right - ink.dp(12f))
-        // 全局实时预览：显示当前目标区域的颜色、字号、字重和已选文字效果。
-        val livePreview = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = currentTextColor()
-            textSize = ink.dp((17f * currentTextSize() / 20f).coerceIn(10f, 28f))
-            textAlign = android.graphics.Paint.Align.RIGHT
-            typeface = currentTextWeight().typeface
-            isFakeBoldText = currentTextWeight().weight >= 600
-        }
-        when (selectedTextPreset) {
-            Settings.TextEffectPreset.BOLD_DEPTH -> livePreview.setShadowLayer(ink.dp(1.2f), 0f, ink.dp(1f), 0x66000000)
-            Settings.TextEffectPreset.SOFT_GLOW -> livePreview.setShadowLayer(ink.dp(3f), 0f, 0f, livePreview.color)
-            Settings.TextEffectPreset.SOFT_SHADOW -> livePreview.setShadowLayer(ink.dp(1.6f), ink.dp(0.3f), ink.dp(1.1f), 0x55000000)
-            Settings.TextEffectPreset.EMBOSS -> livePreview.setShadowLayer(ink.dp(1f), ink.dp(0.8f), ink.dp(1f), 0x88000000)
-            Settings.TextEffectPreset.NEON_OUTLINE -> {
-                livePreview.style = android.graphics.Paint.Style.STROKE
-                livePreview.strokeWidth = ink.dp(1.8f)
-                val hsv = FloatArray(3)
-                android.graphics.Color.colorToHSV(livePreview.color, hsv)
-                hsv[0] = (hsv[0] + 155f) % 360f
-                hsv[1] = 0.96f
-                hsv[2] = 1f
-                livePreview.color = android.graphics.Color.HSVToColor(0xFF, hsv)
-            }
-            Settings.TextEffectPreset.CONTRAST_OUTLINE -> {
-                livePreview.style = android.graphics.Paint.Style.STROKE
-                livePreview.strokeWidth = ink.dp(2f)
-                livePreview.color = if (textLuminance(livePreview.color) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-            }
-            Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
-                livePreview.style = android.graphics.Paint.Style.STROKE
-                livePreview.strokeWidth = ink.dp(2.2f)
-                livePreview.color = if (textLuminance(livePreview.color) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-            }
-            else -> Unit
-        }
-        canvas.drawText("青简 Aa", card.right - ink.dp(14f), top + ink.dp(22f), livePreview)
-        if (livePreview.style == android.graphics.Paint.Style.STROKE) {
-            livePreview.style = android.graphics.Paint.Style.FILL
-            livePreview.color = currentTextColor()
-            livePreview.clearShadowLayer()
-            canvas.drawText("青简 Aa", card.right - ink.dp(14f), top + ink.dp(22f), livePreview)
-        }
-        livePreview.clearShadowLayer()
-        val targetTop = top + ink.dp(28f)
-        val gap = ink.dp(8f)
-        val targetWidth = (card.width() - ink.dp(28f) - gap) / 2f
+        canvas.translate(0f, -effectScroll.offset)
+        ink.textStart(canvas, "分别调节候选区与键盘区的字体颜色、字号和粗细",
+            11f, palette.gloss, card.left + ink.dp(14f), top + ink.dp(18f), card.right - ink.dp(12f))
+
+        val targetGap = ink.dp(8f)
+        val targetWidth = (card.width() - ink.dp(28f) - targetGap) / 2f
         listOf("候选区", "键盘区").forEachIndexed { index, label ->
-            val bounds = RectF(card.left + ink.dp(14f) + index * (targetWidth + gap), targetTop,
-                card.left + ink.dp(14f) + index * (targetWidth + gap) + targetWidth, targetTop + ink.dp(36f))
+            val bounds = RectF(
+                card.left + ink.dp(14f) + index * (targetWidth + targetGap), targetTop,
+                card.left + ink.dp(14f) + index * (targetWidth + targetGap) + targetWidth,
+                targetTop + ink.dp(36f),
+            )
             val selected = selectedTextTarget == index
             ink.round(canvas, bounds, 10f, if (selected) palette.brand else palette.functionalKey)
             ink.text(canvas, label, 12f, if (selected) palette.onBrand else palette.text, bounds.centerX(), bounds.centerY())
         }
-        val controlsTop = targetTop + ink.dp(48f)
+
         val left = card.left + ink.dp(14f)
         val right = card.right - ink.dp(14f)
         val textColor = currentTextColor()
         val textSize = currentTextSize()
         val weight = currentTextWeight()
-
-        // RGB 色带：触摸时按色相连续取色，颜色即时写入当前区域。
-        ink.textStart(canvas, "字体颜色 RGB", 11.5f, palette.text,
-            card.left + ink.dp(14f), controlsTop + ink.dp(18f), card.right - ink.dp(14f))
-        // 默认颜色框固定在色相滑条正下方，不挤占预设色行。
+        ink.textStart(canvas, "字体颜色 RGB", 11.5f, palette.text, left, controlsTop + ink.dp(18f), right - left)
         val colorY = controlsTop + ink.dp(49f)
         val colorRect = RectF(left, colorY - ink.dp(6f), right, colorY + ink.dp(6f))
         val rainbow = intArrayOf(0xFFFF3030.toInt(), 0xFFFFD430.toInt(), 0xFF55E85A.toInt(),
@@ -1044,122 +1143,114 @@ class FunctionPanel(
             rainbow, null, android.graphics.Shader.TileMode.CLAMP)
         canvas.drawRoundRect(colorRect, ink.dp(6f), ink.dp(6f), ink.fill)
         ink.fill.shader = null
-        ink.fill.style = android.graphics.Paint.Style.STROKE
+        ink.fill.style = Paint.Style.STROKE
         ink.fill.strokeWidth = ink.dp(1f)
         ink.fill.color = palette.text
         canvas.drawRoundRect(colorRect, ink.dp(6f), ink.dp(6f), ink.fill)
-        ink.fill.style = android.graphics.Paint.Style.FILL
+        ink.fill.style = Paint.Style.FILL
         val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(textColor, hsv)
+        Color.colorToHSV(textColor, hsv)
         val colorMarker = left + (right - left) * (hsv[0] / 360f)
-        ink.fill.color = android.graphics.Color.WHITE
+        ink.fill.color = Color.WHITE
         canvas.drawCircle(colorMarker, colorY, ink.dp(7f), ink.fill)
         ink.fill.color = textColor
         canvas.drawCircle(colorMarker, colorY, ink.dp(4.5f), ink.fill)
         drawDefaultColorBox(canvas, textColorDefaultBounds(controlsTop), palette.text)
 
-        // 固定预设色保留在默认颜色框下一行。
-        val swatchY = controlsTop + ink.dp(68f)
         val swatchRight = right - ink.dp(52f)
-        val swatchWidth = minOf(ink.dp(18f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size - ink.dp(2f))
-        val swatchHeight = ink.dp(12f)
         val swatchStep = minOf(ink.dp(22f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
+        val swatchWidth = minOf(ink.dp(18f), swatchStep - ink.dp(2f))
         TEXT_PRESET_COLORS.forEachIndexed { index, color ->
-            val swatchLeft = left + index * swatchStep
-            val bounds = RectF(swatchLeft, swatchY, swatchLeft + swatchWidth, swatchY + swatchHeight)
+            val bounds = RectF(left + index * swatchStep, controlsTop + ink.dp(75f),
+                left + index * swatchStep + swatchWidth, controlsTop + ink.dp(87f))
             ink.fill.color = color
             canvas.drawRoundRect(bounds, ink.dp(3f), ink.dp(3f), ink.fill)
             if (textColor == color) {
-                ink.fill.style = android.graphics.Paint.Style.STROKE
+                ink.fill.style = Paint.Style.STROKE
                 ink.fill.strokeWidth = ink.dp(1.5f)
                 ink.fill.color = palette.text
                 canvas.drawRoundRect(RectF(bounds).apply { inset(-ink.dp(1.5f), -ink.dp(1.5f)) }, ink.dp(4f), ink.dp(4f), ink.fill)
-                ink.fill.style = android.graphics.Paint.Style.FILL
+                ink.fill.style = Paint.Style.FILL
             }
         }
 
-        // 字号与字重改为两行短加减控件，预览横向居中靠右。
-        val mid = card.centerX()
-        val sizeY = controlsTop + ink.dp(100f)
-        val weightY = controlsTop + ink.dp(128f)
-        ink.textStart(canvas, "文字大小", 11f, palette.text, left, sizeY + ink.dp(4f), mid - left - ink.dp(40f))
-        ink.textStart(canvas, "文字粗细", 11f, palette.text, left, weightY + ink.dp(4f), mid - left - ink.dp(40f))
+        ink.textStart(canvas, "文字大小", 11.5f, palette.text, left, sizeY + ink.dp(4f), card.centerX() - left - ink.dp(40f))
+        ink.textStart(canvas, "文字粗细", 11.5f, palette.text, left, weightY + ink.dp(4f), card.centerX() - left - ink.dp(40f))
         fun stepper(y: Float, value: String) {
+            val mid = card.centerX()
             val minusX = mid - ink.dp(18f)
             val plusX = mid + ink.dp(18f)
-            ink.round(canvas, RectF(minusX - ink.dp(11f), y - ink.dp(10f), minusX + ink.dp(11f), y + ink.dp(10f)), 7f, palette.functionalKey)
-            ink.round(canvas, RectF(plusX - ink.dp(11f), y - ink.dp(10f), plusX + ink.dp(11f), y + ink.dp(10f)), 7f, palette.functionalKey)
-            ink.text(canvas, "−", 14f, palette.text, minusX, y + ink.dp(4f))
-            ink.text(canvas, "+", 14f, palette.text, plusX, y + ink.dp(4f))
-            ink.text(canvas, value, 10f, palette.brand, mid + ink.dp(54f), y + ink.dp(4f))
+            ink.round(canvas, RectF(minusX - ink.dp(13f), y - ink.dp(12f), minusX + ink.dp(13f), y + ink.dp(12f)), 8f, palette.functionalKey)
+            ink.round(canvas, RectF(plusX - ink.dp(13f), y - ink.dp(12f), plusX + ink.dp(13f), y + ink.dp(12f)), 8f, palette.functionalKey)
+            ink.text(canvas, "−", 15f, palette.text, minusX, y + ink.dp(4f))
+            ink.text(canvas, "+", 15f, palette.text, plusX, y + ink.dp(4f))
+            ink.text(canvas, value, 10.5f, palette.brand, mid + ink.dp(54f), y + ink.dp(4f))
         }
         stepper(sizeY, textSize.toString() + "sp")
         stepper(weightY, weight.label)
-        // 单一共享预览区：字号、字重与当前文字特效始终在同一位置呈现。
+
+        // 字号、字重和文字特效共用右侧固定预览区，折叠/弹出列表不会改变它的位置。
+        val mid = card.centerX()
         val previewBounds = RectF(mid + ink.dp(76f), sizeY - ink.dp(13f),
             card.right - ink.dp(12f), weightY + ink.dp(18f))
         ink.round(canvas, previewBounds, 10f, palette.surface)
-        ink.fill.style = android.graphics.Paint.Style.STROKE
+        ink.fill.style = Paint.Style.STROKE
         ink.fill.strokeWidth = ink.dp(0.7f)
         ink.fill.color = palette.faint
         canvas.drawRoundRect(previewBounds, ink.dp(10f), ink.dp(10f), ink.fill)
-        ink.fill.style = android.graphics.Paint.Style.FILL
-        val previewPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        ink.fill.style = Paint.Style.FILL
+        val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
             this.textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 27f))
-            textAlign = android.graphics.Paint.Align.CENTER
+            textAlign = Paint.Align.CENTER
             typeface = weight.typeface
             isFakeBoldText = weight.weight >= 600
         }
         val previewText = "青简 Aa"
         val previewX = previewBounds.centerX()
         val previewY = previewBounds.centerY() - (previewPaint.ascent() + previewPaint.descent()) / 2f
-        val outlineColor = if (textLuminance(textColor) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        val outlineColor = if (textLuminance(textColor) > 0.5f) Color.BLACK else Color.WHITE
         when (selectedTextPreset) {
             Settings.TextEffectPreset.BOLD_DEPTH -> {
                 previewPaint.isFakeBoldText = true
                 previewPaint.setShadowLayer(ink.dp(1.2f), 0f, ink.dp(1f), 0x66000000)
             }
-            Settings.TextEffectPreset.SOFT_GLOW ->
-                previewPaint.setShadowLayer(ink.dp(3f), 0f, 0f, textColor)
+            Settings.TextEffectPreset.SOFT_GLOW -> previewPaint.setShadowLayer(ink.dp(3f), 0f, 0f, textColor)
             Settings.TextEffectPreset.NEON_OUTLINE -> {
-                previewPaint.style = android.graphics.Paint.Style.STROKE
+                previewPaint.style = Paint.Style.STROKE
                 previewPaint.strokeWidth = ink.dp(1.8f)
-                val hsv = FloatArray(3)
-                android.graphics.Color.colorToHSV(textColor, hsv)
-                hsv[0] = (hsv[0] + 155f) % 360f
-                hsv[1] = 0.96f
-                hsv[2] = 1f
-                previewPaint.color = android.graphics.Color.HSVToColor(0xFF, hsv)
+                val effectHsv = FloatArray(3)
+                Color.colorToHSV(textColor, effectHsv)
+                effectHsv[0] = (effectHsv[0] + 155f) % 360f
+                effectHsv[1] = 0.96f
+                effectHsv[2] = 1f
+                previewPaint.color = Color.HSVToColor(0xFF, effectHsv)
                 previewPaint.setShadowLayer(ink.dp(1.9f), 0f, 0f, previewPaint.color)
             }
             Settings.TextEffectPreset.CONTRAST_OUTLINE -> {
-                previewPaint.style = android.graphics.Paint.Style.STROKE
+                previewPaint.style = Paint.Style.STROKE
                 previewPaint.strokeWidth = ink.dp(2.1f)
                 previewPaint.color = outlineColor
             }
-            Settings.TextEffectPreset.SOFT_SHADOW ->
-                previewPaint.setShadowLayer(ink.dp(1.6f), ink.dp(0.3f), ink.dp(1.1f), 0x55000000)
+            Settings.TextEffectPreset.SOFT_SHADOW -> previewPaint.setShadowLayer(ink.dp(1.6f), ink.dp(0.3f), ink.dp(1.1f), 0x55000000)
             Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
-                previewPaint.style = android.graphics.Paint.Style.STROKE
+                previewPaint.style = Paint.Style.STROKE
                 previewPaint.strokeWidth = ink.dp(2.2f)
                 previewPaint.color = outlineColor
             }
-            Settings.TextEffectPreset.EMBOSS ->
-                previewPaint.setShadowLayer(ink.dp(1f), ink.dp(0.8f), ink.dp(1f), 0x88000000)
+            Settings.TextEffectPreset.EMBOSS -> previewPaint.setShadowLayer(ink.dp(1f), ink.dp(0.8f), ink.dp(1f), 0x88000000)
             else -> Unit
         }
         canvas.drawText(previewText, previewX, previewY, previewPaint)
-        if (selectedTextPreset == Settings.TextEffectPreset.NEON_OUTLINE ||
-            selectedTextPreset == Settings.TextEffectPreset.CONTRAST_OUTLINE ||
-            selectedTextPreset == Settings.TextEffectPreset.DOUBLE_OUTLINE) {
+        if (selectedTextPreset in setOf(Settings.TextEffectPreset.NEON_OUTLINE,
+                Settings.TextEffectPreset.CONTRAST_OUTLINE, Settings.TextEffectPreset.DOUBLE_OUTLINE)) {
             previewPaint.clearShadowLayer()
-            previewPaint.style = android.graphics.Paint.Style.FILL
+            previewPaint.style = Paint.Style.FILL
             previewPaint.color = textColor
             canvas.drawText(previewText, previewX, previewY, previewPaint)
         }
         if (selectedTextPreset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
-            previewPaint.style = android.graphics.Paint.Style.STROKE
+            previewPaint.style = Paint.Style.STROKE
             previewPaint.strokeWidth = ink.dp(1.7f)
             previewPaint.color = textColor
             canvas.drawLine(previewBounds.left + ink.dp(12f), previewY + ink.dp(8f),
@@ -1167,232 +1258,68 @@ class FunctionPanel(
         }
         previewPaint.clearShadowLayer()
         previewPaint.shader = null
-        previewPaint.style = android.graphics.Paint.Style.FILL
-        val syncY = controlsTop + ink.dp(151f)
+        previewPaint.style = Paint.Style.FILL
+
         ink.textStart(canvas, "按键区与候选区同步调节", 11.5f, palette.text,
             card.left + ink.dp(14f), syncY + ink.dp(4f), card.right - ink.dp(70f))
         drawSwitch(canvas, card.right - ink.dp(38f), syncY, syncTextEffectsEnabled())
 
-        val labels = Settings.TextEffectPreset.entries
-        val rowTop = targetTop + ink.dp(218f)
-        val rowStep = ink.dp(PanelMetrics.CONTROL_ROW_DP)
-        val itemGap = ink.dp(PanelMetrics.CONTROL_GAP_DP)
-        val itemWidth = (card.width() - ink.dp(24f) - itemGap * 2f) / 3f
-        val effectHeader = RectF(card.left + ink.dp(12f), rowTop, card.right - ink.dp(12f), rowTop + ink.dp(34f))
-        ink.round(canvas, effectHeader, 9f, palette.functionalKey)
-        ink.textStart(canvas, "文字特效", 12f, palette.text, effectHeader.left + ink.dp(10f), effectHeader.centerY() + ink.dp(4f), effectHeader.width() - ink.dp(64f))
-        ink.text(canvas, selectedTextPreset.label, 10f, palette.brand, effectHeader.right - ink.dp(28f), effectHeader.centerY() + ink.dp(4f))
-        ink.text(canvas, if (textEffectsExpanded) "⌃" else "⌄", 14f, palette.text, effectHeader.right - ink.dp(10f), effectHeader.centerY() + ink.dp(4f))
-        if (textEffectsExpanded) {
-        labels.forEachIndexed { index, preset ->
-            val column = index % 3
-            val row = index / 3
-            val itemLeft = card.left + ink.dp(12f) + column * (itemWidth + itemGap)
-            val itemTop = rowTop + ink.dp(34f) + row * rowStep
-            val bounds = RectF(itemLeft, itemTop,
-                itemLeft + itemWidth, itemTop + ink.dp(44f))
-            val selected = selectedTextPreset == preset
-            ink.round(canvas, bounds, 11f, if (selected) palette.functionalKey else palette.surface)
-            ink.fill.style = android.graphics.Paint.Style.STROKE
-            ink.fill.strokeWidth = ink.dp(if (selected) 1.3f else 0.6f)
-            ink.fill.color = if (selected) palette.brand else palette.faint
-            canvas.drawRoundRect(bounds, 11f, 11f, ink.fill)
-            ink.fill.style = android.graphics.Paint.Style.FILL
-            // 列表仅保留特效名称与选中标记，所有视觉样例统一显示在上方共享预览区。
-            ink.text(canvas, preset.label, 11f, if (selected) palette.brand else palette.text,
-                bounds.centerX(), bounds.centerY() + ink.dp(4f), maxWidth = itemWidth - ink.dp(10f))
-            if (selected) {
-                ink.fill.color = palette.brand
-                canvas.drawCircle(bounds.right - ink.dp(8f), bounds.top + ink.dp(8f), ink.dp(3f), ink.fill)
-            }
-        }
-        }
+        val effectBounds = RectF(card.left + ink.dp(12f), effectTop,
+            card.right - ink.dp(12f), effectTop + ink.dp(34f))
+        drawOptionHeader(canvas, "文字特效", selectedTextPreset.label, effectBounds)
+
         if (selectedTextTarget == 0) {
-        val selectionTop = rowTop + ink.dp(34f) + (if (textEffectsExpanded) ((labels.size + 2) / 3) * rowStep else 0f) + ink.dp(8f)
-        ink.textStart(canvas, "候选栏选中效果", 11f, palette.text,
-            card.left + ink.dp(14f), selectionTop + ink.dp(13f), card.right - ink.dp(14f))
-        CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
-            val bounds = candidateSelectionBounds(index, selectionTop)
-            val selectionWidth = bounds.width()
-            val selected = selectedCandidateSelectionEffect == index
-            ink.round(canvas, bounds, 8f, if (selected) palette.functionalKey else palette.surface)
-            ink.fill.style = android.graphics.Paint.Style.STROKE
-            ink.fill.strokeWidth = ink.dp(if (selected) 1.25f else 0.6f)
-            ink.fill.color = if (selected) currentCandidateSelectionColor() else palette.faint
-            canvas.drawRoundRect(bounds, ink.dp(8f), ink.dp(8f), ink.fill)
-            ink.fill.style = android.graphics.Paint.Style.FILL
-            val preview = RectF(bounds.left + ink.dp(8f), bounds.top + ink.dp(4f),
-                bounds.right - ink.dp(8f), bounds.top + ink.dp(19f))
-            when (index) {
-                1 -> {
-                    val radius = preview.height() / 2f
-                    ink.fill.shader = android.graphics.LinearGradient(
-                        preview.left, preview.top, preview.right, preview.bottom * 0.9f,
-                        intArrayOf(
-                            0xFFFF8A5C.toInt(), 0xFFFF4F8B.toInt(), 0xFFC04CFF.toInt(),
-                            0xFF5B6BFF.toInt(), 0xFF1FD8FF.toInt(),
-                        ),
-                        floatArrayOf(0f, 0.22f, 0.5f, 0.74f, 1f), android.graphics.Shader.TileMode.CLAMP,
-                    )
-                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    ink.fill.shader = android.graphics.LinearGradient(
-                        0f, preview.top, 0f, preview.bottom,
-                        intArrayOf(0x55FFFFFF, 0x18FFFFFF, 0x00FFFFFF, 0x22000000),
-                        floatArrayOf(0f, 0.35f, 0.6f, 1f), android.graphics.Shader.TileMode.CLAMP,
-                    )
-                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    ink.fill.shader = null
-                    ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(1f)
-                    ink.fill.color = 0xAAFFFFFF.toInt()
-                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    ink.fill.style = android.graphics.Paint.Style.FILL
-                }
-                2 -> {
-                    val radius = preview.height() * 0.24f
-                    val accent = currentCandidateSelectionColor()
-                    val hsv = FloatArray(3)
-                    android.graphics.Color.colorToHSV(accent, hsv)
-                    val glow = android.graphics.Color.HSVToColor(0x55, floatArrayOf(hsv[0], 0.72f, 1f))
-                    val bright = android.graphics.Color.HSVToColor(0xFF, floatArrayOf(hsv[0], 0.28f, 1f))
-                    ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(2.2f)
-                    ink.fill.color = glow
-                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    ink.fill.strokeWidth = ink.dp(1.2f)
-                    ink.fill.color = bright
-                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    ink.fill.style = android.graphics.Paint.Style.FILL
-                    ink.fill.color = bright
-                    canvas.drawCircle(preview.centerX(), preview.top, ink.dp(1.4f), ink.fill)
-                    canvas.drawCircle(preview.right, preview.centerY(), ink.dp(1.4f), ink.fill)
-                }
-                3 -> {
-                    val radius = preview.height() * 0.24f
-                    ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(2.2f)
-                    ink.fill.color = currentCandidateSelectionColor()
-                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    ink.fill.strokeWidth = ink.dp(4f)
-                    ink.fill.alpha = 75
-                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    ink.fill.alpha = 255
-                    ink.fill.style = android.graphics.Paint.Style.FILL
-                }
-                4 -> {
-                    val radius = preview.height() * 0.24f
-                    ink.fill.style = android.graphics.Paint.Style.STROKE
+            val selectionBounds = RectF(card.left + ink.dp(12f), selectionTop,
+                card.right - ink.dp(12f), selectionTop + ink.dp(34f))
+            drawOptionHeader(canvas, "候选栏选中效果",
+                CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() },
+                selectionBounds)
+
+            ink.textStart(canvas, "候选栏选中框颜色", 11f, palette.text,
+                card.left + ink.dp(14f), selectionTop + ink.dp(69f), card.right - ink.dp(70f))
+            drawDefaultColorBox(canvas, selectionColorDefaultBounds(selectionTop), palette.brand)
+            val selectionRect = RectF(left, selectionColorY - ink.dp(6f), right, selectionColorY + ink.dp(6f))
+            ink.fill.shader = android.graphics.LinearGradient(selectionRect.left, 0f, selectionRect.right, 0f,
+                rainbow, null, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(selectionRect, ink.dp(6f), ink.dp(6f), ink.fill)
+            ink.fill.shader = null
+            ink.fill.style = Paint.Style.STROKE
+            ink.fill.strokeWidth = ink.dp(1f)
+            ink.fill.color = palette.text
+            canvas.drawRoundRect(selectionRect, ink.dp(6f), ink.dp(6f), ink.fill)
+            ink.fill.style = Paint.Style.FILL
+            val selectionHsv = FloatArray(3)
+            Color.colorToHSV(currentCandidateSelectionColor(), selectionHsv)
+            val selectionMarkerX = left + (right - left) * (selectionHsv[0] / 360f)
+            ink.fill.color = Color.WHITE
+            canvas.drawCircle(selectionMarkerX, selectionColorY, ink.dp(7f), ink.fill)
+            ink.fill.color = currentCandidateSelectionColor()
+            canvas.drawCircle(selectionMarkerX, selectionColorY, ink.dp(4.5f), ink.fill)
+
+            val selectionSwatchLeft = card.left + ink.dp(14f)
+            val selectionSwatchRight = card.right - ink.dp(14f)
+            val selectionStep = (selectionSwatchRight - selectionSwatchLeft) / TEXT_PRESET_COLORS.size
+            val selectionWidth = minOf(ink.dp(18f), selectionStep - ink.dp(2f))
+            TEXT_PRESET_COLORS.forEachIndexed { index, color ->
+                val bounds = RectF(selectionSwatchLeft + index * selectionStep, swatchY,
+                    selectionSwatchLeft + index * selectionStep + selectionWidth, swatchY + ink.dp(12f))
+                ink.fill.color = color
+                canvas.drawRoundRect(bounds, ink.dp(3f), ink.dp(3f), ink.fill)
+                if (currentCandidateSelectionColor() == color) {
+                    ink.fill.style = Paint.Style.STROKE
                     ink.fill.strokeWidth = ink.dp(1.4f)
-                    ink.fill.color = currentCandidateSelectionColor()
-                    canvas.drawRoundRect(preview, radius, radius, ink.fill)
-                    val flowX = preview.left + preview.width() * 0.66f
-                    ink.fill.strokeWidth = ink.dp(3f)
-                    canvas.drawLine(flowX - ink.dp(4f), preview.top, flowX + ink.dp(4f), preview.top, ink.fill)
-                    ink.fill.style = android.graphics.Paint.Style.FILL
-                }
-                5 -> {
-                    ink.fill.color = (currentCandidateSelectionColor() and 0x00FFFFFF) or 0x55303030
-                    canvas.drawRoundRect(preview, preview.height() * 0.24f, preview.height() * 0.24f, ink.fill)
-                    ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(1.2f)
-                    ink.fill.color = currentCandidateSelectionColor()
-                    canvas.drawRoundRect(preview, preview.height() * 0.24f, preview.height() * 0.24f, ink.fill)
-                    ink.fill.style = android.graphics.Paint.Style.FILL
-                }
-                6 -> {
-                    ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(1.2f)
-                    ink.fill.color = currentCandidateSelectionColor()
-                    canvas.drawRoundRect(preview, preview.height() * 0.24f, preview.height() * 0.24f, ink.fill)
-                    ink.fill.style = android.graphics.Paint.Style.FILL
-                }
-                else -> {
-                    ink.fill.color = (currentCandidateSelectionColor() and 0x00FFFFFF) or 0x55303030
-                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
-                    ink.fill.style = android.graphics.Paint.Style.STROKE
-                    ink.fill.strokeWidth = ink.dp(1f)
-                    ink.fill.color = currentCandidateSelectionColor()
-                    canvas.drawRoundRect(preview, preview.height() / 2f, preview.height() / 2f, ink.fill)
-                    ink.fill.style = android.graphics.Paint.Style.FILL
+                    ink.fill.color = palette.text
+                    canvas.drawRoundRect(RectF(bounds).apply { inset(-ink.dp(1f), -ink.dp(1f)) },
+                        ink.dp(4f), ink.dp(4f), ink.fill)
+                    ink.fill.style = Paint.Style.FILL
                 }
             }
-            ink.text(canvas, label, 8.5f, if (selected) currentCandidateSelectionColor() else palette.text,
-                bounds.centerX(), bounds.bottom - ink.dp(5f), maxWidth = selectionWidth - ink.dp(3f))
-        }
-        val selectionColor = currentCandidateSelectionColor()
-        ink.text(canvas, "候选栏选中框颜色", 11f, palette.text,
-            card.left + ink.dp(14f) + ink.dp(43f), selectionTop + ink.dp(160f))
-        drawDefaultColorBox(canvas, selectionColorDefaultBounds(selectionTop), palette.brand)
-        val selectionColorY = selectionTop + ink.dp(199f)
-        val selectionColorRect = RectF(left, selectionColorY - ink.dp(6f), right, selectionColorY + ink.dp(6f))
-        ink.fill.shader = android.graphics.LinearGradient(selectionColorRect.left, 0f, selectionColorRect.right, 0f,
-            rainbow, null, android.graphics.Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(selectionColorRect, ink.dp(6f), ink.dp(6f), ink.fill)
-        ink.fill.shader = null
-        ink.fill.style = android.graphics.Paint.Style.STROKE
-        ink.fill.strokeWidth = ink.dp(1f)
-        ink.fill.color = palette.text
-        canvas.drawRoundRect(selectionColorRect, ink.dp(6f), ink.dp(6f), ink.fill)
-        ink.fill.style = android.graphics.Paint.Style.FILL
-        val selectionHsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(selectionColor, selectionHsv)
-        val selectionMarkerX = left + (right - left) * (selectionHsv[0] / 360f)
-        ink.fill.color = android.graphics.Color.WHITE
-        canvas.drawCircle(selectionMarkerX, selectionColorY, ink.dp(7f), ink.fill)
-        ink.fill.color = selectionColor
-        canvas.drawCircle(selectionMarkerX, selectionColorY, ink.dp(4.5f), ink.fill)
 
-        // 与字体颜色预设一致：选中框颜色滑条下方提供快速颜色块。
-        val selectionSwatchY = selectionTop + ink.dp(232f)
-        val selectionSwatchLeft = card.left + ink.dp(14f)
-        val selectionSwatchRight = card.right - ink.dp(14f)
-        val selectionSwatchStep = (selectionSwatchRight - selectionSwatchLeft) / TEXT_PRESET_COLORS.size
-        val selectionSwatchWidth = minOf(ink.dp(18f), selectionSwatchStep - ink.dp(2f))
-        TEXT_PRESET_COLORS.forEachIndexed { index, color ->
-            val swatchLeft = selectionSwatchLeft + index * selectionSwatchStep
-            val bounds = RectF(swatchLeft, selectionSwatchY, swatchLeft + selectionSwatchWidth,
-                selectionSwatchY + ink.dp(12f))
-            ink.fill.color = color
-            canvas.drawRoundRect(bounds, ink.dp(3f), ink.dp(3f), ink.fill)
-            if (selectionColor == color) {
-                ink.fill.style = android.graphics.Paint.Style.STROKE
-                ink.fill.strokeWidth = ink.dp(1.4f)
-                ink.fill.color = palette.text
-                canvas.drawRoundRect(RectF(bounds).apply { inset(-ink.dp(1f), -ink.dp(1f)) },
-                    ink.dp(4f), ink.dp(4f), ink.fill)
-                ink.fill.style = android.graphics.Paint.Style.FILL
-            }
-        }
-
-        // 候选文字入场动画：独立于字形特效，修改后刷新候选栏以立即预览。
-        val entryTop = selectionTop + ink.dp(253f)
-        ink.textStart(canvas, "候选文字入场效果", 11f, palette.text,
-            card.left + ink.dp(14f), entryTop + ink.dp(10f), card.right - ink.dp(14f))
-        val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
-        val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 10)
-        val entryGap = ink.dp(6f)
-        val entryWidth = (card.width() - ink.dp(24f) - entryGap * 2f) / 3f
-        entryLabels.forEachIndexed { index, label ->
-            val col = index % 3
-            val row = index / 3
-            val itemLeft = card.left + ink.dp(12f) + col * (entryWidth + entryGap)
-            val rowTop = entryTop + ink.dp(18f) + row * ink.dp(30f)
-            val bounds = RectF(
-                itemLeft,
-                rowTop,
-                itemLeft + entryWidth,
-                rowTop + ink.dp(26f),
-            )
-            val selected = selectedEntry == index
-            ink.round(canvas, bounds, 7f, if (selected) palette.functionalKey else palette.surface)
-            ink.fill.style = android.graphics.Paint.Style.STROKE
-            ink.fill.strokeWidth = ink.dp(if (selected) 1.2f else 0.5f)
-            ink.fill.color = if (selected) palette.brand else palette.faint
-            canvas.drawRoundRect(bounds, ink.dp(7f), ink.dp(7f), ink.fill)
-            ink.fill.style = android.graphics.Paint.Style.FILL
-            ink.text(canvas, label, 8f, if (selected) palette.brand else palette.text,
-                bounds.centerX(), bounds.centerY(), maxWidth = entryWidth - ink.dp(2f))
-        }
+            val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5)
+                .coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
+            val entryBounds = RectF(card.left + ink.dp(12f), entryTop,
+                card.right - ink.dp(12f), entryTop + ink.dp(34f))
+            drawOptionHeader(canvas, "候选栏文字入场效果", CANDIDATE_ENTRY_LABELS[selectedEntry], entryBounds)
         }
         canvas.restore()
     }
@@ -2129,6 +2056,7 @@ class FunctionPanel(
     private companion object {
         /** 文字颜色滑块下方的固定预设色。 */
         val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "渐变玻璃胶囊", "四点流光霓虹", "霓虹描边", "边缘流彩", "实心强调", "简洁边框")
+        val CANDIDATE_ENTRY_LABELS = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
         val TEXT_PRESET_COLORS = intArrayOf(
             0xFFD4042D.toInt(), 0xFF9D1F2F.toInt(), 0xFFEB6127.toInt(),
             0xFFDB7A0E.toInt(), 0xFF5A92E5.toInt(), 0xFF5E8034.toInt(),
