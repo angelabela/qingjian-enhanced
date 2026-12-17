@@ -459,7 +459,7 @@ class FunctionPanel(
                 onSetProgress = { value -> updateTextSlider(left + (right - left) * (value / 360f), 0) },
                 virtualId = 50011)
             val colorSwatchY = controlsTop + ink.dp(75f)
-            val swatchRight = right - ink.dp(52f)
+            val swatchRight = right - ink.dp(108f)
             val swatchStep = minOf(ink.dp(22f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
             val swatchWidth = minOf(ink.dp(18f), swatchStep - ink.dp(2f))
             TEXT_PRESET_COLORS.forEachIndexed { index, color ->
@@ -887,8 +887,8 @@ class FunctionPanel(
 
     /** 色相滑条下方统一的默认颜色框；点击后清除自定义色，恢复主题默认值。 */
     private fun textColorDefaultBounds(controlsTop: Float) = RectF(
-        card.right - ink.dp(56f), controlsTop + ink.dp(55f),
-        card.right - ink.dp(10f), controlsTop + ink.dp(68f),
+        card.right - ink.dp(104f), controlsTop + ink.dp(75f),
+        card.right - ink.dp(10f), controlsTop + ink.dp(94f),
     )
 
     private fun selectionColorDefaultBounds(selectionTop: Float) = RectF(
@@ -903,7 +903,7 @@ class FunctionPanel(
         ink.fill.color = palette.faint
         canvas.drawRoundRect(bounds, ink.dp(5f), ink.dp(5f), ink.fill)
         ink.fill.style = android.graphics.Paint.Style.FILL
-        ink.text(canvas, "默认", 8f,
+        ink.text(canvas, "恢复到主题色", 9f,
             if (textLuminance(color) > 0.55f) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
             bounds.centerX(), bounds.centerY())
     }
@@ -999,6 +999,8 @@ class FunctionPanel(
             rows.addView(TextView(context).apply {
                 text = label
                 textSize = 13.5f
+                setSingleLine(false)
+                maxLines = 2
                 setTextColor(if (index == selectedIndex) palette.brand else palette.text)
                 gravity = Gravity.CENTER_VERTICAL
                 minHeight = dp(44)
@@ -1131,8 +1133,6 @@ class FunctionPanel(
         canvas.drawCircle(colorMarker, colorY, ink.dp(7f), ink.fill)
         ink.fill.color = textColor
         canvas.drawCircle(colorMarker, colorY, ink.dp(4.5f), ink.fill)
-        drawDefaultColorBox(canvas, textColorDefaultBounds(controlsTop), palette.text)
-
         val swatchRight = right - ink.dp(52f)
         val swatchStep = minOf(ink.dp(22f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
         val swatchWidth = minOf(ink.dp(18f), swatchStep - ink.dp(2f))
@@ -1149,6 +1149,7 @@ class FunctionPanel(
                 ink.fill.style = Paint.Style.FILL
             }
         }
+        drawDefaultColorBox(canvas, textColorDefaultBounds(controlsTop), palette.text)
 
         ink.textStart(canvas, "文字大小", 11.5f, palette.text, left, sizeY + ink.dp(4f), card.centerX() - left - ink.dp(68f))
         ink.textStart(canvas, "文字粗细", 11.5f, palette.text, left, weightY + ink.dp(4f), card.centerX() - left - ink.dp(68f))
@@ -1186,7 +1187,7 @@ class FunctionPanel(
         val previewX = previewBounds.centerX()
         val previewY = previewBounds.centerY() - (previewPaint.ascent() + previewPaint.descent()) / 2f
         val outlineColor = if (textLuminance(textColor) > 0.5f) Color.BLACK else Color.WHITE
-        when (selectedTextPreset) {
+        when (activeTextPreset) {
             Settings.TextEffectPreset.BOLD_DEPTH -> {
                 previewPaint.isFakeBoldText = true
                 previewPaint.setShadowLayer(ink.dp(1.2f), 0f, ink.dp(1f), 0x66000000)
@@ -1218,14 +1219,14 @@ class FunctionPanel(
             else -> Unit
         }
         canvas.drawText(previewText, previewX, previewY, previewPaint)
-        if (selectedTextPreset in setOf(Settings.TextEffectPreset.NEON_OUTLINE,
+        if (activeTextPreset in setOf(Settings.TextEffectPreset.NEON_OUTLINE,
                 Settings.TextEffectPreset.CONTRAST_OUTLINE, Settings.TextEffectPreset.DOUBLE_OUTLINE)) {
             previewPaint.clearShadowLayer()
             previewPaint.style = Paint.Style.FILL
             previewPaint.color = textColor
             canvas.drawText(previewText, previewX, previewY, previewPaint)
         }
-        if (selectedTextPreset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
+        if (activeTextPreset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
             previewPaint.style = Paint.Style.STROKE
             previewPaint.strokeWidth = ink.dp(1.7f)
             previewPaint.color = textColor
@@ -1240,8 +1241,10 @@ class FunctionPanel(
             card.left + ink.dp(14f), syncY + ink.dp(4f), card.right - ink.dp(70f))
         drawSwitch(canvas, card.right - ink.dp(38f), syncY, syncTextEffectsEnabled())
 
-        val effectBounds = optionHeaderBounds("文字特效", selectedTextPreset.label, effectTop)
-        drawOptionHeader(canvas, "文字特效", selectedTextPreset.label, effectBounds)
+        val activeTextPreset = Settings.TextEffectPreset.of(Settings.preferences(context)
+            .getString(textPresetKey(), selectedTextPreset.name))
+        val effectBounds = optionHeaderBounds("文字效果", activeTextPreset.label, effectTop)
+        drawOptionHeader(canvas, "文字效果", activeTextPreset.label, effectBounds)
 
         if (selectedTextTarget == 0) {
             val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
