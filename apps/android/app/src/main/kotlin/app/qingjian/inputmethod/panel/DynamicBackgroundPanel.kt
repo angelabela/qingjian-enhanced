@@ -30,7 +30,8 @@ class DynamicBackgroundPanel(
     private val effectCellHeight get() = ink.dp(PanelMetrics.GRID_CELL_HEIGHT_DP)
     private val effectGridGap get() = ink.dp(PanelMetrics.CONTROL_GAP_DP)
     private val labels = listOf("导入或更换视频/图片", "背景显示模式", "背景磨砂效果", "背景透明度", "背景亮度", "模糊程度")
-    private val effectRows get() = (effectStyles.size + 3) / 4
+    private val effectListExpanded get() = prefs.getBoolean("background_effect_style_list_expanded", true)
+    private val effectRows get() = if (effectListExpanded) (effectStyles.size + 3) / 4 else 1
     private fun settingsRowsTop(top: Float) = top + ink.dp(30f)
     private fun effectTitleY(top: Float) = settingsRowsTop(top) + rowHeight * 3 + ink.dp(20f)
     private fun effectGridTop(top: Float) = settingsRowsTop(top) + rowHeight * 3 + ink.dp(32f)
@@ -98,7 +99,7 @@ class DynamicBackgroundPanel(
         val cellGap = effectGridGap
         val cellWidth = (card.width() - ink.dp(32f) - cellGap * 3f) / 4f
         val selectedStyle = selectedEffectStyle()
-        effectStyles.forEachIndexed { index, style ->
+        effectStyles.take(if (effectListExpanded) effectStyles.size else 4).forEachIndexed { index, style ->
             val row = index / 4
             val col = index % 4
             val x = gridLeft + col * (cellWidth + cellGap)
@@ -199,7 +200,7 @@ class DynamicBackgroundPanel(
 
         // 背景光效样式：固定四列紧凑网格；超出可视区域由整个内容区上下滚动。
         val gridTop = effectGridTop(top)
-        ink.textStart(canvas, "背景光效样式", 13f, palette.text, card.left + ink.dp(16f), effectTitleY(top), card.right - ink.dp(16f))
+        ink.textStart(canvas, "背景光效样式  ${if (effectListExpanded) "⌃ 收起" else "⌄ 展开"}", 13f, palette.text, card.left + ink.dp(16f), effectTitleY(top), card.right - ink.dp(16f))
         val gridLeft = card.left + ink.dp(16f)
         val gridRight = card.right - ink.dp(16f)
         val cellGap = effectGridGap
@@ -289,6 +290,10 @@ class DynamicBackgroundPanel(
                     }
                     2 -> update { putBoolean(DynamicBackgroundActivity.KEY_FROSTED, !prefs.getBoolean(DynamicBackgroundActivity.KEY_FROSTED, true)) }
                 }
+            }
+            contentY >= effectTitleY(top) - ink.dp(18f) && contentY < effectTitleY(top) + ink.dp(10f) -> {
+                prefs.edit().putBoolean("background_effect_style_list_expanded", !effectListExpanded).apply()
+                notifyChanged()
             }
             contentY >= effectGridTop(top) && contentY < effectGridBottom(top) + effectGridGap -> {
                 val gridY = contentY - effectGridTop(top)

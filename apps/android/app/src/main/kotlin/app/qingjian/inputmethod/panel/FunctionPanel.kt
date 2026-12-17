@@ -208,7 +208,7 @@ class FunctionPanel(
                 Feature(Icon.TUNE, "图标栏效果", on = toolbarIconEffectsActive()) {
                     openPanel(PanelKind.TOOLBAR_ICON_EFFECTS)
                 },
-                Feature(Icon.PALETTE, "背景特效") { openPanel(PanelKind.DYNAMIC_BACKGROUND) },
+                Feature(Icon.PALETTE, "背景特效", on = app.qingjian.inputmethod.background.DynamicBackgroundActivity.displayMode(context) != app.qingjian.inputmethod.background.DynamicBackgroundActivity.MODE_NORMAL) { openPanel(PanelKind.DYNAMIC_BACKGROUND) },
                 Feature(Icon.TUNE, "按键效果", on = keyEffectsActive()) { openPanel(PanelKind.KEY_EFFECTS) },
                 Feature(Icon.KEYBOARD, "切换键盘") { openPanel(PanelKind.KEYBOARDS) },
                 Feature(Icon.TRADITIONAL, "繁体", on = settings.traditional, checked = settings.traditional) {
