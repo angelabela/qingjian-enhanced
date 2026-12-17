@@ -36,11 +36,6 @@ class AppearanceActivity : PageActivity() {
                 },
                 footer = R.string.appearance_note,
             ),
-            ui.group(
-                null,
-                listOf(fontControls(settings)),
-                footer = getString(R.string.font_weight_note),
-            ),
             ui.sectionTitle(R.string.section_theme),
             themeGrid(settings, dark),
             ui.group(
