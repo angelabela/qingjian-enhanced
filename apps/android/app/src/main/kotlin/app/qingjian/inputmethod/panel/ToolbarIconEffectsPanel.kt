@@ -27,7 +27,7 @@ class ToolbarIconEffectsPanel(
     }
     private var activeSlider = -1
 
-    private val labels = listOf("图标饱和度", "图标亮度", "图标大小", "图标柔和光晕", "图标色相")
+    private val labels = listOf("饱和度", "亮度", "图标大小", "柔和光晕", "色相")
     private val keys = listOf(
         Settings.KEY_TOOLBAR_ICON_SATURATION,
         Settings.KEY_TOOLBAR_ICON_BRIGHTNESS,
@@ -58,8 +58,8 @@ class ToolbarIconEffectsPanel(
     }
 
     private fun updateSlider(index: Int, x: Float) {
-        val left = card.left + ink.dp(18f)
-        val right = card.right - ink.dp(18f)
+        val left = card.left + ink.dp(16f)
+        val right = card.left + card.width() * 0.66f
         val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
         val range = ranges[index]
         val next = (range.first + fraction * (range.last - range.first)).roundToInt()
@@ -84,11 +84,11 @@ class ToolbarIconEffectsPanel(
         card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
         ink.round(canvas, card, 16f, palette.surface)
         ink.textStart(canvas, "拖动调整数值，松手后同步应用；避免面板抖动", 11f, palette.gloss,
-            card.left + ink.dp(14f), card.top + ink.dp(25f), card.right - ink.dp(12f))
+            card.left + ink.dp(14f), card.top + ink.dp(24f), card.right - ink.dp(12f))
 
-        val rowTop = card.top + ink.dp(42f)
-        val rowStep = ink.dp(54f)
-        val viewportBottom = card.bottom - ink.dp(8f)
+        val rowTop = card.top + ink.dp(34f)
+        val rowStep = ink.dp(43f)
+        val viewportBottom = card.bottom - ink.dp(7f)
         scroll.max = (labels.size * rowStep - (viewportBottom - rowTop)).coerceAtLeast(0f)
         canvas.save()
         canvas.clipRect(card.left, rowTop, card.right, viewportBottom)
@@ -97,36 +97,67 @@ class ToolbarIconEffectsPanel(
             val top = rowTop + index * rowStep
             val range = ranges[index]
             val current = displayValue(index)
-            val left = card.left + ink.dp(18f)
-            val right = card.right - ink.dp(18f)
-            val trackY = top + ink.dp(39f)
-            ink.textStart(canvas, label, 12f, palette.text, left, top + ink.dp(16f), right - ink.dp(54f))
-            ink.text(canvas, if (index == 4) "${current}°" else "${current}%", 11f, palette.brand, right - ink.dp(2f), top + ink.dp(16f))
+            val left = card.left + ink.dp(16f)
+            val right = card.left + card.width() * 0.66f
+            val trackY = top + ink.dp(31f)
+            ink.textStart(canvas, label, 11f, palette.text, left, top + ink.dp(13f), right - left - ink.dp(40f))
+            ink.text(canvas, if (index == 4) "${current}°" else "${current}%", 10f, palette.brand, right, top + ink.dp(13f))
             val fraction = (current - range.first).toFloat() / (range.last - range.first).coerceAtLeast(1)
             ink.fill.style = Paint.Style.STROKE
             ink.fill.strokeCap = Paint.Cap.ROUND
-            ink.fill.strokeWidth = ink.dp(4f)
+            ink.fill.strokeWidth = ink.dp(3f)
             ink.fill.color = palette.faint
             canvas.drawLine(left, trackY, right, trackY, ink.fill)
             ink.fill.color = palette.brand
             canvas.drawLine(left, trackY, left + (right - left) * fraction, trackY, ink.fill)
             ink.fill.style = Paint.Style.FILL
-            canvas.drawCircle(left + (right - left) * fraction, trackY, ink.dp(6f), ink.fill)
+            canvas.drawCircle(left + (right - left) * fraction, trackY, ink.dp(5f), ink.fill)
         }
         canvas.restore()
+        // 右侧独立预览区：跟随饱和度、亮度、尺寸、辉光和色相即时变化。
+        val previewCx = card.left + card.width() * 0.82f
+        val previewCy = rowTop + labels.size * rowStep * 0.5f
+        val sat = displayValue(0) / 100f
+        val inv = 1f - sat
+        val bright = displayValue(1) / 100f
+        val matrix = android.graphics.ColorMatrix(floatArrayOf(
+            (0.213f + 0.787f * sat) * bright, 0.715f * inv * bright, 0.072f * inv * bright, 0f, 0f,
+            0.213f * inv * bright, (0.715f + 0.285f * sat) * bright, 0.072f * inv * bright, 0f, 0f,
+            0.213f * inv * bright, 0.715f * inv * bright, (0.072f + 0.928f * sat) * bright, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
+        ))
+        matrix.postConcat(android.graphics.ColorMatrix().apply { setRotate(0, displayValue(4).toFloat()) })
+        ink.fill.color = palette.text
+        ink.fill.colorFilter = android.graphics.ColorMatrixColorFilter(matrix)
+        val iconSize = ink.dp(32f) * displayValue(2) / 100f
+        canvas.save()
+        canvas.translate(previewCx, previewCy)
+        canvas.scale(displayValue(2) / 100f, displayValue(2) / 100f)
+        PanelIcons.draw(canvas, PanelIcons.Icon.TUNE, 0f, 0f, ink.dp(32f), ink.fill)
+        canvas.restore()
+        ink.fill.colorFilter = null
+        val glow = displayValue(3) / 100f
+        if (glow > 0f) {
+            ink.fill.color = palette.brand
+            ink.fill.alpha = (glow.coerceAtMost(2f) * 32f).toInt().coerceIn(0, 64)
+            ink.fill.setShadowLayer(ink.dp(4f) * glow, 0f, 0f, palette.brand)
+            canvas.drawCircle(previewCx, previewCy, iconSize * 0.22f, ink.fill)
+            ink.fill.clearShadowLayer()
+            ink.fill.alpha = 255
+        }
     }
 
     override fun accessibilityElements(): List<AccessibilityElement> {
-        val rowTop = card.top + ink.dp(42f) - scroll.offset
-        val rowStep = ink.dp(54f)
-        val left = card.left + ink.dp(18f)
-        val right = card.right - ink.dp(18f)
+        val rowTop = card.top + ink.dp(34f) - scroll.offset
+        val rowStep = ink.dp(43f)
+        val left = card.left + ink.dp(16f)
+        val right = card.left + card.width() * 0.66f
         val elements = labels.mapIndexed { index, label ->
             val range = ranges[index]
             AccessibilityElement(
                 "$label，${value(index)}${if (index == 4) "度" else "%"}",
-                RectF(left, rowTop + index * rowStep + ink.dp(25f), right,
-                    rowTop + index * rowStep + ink.dp(50f)),
+                RectF(left, rowTop + index * rowStep + ink.dp(18f), right,
+                    rowTop + index * rowStep + ink.dp(40f)),
                 rangeMin = range.first.toFloat(),
                 rangeMax = range.last.toFloat(),
                 rangeCurrent = value(index).toFloat(),
@@ -164,12 +195,14 @@ class ToolbarIconEffectsPanel(
             return true
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
-            val rowTop = card.top + ink.dp(42f)
-            val rowStep = ink.dp(54f)
+            val rowTop = card.top + ink.dp(34f)
+            val rowStep = ink.dp(43f)
             val contentY = event.y + scroll.offset
             val index = ((contentY - rowTop) / rowStep).toInt()
-            val trackY = rowTop + index * rowStep + ink.dp(39f)
-            if (index in labels.indices && abs(contentY - trackY) <= ink.dp(18f)) {
+            val trackY = rowTop + index * rowStep + ink.dp(31f)
+            val sliderLeft = card.left + ink.dp(16f)
+            val sliderRight = card.left + card.width() * 0.66f
+            if (index in labels.indices && event.x >= sliderLeft && event.x <= sliderRight && abs(contentY - trackY) <= ink.dp(16f)) {
                 activeSlider = index
                 parent?.requestDisallowInterceptTouchEvent(true)
                 updateSlider(index, event.x)
