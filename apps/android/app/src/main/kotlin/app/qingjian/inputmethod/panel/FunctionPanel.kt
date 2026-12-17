@@ -1019,7 +1019,11 @@ class FunctionPanel(
         }
         scroll.addView(rows)
         content.addView(scroll, LinearLayout.LayoutParams(-1, dp(minOf(292, labels.size * 44))))
-        val popupWidth = minOf(dp(210), (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(200)))
+        val popupWidth = minOf(
+            dp(210),
+            (card.width() / 2f).toInt().coerceAtLeast(dp(160)),
+            (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(180)),
+        )
         val popup = PopupWindow(content, popupWidth, WindowManager.LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
