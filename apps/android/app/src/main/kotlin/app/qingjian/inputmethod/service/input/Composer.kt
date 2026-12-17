@@ -483,8 +483,20 @@ class Composer(private val engine: Engine, private val host: Host) {
 
             Key.Clear -> if (composing) apply(engine.clear())
 
-            // 拼音、日语组句里的大写字母另有含义，组句中只有英文能换大小写
-            Key.Shift -> if (!composing || english || (chinese && !shuangpin && !wubi && !zhuyin)) toggleShift()
+            // 中文全拼正在组合时，按 Shift 先把引擎中的原始拼音大写上屏，
+            // 再继续执行原有 Shift 状态切换。直接在 Composer 内处理，避免服务层
+            // 读取显示快照、手动 abandon，造成界面 preedit 与引擎组合态不同步。
+            Key.Shift -> {
+                if (composing && chinese && !english && !directInput &&
+                    !shuangpin && !wubi && !zhuyin && !host.selectionActive
+                ) {
+                    val rawFrame = engine.commitRaw()
+                    if (rawFrame.commit.isNotEmpty()) {
+                        apply(rawFrame.copy(commit = rawFrame.commit.uppercase(java.util.Locale.ROOT), preedit = ""))
+                    }
+                }
+                if (!composing || english || (chinese && !shuangpin && !wubi && !zhuyin)) toggleShift()
+            }
 
             Key.Backspace -> {
                 if (composing) apply(engine.backspace()) else {
