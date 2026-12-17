@@ -1106,7 +1106,7 @@ class FunctionPanel(
         ink.fill.style = android.graphics.Paint.Style.FILL
         val previewPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
-            textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 27f))
+            this.textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 27f))
             textAlign = android.graphics.Paint.Align.CENTER
             typeface = weight.typeface
             isFakeBoldText = weight.weight >= 600
