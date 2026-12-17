@@ -1113,6 +1113,8 @@ class FunctionPanel(
         val textColor = currentTextColor()
         val textSize = currentTextSize()
         val weight = currentTextWeight()
+        val activeTextPreset = Settings.TextEffectPreset.of(Settings.preferences(context)
+            .getString(textPresetKey(), selectedTextPreset.name))
         ink.textStart(canvas, "字体颜色 RGB", 11.5f, palette.text, left, controlsTop + ink.dp(18f), right - left)
         val colorY = controlsTop + ink.dp(49f)
         val colorRect = RectF(left, colorY - ink.dp(6f), right, colorY + ink.dp(6f))
