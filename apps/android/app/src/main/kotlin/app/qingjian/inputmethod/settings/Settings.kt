@@ -321,6 +321,7 @@ data class Settings(
         const val KEY_TOOLBAR_ICON_BRIGHTNESS = "toolbar_icon_brightness"
         const val KEY_TOOLBAR_ICON_SIZE = "toolbar_icon_size"
         const val KEY_TOOLBAR_ICON_GLOW = "toolbar_icon_glow"
+        const val KEY_TOOLBAR_ICON_HUE = "toolbar_icon_hue"
 
         /** 没选过时的主题，同 PC 的缺省主题。 */
         const val DEFAULT_THEME = "qingjian"
