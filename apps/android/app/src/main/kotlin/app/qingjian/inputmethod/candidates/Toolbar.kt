@@ -242,6 +242,7 @@ class Toolbar(
     private var cachedIconBrightness = -1
     private var cachedIconSize = -1
     private var cachedIconGlow = -1
+    private var cachedIconHue = -1
     private var toolbarIconSizeScale = 1f
     private var toolbarIconGlowScale = 1f
     private val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -695,16 +696,18 @@ class Toolbar(
         val brightness = prefs.getInt(Settings.KEY_TOOLBAR_ICON_BRIGHTNESS, 100).coerceIn(40, 160)
         val size = prefs.getInt(Settings.KEY_TOOLBAR_ICON_SIZE, 100).coerceIn(70, 130)
         val glow = prefs.getInt(Settings.KEY_TOOLBAR_ICON_GLOW, 100).coerceIn(0, 200)
+        val hue = prefs.getInt(Settings.KEY_TOOLBAR_ICON_HUE, 0).coerceIn(0, 360)
         if (saturation == cachedIconSaturation && brightness == cachedIconBrightness &&
-            size == cachedIconSize && glow == cachedIconGlow
+            size == cachedIconSize && glow == cachedIconGlow && hue == cachedIconHue
         ) return
         cachedIconSaturation = saturation
         cachedIconBrightness = brightness
         cachedIconSize = size
         cachedIconGlow = glow
+        cachedIconHue = hue
         toolbarIconSizeScale = size / 100f
         toolbarIconGlowScale = glow / 100f
-        if (saturation == 100 && brightness == 100) {
+        if (saturation == 100 && brightness == 100 && hue == 0) {
             iconEffectLayerPaint.colorFilter = null
         } else {
             val sat = saturation / 100f
@@ -716,6 +719,8 @@ class Toolbar(
                 0.213f * inv * bright, 0.715f * inv * bright, (0.072f + 0.928f * sat) * bright, 0f, 0f,
                 0f, 0f, 0f, 1f, 0f,
             ))
+            val hueMatrix = ColorMatrix().apply { setRotate(0, hue.toFloat()) }
+            matrix.postConcat(hueMatrix)
             iconEffectLayerPaint.colorFilter = ColorMatrixColorFilter(matrix)
         }
     }
