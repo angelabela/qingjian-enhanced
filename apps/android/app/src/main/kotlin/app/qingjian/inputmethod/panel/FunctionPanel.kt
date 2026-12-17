@@ -971,6 +971,49 @@ class FunctionPanel(
         val top = card.top + ink.dp(8f)
         ink.textStart(canvas, "分别调节候选区与键盘区的字体颜色、字号和粗细", 11f, palette.gloss,
             card.left + ink.dp(14f), top + ink.dp(18f), card.right - ink.dp(12f))
+        // 全局实时预览：显示当前目标区域的颜色、字号、字重和已选文字效果。
+        val livePreview = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = currentTextColor()
+            textSize = ink.dp((17f * currentTextSize() / 20f).coerceIn(10f, 28f))
+            textAlign = android.graphics.Paint.Align.RIGHT
+            typeface = currentTextWeight().typeface
+            isFakeBoldText = currentTextWeight().weight >= 600
+        }
+        when (selectedTextPreset) {
+            Settings.TextEffectPreset.BOLD_DEPTH -> livePreview.setShadowLayer(ink.dp(1.2f), 0f, ink.dp(1f), 0x66000000)
+            Settings.TextEffectPreset.SOFT_GLOW -> livePreview.setShadowLayer(ink.dp(3f), 0f, 0f, livePreview.color)
+            Settings.TextEffectPreset.SOFT_SHADOW -> livePreview.setShadowLayer(ink.dp(1.6f), ink.dp(0.3f), ink.dp(1.1f), 0x55000000)
+            Settings.TextEffectPreset.EMBOSS -> livePreview.setShadowLayer(ink.dp(1f), ink.dp(0.8f), ink.dp(1f), 0x88000000)
+            Settings.TextEffectPreset.NEON_OUTLINE -> {
+                livePreview.style = android.graphics.Paint.Style.STROKE
+                livePreview.strokeWidth = ink.dp(1.8f)
+                val hsv = FloatArray(3)
+                android.graphics.Color.colorToHSV(livePreview.color, hsv)
+                hsv[0] = (hsv[0] + 155f) % 360f
+                hsv[1] = 0.96f
+                hsv[2] = 1f
+                livePreview.color = android.graphics.Color.HSVToColor(0xFF, hsv)
+            }
+            Settings.TextEffectPreset.CONTRAST_OUTLINE -> {
+                livePreview.style = android.graphics.Paint.Style.STROKE
+                livePreview.strokeWidth = ink.dp(2f)
+                livePreview.color = if (textLuminance(livePreview.color) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            }
+            Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
+                livePreview.style = android.graphics.Paint.Style.STROKE
+                livePreview.strokeWidth = ink.dp(2.2f)
+                livePreview.color = if (textLuminance(livePreview.color) > 0.5f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            }
+            else -> Unit
+        }
+        canvas.drawText("青简 Aa", card.right - ink.dp(14f), top + ink.dp(22f), livePreview)
+        if (livePreview.style == android.graphics.Paint.Style.STROKE) {
+            livePreview.style = android.graphics.Paint.Style.FILL
+            livePreview.color = currentTextColor()
+            livePreview.clearShadowLayer()
+            canvas.drawText("青简 Aa", card.right - ink.dp(14f), top + ink.dp(22f), livePreview)
+        }
+        livePreview.clearShadowLayer()
         val targetTop = top + ink.dp(28f)
         val gap = ink.dp(8f)
         val targetWidth = (card.width() - ink.dp(28f) - gap) / 2f
