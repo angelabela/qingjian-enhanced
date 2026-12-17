@@ -59,7 +59,7 @@ class ToolbarIconEffectsPanel(
 
     private fun updateSlider(index: Int, x: Float) {
         val left = card.left + ink.dp(16f)
-        val right = card.left + card.width() * 0.66f
+        val right = card.left + card.width() * 0.86f
         val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
         val range = ranges[index]
         val next = (range.first + fraction * (range.last - range.first)).roundToInt()
@@ -158,27 +158,26 @@ class ToolbarIconEffectsPanel(
         val sat = displayValue(1) / 100f
         val inv = 1f - sat
         val bright = displayValue(2) / 100f
-        val matrix = android.graphics.ColorMatrix(floatArrayOf(
-            (0.213f + 0.787f * sat) * bright, 0.715f * inv * bright, 0.072f * inv * bright, 0f, 0f,
-            0.213f * inv * bright, (0.715f + 0.285f * sat) * bright, 0.072f * inv * bright, 0f, 0f,
-            0.213f * inv * bright, 0.715f * inv * bright, (0.072f + 0.928f * sat) * bright, 0f, 0f,
-            0f, 0f, 0f, 1f, 0f,
+        val previewTint = android.graphics.Color.HSVToColor(floatArrayOf(
+            displayValue(0).toFloat().coerceIn(0f, 360f),
+            sat.coerceIn(0f, 1f),
+            bright.coerceIn(0f, 2f) / 1.6f,
         ))
-        matrix.postConcat(android.graphics.ColorMatrix().apply { setRotate(0, displayValue(0).toFloat()) })
+        val matrix = android.graphics.ColorMatrix()
         val previewBounds = RectF(previewCx - ink.dp(34f), previewCy - ink.dp(42f),
             previewCx + ink.dp(34f), previewCy + ink.dp(42f))
         ink.round(canvas, previewBounds, 14f, palette.functionalKey)
         ink.text(canvas, "实时预览", 9.5f, palette.gloss, previewCx, previewBounds.top + ink.dp(12f))
         ink.fill.color = palette.text
-        ink.fill.colorFilter = android.graphics.ColorMatrixColorFilter(matrix)
-        val iconSize = ink.dp(32f) * displayValue(2) / 100f
+        ink.fill.colorFilter = android.graphics.PorterDuffColorFilter(previewTint, android.graphics.PorterDuff.Mode.SRC_IN)
+        val iconSize = ink.dp(32f) * displayValue(3) / 100f
         canvas.save()
         canvas.translate(previewCx, previewCy + ink.dp(7f))
-        canvas.scale(displayValue(2) / 100f, displayValue(2) / 100f)
+        canvas.scale(displayValue(3) / 100f, displayValue(3) / 100f)
         PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(32f), ink.fill)
         canvas.restore()
         ink.fill.colorFilter = null
-        val glow = displayValue(3) / 100f
+        val glow = displayValue(4) / 100f
         if (glow > 0f) {
             ink.fill.color = palette.brand
             ink.fill.alpha = (glow.coerceAtMost(2f) * 32f).toInt().coerceIn(0, 64)

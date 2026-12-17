@@ -158,8 +158,8 @@ class DynamicBackgroundPanel(
         ink.round(canvas, card, PanelMetrics.CARD_RADIUS_DP, palette.surface)
         val top = card.top + ink.dp(8f)
         val viewportTop = top
-        val viewportBottom = card.bottom - ink.dp(8f)
-        val totalHeight = sliderRowTop(top, 5) + rowHeight - top
+        val viewportBottom = card.bottom - ink.dp(20f)
+        val totalHeight = sliderRowTop(top, 5) + rowHeight + ink.dp(18f) - top
         scroll.max = (totalHeight - (viewportBottom - viewportTop)).coerceAtLeast(0f)
         if (restoreScrollPending) {
             scroll.drag(prefs.getFloat(scrollStateKey, 0f))
