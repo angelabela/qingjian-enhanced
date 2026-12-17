@@ -200,7 +200,8 @@ class DynamicBackgroundPanel(
 
         // 背景光效样式：固定四列紧凑网格；超出可视区域由整个内容区上下滚动。
         val gridTop = effectGridTop(top)
-        ink.textStart(canvas, "背景光效样式  ${if (effectListExpanded) "⌃ 收起" else "⌄ 展开"}", 13f, palette.text, card.left + ink.dp(16f), effectTitleY(top), card.right - ink.dp(16f))
+        ink.textStart(canvas, "背景光效样式", 13f, palette.text, card.left + ink.dp(16f), effectTitleY(top), card.right - ink.dp(48f))
+        ink.text(canvas, if (effectListExpanded) "⌃" else "⌄", 16f, palette.gloss, card.right - ink.dp(26f), effectTitleY(top) + ink.dp(1f))
         val gridLeft = card.left + ink.dp(16f)
         val gridRight = card.right - ink.dp(16f)
         val cellGap = effectGridGap

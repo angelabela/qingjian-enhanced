@@ -133,6 +133,15 @@ class AiExpressionPanel(
                 groups.forEach { group ->
                     content.addView(TextView(context).apply {
                         text = group.title
+                        alpha = 0f
+                            translationY = dp(9).toFloat()
+                            post {
+                                animate().alpha(1f).translationY(0f)
+                                    .setDuration(360L)
+                                    .setStartDelay((childCount.coerceAtMost(8) * 32L))
+                                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                                    .start()
+                            }
                         textSize = 14f
                         setTextColor(palette.brand)
                         setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -141,6 +150,15 @@ class AiExpressionPanel(
                     group.items.forEach { item ->
                         content.addView(TextView(context).apply {
                             text = item
+                            alpha = 0f
+                            translationY = dp(9).toFloat()
+                            post {
+                                animate().alpha(1f).translationY(0f)
+                                    .setDuration(360L)
+                                    .setStartDelay((childCount.coerceAtMost(8) * 32L))
+                                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                                    .start()
+                            }
                             textSize = 16f
                             setTextColor(palette.text)
                             setPadding(dp(13), dp(12), dp(13), dp(12))

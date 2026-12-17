@@ -138,6 +138,15 @@ class AiChatPanel(
                 replies.chunked(3).forEachIndexed { groupIndex, groupReplies ->
                     content.addView(TextView(context).apply {
                         text = styles.getOrElse(groupIndex) { "其他回复" }
+                        alpha = 0f
+                            translationY = dp(9).toFloat()
+                            post {
+                                animate().alpha(1f).translationY(0f)
+                                    .setDuration(360L)
+                                    .setStartDelay((childCount.coerceAtMost(8) * 32L))
+                                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                                    .start()
+                            }
                         textSize = 14f
                         setTextColor(palette.brand)
                         setTypeface(typeface, Typeface.BOLD)
@@ -146,6 +155,15 @@ class AiChatPanel(
                     groupReplies.forEach { reply ->
                         content.addView(TextView(context).apply {
                             text = reply
+                            alpha = 0f
+                            translationY = dp(9).toFloat()
+                            post {
+                                animate().alpha(1f).translationY(0f)
+                                    .setDuration(360L)
+                                    .setStartDelay((childCount.coerceAtMost(8) * 32L))
+                                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                                    .start()
+                            }
                             textSize = 16f
                             setTextColor(palette.text)
                             setPadding(dp(13), dp(12), dp(13), dp(12))
