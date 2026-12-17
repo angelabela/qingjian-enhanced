@@ -808,6 +808,7 @@ class InputPanel(
     private val videoBackgroundAlpha = dynamicBackgroundPrefs.getInt("video_alpha", 72).coerceIn(0, 100) / 100f
     private val videoBackgroundBrightness = dynamicBackgroundPrefs.getInt("video_brightness", 100).coerceIn(0, 200)
     private val videoBackgroundBlur = if (videoBackgroundFrosted) dynamicBackgroundPrefs.getInt("video_blur", 8).coerceIn(0, 30) else 0
+    private val videoBackgroundFilter = dynamicBackgroundPrefs.getInt("video_filter_mode", 0).coerceIn(0, 4)
 
     val candidateTextStyleConfig = app.qingjian.inputmethod.candidates.CandidateTextStyleEngine.Config.forPreset(
         settings.candidateTextColor.takeIf { it != 0 } ?: palette.text, settings.candidateFontWeight, settings.candidateTextPreset,
@@ -2303,7 +2304,7 @@ class InputPanel(
 
         private var currentVideoUri: String? = videoUri?.takeIf { it.isNotBlank() }
         private var videoBackground: DynamicVideoBackgroundView? = currentVideoUri?.let {
-            DynamicVideoBackgroundView(context, Uri.parse(it), videoAlpha, videoBlur).apply {
+            DynamicVideoBackgroundView(context, Uri.parse(it), videoAlpha, videoBlur, videoBackgroundFilter).apply {
                 onAverageLuminance = { luminance ->
                     onVideoLuminance(luminance)
                     updateBackgroundContrast(luminance)
@@ -2338,7 +2339,7 @@ class InputPanel(
                 videoBackground?.let { removeView(it) }
                 currentVideoUri = normalizedUri
                 videoBackground = normalizedUri?.let {
-                    DynamicVideoBackgroundView(context, Uri.parse(it), alpha, blur).apply {
+                    DynamicVideoBackgroundView(context, Uri.parse(it), alpha, blur, dynamicBackgroundPrefs.getInt("video_filter_mode", 0).coerceIn(0, 4)).apply {
                         onAverageLuminance = { luminance ->
                     onVideoLuminance(luminance)
                     updateBackgroundContrast(luminance)
@@ -2354,7 +2355,7 @@ class InputPanel(
                 }
                 AppLog.info("[VIDEO_BG_DIAG] video source changed enabled=${normalizedUri != null} viewCreated=${videoBackground != null}")
             } else {
-                videoBackground?.updateAppearance(alpha, blur)
+                videoBackground?.updateAppearance(alpha, blur, dynamicBackgroundPrefs.getInt("video_filter_mode", 0).coerceIn(0, 4))
             }
             videoTint?.let(::removeView)
             videoTint = makeVideoTint(context, normalizedUri, brightness)
