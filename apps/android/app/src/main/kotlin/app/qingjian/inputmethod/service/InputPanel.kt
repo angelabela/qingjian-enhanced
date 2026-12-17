@@ -965,6 +965,7 @@ class InputPanel(
         context, main, keyboard,
         if (backgroundEffectActive) createFlowingBackground(settings.keyboardBackgroundStyle, videoBackgroundAlpha, videoBackgroundBrightness) else null,
         videoBackgroundUri, videoBackgroundAlpha, videoBackgroundBrightness, videoBackgroundBlur,
+        { dynamicBackgroundPrefs.getInt("video_filter_mode", 0).coerceIn(0, 4) },
         videoBottomExtension,
         palette.dark,
         onAnyPanelTouch,
@@ -2180,6 +2181,7 @@ class InputPanel(
         videoAlpha: Float,
         videoBrightness: Int,
         videoBlur: Int,
+        private val videoFilterModeProvider: () -> Int,
         private val videoBottomExtension: Int,
         private val contrastTextIsLight: Boolean,
         private val onAnyPanelTouch: () -> Unit,
@@ -2306,7 +2308,7 @@ class InputPanel(
 
         private var currentVideoUri: String? = videoUri?.takeIf { it.isNotBlank() }
         private var videoBackground: DynamicVideoBackgroundView? = currentVideoUri?.let {
-            DynamicVideoBackgroundView(context, Uri.parse(it), videoAlpha, videoBlur, videoBackgroundFilter).apply {
+            DynamicVideoBackgroundView(context, Uri.parse(it), videoAlpha, videoBlur, videoFilterModeProvider()).apply {
                 onAverageLuminance = { luminance ->
                     onVideoLuminance(luminance)
                     updateBackgroundContrast(luminance)
@@ -2341,7 +2343,7 @@ class InputPanel(
                 videoBackground?.let { removeView(it) }
                 currentVideoUri = normalizedUri
                 videoBackground = normalizedUri?.let {
-                    DynamicVideoBackgroundView(context, Uri.parse(it), alpha, blur, dynamicBackgroundPrefs.getInt("video_filter_mode", 0).coerceIn(0, 4)).apply {
+                    DynamicVideoBackgroundView(context, Uri.parse(it), alpha, blur, videoFilterModeProvider()).apply {
                         onAverageLuminance = { luminance ->
                     onVideoLuminance(luminance)
                     updateBackgroundContrast(luminance)
@@ -2357,7 +2359,7 @@ class InputPanel(
                 }
                 AppLog.info("[VIDEO_BG_DIAG] video source changed enabled=${normalizedUri != null} viewCreated=${videoBackground != null}")
             } else {
-                videoBackground?.updateAppearance(alpha, blur, dynamicBackgroundPrefs.getInt("video_filter_mode", 0).coerceIn(0, 4))
+                videoBackground?.updateAppearance(alpha, blur, videoFilterModeProvider())
             }
             videoTint?.let(::removeView)
             videoTint = makeVideoTint(context, normalizedUri, brightness)
