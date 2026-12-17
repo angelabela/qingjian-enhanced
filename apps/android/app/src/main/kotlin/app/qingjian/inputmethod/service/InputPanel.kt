@@ -1094,6 +1094,7 @@ class InputPanel(
         val brightness = prefs.getInt("video_brightness", 100).coerceIn(0, 200)
         val blur = if (prefs.getBoolean("video_frosted", true)) prefs.getInt("video_blur", 8).coerceIn(0, 30) else 0
         stack.updateVideoBackground(uri, alpha, brightness, blur)
+        stack.refreshEdgeHighlight()
         // 视频透明度只作用于视频底层；键帽始终保持不透明，且不叠加键帽磨砂透明。
         val keyAlpha = if (uri != null) 1f
             else prefs.getInt("keyboard_key_alpha", 100).coerceIn(0, 100) / 100f
@@ -2194,8 +2195,14 @@ class InputPanel(
             return super.dispatchTouchEvent(event)
         }
         private val contrastVeil = View(context).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
+        private val edgeHighlightOverlay = PanelEdgeHighlightView(context)
         private var effectBackgroundView: View? = initialEffectBackground?.let { makeEffectBackgroundView(context, it, videoBlur) }
         private var lastVideoMeasureSignature: String? = null
+
+        fun refreshEdgeHighlight() {
+            edgeHighlightOverlay.refresh()
+            invalidate()
+        }
 
         /** 视频/光效与内容之间的自适应衬层，统一保护文字、按键字母和图标的对比度。 */
         fun updateBackgroundContrast(luminance: Float?) {
@@ -2416,6 +2423,12 @@ class InputPanel(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.TOP,
             ))
+            // Draw only the perimeter; this non-clickable layer stays above content without covering it.
+            addView(edgeHighlightOverlay, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.TOP,
+            ))
         }
 
         private fun Int?.orZero() = this ?: 0
@@ -2440,6 +2453,10 @@ class InputPanel(
                     continue
                 }
                 if (child === spiderOverlay) {
+                    child.measure(contentWidth, MeasureSpec.makeMeasureSpec(main.measuredHeight, MeasureSpec.EXACTLY))
+                    continue
+                }
+                if (child === edgeHighlightOverlay) {
                     child.measure(contentWidth, MeasureSpec.makeMeasureSpec(main.measuredHeight, MeasureSpec.EXACTLY))
                     continue
                 }
