@@ -1077,33 +1077,32 @@ class FunctionPanel(
             }
         }
 
-        // 字号与字重并排，各占可用宽度的一半。
+        // 字号与字重改为两行短加减控件，预览横向居中靠右。
         val mid = card.centerX()
-        val sizeLeft = left + ink.dp(4f)
-        val sizeRight = mid - ink.dp(8f)
-        val weightLeft = mid + ink.dp(8f)
-        val weightRight = right - ink.dp(4f)
-        val fontLabelY = controlsTop + ink.dp(100f)
-        val fontTrackY = controlsTop + ink.dp(118f)
-        ink.textStart(canvas, "字体字号", 11f, palette.text, sizeLeft, fontLabelY, sizeRight - sizeLeft - ink.dp(34f))
-        ink.text(canvas, "${textSize}sp", 10f, palette.brand, sizeRight - ink.dp(2f), fontLabelY)
-        ink.textStart(canvas, "字体粗细", 11f, palette.text, weightLeft, fontLabelY, weightRight - weightLeft - ink.dp(42f))
-        ink.text(canvas, weight.label, 10f, palette.brand, weightRight - ink.dp(2f), fontLabelY)
-        ink.fill.color = palette.functionalKey
-        ink.fill.strokeWidth = ink.dp(4f)
-        ink.fill.strokeCap = android.graphics.Paint.Cap.ROUND
-        canvas.drawLine(sizeLeft, fontTrackY, sizeRight, fontTrackY, ink.fill)
-        canvas.drawLine(weightLeft, fontTrackY, weightRight, fontTrackY, ink.fill)
-        val sizeX = sizeLeft + (sizeRight - sizeLeft) * ((textSize - 1) / 49f)
-        val weightIndex = Settings.FontWeight.entries.indexOf(weight).coerceAtLeast(0)
-        val weightX = weightLeft + (weightRight - weightLeft) * (weightIndex.toFloat() / (Settings.FontWeight.entries.size - 1).coerceAtLeast(1))
-        ink.fill.color = palette.brand
-        canvas.drawLine(sizeLeft, fontTrackY, sizeX, fontTrackY, ink.fill)
-        canvas.drawLine(weightLeft, fontTrackY, weightX, fontTrackY, ink.fill)
-        canvas.drawCircle(sizeX, fontTrackY, ink.dp(5f), ink.fill)
-        canvas.drawCircle(weightX, fontTrackY, ink.dp(5f), ink.fill)
-
-        val labels = Settings.TextEffectPreset.entries
+        val sizeY = controlsTop + ink.dp(100f)
+        val weightY = controlsTop + ink.dp(128f)
+        ink.textStart(canvas, "文字大小", 11f, palette.text, left, sizeY + ink.dp(4f), mid - left - ink.dp(40f))
+        ink.textStart(canvas, "文字粗细", 11f, palette.text, left, weightY + ink.dp(4f), mid - left - ink.dp(40f))
+        fun stepper(y: Float, value: String) {
+            val minusX = mid - ink.dp(18f)
+            val plusX = mid + ink.dp(18f)
+            ink.round(canvas, RectF(minusX - ink.dp(11f), y - ink.dp(10f), minusX + ink.dp(11f), y + ink.dp(10f)), 7f, palette.functionalKey)
+            ink.round(canvas, RectF(plusX - ink.dp(11f), y - ink.dp(10f), plusX + ink.dp(11f), y + ink.dp(10f)), 7f, palette.functionalKey)
+            ink.text(canvas, "−", 14f, palette.text, minusX, y + ink.dp(4f))
+            ink.text(canvas, "+", 14f, palette.text, plusX, y + ink.dp(4f))
+            ink.text(canvas, value, 10f, palette.brand, mid + ink.dp(54f), y + ink.dp(4f))
+        }
+        stepper(sizeY, textSize.toString() + "sp")
+        stepper(weightY, weight.label)
+        val centeredPreview = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = textColor
+            textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 28f))
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = weight.typeface
+            isFakeBoldText = weight.weight >= 600
+        }
+        canvas.drawText("青简 Aa", right - ink.dp(44f), sizeY + ink.dp(12f), centeredPreview)
+        canvas.drawText("青简 Aa", right - ink.dp(44f), weightY + ink.dp(12f), centeredPreview)
         val syncY = controlsTop + ink.dp(151f)
         ink.textStart(canvas, "按键区与候选区同步调节", 11.5f, palette.text,
             card.left + ink.dp(14f), syncY + ink.dp(4f), card.right - ink.dp(70f))
