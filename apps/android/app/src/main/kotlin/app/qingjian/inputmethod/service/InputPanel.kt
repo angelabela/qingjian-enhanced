@@ -1871,7 +1871,6 @@ class InputPanel(
         floatingCandidateWindow?.refreshTextEffects(next)
         keyboard.postInvalidateOnAnimation()
         bar.postInvalidateOnAnimation()
-        floatingCandidateWindow?.postInvalidateOnAnimation()
         // 不回调整个设置面板 refreshState，避免滑块/选项点击时重置焦点与滚动状态。
     }
 
