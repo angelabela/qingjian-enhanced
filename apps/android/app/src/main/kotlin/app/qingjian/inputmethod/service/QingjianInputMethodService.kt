@@ -1679,6 +1679,32 @@ class QingjianInputMethodService :
         KeySounds.play(this, key)
         if (panel?.dispatchInternalKey(key) == true) return
         if (ClipboardPanel.handleSearchKey(key)) return
+        // 候选栏正在显示纯拼音/拉丁字母时，点 Shift 先把这段拼音大写化并直接上屏；
+        // 随后继续走原有 Shift 处理，大小写键状态、单次大写和锁定大写行为不变。
+        if (key == Key.Shift && shownPreedit.isNotEmpty() &&
+            shownPreedit.all { it in 'a'..'z' || it in 'A'..'Z' } &&
+            !composer.privateInput && !composer.directInput
+        ) {
+            val uppercase = shownPreedit.uppercase(java.util.Locale.ROOT)
+            val connection = currentInputConnection
+            if (connection != null) {
+                runCatching {
+                    connection.beginBatchEdit()
+                    try {
+                        connection.commitText(uppercase, 1)
+                        composer.abandon()
+                        shownPreedit = ""
+                        shownCandidates = emptyList()
+                        candidateIndexMap = emptyList()
+                        panel?.bar?.show("", emptyList(), animateCandidates = false)
+                    } finally {
+                        connection.endBatchEdit()
+                    }
+                }.onFailure {
+                    AppLog.warn("[SHIFT_PREEDIT] uppercase commit failed: ${it.javaClass.simpleName}")
+                }
+            }
+        }
         // 输入标点时先提交候选栏当前高亮项，而不是固定提交首选；随后再由 Composer 上屏标点。
         val isPunctuation = key is Key.Text && key.text.isNotEmpty() &&
             key.text.all { !it.isLetterOrDigit() && !it.isWhitespace() }
