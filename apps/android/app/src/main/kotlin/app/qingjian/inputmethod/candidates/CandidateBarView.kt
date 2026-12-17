@@ -383,7 +383,9 @@ class CandidateBarView(
             CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset),
             Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 10),
         )
-        invalidate()
+        // CandidateStrip 持有候选文字的实际 Canvas 引擎；明确让它和外层工具栏一起重绘。
+        strip.invalidate()
+        postInvalidateOnAnimation()
     }
 
     private val toolbar = Toolbar(context, palette, density, barHeight, tools) { invalidate() }
