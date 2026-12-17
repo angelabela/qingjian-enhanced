@@ -444,7 +444,7 @@ class FunctionPanel(
             listOf("候选区", "键盘区").forEachIndexed { index, label ->
                 val left = card.left + ink.dp(14f) + index * (targetWidth + ink.dp(8f))
                 result += AccessibilityElement(label + if (selectedTextTarget == index) "，当前编辑区域" else "",
-                    RectF(left, targetTop, left + targetWidth, targetTop + ink.dp(PanelMetrics.CONTROL_HEIGHT_DP)),
+                    RectF(left, targetTop, left + targetWidth, targetTop + ink.dp(36f)),
                     selected = selectedTextTarget == index, virtualId = 50000 + index)
             }
             val controlsTop = card.top + ink.dp(84f) - effectScroll.offset
@@ -454,12 +454,13 @@ class FunctionPanel(
                 RectF(textColorDefaultBounds(controlsTop)), virtualId = 50010)
             val colorY = controlsTop + ink.dp(49f)
             val hsv = FloatArray(3)
-            android.graphics.Color.colorToHSV(currentTextColor(), hsv)
+            Color.colorToHSV(currentTextColor(), hsv)
             result += AccessibilityElement("字体颜色色相，" + hsv[0].toInt() + "度",
                 RectF(left, colorY - ink.dp(6f), right, colorY + ink.dp(6f)),
                 rangeMin = 0f, rangeMax = 360f, rangeCurrent = hsv[0],
-                onSetProgress = { value -> updateTextSlider(left + (right - left) * (value / 360f), 0) }, virtualId = 50011)
-            val colorSwatchY = controlsTop + ink.dp(68f)
+                onSetProgress = { value -> updateTextSlider(left + (right - left) * (value / 360f), 0) },
+                virtualId = 50011)
+            val colorSwatchY = controlsTop + ink.dp(75f)
             val swatchRight = right - ink.dp(52f)
             val swatchStep = minOf(ink.dp(22f), (swatchRight - left).coerceAtLeast(ink.dp(1f)) / TEXT_PRESET_COLORS.size)
             val swatchWidth = minOf(ink.dp(18f), swatchStep - ink.dp(2f))
@@ -469,98 +470,72 @@ class FunctionPanel(
                     "字体颜色预设 #" + Integer.toHexString(color and 0x00FFFFFF) +
                         if (currentTextColor() == color) "，已选中" else "",
                     RectF(swatchLeft, colorSwatchY - ink.dp(3f), swatchLeft + swatchWidth, colorSwatchY + ink.dp(15f)),
-                    selected = currentTextColor() == color, virtualId = 50100 + index,
-                )
+                    selected = currentTextColor() == color, virtualId = 50100 + index)
             }
-            val currentSize = currentTextSize().toFloat()
-            val weightIndex = Settings.FontWeight.entries.indexOf(currentTextWeight()).coerceAtLeast(0)
-            val fontTrackY = controlsTop + ink.dp(118f)
             val mid = card.centerX()
-            val sizeLeft = left + ink.dp(4f)
-            val sizeRight = mid - ink.dp(8f)
-            val weightLeft = mid + ink.dp(8f)
-            val weightRight = right - ink.dp(4f)
-            result += AccessibilityElement("字体字号，" + currentSize.toInt() + "sp",
-                RectF(sizeLeft, fontTrackY - ink.dp(14f), sizeRight, fontTrackY + ink.dp(14f)),
-                rangeMin = 1f, rangeMax = 50f, rangeCurrent = currentSize,
-                onSetProgress = { value -> updateTextSlider(sizeLeft + (sizeRight - sizeLeft) * ((value - 1f) / 49f), 1) }, virtualId = 50012)
-            result += AccessibilityElement("字体粗细，" + currentTextWeight().label,
-                RectF(weightLeft, fontTrackY - ink.dp(14f), weightRight, fontTrackY + ink.dp(14f)),
-                rangeMin = 0f,
-                rangeMax = (Settings.FontWeight.entries.size - 1).coerceAtLeast(1).toFloat(),
-                rangeCurrent = weightIndex.toFloat(),
-                onSetProgress = { value ->
-                    val fraction = value / (Settings.FontWeight.entries.size - 1).coerceAtLeast(1)
-                    updateTextSlider(weightLeft + (weightRight - weightLeft) * fraction, 2)
-                }, virtualId = 50013)
-            val syncY = controlsTop + ink.dp(151f)
+            val sizeY = controlsTop + ink.dp(112f)
+            val weightY = controlsTop + ink.dp(150f)
+            val minusX = mid - ink.dp(18f)
+            val plusX = mid + ink.dp(18f)
+            result += AccessibilityElement("减小文字大小，当前 ${currentTextSize()}sp",
+                RectF(minusX - ink.dp(16f), sizeY - ink.dp(15f), minusX + ink.dp(16f), sizeY + ink.dp(15f)),
+                virtualId = 50012)
+            result += AccessibilityElement("增大文字大小，当前 ${currentTextSize()}sp",
+                RectF(plusX - ink.dp(16f), sizeY - ink.dp(15f), plusX + ink.dp(16f), sizeY + ink.dp(15f)),
+                virtualId = 50013)
+            result += AccessibilityElement("减小文字粗细，当前 ${currentTextWeight().label}",
+                RectF(minusX - ink.dp(16f), weightY - ink.dp(15f), minusX + ink.dp(16f), weightY + ink.dp(15f)),
+                virtualId = 50014)
+            result += AccessibilityElement("增大文字粗细，当前 ${currentTextWeight().label}",
+                RectF(plusX - ink.dp(16f), weightY - ink.dp(15f), plusX + ink.dp(16f), weightY + ink.dp(15f)),
+                virtualId = 50015)
+            val syncY = controlsTop + ink.dp(190f)
             result += AccessibilityElement("候选区与键盘区同步调节，" + if (syncTextEffectsEnabled()) "已开启" else "已关闭",
                 RectF(card.left + ink.dp(12f), syncY - ink.dp(16f), card.right - ink.dp(12f), syncY + ink.dp(16f)),
-                selected = syncTextEffectsEnabled(), checked = syncTextEffectsEnabled(), virtualId = 50014)
-            val rowTop = card.top + ink.dp(254f) - effectScroll.offset
-            val rowStep = ink.dp(PanelMetrics.CONTROL_ROW_DP)
-            val itemGap = ink.dp(8f)
-            val itemWidth = (card.width() - ink.dp(24f) - itemGap * 2f) / 3f
-            Settings.TextEffectPreset.entries.forEachIndexed { index, preset ->
-                val col = index % 3
-                val row = index / 3
-                val itemLeft = card.left + ink.dp(12f) + col * (itemWidth + itemGap)
-                val top = rowTop + row * rowStep
-                result += AccessibilityElement("文字效果，" + preset.label + if (selectedTextPreset == preset) "，已选中" else "",
-                    RectF(itemLeft, top, itemLeft + itemWidth, top + ink.dp(74f)),
-                    selected = selectedTextPreset == preset, virtualId = 51000 + index)
-            }
-            val selectionTop = rowTop + (if (textEffectsExpanded) ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep else ink.dp(34f)) + ink.dp(8f)
-            CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
-                result += AccessibilityElement(
-                    "候选栏选中效果，$label" + if (selectedCandidateSelectionEffect == index) "，已选中" else "",
-                    candidateSelectionBounds(index, selectionTop),
-                    selected = selectedCandidateSelectionEffect == index, virtualId = 52000 + index,
-                )
-            }
-            val entryTop = selectionTop + ink.dp(253f)
-            val entryLabels = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
-            val selectedEntry = Settings.preferences(context)
-                .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, 10)
-            val entryGap = ink.dp(6f)
-            val entryWidth = (card.width() - ink.dp(24f) - entryGap * 2f) / 3f
-            entryLabels.forEachIndexed { index, label ->
-                val col = index % 3
-                val row = index / 3
-                val itemLeft = card.left + ink.dp(12f) + col * (entryWidth + entryGap)
-                val itemTop = entryTop + ink.dp(18f) + row * ink.dp(30f)
-                result += AccessibilityElement(
-                    "候选文字入场效果，$label" + if (selectedEntry == index) "，已选中" else "",
-                    RectF(itemLeft, itemTop, itemLeft + entryWidth, itemTop + ink.dp(26f)),
-                    selected = selectedEntry == index, virtualId = 53000 + index,
-                )
-            }
-            val selectionColorTop = selectionTop + ink.dp(199f)
-            val selectionColorLeft = card.left + ink.dp(14f)
-            val selectionColorRight = card.right - ink.dp(14f)
-            val selectionHsv = FloatArray(3)
-            android.graphics.Color.colorToHSV(currentCandidateSelectionColor(), selectionHsv)
-            result += AccessibilityElement("候选栏选中框颜色，色相 ${selectionHsv[0].toInt()} 度",
-                RectF(selectionColorLeft, selectionColorTop - ink.dp(6f), selectionColorRight, selectionColorTop + ink.dp(6f)),
-                rangeMin = 0f, rangeMax = 360f, rangeCurrent = selectionHsv[0],
-                onSetProgress = { value -> updateTextSlider(selectionColorLeft +
-                    (selectionColorRight - selectionColorLeft) * (value / 360f), 3) }, virtualId = 52010)
-            result += AccessibilityElement("候选栏选中框默认主题色",
-                RectF(selectionColorDefaultBounds(selectionTop)),
-                virtualId = 52011)
-            val swatchLeft = card.left + ink.dp(14f)
-            val selectionSwatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
-            TEXT_PRESET_COLORS.forEachIndexed { index, color ->
-                val bounds = RectF(
-                    swatchLeft + index * selectionSwatchStep,
-                    selectionTop + ink.dp(232f),
-                    swatchLeft + index * selectionSwatchStep + minOf(ink.dp(18f), selectionSwatchStep - ink.dp(2f)),
-                    selectionTop + ink.dp(244f),
-                )
-                result += AccessibilityElement(
-                    "候选栏选中框颜色预设 ${index + 1}" + if (currentCandidateSelectionColor() == color) "，已选中" else "",
-                    bounds, selected = currentCandidateSelectionColor() == color, virtualId = 52020 + index,
-                )
+                selected = syncTextEffectsEnabled(), checked = syncTextEffectsEnabled(), virtualId = 50016)
+
+            val effectTop = card.top + ink.dp(8f + 28f + 260f) - effectScroll.offset
+            val effectBounds = RectF(card.left + ink.dp(12f), effectTop,
+                card.right - ink.dp(12f), effectTop + ink.dp(34f))
+            result += AccessibilityElement("文字特效，当前 ${selectedTextPreset.label}，点击选择",
+                effectBounds, selected = true, virtualId = 51000)
+            if (selectedTextTarget == 0) {
+                val selectionTop = effectTop + ink.dp(46f)
+                val selectionBounds = RectF(card.left + ink.dp(12f), selectionTop,
+                    card.right - ink.dp(12f), selectionTop + ink.dp(34f))
+                result += AccessibilityElement("候选栏选中效果，当前 ${CANDIDATE_SELECTION_LABELS[selectedCandidateSelectionEffect]}，点击选择",
+                    selectionBounds, selected = true, virtualId = 52000)
+
+                val selectionColorY = selectionTop + ink.dp(92f)
+                val selectionColorLeft = card.left + ink.dp(14f)
+                val selectionColorRight = card.right - ink.dp(14f)
+                val selectionHsv = FloatArray(3)
+                Color.colorToHSV(currentCandidateSelectionColor(), selectionHsv)
+                result += AccessibilityElement("候选栏选中框颜色，色相 ${selectionHsv[0].toInt()} 度",
+                    RectF(selectionColorLeft, selectionColorY - ink.dp(6f), selectionColorRight, selectionColorY + ink.dp(6f)),
+                    rangeMin = 0f, rangeMax = 360f, rangeCurrent = selectionHsv[0],
+                    onSetProgress = { value -> updateTextSlider(selectionColorLeft +
+                        (selectionColorRight - selectionColorLeft) * (value / 360f), 3) }, virtualId = 52010)
+                result += AccessibilityElement("候选栏选中框默认主题色",
+                    RectF(selectionColorDefaultBounds(selectionTop)), virtualId = 52011)
+                val swatchLeft = card.left + ink.dp(14f)
+                val selectionSwatchStep = (card.width() - ink.dp(28f)) / TEXT_PRESET_COLORS.size
+                TEXT_PRESET_COLORS.forEachIndexed { index, color ->
+                    val bounds = RectF(swatchLeft + index * selectionSwatchStep,
+                        selectionTop + ink.dp(120f),
+                        swatchLeft + index * selectionSwatchStep + minOf(ink.dp(18f), selectionSwatchStep - ink.dp(2f)),
+                        selectionTop + ink.dp(132f))
+                    result += AccessibilityElement(
+                        "候选栏选中框颜色预设 ${index + 1}" +
+                            if (currentCandidateSelectionColor() == color) "，已选中" else "",
+                        bounds, selected = currentCandidateSelectionColor() == color, virtualId = 52020 + index)
+                }
+                val entryTop = selectionTop + ink.dp(156f)
+                val entrySelected = Settings.preferences(context)
+                    .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
+                result += AccessibilityElement("候选栏文字入场效果，当前 ${CANDIDATE_ENTRY_LABELS[entrySelected]}，点击选择",
+                    RectF(card.left + ink.dp(12f), entryTop, card.right - ink.dp(12f), entryTop + ink.dp(34f)),
+                    selected = true, virtualId = 53000)
             }
             val viewport = RectF(card.left, card.top + ink.dp(6f), card.right, card.bottom - ink.dp(6f))
             accessibilityScrollElement("文字效果设置列表，可滚动", viewport, effectScroll, virtualId = 1000003)?.let(result::add)
@@ -1044,7 +1019,7 @@ class FunctionPanel(
         }
         scroll.addView(rows)
         content.addView(scroll, LinearLayout.LayoutParams(-1, dp(minOf(292, labels.size * 44))))
-        val popupWidth = minOf(dp(252), (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(200)))
+        val popupWidth = minOf(dp(210), (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(200)))
         val popup = PopupWindow(content, popupWidth, WindowManager.LayoutParams.WRAP_CONTENT, true).apply {
             isOutsideTouchable = true
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -1103,7 +1078,7 @@ class FunctionPanel(
         val sizeY = controlsTop + ink.dp(112f)
         val weightY = controlsTop + ink.dp(150f)
         val syncY = controlsTop + ink.dp(190f)
-        val effectTop = targetTop + ink.dp(236f)
+        val effectTop = targetTop + ink.dp(260f)
         val selectionTop = effectTop + ink.dp(46f)
         val selectionColorY = selectionTop + ink.dp(92f)
         val swatchY = selectionTop + ink.dp(120f)
@@ -1654,7 +1629,7 @@ class FunctionPanel(
 
             val targetTop = card.top + ink.dp(8f + 28f)
             val controlsTop = targetTop + ink.dp(48f)
-            val effectTop = targetTop + ink.dp(236f)
+            val effectTop = targetTop + ink.dp(260f)
             val selectionTop = effectTop + ink.dp(46f)
             val contentY = event.y + effectScroll.offset
             val slider = when {
@@ -1714,19 +1689,6 @@ class FunctionPanel(
             }
         }
         return super.onTouchEvent(event)
-    }
-
-    private fun isTextEffectOptionHit(x: Float, y: Float): Boolean {
-        if (!card.contains(x, y) || selectedTextTarget != 0) return false
-        val targetTop = card.top + ink.dp(8f + 28f)
-        val rowTop = targetTop + ink.dp(218f)
-        val rowStep = ink.dp(52f)
-        val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
-        val contentY = y + effectScroll.offset
-        val selectionHit = contentY in (selectionTop + ink.dp(18f))..(selectionTop + ink.dp(170f))
-        val entryTop = selectionTop + ink.dp(253f)
-        val entryHit = contentY in (entryTop + ink.dp(14f))..(entryTop + ink.dp(140f))
-        return x in (card.left + ink.dp(10f))..(card.right - ink.dp(10f)) && (selectionHit || entryHit)
     }
 
     private fun updateTextSlider(x: Float, slider: Int) {
@@ -1840,6 +1802,26 @@ class FunctionPanel(
                     updateTextSlider(x, 0)
                     return
                 }
+                val sizeY = controlsTop + ink.dp(112f)
+                val weightY = controlsTop + ink.dp(150f)
+                val mid = card.centerX()
+                val stepperDelta = when {
+                    kotlin.math.abs(x - (mid - ink.dp(18f))) <= ink.dp(16f) -> -1
+                    kotlin.math.abs(x - (mid + ink.dp(18f))) <= ink.dp(16f) -> 1
+                    else -> 0
+                }
+                if (stepperDelta != 0 && kotlin.math.abs(contentY - sizeY) <= ink.dp(15f)) {
+                    textStepperKind = 0
+                    textStepperDelta = stepperDelta
+                    adjustTextStepper()
+                    return
+                }
+                if (stepperDelta != 0 && kotlin.math.abs(contentY - weightY) <= ink.dp(15f)) {
+                    textStepperKind = 1
+                    textStepperDelta = stepperDelta
+                    adjustTextStepper()
+                    return
+                }
                 val syncY = controlsTop + ink.dp(190f)
                 if (contentY in (syncY - ink.dp(16f))..(syncY + ink.dp(16f))) {
                     val enable = !syncTextEffectsEnabled()
@@ -1867,7 +1849,7 @@ class FunctionPanel(
                     return
                 }
 
-                val effectTop = targetTop + ink.dp(236f)
+                val effectTop = targetTop + ink.dp(260f)
                 val effectBounds = RectF(card.left + ink.dp(12f), effectTop,
                     card.right - ink.dp(12f), effectTop + ink.dp(34f))
                 if (effectBounds.contains(x, contentY)) {
