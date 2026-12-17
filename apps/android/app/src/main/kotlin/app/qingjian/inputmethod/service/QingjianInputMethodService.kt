@@ -1685,7 +1685,6 @@ class QingjianInputMethodService :
         if (key == Key.Shift &&
             shownPreedit.isNotEmpty() &&
             shownPreedit.all { it in 'a'..'z' || it in 'A'..'Z' } &&
-            shownCandidates.isNotEmpty() &&
             !composer.privateInput && !composer.directInput
         ) {
             val uppercase = shownPreedit.uppercase(java.util.Locale.ROOT)
