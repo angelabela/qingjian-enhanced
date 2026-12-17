@@ -383,8 +383,8 @@ class CandidateBarView(
             CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset),
             Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 10),
         )
-        // CandidateStrip 持有候选文字的实际 Canvas 引擎；明确让它和外层工具栏一起重绘。
-        strip.invalidate()
+        // CandidateStrip 是数据/绘制状态对象而非 View；由外层候选栏触发 Canvas 重绘。
+        invalidate()
         postInvalidateOnAnimation()
     }
 
