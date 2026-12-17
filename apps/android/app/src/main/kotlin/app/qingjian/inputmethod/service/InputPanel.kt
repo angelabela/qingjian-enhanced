@@ -1862,13 +1862,17 @@ class InputPanel(
 
     /** 文字效果面板实时改色/字号/字重：更新现有绘制器，不重建面板或候选栏。 */
     fun refreshTextEffects(next: Settings) {
+        // 每次选择预设都从最新 Preferences 快照重配键盘与候选栏的绘制引擎，
+        // 并主动请求下一帧重绘，确保效果不只更新设置页预览。
         settings = next
         keyboard.refreshTextEffects(next)
         bar.setAdaptiveToolbarKeyTextColor(keyboard.toolbarKeyTextColor())
         bar.refreshTextEffects(next)
         floatingCandidateWindow?.refreshTextEffects(next)
-        // 文字效果页由触发控件自行更新选中态；这里仅更新键盘与候选栏绘制器，
-        // 不再回调整个设置面板的 refreshState，避免滑块/选项点击时重置焦点与滚动状态。
+        keyboard.postInvalidateOnAnimation()
+        bar.postInvalidateOnAnimation()
+        floatingCandidateWindow?.postInvalidateOnAnimation()
+        // 不回调整个设置面板 refreshState，避免滑块/选项点击时重置焦点与滚动状态。
     }
 
     /** 设置面板修改按键颜色后，立即刷新当前 KeyboardView 的 Painter。 */
