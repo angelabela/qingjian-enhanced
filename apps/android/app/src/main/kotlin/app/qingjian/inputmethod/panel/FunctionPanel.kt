@@ -1244,8 +1244,6 @@ class FunctionPanel(
             card.left + ink.dp(14f), syncY + ink.dp(4f), card.right - ink.dp(70f))
         drawSwitch(canvas, card.right - ink.dp(38f), syncY, syncTextEffectsEnabled())
 
-        val activeTextPreset = Settings.TextEffectPreset.of(Settings.preferences(context)
-            .getString(textPresetKey(), selectedTextPreset.name))
         val effectBounds = optionHeaderBounds("文字效果", activeTextPreset.label, effectTop)
         drawOptionHeader(canvas, "文字效果", activeTextPreset.label, effectBounds)
 
