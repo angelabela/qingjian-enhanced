@@ -487,7 +487,7 @@ class FunctionPanel(
             result += AccessibilityElement("增大文字粗细，当前 ${currentTextWeight().label}",
                 RectF(plusX - ink.dp(16f), weightY - ink.dp(15f), plusX + ink.dp(16f), weightY + ink.dp(15f)),
                 virtualId = 50015)
-            val syncY = top + ink.dp(18f)
+            val syncY = card.top + ink.dp(26f) - effectScroll.offset
             result += AccessibilityElement("候选区与键盘区同步调节，" + if (syncTextEffectsEnabled()) "已开启" else "已关闭",
                 RectF(card.left + ink.dp(12f), syncY - ink.dp(16f), card.right - ink.dp(12f), syncY + ink.dp(16f)),
                 selected = syncTextEffectsEnabled(), checked = syncTextEffectsEnabled(), virtualId = 50016)
@@ -955,10 +955,13 @@ class FunctionPanel(
 
     private fun drawOptionHeader(canvas: Canvas, title: String, value: String, bounds: RectF) {
         ink.round(canvas, bounds, 9f, palette.functionalKey)
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ink.dp(10.5f) }
+        val valueWidth = valuePaint.measureText(value).coerceAtMost(bounds.width() * 0.46f)
+        val titleMaxWidth = (bounds.width() - valueWidth - ink.dp(38f)).coerceAtLeast(ink.dp(30f))
         ink.textStart(canvas, title, 11.5f, palette.text,
-            bounds.left + ink.dp(10f), bounds.centerY() + ink.dp(4f), bounds.width() * 0.48f)
+            bounds.left + ink.dp(10f), bounds.centerY() + ink.dp(4f), titleMaxWidth)
         ink.text(canvas, value, 10.5f, palette.brand,
-            bounds.right - ink.dp(25f), bounds.centerY() + ink.dp(4f), maxWidth = bounds.width() * 0.38f)
+            bounds.right - ink.dp(25f), bounds.centerY() + ink.dp(4f), maxWidth = valueWidth + ink.dp(2f))
         ink.text(canvas, "⌄", 14f, palette.text, bounds.right - ink.dp(10f), bounds.centerY() + ink.dp(4f))
     }
 
@@ -1076,7 +1079,7 @@ class FunctionPanel(
         val controlsTop = targetTop + ink.dp(48f)
         val sizeY = controlsTop + ink.dp(112f)
         val weightY = controlsTop + ink.dp(150f)
-        val syncY = card.top + ink.dp(26f) - effectScroll.offset
+        val syncY = top + ink.dp(18f)
         val effectTop = targetTop + ink.dp(260f)
         val selectionTop = effectTop + ink.dp(46f)
         val selectionColorY = selectionTop + ink.dp(92f)
@@ -1623,7 +1626,7 @@ class FunctionPanel(
                 }
             }
 
-            val targetTop = card.top + ink.dp(8f + 28f)
+            val targetTop = card.top + ink.dp(8f + 48f)
             val controlsTop = targetTop + ink.dp(48f)
             val effectTop = targetTop + ink.dp(260f)
             val selectionTop = effectTop + ink.dp(46f)
@@ -1807,7 +1810,7 @@ class FunctionPanel(
                     adjustTextStepper()
                     return
                 }
-                val syncY = controlsTop + ink.dp(190f)
+                val syncY = card.top + ink.dp(26f)
                 if (contentY in (syncY - ink.dp(16f))..(syncY + ink.dp(16f))) {
                     val enable = !syncTextEffectsEnabled()
                     Settings.preferences(context).edit().putBoolean("text_effect_sync_targets", enable).apply()
