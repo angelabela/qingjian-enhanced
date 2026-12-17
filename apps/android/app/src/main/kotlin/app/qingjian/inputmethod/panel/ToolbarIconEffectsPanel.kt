@@ -27,20 +27,21 @@ class ToolbarIconEffectsPanel(
     }
     private var activeSlider = -1
 
-    private val labels = listOf("图标饱和度", "图标亮度", "图标大小", "图标柔和光晕")
+    private val labels = listOf("图标饱和度", "图标亮度", "图标大小", "图标柔和光晕", "图标色相")
     private val keys = listOf(
         Settings.KEY_TOOLBAR_ICON_SATURATION,
         Settings.KEY_TOOLBAR_ICON_BRIGHTNESS,
         Settings.KEY_TOOLBAR_ICON_SIZE,
         Settings.KEY_TOOLBAR_ICON_GLOW,
+        Settings.KEY_TOOLBAR_ICON_HUE,
     )
-    private val ranges = listOf(0..200, 40..160, 70..130, 0..200)
+    private val ranges = listOf(0..200, 40..160, 70..130, 0..200, 0..360)
     // 拖动期间只改内存预览值；松手时才写入 SharedPreferences，避免每帧触发设置监听和面板重绘链。
     private val previewValues = IntArray(labels.size) { Int.MIN_VALUE }
 
     private fun value(index: Int): Int {
         val range = ranges[index]
-        return Settings.preferences(context).getInt(keys[index], 100).coerceIn(range.first, range.last)
+        return Settings.preferences(context).getInt(keys[index], if (index == 4) 0 else 100).coerceIn(range.first, range.last)
     }
 
     private fun displayValue(index: Int): Int =
@@ -100,7 +101,7 @@ class ToolbarIconEffectsPanel(
             val right = card.right - ink.dp(18f)
             val trackY = top + ink.dp(39f)
             ink.textStart(canvas, label, 12f, palette.text, left, top + ink.dp(16f), right - ink.dp(54f))
-            ink.text(canvas, "${current}%", 11f, palette.brand, right - ink.dp(2f), top + ink.dp(16f))
+            ink.text(canvas, if (index == 4) "${current}°" else "${current}%", 11f, palette.brand, right - ink.dp(2f), top + ink.dp(16f))
             val fraction = (current - range.first).toFloat() / (range.last - range.first).coerceAtLeast(1)
             ink.fill.style = Paint.Style.STROKE
             ink.fill.strokeCap = Paint.Cap.ROUND
@@ -123,7 +124,7 @@ class ToolbarIconEffectsPanel(
         val elements = labels.mapIndexed { index, label ->
             val range = ranges[index]
             AccessibilityElement(
-                "$label，${value(index)}%",
+                "$label，${value(index)}${if (index == 4) "度" else "%"}",
                 RectF(left, rowTop + index * rowStep + ink.dp(25f), right,
                     rowTop + index * rowStep + ink.dp(50f)),
                 rangeMin = range.first.toFloat(),
