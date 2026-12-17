@@ -77,6 +77,7 @@ class FunctionPanel(
         Settings.preferences(context).getString(Settings.KEY_FONT_WEIGHT, null))
     private var adjustingCandidateFontSize = false
     private var adjustingTextSlider = -1
+    private var textEffectsExpanded = false
     private var selectedVoiceStyle = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getInt(VoicePanel.PREF_STYLE, VoicePanel.ANIMATION_DISABLED)
     private var compactVoiceMode = context.getSharedPreferences("voice", Context.MODE_PRIVATE).getBoolean(VoicePanel.PREF_CANDIDATE_MODE, false)
     private var voiceGlassStrength = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
@@ -483,7 +484,7 @@ class FunctionPanel(
                     RectF(itemLeft, top, itemLeft + itemWidth, top + ink.dp(74f)),
                     selected = selectedTextPreset == preset, virtualId = 51000 + index)
             }
-            val selectionTop = rowTop + ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep + ink.dp(8f)
+            val selectionTop = rowTop + (if (textEffectsExpanded) ((Settings.TextEffectPreset.entries.size + 2) / 3) * rowStep else ink.dp(34f)) + ink.dp(8f)
             CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
                 result += AccessibilityElement(
                     "候选栏选中效果，$label" + if (selectedCandidateSelectionEffect == index) "，已选中" else "",
@@ -1112,6 +1113,12 @@ class FunctionPanel(
         val rowStep = ink.dp(PanelMetrics.CONTROL_ROW_DP)
         val itemGap = ink.dp(PanelMetrics.CONTROL_GAP_DP)
         val itemWidth = (card.width() - ink.dp(24f) - itemGap * 2f) / 3f
+        val effectHeader = RectF(card.left + ink.dp(12f), rowTop, card.right - ink.dp(12f), rowTop + ink.dp(34f))
+        ink.round(canvas, effectHeader, 9f, palette.functionalKey)
+        ink.textStart(canvas, "文字特效", 12f, palette.text, effectHeader.left + ink.dp(10f), effectHeader.centerY() + ink.dp(4f), effectHeader.width() - ink.dp(64f))
+        ink.text(canvas, selectedTextPreset.label, 10f, palette.brand, effectHeader.right - ink.dp(28f), effectHeader.centerY() + ink.dp(4f))
+        ink.text(canvas, if (textEffectsExpanded) "⌃" else "⌄", 14f, palette.text, effectHeader.right - ink.dp(10f), effectHeader.centerY() + ink.dp(4f))
+        if (textEffectsExpanded) {
         labels.forEachIndexed { index, preset ->
             val column = index % 3
             val row = index / 3
@@ -1200,8 +1207,9 @@ class FunctionPanel(
                 canvas.drawCircle(bounds.right - ink.dp(8f), bounds.top + ink.dp(8f), ink.dp(3f), ink.fill)
             }
         }
+        }
         if (selectedTextTarget == 0) {
-        val selectionTop = rowTop + ((labels.size + 2) / 3) * rowStep + ink.dp(8f)
+        val selectionTop = rowTop + (if (textEffectsExpanded) ((labels.size + 2) / 3) * rowStep else ink.dp(34f)) + ink.dp(8f)
         ink.textStart(canvas, "候选栏选中效果", 11f, palette.text,
             card.left + ink.dp(14f), selectionTop + ink.dp(13f), card.right - ink.dp(14f))
         CANDIDATE_SELECTION_LABELS.forEachIndexed { index, label ->
@@ -1885,14 +1893,28 @@ class FunctionPanel(
                     }
                     return
                 }
-                val slider = when {
-                    contentY in (controlsTop + ink.dp(34f))..(controlsTop + ink.dp(62f)) -> 0
-                    contentY in (controlsTop + ink.dp(104f))..(controlsTop + ink.dp(132f)) ->
-                        if (x < card.centerX()) 1 else 2
-                    else -> -1
+                val colorSlider = contentY in (controlsTop + ink.dp(34f))..(controlsTop + ink.dp(62f))
+                if (colorSlider) {
+                    updateTextSlider(x, 0)
+                    return
                 }
-                if (slider >= 0) {
-                    updateTextSlider(x, slider)
+                val sizeY = controlsTop + ink.dp(100f)
+                val weightY = controlsTop + ink.dp(128f)
+                if (contentY in (sizeY - ink.dp(12f))..(sizeY + ink.dp(12f))) {
+                    val delta = if (x >= card.centerX()) 1 else -1
+                    val value = (currentTextSize() + delta).coerceIn(1, 50)
+                    setTextInt(textSizeKey(), value)
+                    actions.refreshTextEffects()
+                    invalidate()
+                    return
+                }
+                if (contentY in (weightY - ink.dp(12f))..(weightY + ink.dp(12f))) {
+                    val entries = Settings.FontWeight.entries
+                    val current = entries.indexOf(currentTextWeight()).coerceAtLeast(0)
+                    val next = (current + if (x >= card.centerX()) 1 else -1).coerceIn(0, entries.lastIndex)
+                    setTextChoice(textWeightKey(), entries[next].name)
+                    actions.refreshTextEffects()
+                    invalidate()
                     return
                 }
                 val syncY = controlsTop + ink.dp(151f)
@@ -1922,6 +1944,12 @@ class FunctionPanel(
                     return
                 }
                 val rowTop = targetTop + ink.dp(218f)
+                if (contentY in rowTop..(rowTop + ink.dp(34f))) {
+                    textEffectsExpanded = !textEffectsExpanded
+                    invalidate()
+                    return
+                }
+                if (!textEffectsExpanded) return
                 val rowStep = ink.dp(52f)
                 val row = ((contentY - rowTop) / rowStep).toInt()
                 val gridGap = ink.dp(8f)
