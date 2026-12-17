@@ -108,22 +108,48 @@ class ToolbarIconEffectsPanel(
             ink.fill.strokeWidth = ink.dp(3f)
             ink.fill.color = palette.faint
             canvas.drawLine(left, trackY, right, trackY, ink.fill)
-            if (index == 4) {
-                val hueColors = intArrayOf(
+            // HSV 三要素色带：色相为完整彩虹；饱和度从纯色渐变到白色；
+            // 明度从当前纯色渐变到黑色。S/V 色带随当前色相联动。
+            val hue = displayValue(4).toFloat().coerceIn(0f, 360f)
+            val hsvColor = android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f))
+            val trackColors = when (index) {
+                0 -> intArrayOf(
+                    hsvColor,
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.75f, 1f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.5f, 1f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.25f, 1f)),
+                    android.graphics.Color.WHITE,
+                )
+                1 -> intArrayOf(
+                    hsvColor,
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.75f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.5f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.25f)),
+                    android.graphics.Color.BLACK,
+                )
+                4 -> intArrayOf(
                     0xFFFF3030.toInt(), 0xFFFFD430.toInt(), 0xFF55E85A.toInt(),
                     0xFF25DDE8.toInt(), 0xFF397BFF.toInt(), 0xFFB34DFF.toInt(),
                     0xFFFF3030.toInt(),
                 )
-                ink.fill.shader = android.graphics.LinearGradient(left, trackY, right, trackY,
-                    hueColors, null, android.graphics.Shader.TileMode.CLAMP)
-                canvas.drawLine(left, trackY, right, trackY, ink.fill)
-                ink.fill.shader = null
-            } else {
-                ink.fill.color = palette.brand
-                canvas.drawLine(left, trackY, left + (right - left) * fraction, trackY, ink.fill)
+                else -> intArrayOf(palette.faint, palette.brand)
             }
+            ink.fill.shader = android.graphics.LinearGradient(
+                left, trackY, right, trackY, trackColors, null,
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawLine(left, trackY, right, trackY, ink.fill)
+            ink.fill.shader = null
             ink.fill.style = Paint.Style.FILL
-            canvas.drawCircle(left + (right - left) * fraction, trackY, ink.dp(5f), ink.fill)
+            // 明确的白色圆形滑块加深色描边，避免在高饱和色带上看不清位置。
+            val thumbX = left + (right - left) * fraction
+            ink.fill.color = android.graphics.Color.WHITE
+            canvas.drawCircle(thumbX, trackY, ink.dp(6f), ink.fill)
+            ink.fill.color = android.graphics.Color.BLACK
+            ink.fill.style = Paint.Style.STROKE
+            ink.fill.strokeWidth = ink.dp(1.2f)
+            canvas.drawCircle(thumbX, trackY, ink.dp(6f), ink.fill)
+            ink.fill.style = Paint.Style.FILL
         }
         canvas.restore()
         // 右侧独立预览区：跟随饱和度、亮度、尺寸、辉光和色相即时变化。
