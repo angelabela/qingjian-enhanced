@@ -15,6 +15,8 @@ import android.os.Build
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Matrix
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import app.qingjian.inputmethod.core.AppLog
 
 /** Muted looping MP4 background, released whenever the IME surface detaches. */
@@ -33,14 +35,27 @@ internal class DynamicVideoBackgroundView(context: Context, private val videoUri
 
     init {
         isOpaque = false
-        this.alpha = alpha.coerceIn(0f, 1f)
+        this.alpha = 0f
         applyBlur(currentBlurRadiusDp)
+        animateBackgroundAlpha(alpha.coerceIn(0f, 1f))
         surfaceTextureListener = this
     }
 
     /** Update visual effects without destroying the TextureView/Surface or restarting playback. */
+    private var alphaAnimator: ValueAnimator? = null
+
+    private fun animateBackgroundAlpha(target: Float) {
+        alphaAnimator?.cancel()
+        alphaAnimator = ValueAnimator.ofFloat(this.alpha, target).apply {
+            duration = 420L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { animator -> this@DynamicVideoBackgroundView.alpha = animator.animatedValue as Float }
+            start()
+        }
+    }
+
     fun updateAppearance(alpha: Float, blurRadiusDp: Int) {
-        this.alpha = alpha.coerceIn(0f, 1f)
+        animateBackgroundAlpha(alpha.coerceIn(0f, 1f))
         val nextBlur = blurRadiusDp.coerceIn(0, 30)
         if (currentBlurRadiusDp != nextBlur) {
             currentBlurRadiusDp = nextBlur
