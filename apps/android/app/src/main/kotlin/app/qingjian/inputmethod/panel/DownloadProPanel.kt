@@ -259,7 +259,7 @@ class DownloadProPanel(
         }
         val body = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(18))
+            setPadding(dp(12), dp(10), dp(12), dp(40))
         }
         scroll.addView(body, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -272,7 +272,7 @@ class DownloadProPanel(
             } else {
                 insets.systemWindowInsetBottom
             }
-            body.setPadding(dp(12), dp(10), dp(12), dp(18) + gestureBottom)
+            body.setPadding(dp(12), dp(10), dp(12), dp(40) + gestureBottom)
             insets
         }
         post { requestApplyInsets() }
@@ -586,7 +586,7 @@ class DownloadProPanel(
             rightMargin = dp(12)
             topMargin = dp(6)
             // Keep a visible inset between the playback controls and panel edge.
-            bottomMargin = dp(24)
+            bottomMargin = dp(40)
         })
         rangeControlRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -639,7 +639,7 @@ class DownloadProPanel(
         // 说明标签已彻底移除，不占用视频预览高度。
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(410)).apply {
             topMargin = dp(3)
-            bottomMargin = dp(12)
+            bottomMargin = dp(20)
         })
         // 基础预览高度取红框剩余可视区域；放大后在基础高度上追加视频画面高度，
         // 让 ScrollView 承担纵向滚动，控制栏始终位于视频画面下方。
@@ -655,7 +655,7 @@ class DownloadProPanel(
             }
             // previewContainer 额外包含视频视口外的顶部/底部间距、播放控制行及其外边距；
             // 从剩余高度中一并扣除，避免控件行被挤到输入法面板边界之外。
-            val available = (scroll.height - occupied - dp(42)).coerceAtLeast(dp(120))
+            val available = (scroll.height - occupied - dp(74)).coerceAtLeast(dp(120))
             if (basePreviewHeightPx != available) {
                 basePreviewHeightPx = available
                 updatePreviewGeometry()
