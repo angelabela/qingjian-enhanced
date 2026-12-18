@@ -2549,6 +2549,120 @@ class DownloadProPanel(
         }
     }
 
+    /** Reuses the timeline range selector to trim a local video without re-encoding its tracks. */
+    private fun trimVideoClip() {
+        if (busy) return
+        val uri = localVideoUri
+        if (uri == null) {
+            Toast.makeText(context, "请先打开本地视频，再选择截取区段", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val startMs = rangeSelector.startMs
+        val endMs = rangeSelector.endMs
+        if (endMs <= startMs) {
+            Toast.makeText(context, "请先在区段选择条上选定有效视频片段", Toast.LENGTH_SHORT).show()
+            return
+        }
+        busy = true
+        trimVideoButton.isEnabled = false
+        trimVideoButton.text = "截取中…"
+        audioButton.isEnabled = false
+        downloadButton.isEnabled = false
+        progressInfoText.text = "正在截取视频：${formatVideoTime(startMs.toInt())} – ${formatVideoTime(endMs.toInt())}"
+        progressInfoText.visibility = View.VISIBLE
+        progressBar.isIndeterminate = true
+        progressBar.visibility = View.VISIBLE
+        infoPanel.visibility = View.VISIBLE
+        worker.execute {
+            var extractor: android.media.MediaExtractor? = null
+            var muxer: android.media.MediaMuxer? = null
+            val outputDir = File(context.cacheDir, "download-pro/video-clip-${System.currentTimeMillis()}").apply { mkdirs() }
+            val output = File(outputDir, "clip.mp4")
+            try {
+                val activeExtractor = android.media.MediaExtractor().apply { setDataSource(context, uri, null) }
+                extractor = activeExtractor
+                val selectedTracks = (0 until activeExtractor.trackCount).filter { index ->
+                    val mime = activeExtractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                    mime.startsWith("video/") || mime.startsWith("audio/")
+                }
+                if (selectedTracks.none { activeExtractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true }) {
+                    error("所选文件没有可截取的视频轨")
+                }
+                val activeMuxer = android.media.MediaMuxer(output.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                muxer = activeMuxer
+                val trackMap = selectedTracks.associateWith { index -> activeMuxer.addTrack(activeExtractor.getTrackFormat(index)) }
+                selectedTracks.forEach { activeExtractor.selectTrack(it) }
+                activeMuxer.start()
+                val startUs = startMs * 1000L
+                val endUs = endMs * 1000L
+                activeExtractor.seekTo(startUs, android.media.MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                val baseUs = activeExtractor.sampleTime.coerceAtLeast(0L)
+                val maxBuffer = selectedTracks.maxOf { index ->
+                    val format = activeExtractor.getTrackFormat(index)
+                    if (format.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE))
+                        format.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(64 * 1024, 8 * 1024 * 1024)
+                    else 1024 * 1024
+                }
+                val buffer = java.nio.ByteBuffer.allocateDirect(maxBuffer)
+                val bufferInfo = android.media.MediaCodec.BufferInfo()
+                var wroteSamples = 0
+                while (true) {
+                    buffer.clear()
+                    val size = activeExtractor.readSampleData(buffer, 0)
+                    if (size < 0) break
+                    val timeUs = activeExtractor.sampleTime
+                    if (timeUs < 0L || timeUs >= endUs) break
+                    val outputTrack = trackMap[activeExtractor.sampleTrackIndex]
+                    if (outputTrack != null && timeUs >= baseUs) {
+                        bufferInfo.set(0, size, (timeUs - baseUs).coerceAtLeast(0L), activeExtractor.sampleFlags)
+                        activeMuxer.writeSampleData(outputTrack, buffer, bufferInfo)
+                        wroteSamples++
+                    }
+                    if (!activeExtractor.advance()) break
+                }
+                if (wroteSamples == 0) error("所选时间段内没有可封装的视频数据")
+                activeMuxer.stop()
+                activeMuxer.release()
+                muxer = null
+                activeExtractor.release()
+                extractor = null
+                val savedPath = saveVideoToDestination(output)
+                val savedSize = output.length()
+                post {
+                    val resultText = "视频片段已保存：$savedPath\n选定区间：${formatVideoTime(startMs.toInt())} – ${formatVideoTime(endMs.toInt())}\n文件大小：${formatFileSize(savedSize)}"
+                    progressBar.visibility = View.GONE
+                    progressInfoText.text = resultText
+                    progressInfoText.visibility = View.VISIBLE
+                    trimVideoButton.text = "截取视频"
+                    trimVideoButton.isEnabled = true
+                    audioButton.isEnabled = true
+                    downloadButton.isEnabled = true
+                    busy = false
+                    DownloadProSession.lastResult = resultText
+                    DownloadProSession.statusText = "视频片段截取完成"
+                    Toast.makeText(context, resultText, Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runCatching { muxer?.stop() }
+                post {
+                    progressInfoText.text = "视频截取失败：${error.message?.lineSequence()?.lastOrNull()?.take(100) ?: error.javaClass.simpleName}"
+                    progressInfoText.visibility = View.VISIBLE
+                    progressBar.visibility = View.GONE
+                    trimVideoButton.text = "截取视频"
+                    trimVideoButton.isEnabled = true
+                    audioButton.isEnabled = true
+                    downloadButton.isEnabled = true
+                    busy = false
+                }
+            } finally {
+                runCatching { muxer?.release() }
+                runCatching { extractor?.release() }
+                if (output.exists()) output.delete()
+                outputDir.deleteRecursively()
+            }
+        }
+    }
+
     private fun updateSearchButtonLabel() {
         searchButton.text = if (urlInput.text.isNullOrBlank()) "粘贴" else "搜索"
     }
