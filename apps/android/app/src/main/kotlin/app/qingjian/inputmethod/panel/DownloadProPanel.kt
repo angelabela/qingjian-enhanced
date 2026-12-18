@@ -142,6 +142,7 @@ class DownloadProPanel(
     private var audioPlayer: MediaPlayer? = null
     private var audioPreviewPrepared = false
     private var audioPreviewGeneration = 0
+    private var lastPreviewRangeStartMs = Long.MIN_VALUE
     private var audioPreviewCacheFile: File? = null
     private var localVideoUri: Uri? = null
     private lateinit var rangeControlRow: LinearLayout
@@ -174,19 +175,27 @@ class DownloadProPanel(
                 if (audioPreviewPrepared && player != null && player.duration > 0 && !seekBar.isPressed) {
                     seekBar.max = player.duration
                     seekBar.progress = player.currentPosition.coerceIn(0, player.duration)
-                    rangeSelector.setPlayhead(player.currentPosition.toLong())
                     currentTimeText.text = formatVideoTime(player.currentPosition)
                 }
                 if (player?.isPlaying == true) postDelayed(this, 400L)
                 return
             }
             if (videoView.duration > 0 && !seekBar.isPressed) {
+                val position = videoView.currentPosition.coerceIn(0, videoView.duration)
+                val selectedEnd = rangeSelector.endMs.coerceAtMost(videoView.duration.toLong()).toInt()
+                if (videoView.isPlaying && position >= selectedEnd) {
+                    runCatching { videoView.pause() }
+                    runCatching { videoView.seekTo(selectedEnd) }
+                    currentTimeText.text = formatVideoTime(selectedEnd)
+                    pendingPlaybackStart = false
+                    showPlaybackOverlay("▶", autoHide = false)
+                    return
+                }
                 seekBar.max = videoView.duration
-                seekBar.progress = videoView.currentPosition.coerceIn(0, videoView.duration)
-                rangeSelector.setPlayhead(videoView.currentPosition.toLong())
-                currentTimeText.text = formatVideoTime(videoView.currentPosition)
+                seekBar.progress = position
+                currentTimeText.text = formatVideoTime(position)
             }
-            if (videoView.isPlaying) postDelayed(this, 400L)
+            if (videoView.isPlaying) postDelayed(this, 80L)
         }
     }
 
@@ -577,7 +586,7 @@ class DownloadProPanel(
             rightMargin = dp(12)
             topMargin = dp(6)
             // Keep a visible inset between the playback controls and panel edge.
-            bottomMargin = dp(12)
+            bottomMargin = dp(24)
         })
         rangeControlRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -600,15 +609,16 @@ class DownloadProPanel(
             android.graphics.Color.WHITE,
             onRangeChanged = { startMs, endMs ->
                 rangeTimeText.text = "提取区间：${formatVideoTime(startMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())} – ${formatVideoTime(endMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())}"
-            },
-            onPlayheadChanged = { positionMs ->
-                val position = positionMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-                seekBar.progress = position
-                currentTimeText.text = formatVideoTime(position)
-                if (audioOnly) {
-                    if (audioPreviewPrepared) runCatching { audioPlayer?.seekTo(position) }
-                } else if (previewPrepared) {
-                    runCatching { videoView.seekTo(position) }
+                // 起始点就是预览定位点；拖动它时立即 seek 到对应视频帧，拖动结束点不改变预览位置。
+                if (startMs != lastPreviewRangeStartMs) {
+                    lastPreviewRangeStartMs = startMs
+                    val position = startMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                    currentTimeText.text = formatVideoTime(position)
+                    if (audioOnly) {
+                        if (audioPreviewPrepared) runCatching { audioPlayer?.seekTo(position) }
+                    } else if (previewPrepared) {
+                        runCatching { videoView.seekTo(position) }
+                    }
                 }
             },
         )
@@ -645,7 +655,7 @@ class DownloadProPanel(
             }
             // previewContainer 额外包含视频视口外的顶部/底部间距、播放控制行及其外边距；
             // 从剩余高度中一并扣除，避免控件行被挤到输入法面板边界之外。
-            val available = (scroll.height - occupied - dp(30)).coerceAtLeast(dp(120))
+            val available = (scroll.height - occupied - dp(42)).coerceAtLeast(dp(120))
             if (basePreviewHeightPx != available) {
                 basePreviewHeightPx = available
                 updatePreviewGeometry()
@@ -712,14 +722,13 @@ class DownloadProPanel(
         }
         videoView.setOnPreparedListener { player ->
             previewPrepared = true
-            player.isLooping = true
+            player.isLooping = false
             videoWidth = player.videoWidth
             videoHeight = player.videoHeight
             adjustVideoViewSize()
             seekBar.max = player.duration.coerceAtLeast(1)
             seekBar.progress = 0
             seekBar.isEnabled = player.duration > 0
-            rangeSelector.setPlayhead(0L)
             currentTimeText.text = "00:00"
             totalTimeText.text = formatVideoTime(player.duration)
             if (douyinDownloadUrl != null && player.duration > 0) {
@@ -824,6 +833,12 @@ class DownloadProPanel(
             return
         }
         runCatching {
+            val startMs = rangeSelector.startMs.coerceAtMost(videoView.duration.toLong()).toInt()
+            val endMs = rangeSelector.endMs.coerceAtMost(videoView.duration.toLong()).toInt()
+            if (videoView.currentPosition < startMs || videoView.currentPosition >= endMs) {
+                videoView.seekTo(startMs)
+                currentTimeText.text = formatVideoTime(startMs)
+            }
             videoView.start()
             showPlaybackOverlay("Ⅱ", autoHide = true)
             removeCallbacks(playbackUpdate)
@@ -863,7 +878,6 @@ class DownloadProPanel(
                 seekBar.progress = 0
                 seekBar.isEnabled = duration > 0
                 rangeSelector.setDuration(duration.toLong(), reset = true)
-                rangeSelector.setPlayhead(0L)
                 currentTimeText.text = "00:00"
                 totalTimeText.text = if (duration > 0) formatVideoTime(duration) else {
                     parsedInfo?.duration?.takeIf { it > 0 }?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "未知"
@@ -1168,7 +1182,7 @@ class DownloadProPanel(
             videoLp.gravity = Gravity.CENTER
             videoView.layoutParams = videoLp
         }
-        val containerHeight = zoomedHeight + dp(3) + dp(6) + dp(42) + dp(12)
+        val containerHeight = zoomedHeight + dp(3) + dp(6) + dp(42) + dp(24)
         val containerLp = previewContainer.layoutParams
         if (containerLp.height != containerHeight) {
             containerLp.height = containerHeight
