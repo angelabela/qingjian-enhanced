@@ -131,6 +131,7 @@ class DownloadProPanel(
         .getFloat("preview_scale", 1f).coerceIn(0.65f, 1.45f)
     private var previewResizeAnimator: ValueAnimator? = null
     private var previewResizeAnimating = false
+    private var pinchResizeCallback: (() -> Unit)? = null
     /** VideoView 的 start() 只能在 MediaPlayer prepared 后调用；保存用户提前点击的播放请求。 */
     private var previewPrepared = false
     private var pendingPlaybackStart = false
@@ -385,7 +386,7 @@ class DownloadProPanel(
                 previewScale = (previewScale * detector.scaleFactor).coerceIn(0.65f, 1.45f)
                 context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
                     .edit().putFloat("preview_scale", previewScale).apply()
-                animatePreviewResize()
+                pinchResizeCallback?.invoke()
                 return true
             }
         })
@@ -617,6 +618,7 @@ class DownloadProPanel(
                 start()
             }
         }
+        pinchResizeCallback = { animatePreviewResize() }
         val resizePreviewListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             post { resizePreviewToRemainingPanel() }
         }
