@@ -130,6 +130,8 @@ class DownloadProPanel(
     private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
         .getFloat("preview_scale", 0.8f).coerceIn(0.35f, 1.0f)
     private var previewPinchDetector: ScaleGestureDetector? = null
+    private var previewTouchCandidate = false
+    private var previewPinchInProgress = false
     private var previewResizeAnimator: ValueAnimator? = null
     private var previewResizeAnimating = false
     private var pinchResizeCallback: (() -> Unit)? = null
@@ -194,7 +196,51 @@ class DownloadProPanel(
         isFocusable = true
         isFocusableInTouchMode = true
 
-        val scroll = ScrollView(context).apply {
+        val scroll = object : ScrollView(context) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                val detector = previewPinchDetector
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        previewPinchInProgress = false
+                        previewTouchCandidate = isTouchInsidePreview(this, event, 0)
+                        if (previewTouchCandidate) detector?.onTouchEvent(event)
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        val bothInside = previewTouchCandidate &&
+                            (0 until event.pointerCount).all { isTouchInsidePreview(this, event, it) }
+                        if (bothInside) {
+                            previewPinchInProgress = true
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            // 先向原触摸目标发送 CANCEL，结束 VideoView 的单指点击/拖动序列。
+                            val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            detector?.onTouchEvent(event)
+                            return true
+                        }
+                        if (previewTouchCandidate) detector?.onTouchEvent(event)
+                    }
+                    else -> {
+                        if (previewPinchInProgress) {
+                            detector?.onTouchEvent(event)
+                            if (event.actionMasked == MotionEvent.ACTION_UP ||
+                                event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                                previewPinchInProgress = false
+                                previewTouchCandidate = false
+                                parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+                            return true
+                        }
+                        if (previewTouchCandidate) detector?.onTouchEvent(event)
+                        if (event.actionMasked == MotionEvent.ACTION_UP ||
+                            event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                            previewTouchCandidate = false
+                        }
+                    }
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }.apply {
             clipToPadding = false
             isFillViewport = true
             isSmoothScrollingEnabled = true
@@ -368,19 +414,7 @@ class DownloadProPanel(
             visibility = View.GONE
         }
         // 视频画面独立成框；底部控制区与画面边框之间保留透明空隙。
-        videoArea = object : FrameLayout(context) {
-            // SurfaceView/VideoView 子视图可能独占触摸；在父容器 dispatch 阶段先统一捕获双指，
-            // 避免事件被子控件或播放浮层提前消费。
-            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                val detector = previewPinchDetector
-                if (detector != null && event.pointerCount >= 2) {
-                    detector.onTouchEvent(event)
-                    return true
-                }
-                detector?.onTouchEvent(event)
-                return super.dispatchTouchEvent(event)
-            }
-        }.apply {
+        videoArea = FrameLayout(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             clipChildren = true
             clipToPadding = true
@@ -768,6 +802,21 @@ class DownloadProPanel(
         refreshDownloadLocationLabel()
         registerLocationReceiver()
         restoreSession()
+    }
+
+    /** 判断 ScrollView 坐标系中的某个触点是否落在视频预览框内。 */
+    private fun isTouchInsidePreview(scroll: View, event: MotionEvent, pointerIndex: Int): Boolean {
+        if (!::previewContainer.isInitialized || previewContainer.width <= 0 || previewContainer.height <= 0) return false
+        val previewLocation = IntArray(2)
+        val scrollLocation = IntArray(2)
+        previewContainer.getLocationOnScreen(previewLocation)
+        scroll.getLocationOnScreen(scrollLocation)
+        val left = (previewLocation[0] - scrollLocation[0]).toFloat()
+        val top = (previewLocation[1] - scrollLocation[1]).toFloat()
+        val x = event.getX(pointerIndex)
+        val y = event.getY(pointerIndex)
+        return x >= left && x <= left + previewContainer.width &&
+            y >= top && y <= top + previewContainer.height
     }
 
     /** 播放按钮可早于异步准备完成被点击；先记录请求，onPrepared 后再启动。 */
