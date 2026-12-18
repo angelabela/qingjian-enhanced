@@ -1522,16 +1522,18 @@ class QingjianInputMethodService :
 
     /** 只重画显示层；candidateIndexMap 保证视觉重排不会改变引擎原始候选的选择下标。 */
     private fun renderShownComposition(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
+        // 密码框只显示正在输入的拼音/字符，不展示任何词语候选或云端标记。
+        // 语音紧凑动效占用候选栏时同样清空候选，避免联想插入频谱区域。
+        val displayCandidates = if (passwordEchoEnabled || compactVoiceEffectActive) emptyList() else candidates
         panel?.showCompositionCandidates(
-            preedit, candidates, animateCandidates,
-            // 密码框不显示词语联想，但必须显示正在输入的拼音；回显仅在组句结束后刷新。
+            preedit, displayCandidates, animateCandidates,
             allowed = (!composer.privateInput || passwordEchoEnabled) && currentInputEditorInfo?.wantsPrivacy() != true,
         )
-        panel?.showCloudSuggestions(candidates.mapIndexedNotNull { index, candidate ->
+        panel?.showCloudSuggestions(displayCandidates.mapIndexedNotNull { index, candidate ->
             if (candidate.cloud) index to candidate.text else null
         })
         if (panel?.openPanel == PanelKind.CANDIDATES) {
-            if (candidates.isEmpty()) closePanel() else panel?.showCandidates(preedit, candidates, composer.singleChars)
+            if (displayCandidates.isEmpty()) closePanel() else panel?.showCandidates(preedit, displayCandidates, composer.singleChars)
         }
     }
 
