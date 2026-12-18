@@ -945,13 +945,10 @@ class FunctionPanel(
     }
 
     private fun optionHeaderBounds(title: String, value: String, y: Float): RectF {
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ink.dp(11.5f) }
-        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ink.dp(10.5f) }
-        val desiredWidth = titlePaint.measureText(title) + valuePaint.measureText(value) + ink.dp(42f)
-        val maxWidth = (card.width() - ink.dp(24f)).coerceAtLeast(ink.dp(116f))
-        val width = desiredWidth.coerceIn(ink.dp(116f), maxWidth)
+        // 使用完整可用卡片宽度，当前选中的预设名不再因标题长度而被裁掉。
         val left = card.left + ink.dp(12f)
-        return RectF(left, y, left + width, y + ink.dp(34f))
+        val right = card.right - ink.dp(12f)
+        return RectF(left, y, right, y + ink.dp(38f))
     }
 
     private fun optionHeaderColumnBounds(column: Int, y: Float): RectF {
@@ -974,10 +971,19 @@ class FunctionPanel(
         if (measuredTitle > titleWidth) titlePaint.textScaleX = titleWidth / measuredTitle
         canvas.drawText(title, bounds.left + ink.dp(2f), bounds.top + ink.dp(13f), titlePaint)
 
-        ink.textStart(canvas, value, 9.5f, palette.brand,
-            bounds.left + ink.dp(2f), bounds.top + ink.dp(28f), bounds.width() - ink.dp(22f))
+        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = ink.dp(10.5f)
+            color = palette.brand
+            typeface = Typeface.DEFAULT
+        }
+        val valueLeft = bounds.left + ink.dp(2f)
+        val valueRight = bounds.right - ink.dp(20f)
+        val valueWidth = (valueRight - valueLeft).coerceAtLeast(ink.dp(1f))
+        val measuredValue = valuePaint.measureText(value)
+        if (measuredValue > valueWidth) valuePaint.textScaleX = valueWidth / measuredValue
+        canvas.drawText(value, valueLeft, bounds.top + ink.dp(29f), valuePaint)
         ink.text(canvas, "⌄", 12f, palette.brand,
-            bounds.right - ink.dp(5f), bounds.top + ink.dp(28f))
+            bounds.right - ink.dp(5f), bounds.top + ink.dp(29f))
         ink.fill.color = palette.faint
         ink.fill.strokeWidth = ink.dp(0.7f)
         canvas.drawLine(bounds.left, bounds.bottom - ink.dp(1f), bounds.right, bounds.bottom - ink.dp(1f), ink.fill)
