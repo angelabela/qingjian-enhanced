@@ -119,7 +119,7 @@ class DownloadProPanel(
         }
     }
     private var locationReceiverRegistered = false
-    private lateinit var previewContainer: FrameLayout
+    private lateinit var previewContainer: LinearLayout
     private lateinit var videoArea: FrameLayout
     private lateinit var previewScroll: HorizontalScrollView
     private var basePreviewHeightPx = 0
@@ -408,11 +408,12 @@ class DownloadProPanel(
             topMargin = dp(8)
         })
 
-        previewContainer = FrameLayout(context).apply {
+        previewContainer = LinearLayout(context).apply {
+            orientation = VERTICAL
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             visibility = View.GONE
-            // 缩放时不对预览容器做 180ms 布局补间：连续 pinch 每帧都改变尺寸，
-            // 反复启动/追赶 LayoutTransition 会造成画面一卡一卡。预览尺寸直接跟手更新。
+            // 视频视口与播放控制栏采用纵向独立布局；缩放时扩展视口高度，
+            // 控制栏随视口自然下移，不再覆盖视频画面。
         }
         body.layoutTransition = LayoutTransition().apply {
             enableTransitionType(LayoutTransition.CHANGING)
@@ -434,7 +435,7 @@ class DownloadProPanel(
             clipToPadding = true
         }
         previewScroll.addView(videoArea, FrameLayout.LayoutParams(-1, -1))
-        previewContainer.addView(previewScroll, FrameLayout.LayoutParams(-1, dp(1)).apply {
+        previewContainer.addView(previewScroll, LinearLayout.LayoutParams(-1, dp(1)).apply {
             leftMargin = dp(8)
             rightMargin = dp(8)
             topMargin = dp(3)
@@ -569,10 +570,10 @@ class DownloadProPanel(
         controlsRow.addView(trimVideoButton, LinearLayout.LayoutParams(dp(78), dp(34)).apply {
             marginStart = dp(4)
         })
-        previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
+        previewContainer.addView(controlsRow, LinearLayout.LayoutParams(-1, dp(42)).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
-            bottomMargin = dp(24)
+            topMargin = dp(6)
         })
         rangeControlRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -1129,15 +1130,21 @@ class DownloadProPanel(
             baseHeight = viewportHeight
         }
 
-        val scrollLp = previewScroll.layoutParams
-        if (scrollLp.height != viewportHeight) {
-            scrollLp.height = viewportHeight
+        // 放大时同步扩展独立视频视口的实际布局尺寸，而不是只放大 TextureView
+        // 并让画面越界覆盖控件。控制栏位于视口之后，随视口高度一起向下移动。
+        val zoomedWidth = maxOf(availableWidth, (baseWidth * previewScale).toInt())
+        val zoomedHeight = maxOf(viewportHeight, (baseHeight * previewScale).toInt())
+        val scrollLp = previewScroll.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(-1, zoomedHeight)
+        if (scrollLp.height != zoomedHeight) {
+            scrollLp.height = zoomedHeight
             previewScroll.layoutParams = scrollLp
         }
-        val areaLp = videoArea.layoutParams
-        if (areaLp.width != availableWidth || areaLp.height != viewportHeight) {
-            areaLp.width = availableWidth
-            areaLp.height = viewportHeight
+        val areaLp = videoArea.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(zoomedWidth, zoomedHeight)
+        if (areaLp.width != zoomedWidth || areaLp.height != zoomedHeight) {
+            areaLp.width = zoomedWidth
+            areaLp.height = zoomedHeight
             videoArea.layoutParams = areaLp
         }
         val videoLp = videoView.layoutParams as? FrameLayout.LayoutParams
@@ -1148,9 +1155,10 @@ class DownloadProPanel(
             videoLp.gravity = Gravity.CENTER
             videoView.layoutParams = videoLp
         }
+        val containerHeight = zoomedHeight + dp(3) + dp(6) + dp(42)
         val containerLp = previewContainer.layoutParams
-        if (containerLp.height != basePreviewHeightPx) {
-            containerLp.height = basePreviewHeightPx
+        if (containerLp.height != containerHeight) {
+            containerLp.height = containerHeight
             previewContainer.layoutParams = containerLp
         }
         videoView.setZoom(previewScale)
