@@ -131,7 +131,7 @@ class DownloadProPanel(
     // User-adjusted preview size is persisted and reused when another video is loaded.
     // Enlarging the video expands the preview panel; the video can be panned horizontally.
     private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
-        .getFloat("preview_scale", 1.0f).coerceAtLeast(0.35f)
+        .getFloat("preview_scale", 1.18f).let { saved -> (if (saved <= 1.001f) 1.18f else saved).coerceAtLeast(0.35f) }
     private var previewPinchDetector: ScaleGestureDetector? = null
     private var previewTouchCandidate = false
     private var previewPinchInProgress = false
@@ -572,7 +572,7 @@ class DownloadProPanel(
         previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
-            bottomMargin = dp(8)
+            bottomMargin = dp(14)
         })
         rangeControlRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -624,6 +624,7 @@ class DownloadProPanel(
         // 说明标签已彻底移除，不占用视频预览高度。
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(410)).apply {
             topMargin = dp(3)
+            bottomMargin = dp(12)
         })
         // 基础预览高度取红框剩余可视区域；放大后在基础高度上追加视频画面高度，
         // 让 ScrollView 承担纵向滚动，控制栏始终位于视频画面下方。
@@ -1076,7 +1077,7 @@ class DownloadProPanel(
         if (videoWidth <= 0 || videoHeight <= 0 || basePreviewHeightPx <= 0) return 1.0f
         val parentWidth = (previewContainer.width.takeIf { it > 0 } ?: width).coerceAtLeast(dp(80))
         val availableWidth = (parentWidth - dp(32)).coerceAtLeast(dp(80))
-        val availableHeight = (basePreviewHeightPx - dp(64)).coerceAtLeast(dp(80))
+        val availableHeight = (basePreviewHeightPx - dp(32)).coerceAtLeast(dp(80))
         val fit = minOf(
             availableWidth.toFloat() / videoWidth,
             availableHeight.toFloat() / videoHeight
@@ -1100,13 +1101,13 @@ class DownloadProPanel(
         if (!::previewContainer.isInitialized || !::previewScroll.isInitialized || !::videoArea.isInitialized) return
         val parentWidth = (previewContainer.width.takeIf { it > 0 } ?: width).coerceAtLeast(dp(80))
         val availableWidth = (parentWidth - dp(32)).coerceAtLeast(dp(80))
-        val baseHeight = (basePreviewHeightPx - dp(64)).coerceAtLeast(dp(80))
+        val baseHeight = (basePreviewHeightPx - dp(32)).coerceAtLeast(dp(80))
         val sourceW = videoWidth
         val sourceH = videoHeight
 
         if (sourceW <= 0 || sourceH <= 0) {
             val scrollLp = previewScroll.layoutParams
-            val viewportHeight = (basePreviewHeightPx - dp(64)).coerceAtLeast(dp(80))
+            val viewportHeight = (basePreviewHeightPx - dp(32)).coerceAtLeast(dp(80))
             if (scrollLp.height != viewportHeight) {
                 scrollLp.height = viewportHeight
                 previewScroll.layoutParams = scrollLp
@@ -1136,7 +1137,7 @@ class DownloadProPanel(
         val displayH = (sourceH * fit * effectiveScale).toInt().coerceAtLeast(1)
         val viewportHeight = maxOf(baseHeight, displayH)
         val contentWidth = maxOf(availableWidth, displayW)
-        val containerHeight = maxOf(basePreviewHeightPx, dp(3) + viewportHeight + dp(58))
+        val containerHeight = maxOf(basePreviewHeightPx, dp(3) + viewportHeight + dp(64))
 
         val scrollLp = previewScroll.layoutParams
         if (scrollLp.height != viewportHeight) {
