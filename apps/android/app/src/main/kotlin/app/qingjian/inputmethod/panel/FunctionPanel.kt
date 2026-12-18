@@ -962,6 +962,19 @@ class FunctionPanel(
         return RectF(left, y, left + columnWidth, y + ink.dp(34f))
     }
 
+    private fun drawOptionHeaderColumn(canvas: Canvas, title: String, value: String, bounds: RectF) {
+        // 并列选项采用上下两行，避免窄列中把完整标签截断。
+        ink.textStart(canvas, title, 10.5f, palette.gloss,
+            bounds.left + ink.dp(2f), bounds.top + ink.dp(13f), bounds.width() - ink.dp(8f))
+        ink.textStart(canvas, value, 9.5f, palette.brand,
+            bounds.left + ink.dp(2f), bounds.top + ink.dp(28f), bounds.width() - ink.dp(22f))
+        ink.text(canvas, "⌄", 12f, palette.brand,
+            bounds.right - ink.dp(5f), bounds.top + ink.dp(28f))
+        ink.fill.color = palette.faint
+        ink.fill.strokeWidth = ink.dp(0.7f)
+        canvas.drawLine(bounds.left, bounds.bottom - ink.dp(1f), bounds.right, bounds.bottom - ink.dp(1f), ink.fill)
+    }
+
     private fun drawOptionHeader(canvas: Canvas, title: String, value: String, bounds: RectF) {
         // Present as a descriptive label plus the current choice, not a filled button.
         // The whole row remains a hit target and opens the animated option list.
@@ -1277,7 +1290,7 @@ class FunctionPanel(
         if (selectedTextTarget == 0) {
             val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
             val selectionBounds = optionHeaderColumnBounds(0, selectionTop)
-            drawOptionHeader(canvas, "候选栏选中效果", selectionLabel, selectionBounds)
+            drawOptionHeaderColumn(canvas, "候选栏选中效果", selectionLabel, selectionBounds)
 
             ink.textStart(canvas, "候选栏选中框颜色", 11f, palette.text,
                 card.left + ink.dp(14f), selectionTop + ink.dp(69f), card.right - ink.dp(70f))
@@ -1308,7 +1321,7 @@ class FunctionPanel(
                 .coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
             val entryLabel = CANDIDATE_ENTRY_LABELS[selectedEntry]
             val entryBounds = optionHeaderColumnBounds(1, entryTop)
-            drawOptionHeader(canvas, "候选栏文字入场效果", entryLabel, entryBounds)
+            drawOptionHeaderColumn(canvas, "候选栏文字入场效果", entryLabel, entryBounds)
         }
         canvas.restore()
     }
