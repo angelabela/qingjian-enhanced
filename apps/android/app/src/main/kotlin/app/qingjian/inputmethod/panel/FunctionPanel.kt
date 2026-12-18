@@ -498,7 +498,7 @@ class FunctionPanel(
                 effectBounds, selected = true, virtualId = 51000)
             if (selectedTextTarget == 0) {
                 val selectionTop = effectTop + ink.dp(46f)
-                val selectionBounds = optionHeaderBounds("候选栏选中效果", CANDIDATE_SELECTION_LABELS[selectedCandidateSelectionEffect], selectionTop)
+                val selectionBounds = optionHeaderColumnBounds(0, selectionTop)
                 result += AccessibilityElement("候选栏选中效果，当前 ${CANDIDATE_SELECTION_LABELS[selectedCandidateSelectionEffect]}，点击选择",
                     selectionBounds, selected = true, virtualId = 52000)
 
@@ -526,11 +526,11 @@ class FunctionPanel(
                             if (currentCandidateSelectionColor() == color) "，已选中" else "",
                         bounds, selected = currentCandidateSelectionColor() == color, virtualId = 52020 + index)
                 }
-                val entryTop = selectionTop + ink.dp(156f)
+                val entryTop = selectionTop
                 val entrySelected = Settings.preferences(context)
                     .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
                 result += AccessibilityElement("候选栏文字入场效果，当前 ${CANDIDATE_ENTRY_LABELS[entrySelected]}，点击选择",
-                    optionHeaderBounds("候选栏文字入场效果", CANDIDATE_ENTRY_LABELS[entrySelected], entryTop),
+                    optionHeaderColumnBounds(1, entryTop),
                     selected = true, virtualId = 53000)
             }
             val viewport = RectF(card.left, card.top + ink.dp(6f), card.right, card.bottom - ink.dp(6f))
@@ -954,6 +954,14 @@ class FunctionPanel(
         return RectF(left, y, left + width, y + ink.dp(34f))
     }
 
+    private fun optionHeaderColumnBounds(column: Int, y: Float): RectF {
+        val gap = ink.dp(8f)
+        val inset = ink.dp(12f)
+        val columnWidth = ((card.width() - inset * 2f - gap) / 2f).coerceAtLeast(ink.dp(80f))
+        val left = card.left + inset + column * (columnWidth + gap)
+        return RectF(left, y, left + columnWidth, y + ink.dp(34f))
+    }
+
     private fun drawOptionHeader(canvas: Canvas, title: String, value: String, bounds: RectF) {
         // Present as a descriptive label plus the current choice, not a filled button.
         // The whole row remains a hit target and opens the animated option list.
@@ -1122,7 +1130,7 @@ class FunctionPanel(
         val selectionColorY = selectionTop + ink.dp(92f)
         val swatchY = selectionTop + ink.dp(120f)
         val entryTop = selectionTop + ink.dp(156f)
-        val contentBottom = if (selectedTextTarget == 0) entryTop + ink.dp(46f) else effectTop + ink.dp(46f)
+        val contentBottom = if (selectedTextTarget == 0) selectionTop + ink.dp(142f) else effectTop + ink.dp(46f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
 
         canvas.save()
@@ -1268,7 +1276,7 @@ class FunctionPanel(
 
         if (selectedTextTarget == 0) {
             val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
-            val selectionBounds = optionHeaderBounds("候选栏选中效果", selectionLabel, selectionTop)
+            val selectionBounds = optionHeaderColumnBounds(0, selectionTop)
             drawOptionHeader(canvas, "候选栏选中效果", selectionLabel, selectionBounds)
 
             ink.textStart(canvas, "候选栏选中框颜色", 11f, palette.text,
@@ -1299,7 +1307,7 @@ class FunctionPanel(
             val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5)
                 .coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
             val entryLabel = CANDIDATE_ENTRY_LABELS[selectedEntry]
-            val entryBounds = optionHeaderBounds("候选栏文字入场效果", entryLabel, entryTop)
+            val entryBounds = optionHeaderColumnBounds(1, entryTop)
             drawOptionHeader(canvas, "候选栏文字入场效果", entryLabel, entryBounds)
         }
         canvas.restore()
@@ -1872,6 +1880,18 @@ class FunctionPanel(
                         }
                         return
                     }
+                    val entrySelected = Settings.preferences(context)
+                        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
+                    val entryBounds = optionHeaderColumnBounds(1, selectionTop)
+                    if (entryBounds.contains(x, contentY)) {
+                        showTextOptionPopup("选择候选栏文字入场效果", CANDIDATE_ENTRY_LABELS,
+                            entrySelected, entryBounds) { index ->
+                            Settings.preferences(context).edit()
+                                .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
+                            actions.refreshTextEffects()
+                        }
+                        return
+                    }
                     if (selectionColorDefaultBounds(selectionTop).contains(x, contentY)) {
                         Settings.preferences(context).edit()
                             .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).apply()
@@ -1897,21 +1917,6 @@ class FunctionPanel(
                                 .putInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, TEXT_PRESET_COLORS[index]).apply()
                             actions.refreshTextEffects()
                             invalidate()
-                        }
-                        return
-                    }
-                    val entryTop = selectionTop + ink.dp(156f)
-                    val entrySelected = Settings.preferences(context)
-                        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
-                    val entryBounds = optionHeaderBounds("候选栏文字入场效果", CANDIDATE_ENTRY_LABELS[entrySelected], entryTop)
-                    if (entryBounds.contains(x, contentY)) {
-                        val labels = CANDIDATE_ENTRY_LABELS
-                        val selected = Settings.preferences(context)
-                            .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, labels.lastIndex)
-                        showTextOptionPopup("选择候选栏文字入场效果", labels, selected, entryBounds) { index ->
-                            Settings.preferences(context).edit()
-                                .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
-                            actions.refreshTextEffects()
                         }
                         return
                     }
