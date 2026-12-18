@@ -963,9 +963,17 @@ class FunctionPanel(
     }
 
     private fun drawOptionHeaderColumn(canvas: Canvas, title: String, value: String, bounds: RectF) {
-        // 并列选项采用上下两行，避免窄列中把完整标签截断。
-        ink.textStart(canvas, title, 10.5f, palette.gloss,
-            bounds.left + ink.dp(2f), bounds.top + ink.dp(13f), bounds.width() - ink.dp(8f))
+        // 标题使用独立的整行绘制宽度，并按实际字宽轻微压缩，不能被值文本或箭头挤掉。
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = ink.dp(10.5f)
+            color = palette.gloss
+            typeface = Typeface.DEFAULT
+        }
+        val titleWidth = (bounds.width() - ink.dp(8f)).coerceAtLeast(ink.dp(1f))
+        val measuredTitle = titlePaint.measureText(title)
+        if (measuredTitle > titleWidth) titlePaint.textScaleX = titleWidth / measuredTitle
+        canvas.drawText(title, bounds.left + ink.dp(2f), bounds.top + ink.dp(13f), titlePaint)
+
         ink.textStart(canvas, value, 9.5f, palette.brand,
             bounds.left + ink.dp(2f), bounds.top + ink.dp(28f), bounds.width() - ink.dp(22f))
         ink.text(canvas, "⌄", 12f, palette.brand,
@@ -976,16 +984,20 @@ class FunctionPanel(
     }
 
     private fun drawOptionHeader(canvas: Canvas, title: String, value: String, bounds: RectF) {
-        // Present as a descriptive label plus the current choice, not a filled button.
-        // The whole row remains a hit target and opens the animated option list.
-        val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ink.dp(10.5f) }
-        val valueWidth = valuePaint.measureText(value).coerceAtMost(bounds.width() * 0.46f)
-        val titleMaxWidth = (bounds.width() - valueWidth - ink.dp(30f)).coerceAtLeast(ink.dp(30f))
-        ink.textStart(canvas, title, 11.5f, palette.gloss,
-            bounds.left + ink.dp(2f), bounds.centerY() + ink.dp(4f), titleMaxWidth)
-        ink.text(canvas, value, 10.5f, palette.brand,
-            bounds.right - ink.dp(25f), bounds.centerY() + ink.dp(4f), maxWidth = valueWidth + ink.dp(2f))
-        ink.text(canvas, "⌄", 13f, palette.brand, bounds.right - ink.dp(5f), bounds.centerY() + ink.dp(4f))
+        // 标题和值分两行，标题不再与当前预设名称争抢横向空间。
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = ink.dp(11f)
+            color = palette.gloss
+            typeface = Typeface.DEFAULT
+        }
+        val titleWidth = (bounds.width() - ink.dp(8f)).coerceAtLeast(ink.dp(1f))
+        val measuredTitle = titlePaint.measureText(title)
+        if (measuredTitle > titleWidth) titlePaint.textScaleX = titleWidth / measuredTitle
+        canvas.drawText(title, bounds.left + ink.dp(2f), bounds.top + ink.dp(13f), titlePaint)
+        ink.textStart(canvas, value, 9.5f, palette.brand,
+            bounds.left + ink.dp(2f), bounds.top + ink.dp(28f), bounds.width() - ink.dp(22f))
+        ink.text(canvas, "⌄", 12f, palette.brand,
+            bounds.right - ink.dp(5f), bounds.top + ink.dp(28f))
         ink.fill.color = palette.faint
         ink.fill.strokeWidth = ink.dp(0.7f)
         canvas.drawLine(bounds.left, bounds.bottom - ink.dp(1f), bounds.right, bounds.bottom - ink.dp(1f), ink.fill)
