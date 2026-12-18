@@ -21,6 +21,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.MediaController
 import android.widget.ProgressBar
@@ -120,12 +121,14 @@ class DownloadProPanel(
     private var locationReceiverRegistered = false
     private lateinit var previewContainer: FrameLayout
     private lateinit var videoArea: FrameLayout
+    private lateinit var previewScroll: HorizontalScrollView
+    private var basePreviewHeightPx = 0
     private lateinit var controlsRow: LinearLayout
     // VideoView itself does not expose videoWidth/videoHeight; cache dimensions from MediaPlayer.
     private var videoWidth = 0
     private var videoHeight = 0
     // User-adjusted preview size is persisted and reused when another video is loaded.
-    // Pinch scale changes only the rendered video frame; the preview panel and its controls keep fixed bounds.
+    // Enlarging the video expands the preview panel; the video can be panned horizontally.
     private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
         .getFloat("preview_scale", 1.0f).coerceIn(0.35f, 3.0f)
     private var previewPinchDetector: ScaleGestureDetector? = null
@@ -409,18 +412,24 @@ class DownloadProPanel(
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             visibility = View.GONE
         }
-        // 视频画面独立成框；底部控制区与画面边框之间保留透明空隙。
-        videoArea = FrameLayout(context).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        // 视频画面使用独立横向滚动视口：放大后完整保留原始比例，超出屏幕宽度的部分可左右拖动。
+        previewScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             clipChildren = true
             clipToPadding = true
-            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adjustVideoViewSize() }
+            fillViewport = true
         }
-        previewContainer.addView(videoArea, FrameLayout.LayoutParams(-1, -1).apply {
+        videoArea = FrameLayout(context).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            clipChildren = false
+            clipToPadding = false
+        }
+        previewScroll.addView(videoArea, FrameLayout.LayoutParams(-1, -1))
+        previewContainer.addView(previewScroll, FrameLayout.LayoutParams(-1, dp(1)).apply {
             leftMargin = dp(8)
             rightMargin = dp(8)
             topMargin = dp(3)
-            bottomMargin = dp(58)
         })
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
         previewPinchDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -602,26 +611,22 @@ class DownloadProPanel(
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(410)).apply {
             topMargin = dp(3)
         })
-        // 预览区域从上方内容结束处开始，底部以输入面板底部操作图标的实际占位边界为准。
-        // bottomActionsHeight 每次布局时读取当前测量高度，因此键盘高度变化会同步更新。
+        // 基础预览高度取红框剩余可视区域；放大后在基础高度上追加视频画面高度，
+        // 让 ScrollView 承担纵向滚动，控制栏始终位于视频画面下方。
         fun resizePreviewToRemainingPanel() {
             if (!::previewContainer.isInitialized || scroll.height <= 0 || body.childCount < 5) return
             var occupied = body.paddingTop + body.paddingBottom
-            // 网址、保存位置、状态和解析信息是预览区上方仅存的内容。
             for (index in 0 until 4) {
                 val child = body.getChildAt(index)
                 if (child.visibility != View.GONE) {
-                    val lp = child.layoutParams as? LinearLayout.LayoutParams
-                    occupied += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+                    val childLp = child.layoutParams as? LinearLayout.LayoutParams
+                    occupied += child.measuredHeight + (childLp?.topMargin ?: 0) + (childLp?.bottomMargin ?: 0)
                 }
             }
-            // 预览容器始终占满红框剩余区域；缩放只作用于 videoView，不改变控制栏布局。
-            val available = (scroll.height - occupied).coerceAtLeast(0)
-            val lp = previewContainer.layoutParams
-            if (lp.height != available || lp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
-                lp.height = available
-                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                previewContainer.layoutParams = lp
+            val available = (scroll.height - occupied).coerceAtLeast(dp(120))
+            if (basePreviewHeightPx != available) {
+                basePreviewHeightPx = available
+                updatePreviewGeometry()
             }
         }
         val resizePreviewListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -1044,23 +1049,78 @@ class DownloadProPanel(
 
     /** 视频在独立安全区域内等比例完整显示，底部控制条不会覆盖画面。 */
     private fun adjustVideoViewSize() {
-        if (!::videoArea.isInitialized) return
-        val areaW = videoArea.width - videoArea.paddingLeft - videoArea.paddingRight
-        val areaH = videoArea.height - videoArea.paddingTop - videoArea.paddingBottom
-        val videoW = videoWidth
-        val videoH = videoHeight
-        if (areaW <= 0 || areaH <= 0 || videoW <= 0 || videoH <= 0) return
-        // 按原始宽高比完整适配预览框，不放大裁切；超出屏幕的面板内容由外层 ScrollView 上下滚动。
-        // 以宽高两个方向中较小的缩放比例适配，保证视频四边完整可见。
-        val fitScale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH) * previewScale
-        val outW = (videoW * fitScale).toInt().coerceAtLeast(1)
-        val outH = (videoH * fitScale).toInt().coerceAtLeast(1)
-        val params = videoView.layoutParams as? FrameLayout.LayoutParams
-            ?: FrameLayout.LayoutParams(outW, outH, Gravity.CENTER)
-        params.width = outW
-        params.height = outH
-        params.gravity = Gravity.CENTER
-        videoView.layoutParams = params
+        if (!::videoArea.isInitialized || basePreviewHeightPx <= 0) return
+        updatePreviewGeometry()
+    }
+
+    /**
+     * 缩放以未放大的可视区域为基准计算，宽度超出屏幕时由内部横向滚动视口承接，
+     * 高度超出面板时由外层 ScrollView 承接；播放控件不参与视频缩放。
+     */
+    private fun updatePreviewGeometry() {
+        if (!::previewContainer.isInitialized || !::previewScroll.isInitialized || !::videoArea.isInitialized) return
+        val parentWidth = (previewContainer.width.takeIf { it > 0 } ?: width).coerceAtLeast(dp(80))
+        val availableWidth = (parentWidth - dp(32)).coerceAtLeast(dp(80))
+        val baseHeight = (basePreviewHeightPx - dp(64)).coerceAtLeast(dp(80))
+        val sourceW = videoWidth
+        val sourceH = videoHeight
+
+        if (sourceW <= 0 || sourceH <= 0) {
+            val scrollLp = previewScroll.layoutParams
+            val viewportHeight = (basePreviewHeightPx - dp(64)).coerceAtLeast(dp(80))
+            if (scrollLp.height != viewportHeight) {
+                scrollLp.height = viewportHeight
+                previewScroll.layoutParams = scrollLp
+            }
+            val areaLp = videoArea.layoutParams
+            if (areaLp.width != availableWidth || areaLp.height != viewportHeight) {
+                areaLp.width = availableWidth
+                areaLp.height = viewportHeight
+                videoArea.layoutParams = areaLp
+            }
+            val containerLp = previewContainer.layoutParams
+            if (containerLp.height != basePreviewHeightPx) {
+                containerLp.height = basePreviewHeightPx
+                previewContainer.layoutParams = containerLp
+            }
+            return
+        }
+
+        val fit = minOf(availableWidth.toFloat() / sourceW, baseHeight.toFloat() / sourceH)
+        val displayW = (sourceW * fit * previewScale).toInt().coerceAtLeast(1)
+        val displayH = (sourceH * fit * previewScale).toInt().coerceAtLeast(1)
+        val viewportHeight = maxOf(baseHeight, displayH)
+        val contentWidth = maxOf(availableWidth, displayW)
+        val containerHeight = maxOf(basePreviewHeightPx, dp(3) + viewportHeight + dp(58))
+
+        val scrollLp = previewScroll.layoutParams
+        if (scrollLp.height != viewportHeight) {
+            scrollLp.height = viewportHeight
+            previewScroll.layoutParams = scrollLp
+        }
+        val areaLp = videoArea.layoutParams
+        if (areaLp.width != contentWidth || areaLp.height != viewportHeight) {
+            areaLp.width = contentWidth
+            areaLp.height = viewportHeight
+            videoArea.layoutParams = areaLp
+        }
+        val videoLp = videoView.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(displayW, displayH, Gravity.CENTER)
+        if (videoLp.width != displayW || videoLp.height != displayH || videoLp.gravity != Gravity.CENTER) {
+            videoLp.width = displayW
+            videoLp.height = displayH
+            videoLp.gravity = Gravity.CENTER
+            videoView.layoutParams = videoLp
+        }
+        val containerLp = previewContainer.layoutParams
+        if (containerLp.height != containerHeight) {
+            containerLp.height = containerHeight
+            previewContainer.layoutParams = containerLp
+        }
+        // 新放大后保持画面中心附近可见；不强制滚动面板，避免抢夺用户的纵向浏览位置。
+        if (displayW > availableWidth && previewScroll.scrollX == 0) {
+            previewScroll.post { previewScroll.scrollTo((displayW - availableWidth) / 2, 0) }
+        }
     }
 
     private fun rounded(fill: Int, stroke: Int): GradientDrawable =
