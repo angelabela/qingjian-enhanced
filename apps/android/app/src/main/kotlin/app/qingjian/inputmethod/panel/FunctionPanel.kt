@@ -1142,7 +1142,7 @@ class FunctionPanel(
         val selectionTop = effectTop + ink.dp(46f)
         val selectionColorY = selectionTop + ink.dp(92f)
         val swatchY = selectionTop + ink.dp(120f)
-        val entryTop = selectionTop + ink.dp(156f)
+        val entryTop = selectionTop
         val contentBottom = if (selectedTextTarget == 0) selectionTop + ink.dp(142f) else effectTop + ink.dp(46f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
 
