@@ -309,6 +309,10 @@ class Toolbar(
     private var compactVoiceOffsetAnimator: ValueAnimator? = null
     private var compactVoiceRestoreOffset: Float? = null
     private var compactVoicePinRequested = false
+    // 手指滚动与语音图标归位时，图标群带轻微弹簧摆动并快速阻尼收敛。
+    private var toolbarWobbleAmplitude = 0f
+    private var toolbarWobbleProgress = 1f
+    private var toolbarWobbleAnimator: ValueAnimator? = null
     private var lastDrawViewWidth = 0
     private var compactVoiceStyle = VoicePanelStyle.resolve(context)
     private val compactPhysicsView = PhysicsWaveView(context).apply {
@@ -409,11 +413,13 @@ class Toolbar(
         autoScroll.cancel()
         compactVoiceOffsetAnimator?.cancel()
         compactVoiceOffsetAnimator = ValueAnimator.ofFloat(offset, target).apply {
-            duration = 360L
-            // Small overshoot gives the microphone slot a soft elastic settle in either direction.
-            interpolator = android.view.animation.OvershootInterpolator(0.62f)
+            duration = 420L
+            // A gentle overshoot, followed by icon-group wobble, makes the microphone return feel springy.
+            interpolator = android.view.animation.OvershootInterpolator(0.58f)
             addUpdateListener {
+                val previous = offset
                 offset = it.animatedValue as Float
+                kickToolbarWobble(offset - previous, viewWidth)
                 requestInvalidate()
             }
             start()
@@ -506,15 +512,42 @@ class Toolbar(
         return if (forward > tools.size / 2) forward - tools.size else forward
     }
 
+    private fun kickToolbarWobble(delta: Float, viewWidth: Int) {
+        if (tools.isEmpty() || viewWidth <= 0 || abs(delta) < 0.15f) return
+        val slot = middleSlot(viewWidth).coerceAtLeast(1f)
+        toolbarWobbleAmplitude = (delta / slot * 5.8f).coerceIn(-9f, 9f)
+        if (toolbarWobbleAnimator?.isRunning == true) return
+        toolbarWobbleAnimator?.cancel()
+        toolbarWobbleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 460L
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                toolbarWobbleProgress = it.animatedValue as Float
+                requestInvalidate()
+            }
+            start()
+        }
+    }
+
+    private fun iconWobbleAngle(relative: Int): Float {
+        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
+        val damping = kotlin.math.exp(-progress * 4.8f)
+        val phase = progress * 13.5f - relative * 0.72f
+        return toolbarWobbleAmplitude * damping * kotlin.math.sin(phase)
+    }
+
     fun scrollTo(value: Float, viewWidth: Int) {
+        val previous = offset
         autoScroll.cancel()
         compactVoiceOffsetAnimator?.cancel()
         offset = if (isLoopingScroll) value else value.coerceIn(0f, maxOffset(viewWidth))
+        kickToolbarWobble(offset - previous, viewWidth)
         if (compactVoiceExpanded) compactVoiceRestoreOffset = offset
     }
 
     /** 无限循环模式不设边界；普通单项工具栏仍保留有限滚动与橡皮筋回弹。 */
     fun scrollToElastic(value: Float, viewWidth: Int, overscrollLimit: Float) {
+        val previous = offset
         autoScroll.cancel()
         compactVoiceOffsetAnimator?.cancel()
         if (isLoopingScroll) {
@@ -523,6 +556,7 @@ class Toolbar(
             val limit = overscrollLimit.coerceAtLeast(1f)
             offset = value.coerceIn(-limit, maxOffset(viewWidth) + limit)
         }
+        kickToolbarWobble(offset - previous, viewWidth)
         if (compactVoiceExpanded) compactVoiceRestoreOffset = offset
     }
 
@@ -1031,6 +1065,7 @@ class Toolbar(
             pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
+            canvas.rotate(iconWobbleAngle(selectedRelative), selectedCx, selectedCy)
             drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 27 * density,
                 iconColor, backdrop, viewWidth, liquidGlassEnabled, selected = true)
             pill.drawOptics(canvas, selectedCy)
@@ -1056,6 +1091,7 @@ class Toolbar(
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
+                canvas.rotate(iconWobbleAngle(relative), cx, iconCy)
                 drawStyledIcon(canvas, tool.icon, tool, cx, iconCy, 26 * density,
                     iconColor, backdrop, viewWidth, liquidGlassEnabled)
                 canvas.restoreToCount(save)
