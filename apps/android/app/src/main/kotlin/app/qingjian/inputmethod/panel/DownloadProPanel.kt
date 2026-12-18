@@ -412,11 +412,8 @@ class DownloadProPanel(
         previewContainer = FrameLayout(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             visibility = View.GONE
-            // 预览画面高度变化时，内部视口和底部控件位置平滑过渡。
-            layoutTransition = LayoutTransition().apply {
-                enableTransitionType(LayoutTransition.CHANGING)
-                setDuration(180)
-            }
+            // 缩放时不对预览容器做 180ms 布局补间：连续 pinch 每帧都改变尺寸，
+            // 反复启动/追赶 LayoutTransition 会造成画面一卡一卡。预览尺寸直接跟手更新。
         }
         body.layoutTransition = LayoutTransition().apply {
             enableTransitionType(LayoutTransition.CHANGING)
@@ -430,10 +427,7 @@ class DownloadProPanel(
             overScrollMode = View.OVER_SCROLL_NEVER
             clipChildren = true
             clipToPadding = true
-            layoutTransition = LayoutTransition().apply {
-                enableTransitionType(LayoutTransition.CHANGING)
-                setDuration(180)
-            }
+            // 视口尺寸跟随缩放直接更新，避免逐帧布局动画叠加造成延迟。
         }
         videoArea = FrameLayout(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -451,13 +445,18 @@ class DownloadProPanel(
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val next = (previewScale * detector.scaleFactor)
                     .coerceIn(0.35f, maxPreviewScale())
-                if (kotlin.math.abs(next - previewScale) >= 0.005f) {
+                if (kotlin.math.abs(next - previewScale) >= 0.002f) {
                     previewScale = next
-                    context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
-                        .edit().putFloat("preview_scale", previewScale).apply()
+                    // 手势期间只更新当前尺寸；避免每个触摸事件都写 SharedPreferences，
+                    // 写盘放到缩放结束时，减少 UI 线程上的额外开销。
                     adjustVideoViewSize()
                 }
                 return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
+                    .edit().putFloat("preview_scale", previewScale).apply()
             }
         })
         audioArtwork.apply {
