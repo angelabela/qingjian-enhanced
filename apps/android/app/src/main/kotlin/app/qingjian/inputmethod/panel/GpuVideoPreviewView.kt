@@ -146,6 +146,13 @@ internal class GpuVideoPreviewView(context: Context) : TextureView(context),
         if (abs(appliedScale - targetScale) > 0.0005f) scheduleFrame()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        pivotX = w / 2f
+        pivotY = h / 2f
+        applyPanBounds()
+    }
+
     private fun applyPanBounds() {
         val maxX = (width * (appliedScale - 1f) / 2f).coerceAtLeast(0f)
         val maxY = (height * (appliedScale - 1f) / 2f).coerceAtLeast(0f)
