@@ -114,7 +114,7 @@ internal class GpuVideoPreviewView(context: Context) : TextureView(context),
     }
 
     /** VideoView-compatible lifecycle hooks used when returning from the file picker. */
-    fun suspend() {
+    fun suspendPlayback() {
         if (prepared) savedPositionMs = runCatching { player?.currentPosition ?: savedPositionMs }.getOrDefault(savedPositionMs)
         releasePlayer(clearPosition = false)
     }
@@ -160,6 +160,7 @@ internal class GpuVideoPreviewView(context: Context) : TextureView(context),
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
+                if (targetScale > 1.001f) parent?.requestDisallowInterceptTouchEvent(true)
                 lastX = event.x
                 lastY = event.y
                 dragging = false
