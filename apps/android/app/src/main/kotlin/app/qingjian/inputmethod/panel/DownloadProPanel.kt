@@ -131,7 +131,7 @@ class DownloadProPanel(
     // User-adjusted preview size is persisted and reused when another video is loaded.
     // Enlarging the video expands the preview panel; the video can be panned horizontally.
     private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
-        .getFloat("preview_scale", 1.0f).coerceIn(0.35f, 3.0f)
+        .getFloat("preview_scale", 1.0f).coerceAtLeast(0.35f)
     private var previewPinchDetector: ScaleGestureDetector? = null
     private var previewTouchCandidate = false
     private var previewPinchInProgress = false
@@ -428,7 +428,6 @@ class DownloadProPanel(
             overScrollMode = View.OVER_SCROLL_NEVER
             clipChildren = true
             clipToPadding = true
-            fillViewport = true
             layoutTransition = LayoutTransition().apply {
                 enableTransitionType(LayoutTransition.CHANGING)
                 setDuration(180)
@@ -448,7 +447,8 @@ class DownloadProPanel(
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
         previewPinchDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                val next = (previewScale * detector.scaleFactor).coerceIn(0.35f, 3.0f)
+                val next = (previewScale * detector.scaleFactor)
+                    .coerceIn(0.35f, maxPreviewScale())
                 if (kotlin.math.abs(next - previewScale) >= 0.005f) {
                     previewScale = next
                     context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
@@ -1068,6 +1068,31 @@ class DownloadProPanel(
     }
 
     /**
+     * 按视频方向计算最大缩放：横屏视频以面板可用高度为上限，
+     * 竖屏视频以面板可用宽度为上限；正方形视频同时受宽、高约束。
+     * 这里返回相对“完整适配尺寸”的倍率，不使用固定倍数封顶。
+     */
+    private fun maxPreviewScale(): Float {
+        if (videoWidth <= 0 || videoHeight <= 0 || basePreviewHeightPx <= 0) return 1.0f
+        val parentWidth = (previewContainer.width.takeIf { it > 0 } ?: width).coerceAtLeast(dp(80))
+        val availableWidth = (parentWidth - dp(32)).coerceAtLeast(dp(80))
+        val availableHeight = (basePreviewHeightPx - dp(64)).coerceAtLeast(dp(80))
+        val fit = minOf(
+            availableWidth.toFloat() / videoWidth,
+            availableHeight.toFloat() / videoHeight
+        )
+        val fittedWidth = videoWidth * fit
+        val fittedHeight = videoHeight * fit
+        val widthLimit = availableWidth / fittedWidth
+        val heightLimit = availableHeight / fittedHeight
+        return when {
+            videoWidth > videoHeight -> heightLimit
+            videoHeight > videoWidth -> widthLimit
+            else -> minOf(widthLimit, heightLimit)
+        }.coerceAtLeast(1.0f)
+    }
+
+    /**
      * 缩放以未放大的可视区域为基准计算，宽度超出屏幕时由内部横向滚动视口承接，
      * 高度超出面板时由外层 ScrollView 承接；播放控件不参与视频缩放。
      */
@@ -1101,8 +1126,14 @@ class DownloadProPanel(
         }
 
         val fit = minOf(availableWidth.toFloat() / sourceW, baseHeight.toFloat() / sourceH)
-        val displayW = (sourceW * fit * previewScale).toInt().coerceAtLeast(1)
-        val displayH = (sourceH * fit * previewScale).toInt().coerceAtLeast(1)
+        val effectiveScale = previewScale.coerceIn(0.35f, maxPreviewScale())
+        if (effectiveScale != previewScale) {
+            previewScale = effectiveScale
+            context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
+                .edit().putFloat("preview_scale", previewScale).apply()
+        }
+        val displayW = (sourceW * fit * effectiveScale).toInt().coerceAtLeast(1)
+        val displayH = (sourceH * fit * effectiveScale).toInt().coerceAtLeast(1)
         val viewportHeight = maxOf(baseHeight, displayH)
         val contentWidth = maxOf(availableWidth, displayW)
         val containerHeight = maxOf(basePreviewHeightPx, dp(3) + viewportHeight + dp(58))
