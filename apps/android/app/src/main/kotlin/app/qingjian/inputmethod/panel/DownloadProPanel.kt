@@ -578,9 +578,13 @@ class DownloadProPanel(
             // ScrollView 的实际高度就是图标栏之间红框区域的高度；底部图标栏
             // 在宿主布局中位于该区域之外，不能再从这里重复扣减。
             val available = ((scroll.height - occupied).coerceAtLeast(0) * previewScale).toInt()
+            val panelWidth = (scroll.width - body.paddingLeft - body.paddingRight).coerceAtLeast(0)
+            val previewWidth = (panelWidth * previewScale).toInt().coerceAtMost(panelWidth)
             val lp = previewContainer.layoutParams
-            if (!previewResizeAnimating && lp.height != available) {
+            if (!previewResizeAnimating && (lp.height != available || lp.width != previewWidth)) {
                 lp.height = available
+                lp.width = previewWidth
+                (lp as? LinearLayout.LayoutParams)?.gravity = Gravity.CENTER_HORIZONTAL
                 previewContainer.layoutParams = lp
             }
         }
@@ -594,7 +598,12 @@ class DownloadProPanel(
                     occupied += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
                 }
             }
-            val target = ((scroll.height - occupied).coerceAtLeast(0) * previewScale).toInt()
+            val maxHeight = (scroll.height - occupied).coerceAtLeast(0)
+            val panelWidth = (scroll.width - body.paddingLeft - body.paddingRight).coerceAtLeast(0)
+            // Keep the preview's width and height inside the keyboard panel bounds.
+            val targetScale = previewScale.coerceAtMost(1f)
+            val target = (maxHeight * targetScale).toInt().coerceAtMost(maxHeight)
+            val targetWidth = (panelWidth * targetScale).toInt().coerceAtMost(panelWidth)
             val start = previewContainer.height.takeIf { it > 0 } ?: previewContainer.layoutParams.height
             previewResizeAnimator?.cancel()
             previewResizeAnimating = true
@@ -604,6 +613,8 @@ class DownloadProPanel(
                 addUpdateListener { animator ->
                     val lp = previewContainer.layoutParams
                     lp.height = animator.animatedValue as Int
+                    lp.width = targetWidth
+                    (lp as? LinearLayout.LayoutParams)?.gravity = Gravity.CENTER_HORIZONTAL
                     previewContainer.layoutParams = lp
                 }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
