@@ -543,6 +543,29 @@ class DownloadProPanel(
             setPadding(dp(2), dp(10), dp(2), 0)
         }
         body.addView(note)
+        // 预览区占用面板上方工具控件之后的剩余高度，底部播放与截取控件叠放在预览区内。
+        fun resizePreviewToRemainingPanel() {
+            if (!::previewContainer.isInitialized || scroll.height <= 0 || body.childCount < 6) return
+            var occupied = body.paddingTop + body.paddingBottom
+            for (index in 0 until 4) {
+                val child = body.getChildAt(index)
+                if (child.visibility != View.GONE) {
+                    val lp = child.layoutParams as? LinearLayout.LayoutParams
+                    occupied += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+                }
+            }
+            val noteLp = note.layoutParams as? LinearLayout.LayoutParams
+            occupied += note.measuredHeight + (noteLp?.topMargin ?: 0) + (noteLp?.bottomMargin ?: 0)
+            val available = (scroll.height - occupied).coerceAtLeast(dp(180))
+            val lp = previewContainer.layoutParams
+            if (lp.height != available) {
+                lp.height = available
+                previewContainer.layoutParams = lp
+            }
+        }
+        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { resizePreviewToRemainingPanel() } }
+        body.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { resizePreviewToRemainingPanel() } }
+        post { resizePreviewToRemainingPanel() }
 
         searchButton.setOnClickListener {
             if (urlInput.text.isNullOrBlank()) {
@@ -2216,7 +2239,7 @@ class DownloadProPanel(
         val mime = "audio/mpeg"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, file.nameWithoutExtension + ".mp3")
+                put(MediaStore.Audio.Media.DISPLAY_NAME, uniqueMediaStoreName(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "${Environment.DIRECTORY_MUSIC}/青简下载", file.nameWithoutExtension + ".mp3"))
                 put(MediaStore.Audio.Media.MIME_TYPE, mime)
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/青简下载")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
@@ -2240,8 +2263,8 @@ class DownloadProPanel(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
             "青简下载",
         ).apply { mkdirs() }
-        val target = File(directory, file.nameWithoutExtension + ".mp3")
-        file.copyTo(target, overwrite = true)
+        val target = uniqueFileInDirectory(directory, file.nameWithoutExtension + ".mp3")
+        file.copyTo(target, overwrite = false)
         android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
         return Uri.fromFile(target)
     }
@@ -2265,7 +2288,7 @@ class DownloadProPanel(
         saveToCustomFolder(file, mime)?.let { return it }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Audio.Media.DISPLAY_NAME, uniqueMediaStoreName(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, "${Environment.DIRECTORY_MUSIC}/青简下载", file.name))
                 put(MediaStore.Audio.Media.MIME_TYPE, mime)
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/青简下载")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
@@ -2288,8 +2311,8 @@ class DownloadProPanel(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
                 "青简下载",
             ).apply { mkdirs() }
-            val target = File(directory, file.name)
-            file.copyTo(target, overwrite = true)
+            val target = uniqueFileInDirectory(directory, file.name)
+            file.copyTo(target, overwrite = false)
             android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
         }
         return "内部存储/Music/青简下载/${file.name}"
@@ -2301,8 +2324,8 @@ class DownloadProPanel(
         val tree = DocumentFile.fromTreeUri(context, Uri.parse(rawUri))
             ?: error("自定义下载目录授权已失效，请重新选择")
         if (!tree.canWrite()) error("自定义下载目录不可写，请重新选择目录")
-        tree.findFile(file.name)?.delete()
-        val target = tree.createFile(mime, file.name) ?: error("无法在自定义目录创建文件")
+        val safeName = uniqueDocumentName(tree, file.name)
+        val target = tree.createFile(mime, safeName) ?: error("无法在自定义目录创建文件")
         try {
             context.contentResolver.openOutputStream(target.uri, "wt")?.use { output ->
                 file.inputStream().use { input -> input.copyTo(output) }
@@ -2311,7 +2334,57 @@ class DownloadProPanel(
             target.delete()
             throw error
         }
-        return (tree.name ?: "自定义目录") + "/" + (target.name ?: file.name)
+        return (tree.name ?: "自定义目录") + "/" + (target.name ?: safeName)
+    }
+
+    /** 在目标目录中自动选择未占用的文件名，不覆盖已有媒体。 */
+    private fun uniqueDocumentName(tree: DocumentFile, desiredName: String): String {
+        if (tree.findFile(desiredName) == null) return desiredName
+        val dot = desiredName.lastIndexOf('.')
+        val base = if (dot > 0) desiredName.substring(0, dot) else desiredName
+        val extension = if (dot > 0) desiredName.substring(dot) else ""
+        var index = 1
+        while (index < 100_000) {
+            val candidate = "$base ($index)$extension"
+            if (tree.findFile(candidate) == null) return candidate
+            index++
+        }
+        error("无法生成不重复的文件名")
+    }
+
+    private fun uniqueMediaStoreName(collection: Uri, relativePath: String, desiredName: String): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return desiredName
+        fun exists(name: String): Boolean {
+            val projection = arrayOf(MediaStore.MediaColumns._ID)
+            val selection = "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?"
+            return context.contentResolver.query(collection, projection, selection, arrayOf(relativePath, name), null)?.use { it.moveToFirst() } ?: false
+        }
+        if (!exists(desiredName)) return desiredName
+        val dot = desiredName.lastIndexOf('.')
+        val base = if (dot > 0) desiredName.substring(0, dot) else desiredName
+        val extension = if (dot > 0) desiredName.substring(dot) else ""
+        var index = 1
+        while (index < 100_000) {
+            val candidate = "$base ($index)$extension"
+            if (!exists(candidate)) return candidate
+            index++
+        }
+        error("无法生成不重复的文件名")
+    }
+
+    private fun uniqueFileInDirectory(directory: File, desiredName: String): File {
+        val original = File(directory, desiredName)
+        if (!original.exists()) return original
+        val dot = desiredName.lastIndexOf('.')
+        val base = if (dot > 0) desiredName.substring(0, dot) else desiredName
+        val extension = if (dot > 0) desiredName.substring(dot) else ""
+        var index = 1
+        while (index < 100_000) {
+            val candidate = File(directory, "$base ($index)$extension")
+            if (!candidate.exists()) return candidate
+            index++
+        }
+        error("无法生成不重复的文件名")
     }
 
     private fun saveVideoToDestination(file: File): String {
@@ -2346,7 +2419,7 @@ class DownloadProPanel(
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Video.Media.DISPLAY_NAME, uniqueMediaStoreName(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "${Environment.DIRECTORY_DCIM}/青简下载", file.name))
                 put(MediaStore.Video.Media.MIME_TYPE, mime)
                 put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/青简下载")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
@@ -2370,8 +2443,8 @@ class DownloadProPanel(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
             "青简下载",
         ).apply { mkdirs() }
-        val target = File(directory, file.name)
-        file.copyTo(target, overwrite = true)
+        val target = uniqueFileInDirectory(directory, file.name)
+        file.copyTo(target, overwrite = false)
         android.media.MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mime), null)
         return Uri.fromFile(target)
     }
