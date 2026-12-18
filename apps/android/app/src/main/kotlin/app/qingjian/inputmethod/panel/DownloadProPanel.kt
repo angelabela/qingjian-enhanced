@@ -128,7 +128,7 @@ class DownloadProPanel(
     private var videoHeight = 0
     // User-adjusted preview size is persisted and reused when another video is loaded.
     private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
-        .getFloat("preview_scale", 1f).coerceIn(0.65f, 1.45f)
+        .getFloat("preview_scale", 1f).coerceIn(0.35f, 1.0f)
     private var previewResizeAnimator: ValueAnimator? = null
     private var previewResizeAnimating = false
     private var pinchResizeCallback: (() -> Unit)? = null
@@ -383,7 +383,7 @@ class DownloadProPanel(
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
         val previewPinchDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                previewScale = (previewScale * detector.scaleFactor).coerceIn(0.65f, 1.45f)
+                previewScale = (previewScale * detector.scaleFactor).coerceIn(0.35f, 1.0f)
                 context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
                     .edit().putFloat("preview_scale", previewScale).apply()
                 pinchResizeCallback?.invoke()
