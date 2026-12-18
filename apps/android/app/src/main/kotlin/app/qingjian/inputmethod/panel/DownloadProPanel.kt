@@ -145,6 +145,7 @@ class DownloadProPanel(
     private val seekBar = SeekBar(context)
     private val downloadButton = Button(context)
     private val audioButton = Button(context)
+    private val trimVideoButton = Button(context)
     private val currentTimeText = TextView(context)
     private val totalTimeText = TextView(context)
     private val clearInputButton = TextView(context)
@@ -362,10 +363,10 @@ class DownloadProPanel(
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> adjustVideoViewSize() }
         }
         previewContainer.addView(videoArea, FrameLayout.LayoutParams(-1, -1).apply {
-            leftMargin = dp(16)
-            rightMargin = dp(16)
-            topMargin = dp(12)
-            bottomMargin = dp(116)
+            leftMargin = dp(8)
+            rightMargin = dp(8)
+            topMargin = dp(3)
+            bottomMargin = dp(58)
         })
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
         audioArtwork.apply {
@@ -468,6 +469,17 @@ class DownloadProPanel(
         controlsRow.addView(audioButton, LinearLayout.LayoutParams(dp(76), dp(34)).apply {
             marginStart = dp(4)
         })
+        trimVideoButton.apply {
+            text = "截取视频"
+            styleSecondary(this)
+            visibility = View.GONE
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        controlsRow.addView(trimVideoButton, LinearLayout.LayoutParams(dp(78), dp(34)).apply {
+            marginStart = dp(4)
+        })
         previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
@@ -520,8 +532,8 @@ class DownloadProPanel(
         timelineColumn.addView(rangeTimeText, LinearLayout.LayoutParams(-1, dp(13)))
         timelineColumn.addView(rangeSelector, LinearLayout.LayoutParams(-1, dp(25)))
         controlsRow.addView(timelineColumn, 1, LinearLayout.LayoutParams(0, dp(38), 1f))
-        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(330)).apply {
-            topMargin = dp(10)
+        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(410)).apply {
+            topMargin = dp(3)
         })
 
         val note = TextView(context).apply {
@@ -564,6 +576,7 @@ class DownloadProPanel(
         })
         downloadButton.setOnClickListener { downloadVideo() }
         audioButton.setOnClickListener { extractAudio() }
+        trimVideoButton.setOnClickListener { trimVideoClip() }
         videoView.setOnClickListener {
             if (!audioOnly) showPlaybackOverlay(if (videoView.isPlaying || pendingPlaybackStart) "Ⅱ" else "▶", autoHide = false)
         }
@@ -602,6 +615,7 @@ class DownloadProPanel(
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.text = "下载"
             audioButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
+            trimVideoButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
             rangeControlRow.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
             rangeSelector.setDuration(player.duration.toLong(), reset = true)
             if (audioOnly) {
@@ -641,6 +655,7 @@ class DownloadProPanel(
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.text = "下载"
             audioButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
+            trimVideoButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
             rangeControlRow.visibility = View.GONE
             true
         }
@@ -2414,6 +2429,8 @@ class DownloadProPanel(
         controlsRow.visibility = View.VISIBLE
         downloadButton.visibility = View.GONE
         audioButton.visibility = View.VISIBLE
+        trimVideoButton.visibility = View.VISIBLE
+        trimVideoButton.text = "截取视频"
         audioButton.text = "提取音频"
         audioButton.isEnabled = true
         rangeControlRow.visibility = View.GONE
