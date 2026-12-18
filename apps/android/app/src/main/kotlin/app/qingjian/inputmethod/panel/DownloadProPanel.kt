@@ -643,7 +643,9 @@ class DownloadProPanel(
                     occupied += child.measuredHeight + (childLp?.topMargin ?: 0) + (childLp?.bottomMargin ?: 0)
                 }
             }
-            val available = (scroll.height - occupied).coerceAtLeast(dp(120))
+            // previewContainer 额外包含视频视口外的顶部/底部间距、播放控制行及其外边距；
+            // 从剩余高度中一并扣除，避免控件行被挤到输入法面板边界之外。
+            val available = (scroll.height - occupied - dp(30)).coerceAtLeast(dp(120))
             if (basePreviewHeightPx != available) {
                 basePreviewHeightPx = available
                 updatePreviewGeometry()
