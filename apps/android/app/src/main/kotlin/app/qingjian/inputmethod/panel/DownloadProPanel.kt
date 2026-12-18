@@ -16,8 +16,6 @@ import android.text.Html
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
-import android.animation.ValueAnimator
-import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -127,14 +125,12 @@ class DownloadProPanel(
     private var videoWidth = 0
     private var videoHeight = 0
     // User-adjusted preview size is persisted and reused when another video is loaded.
+    // Pinch scale changes only the rendered video frame; the preview panel and its controls keep fixed bounds.
     private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
-        .getFloat("preview_scale", 0.8f).coerceIn(0.35f, 1.0f)
+        .getFloat("preview_scale", 1.0f).coerceIn(0.35f, 3.0f)
     private var previewPinchDetector: ScaleGestureDetector? = null
     private var previewTouchCandidate = false
     private var previewPinchInProgress = false
-    private var previewResizeAnimator: ValueAnimator? = null
-    private var previewResizeAnimating = false
-    private var pinchResizeCallback: (() -> Unit)? = null
     /** VideoView 的 start() 只能在 MediaPlayer prepared 后调用；保存用户提前点击的播放请求。 */
     private var previewPrepared = false
     private var pendingPlaybackStart = false
@@ -429,12 +425,12 @@ class DownloadProPanel(
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
         previewPinchDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                val next = (previewScale * detector.scaleFactor).coerceIn(0.35f, 1.0f)
+                val next = (previewScale * detector.scaleFactor).coerceIn(0.35f, 3.0f)
                 if (kotlin.math.abs(next - previewScale) >= 0.005f) {
                     previewScale = next
                     context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
                         .edit().putFloat("preview_scale", previewScale).apply()
-                    pinchResizeCallback?.invoke()
+                    adjustVideoViewSize()
                 }
                 return true
             }
@@ -619,63 +615,16 @@ class DownloadProPanel(
                     occupied += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
                 }
             }
-            // ScrollView 的实际高度就是图标栏之间红框区域的高度；底部图标栏
-            // 在宿主布局中位于该区域之外，不能再从这里重复扣减。
-            val available = ((scroll.height - occupied).coerceAtLeast(0) * previewScale).toInt()
-            val panelWidth = (scroll.width - body.paddingLeft - body.paddingRight).coerceAtLeast(0)
-            val previewWidth = (panelWidth * previewScale).toInt().coerceAtMost(panelWidth)
+            // 预览容器始终占满红框剩余区域；缩放只作用于 videoView，不改变控制栏布局。
+            val available = (scroll.height - occupied).coerceAtLeast(0)
             val lp = previewContainer.layoutParams
-            if (!previewResizeAnimating && (lp.height != available || lp.width != previewWidth)) {
+            if (lp.height != available || lp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
                 lp.height = available
-                lp.width = previewWidth
-                (lp as? LinearLayout.LayoutParams)?.gravity = Gravity.CENTER_HORIZONTAL
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
                 previewContainer.layoutParams = lp
             }
+            previewContainer.requestLayout()
         }
-        fun animatePreviewResize() {
-            if (!::previewContainer.isInitialized || scroll.height <= 0 || body.childCount < 5) return
-            var occupied = body.paddingTop + body.paddingBottom
-            for (index in 0 until 4) {
-                val child = body.getChildAt(index)
-                if (child.visibility != View.GONE) {
-                    val lp = child.layoutParams as? LinearLayout.LayoutParams
-                    occupied += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
-                }
-            }
-            val maxHeight = (scroll.height - occupied).coerceAtLeast(0)
-            val panelWidth = (scroll.width - body.paddingLeft - body.paddingRight).coerceAtLeast(0)
-            // Keep the preview's width and height inside the keyboard panel bounds.
-            val targetScale = previewScale.coerceAtMost(1f)
-            val target = (maxHeight * targetScale).toInt().coerceAtMost(maxHeight)
-            val targetWidth = (panelWidth * targetScale).toInt().coerceAtMost(panelWidth)
-            val startHeight = previewContainer.height.takeIf { it > 0 } ?: previewContainer.layoutParams.height
-            val startWidth = previewContainer.width.takeIf { it > 0 } ?: previewContainer.layoutParams.width
-            previewResizeAnimator?.cancel()
-            previewResizeAnimating = true
-            previewResizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 260L
-                interpolator = DecelerateInterpolator()
-                addUpdateListener { animator ->
-                    val fraction = animator.animatedValue as Float
-                    val lp = previewContainer.layoutParams
-                    lp.height = (startHeight + (target - startHeight) * fraction).toInt().coerceAtLeast(0)
-                    lp.width = (startWidth + (targetWidth - startWidth) * fraction).toInt().coerceAtLeast(0)
-                    (lp as? LinearLayout.LayoutParams)?.gravity = Gravity.CENTER_HORIZONTAL
-                    previewContainer.layoutParams = lp
-                }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        previewResizeAnimating = false
-                        resizePreviewToRemainingPanel()
-                    }
-                    override fun onAnimationCancel(animation: android.animation.Animator) {
-                        previewResizeAnimating = false
-                    }
-                })
-                start()
-            }
-        }
-        pinchResizeCallback = { animatePreviewResize() }
         val resizePreviewListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             post { resizePreviewToRemainingPanel() }
         }
@@ -807,16 +756,17 @@ class DownloadProPanel(
     /** 判断 ScrollView 坐标系中的某个触点是否落在视频预览框内。 */
     private fun isTouchInsidePreview(scroll: View, event: MotionEvent, pointerIndex: Int): Boolean {
         if (!::previewContainer.isInitialized || previewContainer.width <= 0 || previewContainer.height <= 0) return false
+        if (!::videoArea.isInitialized || videoArea.width <= 0 || videoArea.height <= 0) return false
         val previewLocation = IntArray(2)
         val scrollLocation = IntArray(2)
-        previewContainer.getLocationOnScreen(previewLocation)
+        videoArea.getLocationOnScreen(previewLocation)
         scroll.getLocationOnScreen(scrollLocation)
         val left = (previewLocation[0] - scrollLocation[0]).toFloat()
         val top = (previewLocation[1] - scrollLocation[1]).toFloat()
         val x = event.getX(pointerIndex)
         val y = event.getY(pointerIndex)
-        return x >= left && x <= left + previewContainer.width &&
-            y >= top && y <= top + previewContainer.height
+        return x >= left && x <= left + videoArea.width &&
+            y >= top && y <= top + videoArea.height
     }
 
     /** 播放按钮可早于异步准备完成被点击；先记录请求，onPrepared 后再启动。 */
@@ -1103,7 +1053,7 @@ class DownloadProPanel(
         if (areaW <= 0 || areaH <= 0 || videoW <= 0 || videoH <= 0) return
         // 按原始宽高比完整适配预览框，不放大裁切；超出屏幕的面板内容由外层 ScrollView 上下滚动。
         // 以宽高两个方向中较小的缩放比例适配，保证视频四边完整可见。
-        val fitScale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH)
+        val fitScale = minOf(areaW.toFloat() / videoW, areaH.toFloat() / videoH) * previewScale
         val outW = (videoW * fitScale).toInt().coerceAtLeast(1)
         val outH = (videoH * fitScale).toInt().coerceAtLeast(1)
         val params = videoView.layoutParams as? FrameLayout.LayoutParams
