@@ -3239,6 +3239,10 @@ class QingjianInputMethodService :
     override fun showCompactVoiceEffect(): Boolean {
         val bar = panel?.bar ?: return false
         compactVoiceEffectActive = true
+        // 使已经排队的异步重排失效，避免旧联想在语音动效启动后迟到并重新出现。
+        candidateRerankSequence++
+        candidateRerankRunnable?.let(candidateRerankHandler::removeCallbacks)
+        candidateRerankRunnable = null
         // 进入语音动效时立即清空旧联想，避免语音实时转写期间候选词突然插入。
         shownCandidates = emptyList()
         candidateIndexMap = emptyList()
