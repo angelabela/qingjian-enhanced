@@ -1364,7 +1364,11 @@ class InputPanel(
                 context, palette, header, text, onGenerateAiExpression, onCancelAiExpression, actions::replaceInputText, actions::undoInputReplacement, actions::closePanel, transparentBackground,
             )
             PanelKind.CLIPBOARD, PanelKind.PHRASES -> ClipboardPanel(context, palette, actions, header, phrasesFirst = kind == PanelKind.PHRASES)
-            PanelKind.DOWNLOAD_PRO -> DownloadProPanel(context, palette, actions::closePanel)
+            PanelKind.DOWNLOAD_PRO -> DownloadProPanel(context, palette, actions::closePanel) {
+                bottomActions?.let { actions ->
+                    if (actions.height > 0) actions.height else actions.measuredHeight
+                } ?: 0
+            }
             PanelKind.PIECES -> PiecesPanel(context, palette, actions, header, text)
             // 语音面板带着回调，由 [openVoice] 盖上
             PanelKind.VOICE -> return
