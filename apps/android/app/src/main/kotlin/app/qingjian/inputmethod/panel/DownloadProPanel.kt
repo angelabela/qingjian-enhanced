@@ -390,9 +390,15 @@ class DownloadProPanel(
                 return true
             }
         })
+        // VideoView 会优先消费触摸事件，父 videoArea 的 listener 不一定能收到双指序列；
+        // 因此在视频控件本身也接入同一个 detector，确保 pinch 手势被识别。
+        videoView.setOnTouchListener { _, event ->
+            previewPinchDetector.onTouchEvent(event)
+            // 双指事件由缩放处理；单指返回 false，交给 VideoView 原有播放/点击行为。
+            event.pointerCount >= 2
+        }
         videoArea.setOnTouchListener { _, event ->
             previewPinchDetector.onTouchEvent(event)
-            // Two-finger scaling only; leave single-finger taps available for play/pause.
             event.pointerCount >= 2
         }
         audioArtwork.apply {
