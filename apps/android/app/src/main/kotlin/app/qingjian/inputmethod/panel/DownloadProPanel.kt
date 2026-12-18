@@ -1088,11 +1088,20 @@ class DownloadProPanel(
         val fittedHeight = videoHeight * fit
         val widthLimit = availableWidth / fittedWidth
         val heightLimit = availableHeight / fittedHeight
-        return when {
+        // 最大缩放边界按视频方向选择；若基础适配已占满方向轴（上限约 1x），
+        // 则切换到另一轴的剩余空间，避免横屏/方形视频被锁成只能缩小。
+        // 放大后的超出部分由现有滚动视口承接，播放控件不参与缩放。
+        val directionalLimit = when {
             videoWidth > videoHeight -> heightLimit
             videoHeight > videoWidth -> widthLimit
+            else -> maxOf(widthLimit, heightLimit)
+        }
+        val alternateLimit = when {
+            videoWidth > videoHeight -> widthLimit
+            videoHeight > videoWidth -> heightLimit
             else -> minOf(widthLimit, heightLimit)
-        }.coerceAtLeast(1.0f)
+        }
+        return maxOf(directionalLimit, alternateLimit, 1.0f)
     }
 
     /**
