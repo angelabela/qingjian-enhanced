@@ -2640,7 +2640,7 @@ class DownloadProPanel(
         videoWidth = 0
         videoHeight = 0
         runCatching { videoView.stopPlayback() }
-        runCatching { videoView.suspend() }
+        runCatching { videoView.suspendPlayback() }
         releaseAudioPlayer()
         localVideoUri = uri
         DownloadProSession.localVideoUri = uri.toString()
