@@ -34,8 +34,10 @@ internal class AudioRangeSelectionView(
         private set
     var endMs: Long = 1L
         private set
-    private var dragMode = 0 // 1=start, 2=end
+    private var dragMode = 0 // 1=start, 2=end, 3=move whole range
     private var downX = 0f
+    private var downStartMs = 0L
+    private var downEndMs = 1L
 
     fun setDuration(duration: Long, reset: Boolean = true) {
         durationMs = duration.coerceAtLeast(1L)
@@ -84,12 +86,15 @@ internal class AudioRangeSelectionView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
+                downStartMs = startMs
+                downEndMs = endMs
                 val sx = xFor(startMs)
                 val ex = xFor(endMs)
                 val radius = dp(17f)
                 dragMode = when {
                     abs(event.x - sx) <= radius && abs(event.x - sx) <= abs(event.x - ex) -> 1
                     abs(event.x - ex) <= radius -> 2
+                    event.x > sx && event.x < ex -> 3
                     abs(event.x - sx) <= abs(event.x - ex) -> 1
                     else -> 2
                 }
@@ -98,13 +103,19 @@ internal class AudioRangeSelectionView(
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                val value = valueFor(event.x)
                 when (dragMode) {
-                    1 -> startMs = value.coerceIn(0L, endMs - 1L)
-                    2 -> endMs = value.coerceIn(startMs + 1L, durationMs)
+                    1 -> startMs = valueFor(event.x).coerceIn(0L, endMs - 1L)
+                    2 -> endMs = valueFor(event.x).coerceIn(startMs + 1L, durationMs)
+                    3 -> {
+                        val span = (downEndMs - downStartMs).coerceIn(1L, durationMs)
+                        val delta = valueFor(event.x) - valueFor(downX)
+                        val movedStart = (downStartMs + delta).coerceIn(0L, durationMs - span)
+                        startMs = movedStart
+                        endMs = movedStart + span
+                    }
                 }
                 invalidate()
-                if (dragMode == 1 || dragMode == 2) onRangeChanged(startMs, endMs)
+                if (dragMode in 1..3) onRangeChanged(startMs, endMs)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
