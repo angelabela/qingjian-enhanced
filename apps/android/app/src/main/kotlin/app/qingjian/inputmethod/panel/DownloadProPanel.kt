@@ -534,32 +534,31 @@ class DownloadProPanel(
         timelineColumn.addView(rangeTimeText, LinearLayout.LayoutParams(-1, dp(13)))
         timelineColumn.addView(rangeSelector, LinearLayout.LayoutParams(-1, dp(25)))
         controlsRow.addView(timelineColumn, 1, LinearLayout.LayoutParams(0, dp(38), 1f))
-        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(410)).apply {
-            topMargin = dp(3)
-        })
-
         val note = TextView(context).apply {
             text = "优先获取源站提供的最高画质；无水印仅限源站提供无水印视频流，不会移除画面内嵌水印。部分平台受地区或网络限制；不支持私密、DRM 或付费保护视频。"
             textSize = 11f
             setTextColor(palette.gloss)
             setPadding(dp(2), dp(10), dp(2), 0)
         }
+        // 说明文字放在预览区上方；视频画面作为最后一块内容，直接延伸到底部操作图标上沿。
         body.addView(note)
+        body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(410)).apply {
+            topMargin = dp(3)
+        })
         // 下载面板覆盖在工具栏下方；其可用高度还包含键盘底部操作条。
         // 视频预览的下边界必须停在最底部左右操作图标的上沿，因此扣除 bottomActions
         // 的实时测量高度，而不是把面板底边误当作预览底边。
         fun resizePreviewToRemainingPanel() {
             if (!::previewContainer.isInitialized || scroll.height <= 0 || body.childCount < 6) return
             var occupied = body.paddingTop + body.paddingBottom
-            for (index in 0 until 4) {
+            // 网址、保存位置、状态、信息和说明文字均位于视频画面之前。
+            for (index in 0 until 5) {
                 val child = body.getChildAt(index)
                 if (child.visibility != View.GONE) {
                     val lp = child.layoutParams as? LinearLayout.LayoutParams
                     occupied += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
                 }
             }
-            val noteLp = note.layoutParams as? LinearLayout.LayoutParams
-            occupied += note.measuredHeight + (noteLp?.topMargin ?: 0) + (noteLp?.bottomMargin ?: 0)
             val reservedBottom = bottomActionsHeight().coerceAtLeast(0)
             val keyboardAreaHeight = (scroll.height - reservedBottom).coerceAtLeast(0)
             val available = (keyboardAreaHeight - occupied).coerceAtLeast(0)
