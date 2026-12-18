@@ -1328,9 +1328,12 @@ class CandidateStrip(
             // Rust 边界仍用于光标命中；绘制框按整串拼音的真实字宽扩展，
             // 防止首尾字母被过窄的预编辑命中区裁切。
             val preeditPaint = textStyles.paint(CandidateTextStyleEngine.Role.PREEDIT)
-            val requiredWidth = preeditPaint.measureText(preedit) + 8f * density
-            val displayWidth = maxOf(right - left, requiredWidth)
-            val displayLeft = (left + right - displayWidth) / 2f
+            // Password echo uses the entire editor text as a plain preedit line.
+            // Fit it to the visible candidate-bar width so long strings remain fully readable.
+            val availableWidth = (contentViewWidth - 16f * density).coerceAtLeast(1f)
+            val requiredWidth = (preeditPaint.measureText(preedit) + 8f * density).coerceAtMost(availableWidth)
+            val displayWidth = maxOf(right - left, requiredWidth).coerceAtMost(availableWidth)
+            val displayLeft = 8f * density
             val displayRight = displayLeft + displayWidth
             if (displayRight >= scrollX && displayLeft <= scrollX + contentViewWidth) {
                 val preeditRect = RectF(displayLeft, topY, displayRight, bottomY)

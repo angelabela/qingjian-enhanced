@@ -198,10 +198,7 @@ class CandidateTextStyleEngine(
         } else text
         val displayWidth = paint.measureText(displayText)
         val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
-        val fitScale = if (role == Role.PREEDIT) {
-            // 拼音行使用固定字号；输入字符增加只扩展整行可用宽度，不再逐帧放大字母。
-            1f
-        } else minOf(
+        val fitScale = minOf(
             1f,
             availableWidth / displayWidth.coerceAtLeast(1f),
             availableHeight / measuredHeight,

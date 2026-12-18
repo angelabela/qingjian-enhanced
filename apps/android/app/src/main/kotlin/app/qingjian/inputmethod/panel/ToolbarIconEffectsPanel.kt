@@ -132,7 +132,7 @@ class ToolbarIconEffectsPanel(
                     0xFF25DDE8.toInt(), 0xFF397BFF.toInt(), 0xFFB34DFF.toInt(),
                     0xFFFF3030.toInt(),
                 )
-                else -> intArrayOf(palette.faint, palette.brand)
+                else -> intArrayOf(0xFF687482.toInt(), 0xFF48C7F4.toInt())
             }
             ink.fill.shader = android.graphics.LinearGradient(
                 left, trackY, right, trackY, trackColors, null,
@@ -171,21 +171,29 @@ class ToolbarIconEffectsPanel(
         ink.fill.color = palette.text
         ink.fill.colorFilter = android.graphics.PorterDuffColorFilter(previewTint, android.graphics.PorterDuff.Mode.SRC_IN)
         val iconSize = ink.dp(32f) * displayValue(3) / 100f
+        val glow = displayValue(4) / 100f
         canvas.save()
         canvas.translate(previewCx, previewCy + ink.dp(7f))
         canvas.scale(displayValue(3) / 100f, displayValue(3) / 100f)
-        PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(32f), ink.fill)
-        canvas.restore()
-        ink.fill.colorFilter = null
-        val glow = displayValue(4) / 100f
         if (glow > 0f) {
-            ink.fill.color = palette.brand
-            ink.fill.alpha = (glow.coerceAtMost(2f) * 32f).toInt().coerceIn(0, 64)
-            ink.fill.setShadowLayer(ink.dp(5f) * glow, 0f, 0f, palette.brand)
-            canvas.drawCircle(previewCx, previewCy + ink.dp(7f), iconSize * 0.32f, ink.fill)
+            // Soft halo is drawn directly behind the icon silhouette; the icon itself
+            // also receives a restrained shadow so the preview reflects the real effect.
+            ink.fill.colorFilter = null
+            ink.fill.color = previewTint
+            ink.fill.alpha = (glow.coerceAtMost(2f) * 48f).toInt().coerceIn(0, 96)
+            ink.fill.setShadowLayer(ink.dp(7f) * glow, 0f, 0f, previewTint)
+            canvas.drawCircle(0f, 0f, ink.dp(15f), ink.fill)
             ink.fill.clearShadowLayer()
             ink.fill.alpha = 255
         }
+        ink.fill.color = palette.text
+        ink.fill.colorFilter = android.graphics.PorterDuffColorFilter(previewTint, android.graphics.PorterDuff.Mode.SRC_IN)
+        if (glow > 0f) ink.fill.setShadowLayer(ink.dp(3.5f) * glow, 0f, 0f, previewTint)
+        PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(32f), ink.fill)
+        ink.fill.clearShadowLayer()
+        canvas.restore()
+        ink.fill.colorFilter = null
+        ink.fill.alpha = 255
     }
 
     override fun accessibilityElements(): List<AccessibilityElement> {

@@ -448,7 +448,7 @@ class DynamicBackgroundPanel(
         val top = card.top + ink.dp(8f)
         val contentY = event.y + scroll.offset
         if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
-            val sliderIndex = (3..5).firstOrNull { index ->
+            val sliderIndex = (3..8).firstOrNull { index ->
                 val rowTop = sliderRowTop(top, index)
                 contentY >= rowTop && contentY < rowTop + rowHeight
             }
@@ -456,7 +456,7 @@ class DynamicBackgroundPanel(
                 val railY = sliderRowTop(top, sliderIndex) + ink.dp(49f)
                 val left = card.left + ink.dp(18f)
                 val right = card.right - ink.dp(18f)
-                val max = when (sliderIndex) { 4 -> 200f; 5 -> 30f; 7 -> 8f; else -> 100f }
+                val max = if (sliderIndex >= 6) edgeSliderMax(sliderIndex).toFloat() else when (sliderIndex) { 4 -> 200f; 5 -> 30f; else -> 100f }
                 val current = when (sliderIndex) {
                     3 -> prefs.getInt(DynamicBackgroundActivity.KEY_ALPHA, 72)
                     4 -> prefs.getInt(DynamicBackgroundActivity.KEY_BRIGHTNESS, 100)

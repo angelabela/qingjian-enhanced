@@ -187,6 +187,7 @@ class QingjianInputMethodService :
     private var sameEditorFinishAtMs = 0L
     /** Tab / 回车在同一宿主的不同字段间跳转时，保留当前输入视图实例。 */
     private var sameAppFieldHandoffPending = false
+    private var skipNextSameAppFieldShowAnimation = false
     /** 显式设置/配置变更允许重建；系统因同页字段切换再次请求 View 时复用现有数字键盘。 */
     private var forceInputViewRebuild = false
 
@@ -1083,6 +1084,10 @@ class QingjianInputMethodService :
             numberPageOwnerPackage == info.packageName
         val sameAppFieldHandoff = sameAppFieldHandoffPending && info.packageName == lastInputEditorPackage
         sameAppFieldHandoffPending = false
+        if (sameAppFieldHandoff) {
+            skipNextSameAppFieldShowAnimation = true
+            panel?.cancelVisibilityAnimation()
+        }
         val sameEditorHandoff = sameAppFieldHandoff || (sameEditorFinishAtMs > 0L &&
             android.os.SystemClock.uptimeMillis() - sameEditorFinishAtMs in 0L..900L &&
             sameEditorFinishPackage == info.packageName)
@@ -1155,6 +1160,9 @@ class QingjianInputMethodService :
             numberPageOwnerPackage != null &&
             numberPageOwnerPackage == currentInputEditorInfo?.packageName
         val now = android.os.SystemClock.uptimeMillis()
+        val skipSameAppFieldAnimation = skipNextSameAppFieldShowAnimation &&
+            currentInputEditorInfo?.packageName == lastInputEditorPackage
+        skipNextSameAppFieldShowAnimation = false
         val skipSameEditorShowAnimation = sameEditorFinishAtMs > 0L &&
             now - sameEditorFinishAtMs in 0L..900L &&
             sameEditorFinishPackage != null &&
@@ -1162,10 +1170,12 @@ class QingjianInputMethodService :
         skipNextNumericWindowShowAnimation = false
         sameEditorFinishPackage = null
         sameEditorFinishAtMs = 0L
-        if (skipNumericShowAnimation || skipSameEditorShowAnimation) {
+        if (skipNumericShowAnimation || skipSameEditorShowAnimation || skipSameAppFieldAnimation) {
             // 同一应用的回车提交/字段交接会短暂隐藏并重显 IME；复用根视图原位显示，避免整套键盘闪现。
             panel?.cancelVisibilityAnimation()
-            if (skipNumericShowAnimation) {
+            if (skipSameAppFieldAnimation) {
+                AppLog.info("[IME_LIFECYCLE] skipped same-app field handoff animation editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId}")
+            } else if (skipNumericShowAnimation) {
                 AppLog.info("[NUMERIC_LIFECYCLE] skipped numeric window show animation editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId}")
             } else {
                 AppLog.info("[IME_LIFECYCLE] skipped same-editor window show animation editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId}")
