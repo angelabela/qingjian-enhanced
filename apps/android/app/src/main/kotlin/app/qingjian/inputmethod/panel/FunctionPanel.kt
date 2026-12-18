@@ -1296,8 +1296,8 @@ class FunctionPanel(
             card.left + ink.dp(14f), syncY + ink.dp(4f), card.right - ink.dp(70f))
         drawSwitch(canvas, card.right - ink.dp(38f), syncY, syncTextEffectsEnabled())
 
-        val effectBounds = optionHeaderBounds("文字效果", activeTextPreset.label, effectTop)
-        drawOptionHeader(canvas, "文字效果", activeTextPreset.label, effectBounds)
+        val effectBounds = optionHeaderBounds("文字特效", activeTextPreset.label, effectTop)
+        drawOptionHeader(canvas, "文字特效", activeTextPreset.label, effectBounds)
 
         if (selectedTextTarget == 0) {
             val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
