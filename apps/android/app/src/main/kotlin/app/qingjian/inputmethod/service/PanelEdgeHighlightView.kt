@@ -33,6 +33,30 @@ internal class PanelEdgeHighlightView(context: Context) : View(context) {
             2 -> Color.rgb(132, 218, 255)
             else -> Color.rgb(224, 239, 255)
         }
+        // 顶部高光做成可见的立体材质边，不再只是贴边的1px细线。
+        val topBand = dp(3.5f + bevel * 0.55f)
+        val topGlow = dp(9f + glow * 7f)
+        paint.style = Paint.Style.FILL
+        paint.shader = LinearGradient(0f, 0f, 0f, topBand + topGlow,
+            intArrayOf(
+                Color.argb((intensity * 210f).toInt().coerceIn(0, 210), 255, 255, 255),
+                Color.argb((intensity * 115f).toInt().coerceIn(0, 115), Color.red(color), Color.green(color), Color.blue(color)),
+                Color.argb((intensity * 24f).toInt().coerceIn(0, 24), Color.red(color), Color.green(color), Color.blue(color)),
+                Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, 0.24f, 0.58f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, width.toFloat(), topBand + topGlow, paint)
+        paint.shader = null
+        paint.strokeWidth = dp(1.15f)
+        paint.color = Color.argb((intensity * 235f).toInt().coerceIn(0, 235), 255, 255, 255)
+        canvas.drawLine(dp(5f), dp(1f), width - dp(5f), dp(1f), paint)
+        paint.strokeWidth = dp(1.8f + bevel * 0.18f)
+        paint.color = Color.argb((intensity * 95f).toInt().coerceIn(0, 95), Color.red(color), Color.green(color), Color.blue(color))
+        canvas.drawLine(dp(2f), topBand, width - dp(2f), topBand, paint)
+        paint.strokeWidth = dp(1f)
+        paint.color = Color.argb((intensity * 58f).toInt().coerceIn(0, 58), 8, 16, 28)
+        canvas.drawLine(dp(1f), topBand + dp(1.5f), width - dp(1f), topBand + dp(1.5f), paint)
+        // 侧边和底边保留原有立体边缘。
         val alpha = (intensity * 92f).toInt().coerceIn(0, 92)
         val radius = dp(26f)
         bounds.set(dp(1f), dp(1f), width - dp(1f), height - dp(1f))
@@ -49,8 +73,8 @@ internal class PanelEdgeHighlightView(context: Context) : View(context) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = dp(1.5f + bevel * 0.35f)
             paint.color = color
-            paint.alpha = (glow * 30f).toInt()
-            paint.maskFilter = android.graphics.BlurMaskFilter(dp(7f + glow * 4f), android.graphics.BlurMaskFilter.Blur.NORMAL)
+            paint.alpha = (glow * 45f).toInt()
+            paint.maskFilter = android.graphics.BlurMaskFilter(dp(7f + glow * 5f), android.graphics.BlurMaskFilter.Blur.NORMAL)
             canvas.drawPath(path, paint)
             paint.maskFilter = null
         }
@@ -70,4 +94,3 @@ internal class PanelEdgeHighlightView(context: Context) : View(context) {
         canvas.drawLine(dp(1f), height - dp(1.5f), width - dp(1f), height - dp(1.5f), paint)
         paint.style = Paint.Style.FILL
     }
-}

@@ -2012,6 +2012,12 @@ class InputPanel(
     }
 
     /** 候选展开开着时换上这一帧的拼音与候选。 */
+    /** 密码框完整明文仅在候选栏视觉层回显，跳过普通候选布局和缩放逻辑。 */
+    fun showPasswordEcho(text: String) {
+        bar.showPasswordEcho(text)
+        floatingCandidateWindow?.hide()
+    }
+
     fun showCandidates(preedit: String, candidates: List<Candidate>, singleChars: Boolean) {
         (panelView as? CandidateGrid)?.show(preedit, candidates, singleChars)
     }

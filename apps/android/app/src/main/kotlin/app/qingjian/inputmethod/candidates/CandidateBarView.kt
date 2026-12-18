@@ -860,7 +860,14 @@ class CandidateBarView(
         showNow(preedit, candidates, animateCandidates)
     }
 
-    private fun showNow(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean) {
+    /** 密码输入框只在候选栏回显文本，不进入普通候选延迟/动画流程。 */
+    fun showPasswordEcho(text: String) {
+        pendingEmptyCandidateShow?.let(::removeCallbacks)
+        pendingEmptyCandidateShow = null
+        showNow(text, emptyList(), false, passwordEcho = true)
+    }
+
+    private fun showNow(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean, passwordEcho: Boolean = false) {
         // 空候选快照立即生效：退格清除最后一个拼音字母/汉字时不做 320ms 延迟。
         if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
 
@@ -913,6 +920,7 @@ class CandidateBarView(
             preedit,
             candidates,
             animateCandidates || animatePinyinFallback || animateDeleteTransition || animateUncomposedPrediction,
+            passwordEcho = passwordEcho,
         )
         strip.onCandidatesChanged()
         idleFadeStartedAt = 0L

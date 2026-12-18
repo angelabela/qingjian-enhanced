@@ -90,6 +90,8 @@ class CandidateStrip(
     }
 
     private var preedit = ""
+    /** 密码框专用明文回显：绕过 Rust 拼音格宽度与候选文字等比缩放。 */
+    private var passwordEcho = false
     private var image: StripImage? = null
     /** 新布局异步抵达前暂存旧候选帧，避免候选组切换时出现一帧空白。 */
     private var transitionOldImage: StripImage? = null
@@ -389,7 +391,8 @@ class CandidateStrip(
     fun pauseAll() = emojiAnimations.pauseAll()
     fun resumeAll() = emojiAnimations.resumeAll()
 
-    fun show(preedit: String, candidates: List<Candidate>, animateReveal: Boolean = true) {
+    fun show(preedit: String, candidates: List<Candidate>, animateReveal: Boolean = true, passwordEcho: Boolean = false) {
+        this.passwordEcho = passwordEcho
         val changed = this.preedit != preedit || this.candidates != candidates
         // 同一拼音串下切换候选组时，即使选择了「无效果」，也保留轻柔渐入，避免整组字词闪现。
         val samePreeditCandidateSwap = this.preedit == preedit && this.candidates != candidates
@@ -1318,9 +1321,25 @@ class CandidateStrip(
         // 再按当前 preeditEdges 重绘，避免旧字母/拼音残影留在新字符之间。
         val codePoints = preedit.codePoints().toArray()
         val edges = image.preeditEdges
-        // 拼音作为一整行按自然字距绘制，避免逐字符塞进过窄的字格导致缩小、挤叠和笔画发虚。
-        // Rust 提供的 preeditEdges 仍保留给光标命中与拖动，不改变任何触摸区域。
-        if (codePoints.isNotEmpty() && edges.size >= codePoints.size + 1) {
+        if (passwordEcho && preedit.isNotEmpty()) {
+            // 密码回显不是拼音组合态：不依赖 Rust 的 preeditEdges（其长度可能只覆盖少量字母），
+            // 也不调用 drawReplacing 的整串 fitScale，避免字符越多字号越小或被格宽裁断。
+            val paint = textStyles.paint(CandidateTextStyleEngine.Role.PREEDIT)
+            val left = 8f * density
+            val right = (contentViewWidth - 8f * density).coerceAtLeast(left + 1f)
+            val textWidth = paint.measureText(preedit)
+            val drawX = if (textWidth > right - left) right - textWidth else left
+            val baseline = image.preeditTop + (image.preeditBottom - image.preeditTop) / 2f -
+                (paint.ascent() + paint.descent()) / 2f
+            canvas.save()
+            canvas.clipRect(left, image.preeditTop - 2f * density, right, image.preeditBottom + 2f * density)
+            paint.alpha = 255
+            canvas.drawText(preedit, drawX, baseline, paint)
+            canvas.restore()
+            pinyinLastX = left
+            pinyinLastBaseline = baseline
+            pinyinLastPositionValid = true
+        } else if (codePoints.isNotEmpty() && edges.size >= codePoints.size + 1) {
             val topY = image.preeditTop
             val bottomY = image.preeditBottom.coerceAtLeast(topY + 1f)
             val left = edges.first()

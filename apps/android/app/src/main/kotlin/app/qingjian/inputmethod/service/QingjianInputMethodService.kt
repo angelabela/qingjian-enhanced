@@ -1305,7 +1305,7 @@ class QingjianInputMethodService :
                 connection.getSelectedText(0)?.toString().orEmpty() +
                 connection.getTextAfterCursor(32768, 0)?.toString().orEmpty()
         }.getOrDefault("")
-        bar.show(visibleText, emptyList(), animateCandidates = false)
+        panel?.showPasswordEcho(visibleText) ?: bar.show(visibleText, emptyList(), animateCandidates = false)
     }
 
     override fun onUpdateSelection(
