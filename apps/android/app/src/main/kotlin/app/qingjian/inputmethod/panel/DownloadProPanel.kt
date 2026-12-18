@@ -40,7 +40,6 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.UserAgentMetadata
 import androidx.documentfile.provider.DocumentFile
 import android.os.SystemClock
-import android.widget.VideoView
 import app.qingjian.inputmethod.theme.Palette
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -155,7 +154,7 @@ class DownloadProPanel(
     private val infoPanel = LinearLayout(context)
     private val progressInfoText = TextView(context)
     private val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
-    private val videoView = VideoView(context)
+    private val videoView = GpuVideoPreviewView(context)
     private val playOverlay = TextView(context)
     private val seekBar = SeekBar(context)
     private val downloadButton = Button(context)
@@ -431,8 +430,8 @@ class DownloadProPanel(
         }
         videoArea = FrameLayout(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            clipChildren = false
-            clipToPadding = false
+            clipChildren = true
+            clipToPadding = true
         }
         previewScroll.addView(videoArea, FrameLayout.LayoutParams(-1, -1))
         previewContainer.addView(previewScroll, FrameLayout.LayoutParams(-1, dp(1)).apply {
@@ -1107,47 +1106,28 @@ class DownloadProPanel(
      * 缩放以未放大的可视区域为基准计算，宽度超出屏幕时由内部横向滚动视口承接，
      * 高度超出面板时由外层 ScrollView 承接；播放控件不参与视频缩放。
      */
+    /**
+     * 视频基础尺寸只在加载/视口变化时计算；缩放过程中不再改 LayoutParams。
+     * TextureView 通过硬件合成变换缩放，控制栏与预览容器保持独立。
+     */
     private fun updatePreviewGeometry() {
         if (!::previewContainer.isInitialized || !::previewScroll.isInitialized || !::videoArea.isInitialized) return
         val parentWidth = (previewContainer.width.takeIf { it > 0 } ?: width).coerceAtLeast(dp(80))
         val availableWidth = (parentWidth - dp(32)).coerceAtLeast(dp(80))
-        val baseHeight = (basePreviewHeightPx - dp(48)).coerceAtLeast(dp(80))
+        val viewportHeight = (basePreviewHeightPx - dp(48)).coerceAtLeast(dp(80))
         val sourceW = videoWidth
         val sourceH = videoHeight
 
-        if (sourceW <= 0 || sourceH <= 0) {
-            val scrollLp = previewScroll.layoutParams
-            val viewportHeight = (basePreviewHeightPx - dp(48)).coerceAtLeast(dp(80))
-            if (scrollLp.height != viewportHeight) {
-                scrollLp.height = viewportHeight
-                previewScroll.layoutParams = scrollLp
-            }
-            val areaLp = videoArea.layoutParams
-            if (areaLp.width != availableWidth || areaLp.height != viewportHeight) {
-                areaLp.width = availableWidth
-                areaLp.height = viewportHeight
-                videoArea.layoutParams = areaLp
-            }
-            val containerLp = previewContainer.layoutParams
-            if (containerLp.height != basePreviewHeightPx) {
-                containerLp.height = basePreviewHeightPx
-                previewContainer.layoutParams = containerLp
-            }
-            return
+        val baseWidth: Int
+        val baseHeight: Int
+        if (sourceW > 0 && sourceH > 0) {
+            val fit = minOf(availableWidth.toFloat() / sourceW, viewportHeight.toFloat() / sourceH)
+            baseWidth = (sourceW * fit).toInt().coerceAtLeast(1)
+            baseHeight = (sourceH * fit).toInt().coerceAtLeast(1)
+        } else {
+            baseWidth = availableWidth
+            baseHeight = viewportHeight
         }
-
-        val fit = minOf(availableWidth.toFloat() / sourceW, baseHeight.toFloat() / sourceH)
-        val effectiveScale = previewScale.coerceIn(0.35f, maxPreviewScale())
-        if (effectiveScale != previewScale) {
-            previewScale = effectiveScale
-            context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
-                .edit().putFloat("preview_scale", previewScale).apply()
-        }
-        val displayW = (sourceW * fit * effectiveScale).toInt().coerceAtLeast(1)
-        val displayH = (sourceH * fit * effectiveScale).toInt().coerceAtLeast(1)
-        val viewportHeight = maxOf(baseHeight, displayH)
-        val contentWidth = maxOf(availableWidth, displayW)
-        val containerHeight = maxOf(basePreviewHeightPx, dp(3) + viewportHeight + dp(76))
 
         val scrollLp = previewScroll.layoutParams
         if (scrollLp.height != viewportHeight) {
@@ -1155,28 +1135,25 @@ class DownloadProPanel(
             previewScroll.layoutParams = scrollLp
         }
         val areaLp = videoArea.layoutParams
-        if (areaLp.width != contentWidth || areaLp.height != viewportHeight) {
-            areaLp.width = contentWidth
+        if (areaLp.width != availableWidth || areaLp.height != viewportHeight) {
+            areaLp.width = availableWidth
             areaLp.height = viewportHeight
             videoArea.layoutParams = areaLp
         }
         val videoLp = videoView.layoutParams as? FrameLayout.LayoutParams
-            ?: FrameLayout.LayoutParams(displayW, displayH, Gravity.CENTER)
-        if (videoLp.width != displayW || videoLp.height != displayH || videoLp.gravity != Gravity.CENTER) {
-            videoLp.width = displayW
-            videoLp.height = displayH
+            ?: FrameLayout.LayoutParams(baseWidth, baseHeight, Gravity.CENTER)
+        if (videoLp.width != baseWidth || videoLp.height != baseHeight || videoLp.gravity != Gravity.CENTER) {
+            videoLp.width = baseWidth
+            videoLp.height = baseHeight
             videoLp.gravity = Gravity.CENTER
             videoView.layoutParams = videoLp
         }
         val containerLp = previewContainer.layoutParams
-        if (containerLp.height != containerHeight) {
-            containerLp.height = containerHeight
+        if (containerLp.height != basePreviewHeightPx) {
+            containerLp.height = basePreviewHeightPx
             previewContainer.layoutParams = containerLp
         }
-        // 新放大后保持画面中心附近可见；不强制滚动面板，避免抢夺用户的纵向浏览位置。
-        if (displayW > availableWidth && previewScroll.scrollX == 0) {
-            previewScroll.post { previewScroll.scrollTo((displayW - availableWidth) / 2, 0) }
-        }
+        videoView.setZoom(previewScale)
     }
 
     private fun rounded(fill: Int, stroke: Int): GradientDrawable =
