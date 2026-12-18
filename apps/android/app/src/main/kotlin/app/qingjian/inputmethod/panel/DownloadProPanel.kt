@@ -1,5 +1,6 @@
 package app.qingjian.inputmethod.panel
 
+import android.animation.LayoutTransition
 import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Intent
@@ -411,6 +412,15 @@ class DownloadProPanel(
         previewContainer = FrameLayout(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             visibility = View.GONE
+            // 预览画面高度变化时，内部视口和底部控件位置平滑过渡。
+            layoutTransition = LayoutTransition().apply {
+                enableTransitionType(LayoutTransition.CHANGING)
+                setDuration(180)
+            }
+        }
+        body.layoutTransition = LayoutTransition().apply {
+            enableTransitionType(LayoutTransition.CHANGING)
+            setDuration(180)
         }
         // 视频画面使用独立横向滚动视口：放大后完整保留原始比例，超出屏幕宽度的部分可左右拖动。
         previewScroll = HorizontalScrollView(context).apply {
@@ -419,6 +429,10 @@ class DownloadProPanel(
             clipChildren = true
             clipToPadding = true
             fillViewport = true
+            layoutTransition = LayoutTransition().apply {
+                enableTransitionType(LayoutTransition.CHANGING)
+                setDuration(180)
+            }
         }
         videoArea = FrameLayout(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
