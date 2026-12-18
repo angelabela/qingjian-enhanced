@@ -104,6 +104,8 @@ class QingjianInputMethodService :
     private var hasActiveSelection = false
     /** 密码框仅把当前输入内容临时显示在候选栏，不进入 Composer 候选、学习或日志。 */
     private var passwordEchoEnabled = false
+    /** 候选栏紧凑语音动效占用候选区时，暂停所有文字联想与候选重排。 */
+    private var compactVoiceEffectActive = false
     private var lastInputEditorPackage: String? = null
     private var lastInputEditorFieldId: Int? = null
     private var quickAiSequence = 0
@@ -1291,7 +1293,7 @@ class QingjianInputMethodService :
      * 若宿主不支持快照，则按光标前、选区、光标后的顺序拼接。绝不记录或持久化文本。
      */
     private fun refreshPasswordEcho() {
-        if (!passwordEchoEnabled) return
+        if (!passwordEchoEnabled || !::composer.isInitialized || composer.isComposing) return
         val bar = panel?.bar ?: return
         val connection = currentInputConnection ?: run {
             bar.show("", emptyList(), animateCandidates = false)
@@ -1332,7 +1334,7 @@ class QingjianInputMethodService :
         val moved = newSelStart != candidatesEnd || newSelEnd != candidatesEnd
         if (candidatesEnd != -1 && moved) composer.onCursorMovedAway()
         // 只要光标折叠且已离开拼音组合态，就刷新下一词预测；覆盖外部粘贴、删除与光标跳转。
-        if (newSelStart == newSelEnd && !composer.isComposing && shownPreedit.isEmpty() &&
+        if (!compactVoiceEffectActive && newSelStart == newSelEnd && !composer.isComposing && shownPreedit.isEmpty() &&
             panel?.openPanel == null
         ) {
             composer.refreshCompletions()
@@ -1494,7 +1496,8 @@ class QingjianInputMethodService :
         }
         // 引擎在同一轮输入中可能重复发出完全相同的快照；不重复 render/JNI 绘制，
         // 避免候选条二次闪现。Candidate 是 data class，比较包含候选文字、云端标记及释义。
-        if (shownPreedit == preedit && shownCandidates == candidates) {
+        val visibleCandidates = if (compactVoiceEffectActive) emptyList() else candidates
+        if (shownPreedit == preedit && shownCandidates == visibleCandidates) {
             AppLog.debug("candidate render skipped: identical snapshot size=${candidates.size}")
             return
         }
@@ -1502,9 +1505,9 @@ class QingjianInputMethodService :
         candidateRerankRunnable?.let(candidateRerankHandler::removeCallbacks)
         candidateRerankRunnable = null
         shownPreedit = preedit
-        shownCandidates = candidates
-        candidateIndexMap = candidates.indices.toList()
-        renderShownComposition(preedit, candidates, animateCandidates || animateDeletedCompletionGroup)
+        shownCandidates = visibleCandidates
+        candidateIndexMap = visibleCandidates.indices.toList()
+        renderShownComposition(preedit, visibleCandidates, animateCandidates || animateDeletedCompletionGroup)
         // 组合输入期间若收到复制/验证码事件，等输入结束后再显示系统当前剪贴板。
         if (preedit.isEmpty() && clipboardNoticePending) {
             clipboardNoticePending = false
@@ -1514,14 +1517,15 @@ class QingjianInputMethodService :
                 if (isInputViewShown && shownPreedit.isEmpty()) showLatestClipboardNotice(preferredCode)
             }
         }
-        scheduleCandidateRerank(preedit, candidates)
+        if (!compactVoiceEffectActive) scheduleCandidateRerank(preedit, visibleCandidates)
     }
 
     /** 只重画显示层；candidateIndexMap 保证视觉重排不会改变引擎原始候选的选择下标。 */
     private fun renderShownComposition(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean = true) {
         panel?.showCompositionCandidates(
             preedit, candidates, animateCandidates,
-            allowed = !composer.privateInput && currentInputEditorInfo?.wantsPrivacy() != true,
+            // 密码框不显示词语联想，但必须显示正在输入的拼音；回显仅在组句结束后刷新。
+            allowed = (!composer.privateInput || passwordEchoEnabled) && currentInputEditorInfo?.wantsPrivacy() != true,
         )
         panel?.showCloudSuggestions(candidates.mapIndexedNotNull { index, candidate ->
             if (candidate.cloud) index to candidate.text else null
@@ -1893,7 +1897,7 @@ class QingjianInputMethodService :
         val noSuggestions = inputClass == android.text.InputType.TYPE_CLASS_TEXT &&
             type and android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
         return password || noSuggestions || info.wantsPrivacy() ||
-            composer.privateInput || composer.directInput
+            composer.privateInput || composer.directInput || compactVoiceEffectActive
     }
 
     /** 光标前紧邻字符必须是文字或数字；空白、标点、符号及空上下文均不触发联想。 */
@@ -3234,6 +3238,11 @@ class QingjianInputMethodService :
 
     override fun showCompactVoiceEffect(): Boolean {
         val bar = panel?.bar ?: return false
+        compactVoiceEffectActive = true
+        // 进入语音动效时立即清空旧联想，避免语音实时转写期间候选词突然插入。
+        shownCandidates = emptyList()
+        candidateIndexMap = emptyList()
+        renderShownComposition(shownPreedit, emptyList(), animateCandidates = false)
         bar.setCompactVoiceEffect(true)
         return true
     }
@@ -3247,7 +3256,12 @@ class QingjianInputMethodService :
     }
 
     override fun hideCompactVoiceEffect() {
+        compactVoiceEffectActive = false
         panel?.bar?.setCompactVoiceEffect(false)
+        // 语音结束后恢复正常联想；只在光标已折叠且没有拼音组句时刷新。
+        if (::composer.isInitialized && !composer.isComposing && shownPreedit.isEmpty()) {
+            composer.refreshCompletions()
+        }
     }
 
     override fun hideKeyboard() = onHideKeyboard()
