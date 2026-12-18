@@ -132,6 +132,8 @@ class DownloadProPanel(
     private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
         .getFloat("preview_scale", 1.55f).let { saved -> (if (saved <= 1.18f) 1.55f else saved).coerceAtLeast(0.35f) }
     private var previewPinchDetector: ScaleGestureDetector? = null
+    // Pinch events are coalesced to one geometry update per display frame.
+    private var previewGeometryFramePending = false
     private var previewTouchCandidate = false
     private var previewPinchInProgress = false
     /** VideoView 的 start() 只能在 MediaPlayer prepared 后调用；保存用户提前点击的播放请求。 */
@@ -415,10 +417,10 @@ class DownloadProPanel(
             // 视频视口与播放控制栏采用纵向独立布局；缩放时扩展视口高度，
             // 控制栏随视口自然下移，不再覆盖视频画面。
         }
-        body.layoutTransition = LayoutTransition().apply {
-            enableTransitionType(LayoutTransition.CHANGING)
-            setDuration(180)
-        }
+        // Do not animate CHANGING layout bounds here: pinch zoom updates the
+        // preview geometry continuously, and a 180ms layout transition would
+        // restart on every touch event, making the video and controls stutter.
+        body.layoutTransition = null
         // 视频画面使用独立横向滚动视口：放大后完整保留原始比例，超出屏幕宽度的部分可左右拖动。
         previewScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -574,6 +576,8 @@ class DownloadProPanel(
             leftMargin = dp(12)
             rightMargin = dp(12)
             topMargin = dp(6)
+            // Keep a visible inset between the playback controls and panel edge.
+            bottomMargin = dp(12)
         })
         rangeControlRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -1065,8 +1069,15 @@ class DownloadProPanel(
 
     /** 视频在独立安全区域内等比例完整显示，底部控制条不会覆盖画面。 */
     private fun adjustVideoViewSize() {
-        if (!::videoArea.isInitialized || basePreviewHeightPx <= 0) return
-        updatePreviewGeometry()
+        if (!::videoArea.isInitialized || basePreviewHeightPx <= 0 || previewGeometryFramePending) return
+        // ScaleGestureDetector may deliver multiple updates between display frames.
+        // Apply only the latest target once per vsync instead of forcing repeated
+        // measure/layout passes on the UI thread.
+        previewGeometryFramePending = true
+        videoView.postOnAnimation {
+            previewGeometryFramePending = false
+            if (isAttachedToWindow && basePreviewHeightPx > 0) updatePreviewGeometry()
+        }
     }
 
     /**
@@ -1155,7 +1166,7 @@ class DownloadProPanel(
             videoLp.gravity = Gravity.CENTER
             videoView.layoutParams = videoLp
         }
-        val containerHeight = zoomedHeight + dp(3) + dp(6) + dp(42)
+        val containerHeight = zoomedHeight + dp(3) + dp(6) + dp(42) + dp(12)
         val containerLp = previewContainer.layoutParams
         if (containerLp.height != containerHeight) {
             containerLp.height = containerHeight
