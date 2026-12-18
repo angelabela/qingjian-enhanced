@@ -131,7 +131,7 @@ class DownloadProPanel(
     // User-adjusted preview size is persisted and reused when another video is loaded.
     // Enlarging the video expands the preview panel; the video can be panned horizontally.
     private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
-        .getFloat("preview_scale", 1.18f).let { saved -> (if (saved <= 1.001f) 1.18f else saved).coerceAtLeast(0.35f) }
+        .getFloat("preview_scale", 1.55f).let { saved -> (if (saved <= 1.18f) 1.55f else saved).coerceAtLeast(0.35f) }
     private var previewPinchDetector: ScaleGestureDetector? = null
     private var previewTouchCandidate = false
     private var previewPinchInProgress = false
