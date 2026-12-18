@@ -955,15 +955,19 @@ class FunctionPanel(
     }
 
     private fun drawOptionHeader(canvas: Canvas, title: String, value: String, bounds: RectF) {
-        ink.round(canvas, bounds, 9f, palette.functionalKey)
+        // Present as a descriptive label plus the current choice, not a filled button.
+        // The whole row remains a hit target and opens the animated option list.
         val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ink.dp(10.5f) }
         val valueWidth = valuePaint.measureText(value).coerceAtMost(bounds.width() * 0.46f)
-        val titleMaxWidth = (bounds.width() - valueWidth - ink.dp(38f)).coerceAtLeast(ink.dp(30f))
-        ink.textStart(canvas, title, 11.5f, palette.text,
-            bounds.left + ink.dp(10f), bounds.centerY() + ink.dp(4f), titleMaxWidth)
+        val titleMaxWidth = (bounds.width() - valueWidth - ink.dp(30f)).coerceAtLeast(ink.dp(30f))
+        ink.textStart(canvas, title, 11.5f, palette.gloss,
+            bounds.left + ink.dp(2f), bounds.centerY() + ink.dp(4f), titleMaxWidth)
         ink.text(canvas, value, 10.5f, palette.brand,
-            bounds.right - ink.dp(38f), bounds.centerY() + ink.dp(4f), maxWidth = valueWidth + ink.dp(2f))
-        ink.text(canvas, "⌄", 14f, palette.text, bounds.right - ink.dp(10f), bounds.centerY() + ink.dp(4f))
+            bounds.right - ink.dp(25f), bounds.centerY() + ink.dp(4f), maxWidth = valueWidth + ink.dp(2f))
+        ink.text(canvas, "⌄", 13f, palette.brand, bounds.right - ink.dp(5f), bounds.centerY() + ink.dp(4f))
+        ink.fill.color = palette.faint
+        ink.fill.strokeWidth = ink.dp(0.7f)
+        canvas.drawLine(bounds.left, bounds.bottom - ink.dp(1f), bounds.right, bounds.bottom - ink.dp(1f), ink.fill)
     }
 
     /** 复用剪贴板长按日期目录的圆角弹出列表与渐显缩放动画。 */
