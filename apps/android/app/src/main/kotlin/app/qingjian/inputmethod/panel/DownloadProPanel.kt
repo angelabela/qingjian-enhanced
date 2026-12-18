@@ -14,6 +14,10 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.text.Html
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -122,6 +126,11 @@ class DownloadProPanel(
     // VideoView itself does not expose videoWidth/videoHeight; cache dimensions from MediaPlayer.
     private var videoWidth = 0
     private var videoHeight = 0
+    // User-adjusted preview size is persisted and reused when another video is loaded.
+    private var previewScale = context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
+        .getFloat("preview_scale", 1f).coerceIn(0.65f, 1.45f)
+    private var previewResizeAnimator: ValueAnimator? = null
+    private var previewResizeAnimating = false
     /** VideoView 的 start() 只能在 MediaPlayer prepared 后调用；保存用户提前点击的播放请求。 */
     private var previewPrepared = false
     private var pendingPlaybackStart = false
@@ -371,6 +380,20 @@ class DownloadProPanel(
             bottomMargin = dp(58)
         })
         videoArea.addView(videoView, FrameLayout.LayoutParams(dp(1), dp(1), Gravity.CENTER))
+        val previewPinchDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                previewScale = (previewScale * detector.scaleFactor).coerceIn(0.65f, 1.45f)
+                context.getSharedPreferences("qingjian_download_preview", Context.MODE_PRIVATE)
+                    .edit().putFloat("preview_scale", previewScale).apply()
+                animatePreviewResize()
+                return true
+            }
+        })
+        videoArea.setOnTouchListener { _, event ->
+            previewPinchDetector.onTouchEvent(event)
+            // Two-finger scaling only; leave single-finger taps available for play/pause.
+            event.pointerCount >= 2
+        }
         audioArtwork.apply {
             text = "♫"
             textSize = 64f
@@ -553,11 +576,45 @@ class DownloadProPanel(
             }
             // ScrollView 的实际高度就是图标栏之间红框区域的高度；底部图标栏
             // 在宿主布局中位于该区域之外，不能再从这里重复扣减。
-            val available = (scroll.height - occupied).coerceAtLeast(0)
+            val available = ((scroll.height - occupied).coerceAtLeast(0) * previewScale).toInt()
             val lp = previewContainer.layoutParams
-            if (lp.height != available) {
+            if (!previewResizeAnimating && lp.height != available) {
                 lp.height = available
                 previewContainer.layoutParams = lp
+            }
+        }
+        fun animatePreviewResize() {
+            if (!::previewContainer.isInitialized || scroll.height <= 0 || body.childCount < 5) return
+            var occupied = body.paddingTop + body.paddingBottom
+            for (index in 0 until 4) {
+                val child = body.getChildAt(index)
+                if (child.visibility != View.GONE) {
+                    val lp = child.layoutParams as? LinearLayout.LayoutParams
+                    occupied += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+                }
+            }
+            val target = ((scroll.height - occupied).coerceAtLeast(0) * previewScale).toInt()
+            val start = previewContainer.height.takeIf { it > 0 } ?: previewContainer.layoutParams.height
+            previewResizeAnimator?.cancel()
+            previewResizeAnimating = true
+            previewResizeAnimator = ValueAnimator.ofInt(start.coerceAtLeast(0), target).apply {
+                duration = 240L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { animator ->
+                    val lp = previewContainer.layoutParams
+                    lp.height = animator.animatedValue as Int
+                    previewContainer.layoutParams = lp
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        previewResizeAnimating = false
+                        resizePreviewToRemainingPanel()
+                    }
+                    override fun onAnimationCancel(animation: android.animation.Animator) {
+                        previewResizeAnimating = false
+                    }
+                })
+                start()
             }
         }
         val resizePreviewListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
