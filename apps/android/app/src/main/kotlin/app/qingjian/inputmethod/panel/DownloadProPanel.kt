@@ -623,7 +623,6 @@ class DownloadProPanel(
                 lp.width = ViewGroup.LayoutParams.MATCH_PARENT
                 previewContainer.layoutParams = lp
             }
-            previewContainer.requestLayout()
         }
         val resizePreviewListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             post { resizePreviewToRemainingPanel() }
