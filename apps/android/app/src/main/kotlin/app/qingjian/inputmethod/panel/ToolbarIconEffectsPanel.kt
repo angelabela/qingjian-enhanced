@@ -138,7 +138,14 @@ class ToolbarIconEffectsPanel(
                 left, trackY, right, trackY, trackColors, null,
                 android.graphics.Shader.TileMode.CLAMP
             )
-            canvas.drawLine(left, trackY, right, trackY, ink.fill)
+            if (index == 0) {
+                // 色相轨道与 RGB 颜色选择器一致：使用完整、明亮的彩虹色带，而非细线。
+                val hueTrack = RectF(left, trackY - ink.dp(4f), right, trackY + ink.dp(4f))
+                ink.fill.style = Paint.Style.FILL
+                canvas.drawRoundRect(hueTrack, ink.dp(4f), ink.dp(4f), ink.fill)
+            } else {
+                canvas.drawLine(left, trackY, right, trackY, ink.fill)
+            }
             ink.fill.shader = null
             ink.fill.style = Paint.Style.FILL
             // 明确的白色圆形滑块加深色描边，避免在高饱和色带上看不清位置。
