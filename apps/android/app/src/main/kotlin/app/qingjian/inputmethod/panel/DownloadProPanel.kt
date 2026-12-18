@@ -83,6 +83,8 @@ class DownloadProPanel(
     context: Context,
     private val palette: Palette,
     private val onBack: () -> Unit,
+    /** 输入法底部左右操作图标占用的实际高度；键盘高度调整时会同步变化。 */
+    private val bottomActionsHeight: () -> Int = { 0 },
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).toInt()
@@ -543,7 +545,9 @@ class DownloadProPanel(
             setPadding(dp(2), dp(10), dp(2), 0)
         }
         body.addView(note)
-        // 预览区占用面板上方工具控件之后的剩余高度，底部播放与截取控件叠放在预览区内。
+        // 下载面板覆盖在工具栏下方；其可用高度还包含键盘底部操作条。
+        // 视频预览的下边界必须停在最底部左右操作图标的上沿，因此扣除 bottomActions
+        // 的实时测量高度，而不是把面板底边误当作预览底边。
         fun resizePreviewToRemainingPanel() {
             if (!::previewContainer.isInitialized || scroll.height <= 0 || body.childCount < 6) return
             var occupied = body.paddingTop + body.paddingBottom
@@ -556,15 +560,21 @@ class DownloadProPanel(
             }
             val noteLp = note.layoutParams as? LinearLayout.LayoutParams
             occupied += note.measuredHeight + (noteLp?.topMargin ?: 0) + (noteLp?.bottomMargin ?: 0)
-            val available = (scroll.height - occupied).coerceAtLeast(dp(180))
+            val reservedBottom = bottomActionsHeight().coerceAtLeast(0)
+            val keyboardAreaHeight = (scroll.height - reservedBottom).coerceAtLeast(0)
+            val available = (keyboardAreaHeight - occupied).coerceAtLeast(0)
             val lp = previewContainer.layoutParams
             if (lp.height != available) {
                 lp.height = available
                 previewContainer.layoutParams = lp
             }
         }
-        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { resizePreviewToRemainingPanel() } }
-        body.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { resizePreviewToRemainingPanel() } }
+        val resizePreviewListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            post { resizePreviewToRemainingPanel() }
+        }
+        scroll.addOnLayoutChangeListener(resizePreviewListener)
+        body.addOnLayoutChangeListener(resizePreviewListener)
+        addOnLayoutChangeListener(resizePreviewListener)
         post { resizePreviewToRemainingPanel() }
 
         searchButton.setOnClickListener {
