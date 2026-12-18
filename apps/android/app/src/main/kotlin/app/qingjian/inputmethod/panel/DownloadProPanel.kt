@@ -551,9 +551,9 @@ class DownloadProPanel(
                     occupied += child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
                 }
             }
-            val reservedBottom = bottomActionsHeight().coerceAtLeast(0)
-            val usableHeight = (scroll.height - reservedBottom).coerceAtLeast(0)
-            val available = (usableHeight - occupied).coerceAtLeast(0)
+            // ScrollView 的实际高度就是图标栏之间红框区域的高度；底部图标栏
+            // 在宿主布局中位于该区域之外，不能再从这里重复扣减。
+            val available = (scroll.height - occupied).coerceAtLeast(0)
             val lp = previewContainer.layoutParams
             if (lp.height != available) {
                 lp.height = available
