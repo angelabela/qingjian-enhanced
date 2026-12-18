@@ -425,6 +425,8 @@ class DownloadProPanel(
         // 视频画面使用独立横向滚动视口：放大后完整保留原始比例，超出屏幕宽度的部分可左右拖动。
         previewScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
+            // 小于视口的内容也占满布局宽度，配合 FrameLayout.CENTER 让视频画面居中。
+            isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
             clipChildren = true
             clipToPadding = true
@@ -572,7 +574,7 @@ class DownloadProPanel(
         previewContainer.addView(controlsRow, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
-            bottomMargin = dp(14)
+            bottomMargin = dp(24)
         })
         rangeControlRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -1077,7 +1079,7 @@ class DownloadProPanel(
         if (videoWidth <= 0 || videoHeight <= 0 || basePreviewHeightPx <= 0) return 1.0f
         val parentWidth = (previewContainer.width.takeIf { it > 0 } ?: width).coerceAtLeast(dp(80))
         val availableWidth = (parentWidth - dp(32)).coerceAtLeast(dp(80))
-        val availableHeight = (basePreviewHeightPx - dp(32)).coerceAtLeast(dp(80))
+        val availableHeight = (basePreviewHeightPx - dp(48)).coerceAtLeast(dp(80))
         val fit = minOf(
             availableWidth.toFloat() / videoWidth,
             availableHeight.toFloat() / videoHeight
@@ -1101,13 +1103,13 @@ class DownloadProPanel(
         if (!::previewContainer.isInitialized || !::previewScroll.isInitialized || !::videoArea.isInitialized) return
         val parentWidth = (previewContainer.width.takeIf { it > 0 } ?: width).coerceAtLeast(dp(80))
         val availableWidth = (parentWidth - dp(32)).coerceAtLeast(dp(80))
-        val baseHeight = (basePreviewHeightPx - dp(32)).coerceAtLeast(dp(80))
+        val baseHeight = (basePreviewHeightPx - dp(48)).coerceAtLeast(dp(80))
         val sourceW = videoWidth
         val sourceH = videoHeight
 
         if (sourceW <= 0 || sourceH <= 0) {
             val scrollLp = previewScroll.layoutParams
-            val viewportHeight = (basePreviewHeightPx - dp(32)).coerceAtLeast(dp(80))
+            val viewportHeight = (basePreviewHeightPx - dp(48)).coerceAtLeast(dp(80))
             if (scrollLp.height != viewportHeight) {
                 scrollLp.height = viewportHeight
                 previewScroll.layoutParams = scrollLp
@@ -1137,7 +1139,7 @@ class DownloadProPanel(
         val displayH = (sourceH * fit * effectiveScale).toInt().coerceAtLeast(1)
         val viewportHeight = maxOf(baseHeight, displayH)
         val contentWidth = maxOf(availableWidth, displayW)
-        val containerHeight = maxOf(basePreviewHeightPx, dp(3) + viewportHeight + dp(64))
+        val containerHeight = maxOf(basePreviewHeightPx, dp(3) + viewportHeight + dp(76))
 
         val scrollLp = previewScroll.layoutParams
         if (scrollLp.height != viewportHeight) {
