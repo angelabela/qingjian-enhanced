@@ -128,8 +128,8 @@ class ToolbarIconEffectsPanel(
                     android.graphics.Color.BLACK,
                 )
                 0 -> intArrayOf(
-                    0xFFFF3030.toInt(), 0xFFFFD430.toInt(), 0xFF55E85A.toInt(),
-                    0xFF25DDE8.toInt(), 0xFF397BFF.toInt(), 0xFFB34DFF.toInt(),
+                    0xFFFF0000.toInt(), 0xFFFFD400.toInt(), 0xFF00FF00.toInt(),
+                    0xFF00FFFF.toInt(), 0xFF004CFF.toInt(), 0xFFB000FF.toInt(),
                     0xFFFF3030.toInt(),
                 )
                 else -> intArrayOf(0xFF687482.toInt(), 0xFF48C7F4.toInt())
