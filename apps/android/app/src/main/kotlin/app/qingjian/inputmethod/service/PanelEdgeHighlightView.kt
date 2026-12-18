@@ -94,3 +94,4 @@ internal class PanelEdgeHighlightView(context: Context) : View(context) {
         canvas.drawLine(dp(1f), height - dp(1.5f), width - dp(1f), height - dp(1.5f), paint)
         paint.style = Paint.Style.FILL
     }
+}
