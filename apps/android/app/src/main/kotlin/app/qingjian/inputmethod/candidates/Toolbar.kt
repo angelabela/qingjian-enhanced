@@ -377,8 +377,8 @@ class Toolbar(
             compactVoiceExpanded = expanded
             compactVoiceAnimator?.cancel()
             compactVoiceAnimator = ValueAnimator.ofFloat(compactVoiceProgress, if (expanded) 1f else 0f).apply {
-                duration = 230L
-                interpolator = DecelerateInterpolator(1.5f)
+                duration = 520L
+                interpolator = DecelerateInterpolator(1.15f)
                 addUpdateListener {
                     compactVoiceProgress = it.animatedValue as Float
                     requestInvalidate()
