@@ -134,19 +134,31 @@ class ToolbarIconEffectsPanel(
                 )
                 else -> intArrayOf(0xFF687482.toInt(), 0xFF48C7F4.toInt())
             }
-            ink.fill.shader = android.graphics.LinearGradient(
-                left, trackY, right, trackY, trackColors, null,
-                android.graphics.Shader.TileMode.CLAMP
-            )
             if (index == 0) {
-                // 色相轨道与 RGB 颜色选择器一致：使用完整、明亮的彩虹色带，而非细线。
-                val hueTrack = RectF(left, trackY - ink.dp(4f), right, trackY + ink.dp(4f))
-                ink.fill.style = Paint.Style.FILL
-                canvas.drawRoundRect(hueTrack, ink.dp(4f), ink.dp(4f), ink.fill)
+                // 与文字颜色 RGB 色相条使用相同色阶和独立不透明 Paint，避免复用画笔使彩虹发暗。
+                val hueTrack = RectF(left, trackY - ink.dp(6f), right, trackY + ink.dp(6f))
+                val huePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    alpha = 255
+                    shader = android.graphics.LinearGradient(
+                        left, trackY, right, trackY, trackColors, null,
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }
+                canvas.drawRoundRect(hueTrack, ink.dp(6f), ink.dp(6f), huePaint)
+                huePaint.shader = null
+                huePaint.style = Paint.Style.STROKE
+                huePaint.strokeWidth = ink.dp(1f)
+                huePaint.color = palette.text
+                canvas.drawRoundRect(hueTrack, ink.dp(6f), ink.dp(6f), huePaint)
             } else {
+                ink.fill.shader = android.graphics.LinearGradient(
+                    left, trackY, right, trackY, trackColors, null,
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
                 canvas.drawLine(left, trackY, right, trackY, ink.fill)
+                ink.fill.shader = null
             }
-            ink.fill.shader = null
             ink.fill.style = Paint.Style.FILL
             // 明确的白色圆形滑块加深色描边，避免在高饱和色带上看不清位置。
             val thumbX = left + (right - left) * fraction
