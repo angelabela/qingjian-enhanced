@@ -615,7 +615,7 @@ class DownloadProPanel(
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.text = "下载"
             audioButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
-            trimVideoButton.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
+            trimVideoButton.visibility = if (localVideoUri != null && !audioOnly) View.VISIBLE else View.GONE
             rangeControlRow.visibility = if (hasVideoSource && !audioOnly) View.VISIBLE else View.GONE
             rangeSelector.setDuration(player.duration.toLong(), reset = true)
             if (audioOnly) {
@@ -2439,7 +2439,20 @@ class DownloadProPanel(
         // 文件选择 Activity 返回时可能伴随 Surface 重建；等当前 View 队列稳定后再绑定新 URI。
         post {
             if (localVideoUri == uri && isAttachedToWindow) {
-                runCatching { videoView.setVideoURI(uri) }.onFailure {
+                runCatching {
+                    videoView.resume()
+                    videoView.requestLayout()
+                    previewContainer.requestLayout()
+                    videoView.setVideoURI(uri)
+                    // 文件选择器返回时 Surface 首次创建偶有延迟；准备未完成则在首轮布局后重绑定一次。
+                    postDelayed({
+                        if (localVideoUri == uri && !previewPrepared && videoView.isAttachedToWindow) {
+                            videoView.resume()
+                            videoView.requestLayout()
+                            videoView.setVideoURI(uri)
+                        }
+                    }, 250L)
+                }.onFailure {
                     statusText.text = "无法打开本地视频：${it.message ?: it.javaClass.simpleName}"
                     controlsRow.visibility = View.GONE
                 }
