@@ -1869,7 +1869,7 @@ class FunctionPanel(
                 if (selectedTextTarget == 0) {
                     val selectionTop = effectTop + ink.dp(46f)
                     val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
-                    val selectionBounds = optionHeaderBounds("候选栏选中效果", selectionLabel, selectionTop)
+                    val selectionBounds = optionHeaderColumnBounds(0, selectionTop)
                     if (selectionBounds.contains(x, contentY)) {
                         showTextOptionPopup("选择候选栏选中效果", CANDIDATE_SELECTION_LABELS,
                             selectedCandidateSelectionEffect, selectionBounds) { index ->
