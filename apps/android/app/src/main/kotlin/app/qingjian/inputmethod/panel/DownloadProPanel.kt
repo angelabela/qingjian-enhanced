@@ -775,8 +775,8 @@ class DownloadProPanel(
             leftMargin = dp(12)
             rightMargin = dp(12)
             topMargin = dp(6)
-            // Keep a visible inset between the playback controls and panel edge.
-            bottomMargin = dp(52)
+            // Keep the existing playback-control inset; watermark expand/collapse spacing is below.
+            bottomMargin = dp(40)
         })
         rangeControlRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -836,12 +836,13 @@ class DownloadProPanel(
             topMargin = dp(8)
             leftMargin = dp(16)
             rightMargin = dp(16)
-            bottomMargin = dp(4)
+            bottomMargin = dp(8)
         })
         body.addView(watermarkPanel, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(5)
             leftMargin = dp(12)
             rightMargin = dp(12)
+            bottomMargin = dp(8)
         })
         // 基础预览高度取红框剩余可视区域；放大后在基础高度上追加视频画面高度，
         // 让 ScrollView 承担纵向滚动，控制栏始终位于视频画面下方。
