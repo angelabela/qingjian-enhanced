@@ -278,5 +278,7 @@ class GardenPanel(
         return super.onTouchEvent(event)
     }
 
+    override fun onTap(x: Float, y: Float) = Unit
+
     override fun onBack() = actions.openPanel(PanelKind.FUNCTIONS)
 }
