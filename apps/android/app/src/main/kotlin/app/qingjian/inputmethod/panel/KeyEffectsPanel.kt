@@ -757,31 +757,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= dandelionTop() && contentY < fallingPetalsTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY_DANDELION, !dandelion).apply()
             notifyChanged()
-        } else if (contentY >= fallingPetalsTop() && contentY < plantsTop()) {
+        } else if (contentY >= fallingPetalsTop() && contentY < clickBurstTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY_PETALS, !fallingPetals).apply()
             notifyChanged()
-        } else if (contentY >= plantsTop() && contentY < crittersTop()) {
-            prefs.edit().putBoolean(KEY_PLANTS, !plants).apply()
-            notifyChanged()
-        } else if (contentY >= crittersTop() && contentY < critterPresetTop()) {
-            if (x >= card.right - ink.dp(100f) && x <= card.right - ink.dp(56f)) {
-                prefs.edit().putBoolean(KEY_CRITTER_EXPANDED, !critterExpanded).apply()
-            } else {
-                prefs.edit().putBoolean(KEY_CRITTERS, !critters).apply()
-            }
-            notifyChanged()
-        } else if (critterExpanded && contentY >= critterPresetTop() && contentY < critterAntCountTop()) {
-            val chip = critterPresetChipWidth()
-            val relativeX = x - critterPresetStartX()
-            val step = chip + ink.dp(4f)
-            val index = (relativeX / step).toInt().coerceIn(0, 2)
-            if (relativeX >= 0f && relativeX <= chip * 3f + ink.dp(8f)) {
-                val value = arrayOf("GENTLE", "NORMAL", "WILD")[index]
-                prefs.edit().putString(KEY_CRITTER_PRESET, value).apply()
-                notifyChanged()
-            }
-        } else if (critterExpanded && handleCritterStepperTap(x, contentY)) {
-            // 生物数量和大小统一使用与白天蝴蝶相同的减号/数值/加号控件。
         } else if (contentY >= clickBurstTop() && contentY < clickBurstShapeTop()) {
             val enabled = !clickBurstEnabled
             prefs.edit().putBoolean(KEY_CLICK_BURST, enabled).apply()
