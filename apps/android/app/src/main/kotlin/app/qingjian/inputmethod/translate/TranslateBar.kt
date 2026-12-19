@@ -75,6 +75,7 @@ class TranslateBar(
             menu.show()
             true
         }
+    }
 
     override val connection: InputConnection = object : BaseInputConnection(this, true) {
         override fun getEditable(): Editable = text
