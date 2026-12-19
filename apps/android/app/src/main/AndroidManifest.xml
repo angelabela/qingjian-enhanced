@@ -104,6 +104,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".scan.BarcodeScannerActivity" android:exported="false" />
+        <activity android:name=".scan.ScanGalleryOcrActivity" android:exported="false" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:theme="@style/Theme.Qingjian.Transparent" />
         <activity android:name=".scan.WifiJoinActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/Theme.Qingjian.Transparent" />
         <service
             android:name=".scan.ScanOverlayService"
