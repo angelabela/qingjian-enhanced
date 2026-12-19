@@ -722,7 +722,7 @@ class DownloadProPanel(
         }
         videoView.setOnPreparedListener { player ->
             previewPrepared = true
-            player.isLooping = false
+            player.isLooping = true
             videoWidth = player.videoWidth
             videoHeight = player.videoHeight
             adjustVideoViewSize()
@@ -869,7 +869,7 @@ class DownloadProPanel(
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build(),
             )
-            player.isLooping = false
+            player.isLooping = true
             player.setOnPreparedListener { prepared ->
                 if (audioPlayer !== prepared || generation != audioPreviewGeneration) return@setOnPreparedListener
                 audioPreviewPrepared = true
