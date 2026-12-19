@@ -43,6 +43,7 @@ import app.qingjian.inputmethod.contacts.ContactsSync
 import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.localai.LocalAiModelManager
 import app.qingjian.inputmethod.core.Engine
+import app.qingjian.inputmethod.core.TranslationEngine
 import app.qingjian.inputmethod.core.InputOptions
 import app.qingjian.inputmethod.core.frame.Candidate
 import app.qingjian.inputmethod.core.store.ClipboardStore
@@ -672,6 +673,7 @@ class QingjianInputMethodService :
     private var editor: FloatingEditor? = null
 
     private lateinit var quickTranslate: QuickTranslate
+    private var clipboardTranslationEngine: TranslationEngine? = null
 
     /** 语音输入：长按空格、工具栏话筒、全面屏底栏的语音键都进它。 */
     private lateinit var voice: VoiceInput
@@ -2599,8 +2601,65 @@ class QingjianInputMethodService :
         return replaced
     }
 
-    override fun translateClipboardText(text: String) {
-        toggleTranslate(text)
+    override fun translateClipboardText(text: String, targetLanguage: String?) {
+        val source = text.trim()
+        if (source.isBlank()) {
+            toast("这条剪贴板记录没有可翻译的文字")
+            return
+        }
+        val config = CloudConfig.load(this)
+        if (!config.ready) {
+            needsSetup(getString(R.string.translate_needs_setup), CloudSettingsActivity::class.java)
+            return
+        }
+        val target = currentInputConnection
+        if (target == null) {
+            toast("当前输入框暂不可用")
+            return
+        }
+        clipboardTranslationEngine?.close()
+        clipboardTranslationEngine = null
+        toast("正在翻译剪贴板内容…")
+        val request = TranslationEngine(this, targetLanguage) { ready ->
+            val active = clipboardTranslationEngine ?: return@TranslationEngine
+            if (!ready) {
+                clipboardTranslationEngine = null
+                active.close()
+                toast("翻译引擎初始化失败")
+                return@TranslationEngine
+            }
+            if (!active.translate(config, source)) {
+                clipboardTranslationEngine = null
+                active.close()
+                toast("翻译请求发送失败")
+                return@TranslationEngine
+            }
+            pollClipboardTranslation(active, target, 0)
+        }
+        clipboardTranslationEngine = request
+    }
+
+    private fun pollClipboardTranslation(engine: TranslationEngine, target: InputConnection, attempt: Int) {
+        if (clipboardTranslationEngine !== engine) return
+        val translated = runCatching { engine.poll() }.getOrNull()
+        if (translated != null) {
+            clipboardTranslationEngine = null
+            engine.close()
+            if (translated.isBlank()) toast("翻译失败，没有收到译文")
+            else {
+                runCatching { target.commitText(translated, 1) }
+                    .onSuccess { toast("翻译已发送到当前输入框") }
+                    .onFailure { toast("译文生成成功，但发送到输入框失败") }
+            }
+            return
+        }
+        if (attempt >= 150) {
+            clipboardTranslationEngine = null
+            engine.close()
+            toast("翻译超时，请重试")
+            return
+        }
+        Handler(mainLooper).postDelayed({ pollClipboardTranslation(engine, target, attempt + 1) }, 100L)
     }
 
     override fun commitClipboardText(text: String) {
