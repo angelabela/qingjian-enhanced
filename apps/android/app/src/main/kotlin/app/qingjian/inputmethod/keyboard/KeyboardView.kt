@@ -917,7 +917,7 @@ class KeyboardView(
     }
 
     private fun syncCritterSettings() {
-        val requestedAnts = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
+        val requestedAnts = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 24)
         if (requestedAnts != critterAntCountApplied) {
             critterAntCountApplied = requestedAnts
             geckoCreature = Gecko(critterDp)

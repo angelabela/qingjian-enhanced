@@ -2907,13 +2907,13 @@ class DownloadProPanel(
         runCatching { videoView.suspendPlayback() }
         releaseAudioPlayer()
         localVideoUri = uri
-        updateWatermarkAvailability()
         watermarkSelections.clear()
         if (::watermarkSelectionOverlay.isInitialized) watermarkSelectionOverlay.invalidate()
         if (::watermarkClearButton.isInitialized) watermarkClearButton.text = "清空选区"
         DownloadProSession.localVideoUri = uri.toString()
         parsedReady = false
         audioOnly = false
+        updateWatermarkAvailability()
         DownloadProSession.parsedInfo = null
         DownloadProSession.parsedReady = false
         DownloadProSession.audioOnly = false

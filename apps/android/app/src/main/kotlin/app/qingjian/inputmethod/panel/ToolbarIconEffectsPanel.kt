@@ -235,7 +235,7 @@ class ToolbarIconEffectsPanel(
     }
 
     override fun accessibilityElements(): List<AccessibilityElement> {
-        val rowTop = card.top + ink.dp(34f) - scroll.offset
+        val rowTop = card.top + ink.dp(76f) - scroll.offset
         val rowStep = ink.dp(43f)
         val left = card.left + ink.dp(16f)
         val right = card.left + card.width() * 0.66f
@@ -287,7 +287,7 @@ class ToolbarIconEffectsPanel(
             return true
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
-            val rowTop = card.top + ink.dp(34f)
+            val rowTop = card.top + ink.dp(76f)
             val rowStep = ink.dp(43f)
             val contentY = event.y + scroll.offset
             val index = ((contentY - rowTop) / rowStep).toInt()
