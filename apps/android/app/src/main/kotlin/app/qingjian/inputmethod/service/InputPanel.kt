@@ -991,6 +991,11 @@ class InputPanel(
         if (backgroundEffectActive) {
             stack.updateBackgroundContrast(backgroundEffectLuminance(settings.keyboardBackgroundStyle))
         }
+        // 独立的面板边缘立体高光层：位于键盘/功能面板之上，但不接收触摸。
+        stack.addView(
+            PanelEdgeHighlightView(context),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
     }
 
     private val root = LinearLayout(context).apply {
