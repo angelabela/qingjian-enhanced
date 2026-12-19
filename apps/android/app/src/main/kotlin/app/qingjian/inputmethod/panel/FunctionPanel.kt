@@ -1789,7 +1789,7 @@ class FunctionPanel(
             y < headerHeight -> if (!voiceEffectPage && !textEffectPage && !aiLoadingEffectPage && !toolbarIconEffectsPage) tabs.indexAt(x)?.let {
                 tabs.selected = it
                 lastTab = it
-                if (it == 1) toggleScroll.reset()
+                if (it == 1) toggleScroll.reset() else featureScroll.reset()
                 voiceEffectPage = false
             }
 
