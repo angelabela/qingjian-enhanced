@@ -3837,15 +3837,24 @@ private object DownloadProRuntime {
         ensureYoutubeDl(context)
         if (ffmpegInitialized) return
         FFmpeg.getInstance().init(context.applicationContext)
-        // 0.18.1 的 fontconfig 动态库要求 libexpat.so.1，但其 FFmpeg ZIP 缺失该文件。
-        // NDK 编译的 Expat 以 libexpat.so 随 APK 安装，再复制到 FFmpeg 私有 usr/lib 目录，
-        // 供 libfontconfig.so 的 ELF DT_NEEDED 在 LD_LIBRARY_PATH 中解析。
-        val packagedExpat = File(context.applicationInfo.nativeLibraryDir, "libexpat.so")
+        // FFmpeg ZIP 缺少 fontconfig 需要的 Expat 与 libsrt 需要的 OpenSSL 3。
+        // APK 随包提供 arm64 动态库；拷贝到 FFmpeg 私有 usr/lib 以满足 ELF DT_NEEDED。
+        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
         val ffmpegLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
-        if (packagedExpat.isFile && ffmpegLibDir.isDirectory) {
-            val runtimeExpat = File(ffmpegLibDir, "libexpat.so.1")
-            if (!runtimeExpat.isFile || runtimeExpat.length() != packagedExpat.length()) {
-                packagedExpat.copyTo(runtimeExpat, overwrite = true)
+        if (ffmpegLibDir.isDirectory) {
+            listOf(
+                "libexpat.so" to "libexpat.so.1",
+                "libcrypto.so" to "libcrypto.so.3",
+            ).forEach { (packagedName, runtimeName) ->
+                val packaged = File(nativeDir, packagedName)
+                if (packaged.isFile) {
+                    val runtime = File(ffmpegLibDir, runtimeName)
+                    if (!runtime.isFile || runtime.length() != packaged.length()) {
+                        packaged.copyTo(runtime, overwrite = true)
+                    }
+                } else {
+                    android.util.Log.w("QJ_FFMPEG", "packaged dependency missing: $packagedName")
+                }
             }
         }
         ffmpegInitialized = true
