@@ -709,7 +709,6 @@ class DownloadProPanel(
                 }
             }
         }
-        watermarkPanel.addView(watermarkToggle, LinearLayout.LayoutParams(-1, dp(38)))
         watermarkClearButton = Button(context).apply {
             text = "清空选区"
             styleSecondary(this)
@@ -769,11 +768,6 @@ class DownloadProPanel(
             setOnClickListener { processWatermark() }
         }
         watermarkPanel.addView(watermarkProcessButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
-        previewContainer.addView(watermarkPanel, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = dp(12)
-            rightMargin = dp(12)
-            topMargin = dp(5)
-        })
         previewContainer.addView(controlsRow, LinearLayout.LayoutParams(-1, dp(42)).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
@@ -833,6 +827,17 @@ class DownloadProPanel(
         body.addView(previewContainer, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(410)).apply {
             topMargin = dp(3)
             bottomMargin = dp(20)
+        })
+        // 水印入口必须位于始终可见的下载面板主体中，不能嵌套在默认 GONE 的设置面板内。
+        body.addView(watermarkToggle, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply {
+            topMargin = dp(4)
+            leftMargin = dp(12)
+            rightMargin = dp(12)
+        })
+        body.addView(watermarkPanel, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(5)
+            leftMargin = dp(12)
+            rightMargin = dp(12)
         })
         // 基础预览高度取红框剩余可视区域；放大后在基础高度上追加视频画面高度，
         // 让 ScrollView 承担纵向滚动，控制栏始终位于视频画面下方。
