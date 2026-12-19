@@ -33,9 +33,10 @@ class TranslateBar(
     private val onSource: (String) -> Unit,
     private val onConfirm: () -> Unit,
     private val onCancel: () -> Unit,
+    initialText: String = "",
 ) : View(context), FloatingEditor {
     private val ink = Ink(palette, resources.displayMetrics.density)
-    private val text = SpannableStringBuilder().also { Selection.setSelection(it, 0) }
+    private val text = SpannableStringBuilder(initialText.take(MAX_TEXT)).also { Selection.setSelection(it, it.length) }
     private val box = RectF()
     private val chip = RectF()
 
@@ -57,6 +58,23 @@ class TranslateBar(
     private var lastSource = ""
 
     override val enterLabel get() = "确定"
+
+    init {
+        if (text.isNotEmpty()) {
+            lastSource = source()
+            onSource(lastSource)
+        }
+        isLongClickable = true
+        setOnLongClickListener {
+            val menu = android.widget.PopupMenu(context, this)
+            menu.menu.add(0, android.R.id.paste, 0, "粘贴")
+            menu.menu.add(0, android.R.id.selectAll, 1, "全选")
+            menu.menu.add(0, android.R.id.copy, 2, "复制")
+            menu.menu.add(0, android.R.id.cut, 3, "剪切")
+            menu.setOnMenuItemClickListener { item -> connection.performContextMenuAction(item.itemId) }
+            menu.show()
+            true
+        }
 
     override val connection: InputConnection = object : BaseInputConnection(this, true) {
         override fun getEditable(): Editable = text
