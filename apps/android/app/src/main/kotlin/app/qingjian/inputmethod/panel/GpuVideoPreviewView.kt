@@ -228,7 +228,8 @@ internal class GpuVideoPreviewView(context: Context) : TextureView(context),
             mp.setOnPreparedListener { ready ->
                 if (player !== ready) return@setOnPreparedListener
                 prepared = true
-                if (pendingSeekMs > 0) {
+                runCatching { ready.isLooping = true }
+                if (pendingSeekMs > 0 {
                     runCatching { ready.seekTo(pendingSeekMs) }
                 }
                 savedPositionMs = pendingSeekMs.coerceAtLeast(0)
