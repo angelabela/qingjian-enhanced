@@ -3098,11 +3098,12 @@ class DownloadProPanel(
                     "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output.absolutePath,
                 ))
                 val ffmpegLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
-                process = ProcessBuilder(command).redirectErrorStream(true).apply {
+                val runningProcess = ProcessBuilder(command).redirectErrorStream(true).apply {
                     environment()["LD_LIBRARY_PATH"] = ffmpegLibDir.absolutePath + ":" + context.applicationInfo.nativeLibraryDir
                 }.start()
+                process = runningProcess
                 var lastError = ""
-                process.inputStream.bufferedReader().useLines { lines ->
+                runningProcess.inputStream.bufferedReader().useLines { lines ->
                     lines.forEach { line ->
                         if (line.startsWith("out_time_ms=")) {
                             val processedUs = line.substringAfter('=').toLongOrNull() ?: 0L
@@ -3125,7 +3126,7 @@ class DownloadProPanel(
                         }
                     }
                 }
-                val exitCode = process.waitFor()
+                val exitCode = runningProcess.waitFor()
                 if (exitCode != 0 || !output.isFile || output.length() <= 0L) {
                     error(lastError.ifBlank { "FFmpeg 处理失败（退出码 " + exitCode + "）" })
                 }
