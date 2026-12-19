@@ -3024,24 +3024,33 @@ class DownloadProPanel(
             Toast.makeText(context, "请先在视频画面上拖动框选水印区域", Toast.LENGTH_LONG).show()
             return
         }
-        val vw = videoView.width
-        val vh = videoView.height
-        if (vw <= 0 || vh <= 0 || videoWidth <= 0 || videoHeight <= 0) {
+        val viewWidth = videoView.width
+        val viewHeight = videoView.height
+        if (viewWidth <= 0 || viewHeight <= 0 || videoWidth < 2 || videoHeight < 2) {
             Toast.makeText(context, "视频画面尚未准备好，请稍后再试", Toast.LENGTH_SHORT).show()
             return
         }
-        val left = (selected.left - videoView.left).coerceAtLeast(0f)
-        val top = (selected.top - videoView.top).coerceAtLeast(0f)
-        val right = (selected.right - videoView.left).coerceAtMost(vw.toFloat())
-        val bottom = (selected.bottom - videoView.top).coerceAtMost(vh.toFloat())
+        // GpuVideoPreviewView uses render transforms for pinch zoom and pan. The
+        // selection overlay stays in videoArea coordinates, so map against the
+        // transformed preview bounds rather than the unscaled TextureView bounds.
+        val scaleX = videoView.scaleX.coerceAtLeast(0.001f)
+        val scaleY = videoView.scaleY.coerceAtLeast(0.001f)
+        val contentLeft = videoView.left + videoView.pivotX * (1f - scaleX) + videoView.translationX
+        val contentTop = videoView.top + videoView.pivotY * (1f - scaleY) + videoView.translationY
+        val contentWidth = viewWidth * scaleX
+        val contentHeight = viewHeight * scaleY
+        val left = (selected.left - contentLeft).coerceAtLeast(0f)
+        val top = (selected.top - contentTop).coerceAtLeast(0f)
+        val right = (selected.right - contentLeft).coerceAtMost(contentWidth)
+        val bottom = (selected.bottom - contentTop).coerceAtMost(contentHeight)
         if (right - left < dp(8) || bottom - top < dp(8)) {
             Toast.makeText(context, "选区没有落在视频画面内，请重新框选", Toast.LENGTH_LONG).show()
             return
         }
-        val x = (left / vw * videoWidth).toInt().coerceIn(0, videoWidth - 2)
-        val y = (top / vh * videoHeight).toInt().coerceIn(0, videoHeight - 2)
-        val w = ((right - left) / vw * videoWidth).toInt().coerceAtMost(videoWidth - x)
-        val h = ((bottom - top) / vh * videoHeight).toInt().coerceAtMost(videoHeight - y)
+        val x = (left / contentWidth * videoWidth).toInt().coerceIn(0, videoWidth - 2)
+        val y = (top / contentHeight * videoHeight).toInt().coerceIn(0, videoHeight - 2)
+        val w = ((right - left) / contentWidth * videoWidth).toInt().coerceAtMost(videoWidth - x)
+        val h = ((bottom - top) / contentHeight * videoHeight).toInt().coerceAtMost(videoHeight - y)
         if (w < 2 || h < 2) {
             Toast.makeText(context, "水印选区太小，请重新框选", Toast.LENGTH_SHORT).show()
             return
