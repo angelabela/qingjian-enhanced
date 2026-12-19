@@ -660,6 +660,76 @@ class DownloadProPanel(
         controlsRow.addView(trimVideoButton, LinearLayout.LayoutParams(dp(78), dp(34)).apply {
             marginStart = dp(4)
         })
+        watermarkPanel = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = rounded(palette.surface, palette.faint)
+            visibility = View.GONE
+            alpha = 0f
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutTransition = LayoutTransition().apply { setDuration(180) }
+        }
+        watermarkToggle = Button(context).apply {
+            text = "视频去水印：关闭"
+            styleSecondary(this)
+            setOnClickListener {
+                watermarkEnabled = !watermarkEnabled
+                text = if (watermarkEnabled) "视频去水印：开启" else "视频去水印：关闭"
+                watermarkSelectionOverlay.visibility = if (watermarkEnabled) View.VISIBLE else View.GONE
+                if (watermarkEnabled) {
+                    watermarkPanel.visibility = View.VISIBLE
+                    watermarkPanel.animate().alpha(1f).setDuration(180).start()
+                    watermarkProgressLabel.text = "在上方视频画面拖动，框选需要处理的水印区域"
+                } else {
+                    watermarkSelection = null
+                    watermarkSelectionOverlay.invalidate()
+                    watermarkPanel.animate().alpha(0f).setDuration(180).withEndAction { watermarkPanel.visibility = View.GONE }.start()
+                    watermarkProgressLabel.text = "去水印功能已关闭"
+                }
+            }
+        }
+        watermarkPanel.addView(watermarkToggle, LinearLayout.LayoutParams(-1, dp(38)))
+        watermarkMethodButton = Button(context).apply {
+            text = "处理方式：智能修复（局部补画）"
+            styleSecondary(this)
+            setOnClickListener {
+                val choices = arrayOf("智能修复（局部补画）", "柔化模糊遮盖")
+                android.app.AlertDialog.Builder(context).setTitle("水印处理方式")
+                    .setItems(choices) { _, which -> text = "处理方式：" + choices[which] }.show()
+            }
+        }
+        watermarkPanel.addView(watermarkMethodButton, LinearLayout.LayoutParams(-1, dp(38)))
+        watermarkRangeButton = Button(context).apply {
+            text = "处理范围：整个视频"
+            styleSecondary(this)
+            setOnClickListener {
+                val choices = arrayOf("整个视频", "当前截取区段")
+                android.app.AlertDialog.Builder(context).setTitle("处理范围")
+                    .setItems(choices) { _, which -> text = "处理范围：" + choices[which] }.show()
+            }
+        }
+        watermarkPanel.addView(watermarkRangeButton, LinearLayout.LayoutParams(-1, dp(38)))
+        watermarkMotionButton = Button(context).apply {
+            text = "水印移动：固定位置"
+            styleSecondary(this)
+            setOnClickListener {
+                val choices = arrayOf("固定位置", "自动跟踪移动水印")
+                android.app.AlertDialog.Builder(context).setTitle("水印移动方式")
+                    .setItems(choices) { _, which -> text = "水印移动：" + choices[which] }.show()
+            }
+        }
+        watermarkPanel.addView(watermarkMotionButton, LinearLayout.LayoutParams(-1, dp(38)))
+        watermarkProgressLabel = TextView(context).apply {
+            text = "开启后可在预览画面框选水印区域"
+            textSize = 11f
+            setTextColor(palette.gloss)
+            setPadding(dp(4), dp(5), dp(4), dp(3))
+        }
+        watermarkPanel.addView(watermarkProgressLabel, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        previewContainer.addView(watermarkPanel, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = dp(12)
+            rightMargin = dp(12)
+            topMargin = dp(5)
+        })
         previewContainer.addView(controlsRow, LinearLayout.LayoutParams(-1, dp(42)).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
