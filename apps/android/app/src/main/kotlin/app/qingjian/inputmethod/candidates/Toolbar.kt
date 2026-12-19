@@ -1075,11 +1075,29 @@ class Toolbar(
             val angle = (position - center) * 0.34f
             return (1f - cos(angle)) * 3.6f * density
         }
-        fun arcScale(relative: Int): Float {
+        // 滚动时采用 LoopIconBar 的中心鱼眼 + 边缘收缩：中心图标突出，
+        // 两侧逐级缩小并轻微向中心倾斜，循环槽位仍保持无缝衔接。
+        fun iconDistance(relative: Int): Float {
             val position = relative + 0.5f - fraction
             val center = (visibleSlots - 1) / 2f
-            val angle = (position - center) * 0.34f
-            return 1f - (1f - cos(angle)) * 0.035f
+            return abs(position - center) / center.coerceAtLeast(1f)
+        }
+        fun arcScale(relative: Int): Float {
+            val distance = iconDistance(relative).coerceIn(0f, 1.6f)
+            val fishEye = 0.30f * kotlin.math.exp(-distance * 1.55f)
+            val edgeShrink = 0.20f * (distance / 1.15f).coerceIn(0f, 1f)
+            val arc = (1f - cos((relative + 0.5f - fraction - (visibleSlots - 1) / 2f) * 0.34f)) * 0.035f
+            return (1f + fishEye - edgeShrink - arc).coerceIn(0.72f, 1.30f)
+        }
+        fun iconTilt(relative: Int): Float {
+            val position = relative + 0.5f - fraction
+            val center = (visibleSlots - 1) / 2f
+            return ((position - center) * -8.5f).coerceIn(-24f, 24f)
+        }
+        fun iconFade(relative: Int): Int {
+            val distance = iconDistance(relative)
+            return (255f * (1f - ((distance - 0.72f) / 0.72f).coerceIn(0f, 0.42f))).toInt()
+                .coerceIn(145, 255)
         }
         val selectedCx = if (selectedIndex >= 0) {
             logoSlot + slot * (selectedRelative + 0.5f - fraction) +
@@ -1134,13 +1152,22 @@ class Toolbar(
                 val iconColor = iconColors.getOrElse(index) { fixedIconColor(tool) }
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
-                canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
+                val iconScale = arcScale(relative)
+                canvas.scale(iconScale, iconScale, cx, iconCy)
+                // 侧边图标做轻微 3D 翻转感；横向缩放模拟绕竖轴旋转，避免额外创建动画对象。
+                canvas.scale(kotlin.math.cos(Math.toRadians(iconTilt(relative).toDouble())).toFloat(),
+                    1f, cx, iconCy)
                 canvas.translate(iconWobbleShift(relative), iconWobbleY(relative))
                 canvas.rotate(iconWobbleAngle(relative), cx, iconCy)
                 val wobbleScale = iconWobbleScale(relative)
                 canvas.scale(wobbleScale, wobbleScale, cx, iconCy)
+                val fadeLayer = canvas.saveLayerAlpha(
+                    cx - 20f * density, iconCy - 20f * density,
+                    cx + 20f * density, iconCy + 20f * density, iconFade(relative)
+                )
                 drawStyledIcon(canvas, tool.icon, tool, cx, iconCy, 26 * density,
                     iconColor, backdrop, viewWidth, liquidGlassEnabled)
+                canvas.restoreToCount(fadeLayer)
                 canvas.restoreToCount(save)
             }
         }
