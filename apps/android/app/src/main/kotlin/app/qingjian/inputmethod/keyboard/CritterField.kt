@@ -1017,6 +1017,7 @@ class CritterField(
             }
             A_CLING -> clingAnt(i, dt)
             A_STUCK -> {                                         // 粘在蛛网上挣扎，等蜘蛛来
+                if (Random.nextFloat() < 1.5f * dt) spider.shakeWeb()
                 aWant[i] = 0f
                 aAng[i] += (Random.nextFloat() - 0.5f) * 14f * dt
                 aGait[i] += 11f * dt
