@@ -4,20 +4,25 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 
 /**
- * 悬浮扫码的相册 OCR 中转 Activity。使用系统照片选择器，不申请存储权限；
- * 识别完成后通过扫码结果广播送入当前输入框，Activity 随即退出。
+ * 悬浮扫码的相册 OCR 中转 Activity。并行使用日文与中文模型，
+ * 兼顾日文假名、汉字及中日混排文本；识别完成后将结果送回当前输入框。
  */
 class ScanGalleryOcrActivity : Activity() {
-    private lateinit var recognizer: com.google.mlkit.vision.text.TextRecognizer
+    private lateinit var japaneseRecognizer: TextRecognizer
+    private lateinit var chineseRecognizer: TextRecognizer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+        japaneseRecognizer = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+        chineseRecognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
         val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
             type = "image/*"
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -40,11 +45,26 @@ class ScanGalleryOcrActivity : Activity() {
         val uri = data.data!!
         runCatching { InputImage.fromFilePath(this, uri) }
             .onSuccess { image ->
-                recognizer.process(image)
-                    .addOnSuccessListener { result ->
-                        val text = result.text.trim()
+                val japaneseTask = japaneseRecognizer.process(image)
+                val chineseTask = chineseRecognizer.process(image)
+                Tasks.whenAllComplete(japaneseTask, chineseTask)
+                    .addOnSuccessListener {
+                        val japaneseText = if (japaneseTask.isSuccessful) {
+                            japaneseTask.result.text.trim()
+                        } else ""
+                        val chineseText = if (chineseTask.isSuccessful) {
+                            chineseTask.result.text.trim()
+                        } else ""
+                        // 含平假名/片假名时优先采用日文模型，纯汉字或中文场景取识别内容更完整的一份。
+                        val text = when {
+                            japaneseText.isBlank() -> chineseText
+                            chineseText.isBlank() -> japaneseText
+                            containsJapaneseKana(japaneseText) -> japaneseText
+                            japaneseText.length > chineseText.length -> japaneseText
+                            else -> chineseText
+                        }
                         if (text.isBlank()) {
-                            Toast.makeText(this, "图片中没有识别到文字", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "图片中没有识别到文字，请确认图片清晰", Toast.LENGTH_LONG).show()
                         } else {
                             sendBroadcast(
                                 Intent(ScanPreferences.ACTION_RESULT)
@@ -67,8 +87,12 @@ class ScanGalleryOcrActivity : Activity() {
             }
     }
 
+    private fun containsJapaneseKana(value: String): Boolean =
+        value.any { it in '\u3040'..'\u30FF' || it in '\u31F0'..'\u31FF' }
+
     override fun onDestroy() {
-        if (::recognizer.isInitialized) recognizer.close()
+        if (::japaneseRecognizer.isInitialized) japaneseRecognizer.close()
+        if (::chineseRecognizer.isInitialized) chineseRecognizer.close()
         super.onDestroy()
     }
 
