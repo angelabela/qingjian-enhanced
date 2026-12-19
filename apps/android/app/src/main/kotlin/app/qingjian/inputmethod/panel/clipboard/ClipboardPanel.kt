@@ -1901,7 +1901,7 @@ class ClipboardPanel(
             else -> emptyList()
         }
         if (clip.image != null) return contextual + listOf(Icon.COPY to "复制")
-        return contextual + listOf(Icon.COPY to "复制", Icon.PEN to "编辑", Icon.PLUS to "常用语", Icon.SPLIT to "拆词", Icon.CAMERA to "二维码")
+        return contextual + listOf(Icon.TRANSLATE to "翻译", Icon.COPY to "复制", Icon.PEN to "编辑", Icon.PLUS to "常用语", Icon.SPLIT to "拆词", Icon.CAMERA to "二维码")
     }
 
     /** 每个操作的宽度：96dp，剪贴板文字的四个在窄屏上放不下时均分卡片宽度。 */
