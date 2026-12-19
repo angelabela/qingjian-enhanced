@@ -82,6 +82,10 @@ internal class GpuVideoPreviewView(context: Context) : TextureView(context),
         savedPositionMs = 0
         pendingStart = false
         prepareIfPossible()
+        // 初次打开面板时 TextureView 的 Surface 有时在首次绑定后才稳定；
+        // 在下一轮 UI 布局及短暂延迟后补一次准备，避免必须切换面板才创建播放器。
+        post { if (sourceUri == uri && isAttachedToWindow && visibility == VISIBLE) prepareIfPossible() }
+        postDelayed({ if (sourceUri == uri && isAttachedToWindow && visibility == VISIBLE && player == null) prepareIfPossible() }, 300L)
     }
 
     fun start() {
@@ -290,6 +294,19 @@ internal class GpuVideoPreviewView(context: Context) : TextureView(context),
         super.onAttachedToWindow()
         scheduleFrame()
         prepareIfPossible()
+        post { if (isAttachedToWindow && visibility == VISIBLE) prepareIfPossible() }
+    }
+
+    override fun onVisibilityChanged(changedView: android.view.View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView === this && visibility == VISIBLE) {
+            post { if (isAttachedToWindow && this.visibility == VISIBLE) prepareIfPossible() }
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (isAttachedToWindow && visibility == VISIBLE) prepareIfPossible()
     }
 
     override fun onDetachedFromWindow() {
