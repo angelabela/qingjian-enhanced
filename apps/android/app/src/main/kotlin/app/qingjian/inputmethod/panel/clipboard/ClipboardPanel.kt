@@ -2044,7 +2044,7 @@ class ClipboardPanel(
         if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && !showingPhrases && expanded >= 0) {
             val contentY = event.y - list.top + listScroll.offset
             val row = (0 until count).firstOrNull { contentY >= tops[it] && contentY < bottoms[it] }
-            if (row == expanded && actionLabels().any { it.second == "翻译" } &&
+            if (row != null && row == expanded && actionLabels().any { it.second == "翻译" } &&
                 contentY > bottoms[row] - ink.dp(ACTIONS_DP)) {
                 val action = ((event.x - ink.dp(CARD_MARGIN_DP + CARD_PADDING_DP)) / actionWidth()).toInt()
                 if (actionLabels().getOrNull(action)?.second == "翻译") {
