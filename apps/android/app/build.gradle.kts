@@ -93,8 +93,8 @@ kotlin {
 }
 
 
-// FFmpeg 0.18.1 的 libfontconfig.so 依赖 libexpat.so.1，但运行库 ZIP 未带该依赖。
-// CI 使用 Android NDK 为 arm64 APK 构建 Expat，并随 APK 原生库打包。
+// FFmpeg 0.18.1 的 fontconfig 缺 libexpat.so.1，libsrt 缺 OpenSSL 3 的 libcrypto.so.3。
+// CI 使用 Android NDK 构建两项 arm64 依赖并随 APK 原生库打包。
 val stageExpat by tasks.registering(Exec::class) {
     group = "qingjian"
     description = "Build and package Android arm64 libexpat.so.1 required by FFmpeg fontconfig"
