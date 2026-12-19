@@ -21,4 +21,4 @@ cmake -S "$SRC" -B "$BUILD" \
 cmake --build "$BUILD" --config Release --parallel 2
 LIB="$(find "$BUILD" -type f -name 'libexpat.so*' | head -n 1)"
 test -n "$LIB"
-cp "$LIB" "$OUT/arm64-v8a/libexpat.so.1"
+cp "$LIB" "$OUT/arm64-v8a/libexpat.so"
