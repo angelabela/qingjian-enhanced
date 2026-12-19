@@ -147,6 +147,8 @@ class FunctionPanel(
             val smsEnabled = smsMonitoringEnabled()
             val mascotEnabled = context.getSharedPreferences(FloatingMascotService.PREFS, Context.MODE_PRIVATE)
                 .getBoolean(FloatingMascotService.KEY_ENABLED, false)
+            val gardenEnabled = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+                .getBoolean("keyboard_garden_enabled", false)
             return listOf(
                 Feature(Icon.TRANSLATE, "文字工具") { openPanel(PanelKind.CONTEXT_TOOLS) },
                 Feature(Icon.CAMERA, "扫码") {
@@ -210,6 +212,7 @@ class FunctionPanel(
                 },
                 Feature(Icon.PALETTE, "背景特效", on = app.qingjian.inputmethod.background.DynamicBackgroundActivity.displayMode(context) != app.qingjian.inputmethod.background.DynamicBackgroundActivity.MODE_NORMAL) { openPanel(PanelKind.DYNAMIC_BACKGROUND) },
                 Feature(Icon.TUNE, "按键效果", on = keyEffectsActive()) { openPanel(PanelKind.KEY_EFFECTS) },
+                Feature(if (gardenEnabled) Icon.OBJECTS else Icon.HOME, "我的花园", on = gardenEnabled) { openPanel(PanelKind.GARDEN) },
                 Feature(Icon.KEYBOARD, "切换键盘") { openPanel(PanelKind.KEYBOARDS) },
                 Feature(Icon.TRADITIONAL, "繁体", on = settings.traditional, checked = settings.traditional) {
                     setToggle(Settings.KEY_TRADITIONAL, !settings.traditional)

@@ -112,8 +112,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun critterSnakeSizeTop() = critterControlTop(5)
     private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 12)
     private val critterCentipedeCount get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_COUNT, 1).coerceIn(0, 3)
-    private fun clickBurstTop() = if (critterExpanded) critterControlTop(6) + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-        else crittersTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun clickBurstTop() = fallingPetalsTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstShapeTop() = clickBurstTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstPaletteTop() = clickBurstShapeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun stretchTop() = clickBurstShapeTop() + if (clickBurstEnabled) ink.dp(PanelMetrics.CONTROL_ROW_DP * if (clickBurstShape == 4) 2 else 1) else 0f
@@ -197,8 +196,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(backgroundHaloTop(), "点击按键背景光晕", backgroundHalo),
             Triple(dandelionTop(), "蒲公英种子", dandelion),
             Triple(fallingPetalsTop(), "飘落花瓣", fallingPetals),
-            Triple(plantsTop(), "植物和花朵", plants),
-            Triple(crittersTop(), "蚂蚁与蜈蚣", critters),
             Triple(clickBurstTop(), "按键点击效果", clickBurstEnabled),
         ).forEach { (rowTop, label, enabled) ->
             elements += AccessibilityElement(
@@ -229,46 +226,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
                 notifyChanged()
             },
         )
-        elements += AccessibilityElement(
-            if (critterExpanded) "收起动物数量与大小设置" else "展开动物数量与大小设置",
-            RectF(card.right - ink.dp(96f), crittersTop() - offset, card.right - ink.dp(60f), crittersTop() - offset + ink.dp(46f)),
-            selected = critterExpanded,
-        )
-        if (critterExpanded) {
-            listOf("GENTLE" to "温和", "NORMAL" to "普通", "WILD" to "狂野").forEachIndexed { index, item ->
-                val chip = critterPresetChipWidth()
-                val x = critterPresetStartX() + index * (chip + ink.dp(4f))
-                elements += AccessibilityElement(
-                    "动物特效预设：${item.second}${if (critterPreset == item.first) "，已选中" else ""}",
-                    RectF(x, critterPresetTop() - offset + ink.dp(7f), x + chip, critterPresetTop() - offset + ink.dp(39f)),
-                    selected = critterPreset == item.first,
-                )
-            }
-            val critterRows = listOf(
-                "蚂蚁数量" to critterAntCountTop(),
-                "蚂蚁大小" to critterAntSizeTop(),
-                "蜈蚣数量" to critterCentipedeCountTop(),
-                "蜈蚣长度" to critterCentipedeSizeTop(),
-                "蜘蛛大小" to critterSpiderSizeTop(),
-                "蛇长度" to critterSnakeSizeTop(),
-                "壁虎大小" to critterControlTop(6),
-            )
-            critterRows.forEachIndexed { index, row ->
-                val value = critterControlValue(index)
-                val (cellLeft, cellRight) = critterControlCell(index)
-                elements += AccessibilityElement(
-                    "${row.first}，${critterControlDisplay(index, value)}",
-                    RectF(cellLeft, row.second - offset + ink.dp(7f), cellRight, row.second - offset + ink.dp(39f)),
-                    rangeMin = critterControlMin(index).toFloat(),
-                    rangeMax = critterControlMax(index).toFloat(),
-                    rangeCurrent = value.toFloat(),
-                    onSetProgress = { progress ->
-                        setCritterControlValue(index, progress.toInt())
-                        notifyChanged()
-                    },
-                )
-            }
-        }
         if (clickBurstEnabled) {
             val step = (card.width() - ink.dp(28f)) / 5f
             CLICK_BURST_LABELS.forEachIndexed { index, label ->
@@ -393,20 +350,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawFireflyCount(canvas, fireflyCountTop())
         drawToggle(canvas, dandelionTop(), "蒲公英种子", dandelion, "少量带冠毛的种子随风飘过，阵风时轻轻上扬")
         drawToggle(canvas, fallingPetalsTop(), "飘落花瓣", fallingPetals, "花瓣缓慢旋转、左右轻摆并自然飘落")
-        drawToggle(canvas, plantsTop(), "植物和花朵", plants, "草丛从按键边缘生长，包含雏菊、波斯菊、蒲公英和郁金香")
-        drawToggle(canvas, crittersTop(), "蚂蚁与蜈蚣", critters, "蚂蚁、蜈蚣和蜘蛛在整个面板活动；可切换温和、普通、狂野预设")
-        val expandBounds = RectF(card.right - ink.dp(96f), crittersTop() + ink.dp(6f), card.right - ink.dp(60f), crittersTop() + ink.dp(40f))
-        ink.text(canvas, if (critterExpanded) "⌃" else "⌄", 17f, palette.brand, expandBounds.centerX(), expandBounds.centerY() + ink.dp(5f))
-        if (critterExpanded) {
-            drawCritterPreset(canvas, critterPresetTop())
-            drawCritterStepper(canvas, 0, critterAntCountTop(), "蚂蚁数量")
-            drawCritterStepper(canvas, 1, critterAntSizeTop(), "蚂蚁大小")
-            drawCritterStepper(canvas, 2, critterCentipedeCountTop(), "蜈蚣数量")
-            drawCritterStepper(canvas, 3, critterCentipedeSizeTop(), "蜈蚣长度")
-            drawCritterStepper(canvas, 4, critterSpiderSizeTop(), "蜘蛛大小")
-            drawCritterStepper(canvas, 5, critterSnakeSizeTop(), "蛇长度")
-            drawCritterStepper(canvas, 6, critterControlTop(6), "壁虎大小")
-        }
         drawToggle(canvas, clickBurstTop(), "按键点击效果", clickBurstEnabled, "按键抬起时迸出所选图案")
         if (clickBurstEnabled) {
             drawClickBurstChoices(canvas, clickBurstShapeTop())

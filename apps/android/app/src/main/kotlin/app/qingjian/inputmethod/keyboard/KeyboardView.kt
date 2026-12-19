@@ -186,11 +186,21 @@ class KeyboardView(
     // 植物与花朵独立开关；顶部草丛绘制在键帽后，底部草丛绘制在键帽前。
     private val plantField = PlantField(resources.displayMetrics.density)
     private var plantLastFrame = 0L
+    private data class GardenEcoRuntime(val persistence: RecordPersistence, val ecosystem: Ecosystem)
+    private val gardenEcoRuntime by lazy(LazyThreadSafetyMode.NONE) {
+        val book = RecordBook()
+        val persistence = RecordPersistence(book, LocalRecordStore(context))
+        persistence.start()
+        val identity = LocalIdentity(context)
+        val ecosystem = Ecosystem(book, ownerId = { identity.userId })
+        ecosystem.start()
+        GardenEcoRuntime(persistence, ecosystem)
+    }
     // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
     private val critterDp = resources.displayMetrics.density
     private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
     private var geckoCreature = Gecko(critterDp)
-    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; plants = plantField; addCreature(geckoCreature) }
+    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; plants = plantField; addCreature(geckoCreature); attachEcosystem(gardenEcoRuntime.ecosystem) }
     private var critterPresetApplied = ""
     private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0).apply { autoArea = false; plants = plantField } }
     private var critterLastFrame = 0L
@@ -911,7 +921,7 @@ class KeyboardView(
         if (requestedAnts != critterAntCountApplied) {
             critterAntCountApplied = requestedAnts
             geckoCreature = Gecko(critterDp)
-            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; plants = plantField; addCreature(geckoCreature) }
+            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; plants = plantField; addCreature(geckoCreature); attachEcosystem(gardenEcoRuntime.ecosystem) }
             critterPresetApplied = ""
             critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
             updateSpiderOverlayArea()
@@ -923,6 +933,19 @@ class KeyboardView(
             val preset = runCatching { CritterPreset.valueOf(requestedPreset) }.getOrDefault(CritterPreset.NORMAL)
             critterField.applyPreset(preset)
             critterPresetApplied = preset.name
+        }
+        critterField.eatChance = keyEffectPrefs.getInt("keyboard_garden_eat_chance", 35).coerceIn(0, 100) / 100f
+        critterField.bloodEnabled = keyEffectPrefs.getBoolean("keyboard_garden_blood_enabled", true)
+        critterField.snakeEnabled = keyEffectPrefs.getBoolean("keyboard_garden_snake_enabled", true)
+        critterField.spiderHunts = keyEffectPrefs.getBoolean("keyboard_garden_spider_hunts", true)
+        critterField.typingDim = keyEffectPrefs.getInt("keyboard_garden_typing_dim", 45).coerceIn(0, 100) / 100f
+        critterField.spider.gapMinSec = keyEffectPrefs.getInt("keyboard_garden_spider_gap_min", 40).coerceIn(5, 300).toFloat()
+        critterField.spider.gapMaxSec = keyEffectPrefs.getInt("keyboard_garden_spider_gap_max", 120).coerceIn(10, 600).toFloat()
+        gardenEcoRuntime.ecosystem.rules.winSharpness =
+            keyEffectPrefs.getInt("keyboard_garden_combat_sharpness", 160).coerceIn(50, 300) / 100f
+        (gardenEcoRuntime.ecosystem.growth as? DefaultGrowthRules)?.let { growth ->
+            growth.powerGainChance = keyEffectPrefs.getInt("keyboard_garden_growth_chance", 40).coerceIn(0, 100) / 100f
+            growth.defeatPenalty = keyEffectPrefs.getInt("keyboard_garden_defeat_penalty", 15).coerceIn(0, 100) / 100f
         }
         val requestedCentipedes = keyEffectPrefs.getInt("keyboard_key_critter_centipede_count", 1).coerceIn(0, 3)
         critterField.centipedeEnabled = requestedCentipedes > 0
@@ -1300,7 +1323,7 @@ class KeyboardView(
             if (fireflyWasEnabled) fireflyField.clear()
             fireflyWasEnabled = false
         }
-        val crittersEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_critters", false)
+        val crittersEnabled = keyEffectPrefs.getBoolean("keyboard_garden_enabled", false) && keyEffectPrefs.getBoolean("keyboard_key_critters", false)
         syncCritterSettings()
         critterField.active = crittersEnabled
         extraCentipedeFields.forEach { it.active = crittersEnabled }
@@ -1309,7 +1332,11 @@ class KeyboardView(
         critterLastFrame = now
         var crittersMoving = critterField.update(critterDt)
         for (field in extraCentipedeFields) crittersMoving = field.update(critterDt) || crittersMoving
-        val plantsEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_plants", false)
+        val gardenEnabled = keyEffectPrefs.getBoolean("keyboard_garden_enabled", false)
+        plantField.density = keyEffectPrefs.getInt("keyboard_garden_plant_density", 14).coerceIn(2, 40)
+        plantField.windStrength = keyEffectPrefs.getInt("keyboard_garden_plant_wind", 100).coerceIn(0, 200) / 100f
+        plantField.flowerShare = keyEffectPrefs.getInt("keyboard_garden_flower_share", 45).coerceIn(0, 100) / 100f
+        val plantsEnabled = gardenEnabled && keyEffectPrefs.getBoolean("keyboard_key_plants", false)
         plantField.enabled = true
         plantField.active = plantsEnabled
         val plantDt = if (plantLastFrame == 0L) 0.016f
@@ -1869,7 +1896,7 @@ class KeyboardView(
                 }
                 accuracyDownPoints[pointer] = event.getX(index) to event.getY(index)
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
-                    keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_critters", false)
+                    keyEffectPrefs.getBoolean("keyboard_garden_enabled", false) && keyEffectPrefs.getBoolean("keyboard_key_critters", false)
                 ) {
                     syncCritterSettings()
                     critterField.onDown(event.getX(index), event.getY(index))
@@ -1889,7 +1916,7 @@ class KeyboardView(
                     postInvalidateOnAnimation()
                 }
                 if (slot.bounds.contains(event.getX(index), event.getY(index)) &&
-                    keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_plants", false)
+                    keyEffectPrefs.getBoolean("keyboard_garden_enabled", false) && keyEffectPrefs.getBoolean("keyboard_key_plants", false)
                 ) {
                     plantField.onPress(event.getX(index), event.getY(index))
                     postInvalidateOnAnimation()
@@ -2749,6 +2776,7 @@ class KeyboardView(
 
         stopWaveAnimations()
         waterSurface.release()
+        gardenEcoRuntime.persistence.flush()
         fireflyField.clear()
         fireflyLastFrame = 0L
         neonPainter.clearCache()

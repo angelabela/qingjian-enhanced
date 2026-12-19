@@ -53,6 +53,7 @@ import app.qingjian.inputmethod.panel.DownloadProPanel
 import app.qingjian.inputmethod.panel.FunctionPanel
 import app.qingjian.inputmethod.panel.DynamicBackgroundPanel
 import app.qingjian.inputmethod.panel.KeyEffectsPanel
+import app.qingjian.inputmethod.panel.GardenPanel
 import app.qingjian.inputmethod.panel.NetworkEmojiPanel
 import app.qingjian.inputmethod.background.DynamicBackgroundActivity
 import app.qingjian.inputmethod.panel.KeyboardPickerPanel
@@ -1335,6 +1336,7 @@ class InputPanel(
             PanelKind.FUNCTIONS -> FunctionPanel(context, palette, actions, header, settings)
             PanelKind.DYNAMIC_BACKGROUND -> DynamicBackgroundPanel(context, palette, actions, header)
             PanelKind.KEY_EFFECTS -> KeyEffectsPanel(context, palette, actions, header)
+            PanelKind.GARDEN -> GardenPanel(context, palette, actions, header)
             PanelKind.KEYBOARDS -> KeyboardPickerPanel(context, palette, actions, header, settings.layout)
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
             PanelKind.TOOLBAR_ICON_EFFECTS -> ToolbarIconEffectsPanel(context, palette, actions, header)
