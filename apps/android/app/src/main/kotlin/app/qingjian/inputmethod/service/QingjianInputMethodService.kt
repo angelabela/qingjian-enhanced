@@ -829,7 +829,7 @@ class QingjianInputMethodService :
         ) {
             AppLog.info("[NUMERIC_LIFECYCLE] reuse existing InputPanel editor=$numericOwner panelId=" + System.identityHashCode(this.panel!!))
             this.panel?.retainNumericKeyboard()
-            return this.panel!!.view
+            return panelGlowFrame ?: this.panel!!.view
         }
         // 输入法窗口本身必须透明，否则视频 TextureView 的半透明画面会与系统主题底色混合，
         // 造成候选栏、键盘与底部操作区仍像覆盖着一层纯主题色。
