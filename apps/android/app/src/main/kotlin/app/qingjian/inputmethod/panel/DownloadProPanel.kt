@@ -763,7 +763,12 @@ class DownloadProPanel(
             stylePrimary(this)
             setOnClickListener { processWatermark() }
         }
-        watermarkPanel.addView(watermarkProcessButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
+        watermarkPanel.addView(watermarkProcessButton, LinearLayout.LayoutParams(-1, dp(40)).apply {
+            topMargin = dp(7)
+            leftMargin = dp(4)
+            rightMargin = dp(4)
+            bottomMargin = dp(3)
+        })
         previewContainer.addView(controlsRow, LinearLayout.LayoutParams(-1, dp(42)).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
@@ -826,9 +831,10 @@ class DownloadProPanel(
         })
         // 水印入口必须位于始终可见的下载面板主体中，不能嵌套在默认 GONE 的设置面板内。
         body.addView(watermarkToggle, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)).apply {
-            topMargin = dp(4)
-            leftMargin = dp(12)
-            rightMargin = dp(12)
+            topMargin = dp(8)
+            leftMargin = dp(16)
+            rightMargin = dp(16)
+            bottomMargin = dp(4)
         })
         body.addView(watermarkPanel, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(5)
@@ -3125,11 +3131,24 @@ class DownloadProPanel(
                 // youtubedl-android 的 libffmpeg.so 是 FFmpeg 命令程序；
                 // libffmpeg.zip.so 则由 FFmpeg.getInstance().init() 解压为 usr/lib 运行库。
                 val ffmpegRoot = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg")
-                val ffmpeg = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+                val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+                val ffmpeg = File(nativeDir, "libffmpeg.so")
                 if (!ffmpeg.isFile) error("FFmpeg 命令程序不存在：${ffmpeg.absolutePath}")
                 if (!ffmpeg.canExecute()) ffmpeg.setExecutable(true, false)
                 if (!ffmpeg.canExecute()) error("FFmpeg 命令程序没有执行权限")
-                val command = mutableListOf(ffmpeg.absolutePath, "-hide_banner", "-loglevel", "error", "-y")
+                val ffmpegLibDir = File(ffmpegRoot, "usr/lib")
+                if (!ffmpegLibDir.isDirectory) error("FFmpeg 运行库未初始化：${ffmpegLibDir.absolutePath}")
+                val libraryPath = ffmpegLibDir.absolutePath + ":" + nativeDir.absolutePath
+                // 先探测当前 ABI 实际包含的编码器，避免硬编码 libx264 后在不带 x264 的构建上必然失败。
+                val encoderProbe = ProcessBuilder(ffmpeg.absolutePath, "-hide_banner", "-encoders")
+                    .redirectErrorStream(true)
+                    .apply { environment()["LD_LIBRARY_PATH"] = libraryPath }
+                    .start()
+                val encoderOutput = encoderProbe.inputStream.bufferedReader().use { it.readText() }
+                val probeExit = encoderProbe.waitFor()
+                if (probeExit != 0) error("FFmpeg 启动检测失败（退出码 $probeExit）：${encoderOutput.takeLast(500)}")
+                val hasLibx264 = Regex("""\blibx264\b""").containsMatchIn(encoderOutput)
+                val command = mutableListOf(ffmpeg.absolutePath, "-hide_banner", "-loglevel", "warning", "-y")
                 if (trimMode) command.addAll(listOf("-ss", String.format(java.util.Locale.US, "%.3f", startMs / 1000.0)))
                 command.addAll(listOf("-i", input.absolutePath))
                 if (trimMode) command.addAll(listOf("-t", String.format(java.util.Locale.US, "%.3f", (endMs - startMs) / 1000.0)))
@@ -3152,15 +3171,19 @@ class DownloadProPanel(
                     }
                     command.addAll(listOf("-vf", filters, "-map", "0:v:0", "-map", "0:a?"))
                 }
+                if (hasLibx264) {
+                    command.addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "19"))
+                } else {
+                    // 精简 FFmpeg 包未编入 x264 时退回内置 MPEG-4 编码器，确保仍可生成 MP4。
+                    command.addAll(listOf("-c:v", "mpeg4", "-q:v", "3"))
+                }
                 command.addAll(listOf(
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
-                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                    "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
                     "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output.absolutePath,
                 ))
-                val ffmpegLibDir = File(ffmpegRoot, "usr/lib")
-                if (!ffmpegLibDir.isDirectory) error("FFmpeg 运行库未初始化：${ffmpegLibDir.absolutePath}")
                 val runningProcess = ProcessBuilder(command).redirectErrorStream(true).apply {
-                    environment()["LD_LIBRARY_PATH"] = ffmpegLibDir.absolutePath + ":" + context.applicationInfo.nativeLibraryDir
+                    environment()["LD_LIBRARY_PATH"] = libraryPath
+                    environment()["TMPDIR"] = context.cacheDir.absolutePath
                 }.start()
                 process = runningProcess
                 var lastError = ""
@@ -3189,7 +3212,11 @@ class DownloadProPanel(
                 }
                 val exitCode = runningProcess.waitFor()
                 if (exitCode != 0 || !output.isFile || output.length() <= 0L) {
-                    error(lastError.ifBlank { "FFmpeg 处理失败（退出码 " + exitCode + "）" })
+                    error(
+                        (if (hasLibx264) "FFmpeg/libx264 处理失败" else "FFmpeg/MPEG-4 处理失败") +
+                            "（退出码 " + exitCode + "）：" + lastError.ifBlank { "未返回详细错误信息" } +
+                            "；编码器=" + (if (hasLibx264) "libx264" else "mpeg4"),
+                    )
                 }
                 post {
                     progressBar.progress = 100
