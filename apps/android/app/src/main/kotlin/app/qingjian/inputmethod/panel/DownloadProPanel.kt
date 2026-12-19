@@ -979,6 +979,7 @@ class DownloadProPanel(
             playOverlay.visibility = View.GONE
             seekBar.isEnabled = false
             val hasVideoSource = parsedReady || localVideoUri != null
+            updateWatermarkAvailability()
             controlsRow.visibility = if (hasVideoSource) View.VISIBLE else View.GONE
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.text = "下载"
@@ -1535,7 +1536,7 @@ class DownloadProPanel(
 
     private fun updateWatermarkAvailability() {
         if (!::watermarkToggle.isInitialized) return
-        val available = !audioOnly && (parsedReady || localVideoUri != null)
+        val available = !audioOnly && previewPrepared && videoWidth > 0 && videoHeight > 0
         watermarkToggle.visibility = if (available) View.VISIBLE else View.GONE
         if (!available) {
             watermarkEnabled = false
