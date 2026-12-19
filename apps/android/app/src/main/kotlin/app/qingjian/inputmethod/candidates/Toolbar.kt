@@ -312,6 +312,8 @@ class Toolbar(
     // 手指滚动与语音图标归位时，图标群带轻微弹簧摆动并快速阻尼收敛。
     private var toolbarWobbleAmplitude = 0f
     private var toolbarWobbleProgress = 1f
+    // 每次弹簧冲量使用不同起始相位，避免所有图标从同一拍同步启动。
+    private var toolbarWobblePhaseOffset = 0f
     private var toolbarWobbleAnimator: ValueAnimator? = null
     private var lastDrawViewWidth = 0
     private var compactVoiceStyle = VoicePanelStyle.resolve(context)
@@ -529,8 +531,9 @@ class Toolbar(
         // 后续冲量虽然更新了振幅却几乎没有可见位移（此前“有代码但看不到”的关键问题）。
         toolbarWobbleAnimator?.cancel()
         toolbarWobbleProgress = 0f
+        toolbarWobblePhaseOffset = (SystemClock.uptimeMillis() % 1700L) / 1700f * 6.28318f
         toolbarWobbleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 540L
+            duration = 760L
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
                 toolbarWobbleProgress = it.animatedValue as Float
@@ -540,33 +543,37 @@ class Toolbar(
         }
     }
 
+    // 空间包络让靠近冲量中心的图标响应更明显，向两侧逐渐衰减；相位沿槽位传递。
+    private fun iconWobbleEnvelope(relative: Int): Float =
+        kotlin.math.exp(-abs(relative.toFloat()) * 0.16f)
+
     private fun iconWobbleAngle(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 3.65f)
-        val phase = progress * 24f - relative * 0.88f
-        return toolbarWobbleAmplitude * 1.42f * damping * kotlin.math.sin(phase)
+        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
+        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset
+        return toolbarWobbleAmplitude * 0.92f * damping * kotlin.math.sin(phase)
     }
 
     private fun iconWobbleShift(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 3.65f)
-        val phase = progress * 24f - relative * 0.88f + 0.28f
-        return toolbarWobbleAmplitude * 0.82f * density * damping * kotlin.math.sin(phase)
+        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
+        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 0.55f
+        return toolbarWobbleAmplitude * 0.62f * density * damping * kotlin.math.sin(phase)
     }
 
-    /** 图标群沿滚动方向错相弹跳；纵向抖动与尺寸脉冲让弹簧动作肉眼可辨。 */
+    /** 图标各自错相，弹性沿滑动方向传递；细微上下位移避免整排同步摇摆。 */
     private fun iconWobbleY(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 3.65f)
-        val phase = progress * 24f - relative * 0.88f + 1.48f
-        return toolbarWobbleAmplitude * 0.52f * density * damping * kotlin.math.sin(phase)
+        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
+        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 1.72f
+        return toolbarWobbleAmplitude * 0.36f * density * damping * kotlin.math.sin(phase)
     }
 
     private fun iconWobbleScale(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 3.65f)
-        val phase = progress * 24f - relative * 0.88f + 0.62f
-        return 1f + toolbarWobbleAmplitude * 0.0042f * damping * kotlin.math.sin(phase)
+        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
+        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 0.92f
+        return 1f + toolbarWobbleAmplitude * 0.0028f * damping * kotlin.math.sin(phase)
     }
 
     fun scrollTo(value: Float, viewWidth: Int) {
