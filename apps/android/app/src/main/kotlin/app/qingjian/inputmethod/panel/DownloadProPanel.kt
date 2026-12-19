@@ -3122,13 +3122,13 @@ class DownloadProPanel(
                 } ?: error("无法读取所选视频文件")
                 if (input.length() <= 0L) error("所选视频文件为空")
                 ensureFfmpeg()
-                // youtubedl-android 的 libffmpeg.zip.so 是资源压缩包，不是可执行文件。
-                // FFmpeg.getInstance().init() 已将其解压到 noBackupFilesDir 下的 usr/bin。
+                // youtubedl-android 的 libffmpeg.so 是 FFmpeg 命令程序；
+                // libffmpeg.zip.so 则由 FFmpeg.getInstance().init() 解压为 usr/lib 运行库。
                 val ffmpegRoot = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg")
-                val ffmpeg = File(ffmpegRoot, "usr/bin/ffmpeg")
-                if (!ffmpeg.isFile) error("FFmpeg 程序未正确解压：${ffmpeg.absolutePath}")
+                val ffmpeg = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+                if (!ffmpeg.isFile) error("FFmpeg 命令程序不存在：${ffmpeg.absolutePath}")
                 if (!ffmpeg.canExecute()) ffmpeg.setExecutable(true, false)
-                if (!ffmpeg.canExecute()) error("FFmpeg 程序没有执行权限")
+                if (!ffmpeg.canExecute()) error("FFmpeg 命令程序没有执行权限")
                 val command = mutableListOf(ffmpeg.absolutePath, "-hide_banner", "-loglevel", "error", "-y")
                 if (trimMode) command.addAll(listOf("-ss", String.format(java.util.Locale.US, "%.3f", startMs / 1000.0)))
                 command.addAll(listOf("-i", input.absolutePath))
@@ -3158,9 +3158,9 @@ class DownloadProPanel(
                     "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output.absolutePath,
                 ))
                 val ffmpegLibDir = File(ffmpegRoot, "usr/lib")
+                if (!ffmpegLibDir.isDirectory) error("FFmpeg 运行库未初始化：${ffmpegLibDir.absolutePath}")
                 val runningProcess = ProcessBuilder(command).redirectErrorStream(true).apply {
                     environment()["LD_LIBRARY_PATH"] = ffmpegLibDir.absolutePath + ":" + context.applicationInfo.nativeLibraryDir
-                    environment()["PATH"] = File(ffmpegRoot, "usr/bin").absolutePath + ":" + (environment()["PATH"] ?: "")
                 }.start()
                 process = runningProcess
                 var lastError = ""
