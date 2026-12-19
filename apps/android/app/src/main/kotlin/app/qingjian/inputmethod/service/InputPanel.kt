@@ -2207,12 +2207,11 @@ class InputPanel(
             return super.dispatchTouchEvent(event)
         }
         private val contrastVeil = View(context).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
-        private val edgeHighlightOverlay = PanelEdgeHighlightView(context)
         private var effectBackgroundView: View? = initialEffectBackground?.let { makeEffectBackgroundView(context, it, videoBlur) }
         private var lastVideoMeasureSignature: String? = null
 
         fun refreshEdgeHighlight() {
-            edgeHighlightOverlay.refresh()
+            // The edge highlight is now owned by the outer IME frame; its preference listener rebuilds it.
             invalidate()
         }
 
@@ -2435,12 +2434,6 @@ class InputPanel(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.TOP,
             ))
-            // Draw only the perimeter; this non-clickable layer stays above content without covering it.
-            addView(edgeHighlightOverlay, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.TOP,
-            ))
         }
 
         private fun Int?.orZero() = this ?: 0
@@ -2465,10 +2458,6 @@ class InputPanel(
                     continue
                 }
                 if (child === spiderOverlay) {
-                    child.measure(contentWidth, MeasureSpec.makeMeasureSpec(main.measuredHeight, MeasureSpec.EXACTLY))
-                    continue
-                }
-                if (child === edgeHighlightOverlay) {
                     child.measure(contentWidth, MeasureSpec.makeMeasureSpec(main.measuredHeight, MeasureSpec.EXACTLY))
                     continue
                 }
