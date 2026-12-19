@@ -78,6 +78,7 @@ on:
       - 'crates/**'
       - 'assets/**'
       - 'tools/release/data-fetch.sh'
+      - 'tools/release/build-android-expat.sh'
       - 'tools/release/data.lock'
   workflow_dispatch:
 
