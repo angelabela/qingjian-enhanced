@@ -1482,7 +1482,7 @@ class CritterField(
         snTNew = TRAIL_N - 1; snTLastX = snHx; snTLastY = snHy
         snSpd = 0f; snPhase = rnd(0f, 6f); snMouth = 0f; snSw = 0f; snTurn = 0f
         snState = S_ENTER; snTimer = 0f; snAge = 0f; snLife = rnd(FoodWeb.SNAKE.lifeMin, FoodWeb.SNAKE.lifeMax); snCd = 0f
-        snStartled = false; snElev = 0f
+        snStartled = false; snPauseT = 0f; snElev = 0f
         layoutSnake()
     }
 
@@ -1678,7 +1678,7 @@ class CritterField(
         var bAt = -1f
         var bAmp = 0f
         if (snState == S_SWALLOW) { bAt = 2.5f + 22f * snSw; bAmp = 0.55f * (1f - 0.3f * snSw) }
-        else if (snState == S_DIGEST) { bAt = 24.5f; bAmp = 0.4f * (1f - min(1f, snTimer / 2.6f)) }
+        else if (snState == S_DIGEST) { bAt = 24.5f; bAmp = 0.4f * (1f - min(1f, snTimer / 4.5f)) }
         val tongue = if (snFlick > 0f) sin(PI_F * (1f - snFlick / 0.4f)) else 0f
         snakeRenderer.draw(c, snSkin, snX, snY, snA, N_SN, snakeThickDp * dp * snScaleK, bAt, bAmp, snElev,
             snAng, snMouth, tongue, clock, a)
@@ -2466,6 +2466,7 @@ class CritterField(
             }
         }
         userFood = uf
+        interact()
         updateFx(dt)
         return true
     }
