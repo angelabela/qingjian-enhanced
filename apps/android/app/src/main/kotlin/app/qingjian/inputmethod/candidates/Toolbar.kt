@@ -1079,8 +1079,7 @@ class Toolbar(
             pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
-            canvas.translate(iconMotionLift(selectedRelative), iconMotionLift(selectedRelative))
-            canvas.rotate(0f /* rotation removed for natural motion */selectedRelative), selectedCx, selectedCy)
+            canvas.translate(0f, iconMotionLift(selectedRelative))
             val wobbleScale = iconMotionScale(selectedRelative)
             canvas.scale(wobbleScale, wobbleScale, selectedCx, selectedCy)
             drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 27 * density,
@@ -1108,8 +1107,7 @@ class Toolbar(
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
-                canvas.translate(iconMotionLift(relative), iconMotionLift(relative))
-                canvas.rotate(0f /* rotation removed for natural motion */relative), cx, iconCy)
+                canvas.translate(0f, iconMotionLift(relative))
                 val wobbleScale = iconMotionScale(relative)
                 canvas.scale(wobbleScale, wobbleScale, cx, iconCy)
                 drawStyledIcon(canvas, tool.icon, tool, cx, iconCy, 26 * density,
