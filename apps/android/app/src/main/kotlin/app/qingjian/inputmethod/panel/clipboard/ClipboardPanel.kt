@@ -2800,11 +2800,15 @@ class ClipboardPanel(
 
     private fun showTranslateLanguagePicker(text: String) {
         val choices = SettingChoices.learningLanguages
+        fun selectTarget(language: String?) {
+            phoneActionPopup?.dismiss()
+            actions.translateClipboardText(text, language)
+        }
         val options = listOf(PhonePopupAction("自动识别（默认学习语言）", true) {
-            actions.translateClipboardText(text, null)
+            selectTarget(null)
         }) + choices.filter { it.label != "不显示译文" }.map { choice ->
-            PhonePopupAction(choice.label, false) { actions.translateClipboardText(text, choice.key) }
-        } + PhonePopupAction("取消", false) {}
+            PhonePopupAction(choice.label, false) { selectTarget(choice.key) }
+        } + PhonePopupAction("取消", false) { phoneActionPopup?.dismiss() }
         showPhonePopup("选择翻译目标语言", "源语言由翻译引擎自动识别", options)
     }
 
