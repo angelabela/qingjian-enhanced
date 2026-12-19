@@ -1579,6 +1579,9 @@ class DownloadProPanel(
         parsedInfo = null
         parsedReady = false
         audioOnly = false
+        previewPrepared = false
+        videoWidth = 0
+        videoHeight = 0
         updateWatermarkAvailability()
         xDownloadUrl = null
         xTitle = null
@@ -1632,6 +1635,9 @@ class DownloadProPanel(
         // 开始解析网络媒体时清除先前的本地文件来源，避免按钮误把网络视频当成本地视频提取。
         localVideoUri = null
         DownloadProSession.localVideoUri = null
+        previewPrepared = false
+        videoWidth = 0
+        videoHeight = 0
         updateWatermarkAvailability()
         context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
             .edit().remove(DownloadProStorage.LOCAL_VIDEO_URI).apply()
