@@ -284,6 +284,10 @@ class FunctionPanel(
     private val toggleScroll = scrollable(false) { x, y ->
         tabs.selected == 1 && card.contains(x, y)
     }
+    /** 常用功能固定网格尺寸，超出可视区域时由手势上下滚动。 */
+    private val featureScroll = scrollable(false) { x, y ->
+        tabs.selected == 0 && !voiceEffectPage && !textEffectPage && !aiLoadingEffectPage && !toolbarIconEffectsPage && card.contains(x, y)
+    }
 
     private val columns = 5
 
@@ -2021,9 +2025,10 @@ class FunctionPanel(
                 }
             }
             tabs.selected == 0 -> {
-                val row = ((y - card.top - ink.dp(8f)) / cellHeight()).toInt()
+                val contentY = y + featureScroll.offset
+                val row = ((contentY - card.top - ink.dp(4f)) / cellHeight()).toInt()
                 val column = ((x - card.left) / cellWidth()).toInt()
-                features.getOrNull(row * columns + column)?.run?.invoke(actions)
+                if (column in 0 until columns) features.getOrNull(row * columns + column)?.run?.invoke(actions)
             }
 
             else -> toggles.getOrNull(((y - card.top + toggleScroll.offset) / rowHeight()).toInt())?.let {
