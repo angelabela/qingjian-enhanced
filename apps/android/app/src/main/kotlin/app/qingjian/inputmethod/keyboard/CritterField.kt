@@ -174,7 +174,16 @@ class CritterField(
     /** 蜘蛛可跨出键盘绘制范围；为空时沿用普通活动区域。 */
     val spiderOverlayArea = RectF()
     var eco: Ecosystem? = null            // 接上之后，吃与被吃由战斗规则（攻击力、群攻、逃脱概率）决定
-    fun attachEcosystem(e: Ecosystem) { eco = e; e.arena.engageRadius = 70f * dp; e.arena.cooldownSec = 4f }
+    fun attachEcosystem(e: Ecosystem) {
+        eco = e
+        e.arena.engageRadius = 70f * dp
+        e.arena.cooldownSec = 4f
+        for (i in 0 until antCount) e.bindBase(FoodWeb.ANT.id, "ant#" + i)
+        e.bindAdopted(FoodWeb.CENTIPEDE.id, "centipede")
+        e.bindAdopted(FoodWeb.SNAKE.id, "snake")
+        e.bindAdopted(FoodWeb.SPIDER.id, "spider")
+        creatures.forEach { e.bindAdopted(it.species.id, it.species.id) }
+    }
     var plants: PlantField? = null       // 接上植物后，虫子经过会拨动草丛、碰掉花瓣
     var spiderEnabled = true
     var spiderHunts = true               // 蜘蛛是否会捕食蚂蚁
