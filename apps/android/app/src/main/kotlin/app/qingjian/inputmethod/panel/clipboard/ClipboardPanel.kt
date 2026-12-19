@@ -2741,6 +2741,10 @@ class ClipboardPanel(
             return
         }
         when (label) {
+            "翻译" -> {
+                val text = clipAt(i)?.text.orEmpty().trim()
+                if (text.isBlank()) actions.toast("这条剪贴板记录没有可翻译的文字") else actions.translateClipboardText(text)
+            }
             "加入 WiFi" -> {
                 val wifi = ScanContent.parseWifi(clipAt(i)?.text.orEmpty()) ?: return
                 context.startActivity(Intent(context, WifiJoinActivity::class.java).apply {
