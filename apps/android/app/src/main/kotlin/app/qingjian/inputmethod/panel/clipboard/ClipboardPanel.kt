@@ -48,6 +48,7 @@ import app.qingjian.inputmethod.core.store.CodeView
 import app.qingjian.inputmethod.core.store.PhraseItem
 import app.qingjian.inputmethod.core.store.PhrasePage
 import app.qingjian.inputmethod.core.store.PhraseRules
+import app.qingjian.inputmethod.core.store.SettingChoices
 import app.qingjian.inputmethod.scan.ScanContent
 import app.qingjian.inputmethod.scan.WifiJoinActivity
 import app.qingjian.inputmethod.keyboard.Haptics
@@ -323,6 +324,19 @@ class ClipboardPanel(
     private var dateHeaderTouchY = 0f
     private var dateHeaderTouchRect = RectF()
     private var dateHeaderLongPressed = false
+    private var translateActionTracking = false
+    private var translateActionIndex = -1
+    private var translateActionLongPressed = false
+    private var translateActionDownX = 0f
+    private var translateActionDownY = 0f
+    private val translateActionLongPressRunnable = Runnable {
+        val index = translateActionIndex
+        if (translateActionTracking && index >= 0) {
+            translateActionLongPressed = true
+            clipAt(index)?.text?.trim()?.takeIf(String::isNotBlank)?.let(::showTranslateLanguagePicker)
+        }
+    }
+
     private var datePickerPopup: PopupWindow? = null
     private var datePickerAnimator: ValueAnimator? = null
     private var dateScrollAnimator: ValueAnimator? = null
@@ -1989,6 +2003,62 @@ class ClipboardPanel(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        // 翻译图标短按按当前学习语言自动识别翻译；长按弹出目标语言浮动选择。
+        if (translateActionTracking) {
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                    if (kotlin.math.hypot((event.x - translateActionDownX).toDouble(), (event.y - translateActionDownY).toDouble()) > slop) {
+                        removeCallbacks(translateActionLongPressRunnable)
+                        translateActionTracking = false
+                        translateActionIndex = -1
+                    }
+                    return true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    removeCallbacks(translateActionLongPressRunnable)
+                    val index = translateActionIndex
+                    val wasLong = translateActionLongPressed
+                    translateActionTracking = false
+                    translateActionIndex = -1
+                    translateActionLongPressed = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    if (!wasLong && index >= 0) {
+                        val text = clipAt(index)?.text.orEmpty().trim()
+                        if (text.isBlank()) actions.toast("这条剪贴板记录没有可翻译的文字")
+                        else actions.translateClipboardText(text, null)
+                        Haptics.tap(context)
+                    }
+                    return true
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(translateActionLongPressRunnable)
+                    translateActionTracking = false
+                    translateActionIndex = -1
+                    translateActionLongPressed = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    return true
+                }
+            }
+        }
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && !showingPhrases && expanded >= 0) {
+            val contentY = event.y - list.top + listScroll.offset
+            val row = (0 until count).firstOrNull { contentY >= tops[it] && contentY < bottoms[it] }
+            if (row == expanded && actionLabels().any { it.second == "翻译" } &&
+                contentY > bottoms[row] - ink.dp(ACTIONS_DP)) {
+                val action = ((event.x - ink.dp(CARD_MARGIN_DP + CARD_PADDING_DP)) / actionWidth()).toInt()
+                if (actionLabels().getOrNull(action)?.second == "翻译") {
+                    translateActionTracking = true
+                    translateActionIndex = row
+                    translateActionLongPressed = false
+                    translateActionDownX = event.x
+                    translateActionDownY = event.y
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    postDelayed(translateActionLongPressRunnable, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                    return true
+                }
+            }
+        }
         // 删除淡出期间锁住本面板的新触摸，避免搜索/筛选改变待删除条目的索引。
         if (deletingTimelineIndex >= 0) return true
         // 底部悬浮操作行由本面板独占处理，避免父容器抢走按钮触摸序列。
@@ -2726,6 +2796,16 @@ class ClipboardPanel(
             if (phoneActionPopup === popup) phoneActionPopup = null
         }
         popup.showAtLocation(this, Gravity.CENTER, 0, 0)
+    }
+
+    private fun showTranslateLanguagePicker(text: String) {
+        val choices = SettingChoices.learningLanguages
+        val options = listOf(PhonePopupAction("自动识别（默认学习语言）", true) {
+            actions.translateClipboardText(text, null)
+        }) + choices.map { choice ->
+            PhonePopupAction(choice.label, false) { actions.translateClipboardText(text, choice.key) }
+        } + PhonePopupAction("取消", false) {}
+        showPhonePopup("选择翻译目标语言", "源语言由翻译引擎自动识别", options)
     }
 
     private fun onAction(i: Int, action: Int) {
