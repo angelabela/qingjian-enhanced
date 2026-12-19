@@ -92,6 +92,20 @@ kotlin {
     }
 }
 
+
+// FFmpeg 0.18.1 的 libfontconfig.so 依赖 libexpat.so.1，但运行库 ZIP 未带该依赖。
+// CI 使用 Android NDK 为 arm64 APK 构建 Expat，并随 APK 原生库打包。
+val stageExpat by tasks.registering(Exec::class) {
+    group = "qingjian"
+    description = "Build and package Android arm64 libexpat.so.1 required by FFmpeg fontconfig"
+    val ndkDir = android.sdkDirectory.resolve("ndk/${android.ndkVersion}")
+    commandLine(
+        "bash", repoRoot.resolve("tools/release/build-android-expat.sh").absolutePath,
+        ndkDir.absolutePath, nativeLibs.get().asFile.absolutePath,
+    )
+    outputs.upToDateWhen { false }
+}
+
 // Rust 侧：cargo ndk 编出 libqingjian_android.so，放进 jniLibs 源目录。要先 `cargo install cargo-ndk`。
 val cargoNdk by tasks.registering(Exec::class) {
     group = "qingjian"
@@ -171,7 +185,7 @@ stageData.configure {
 }
 
 tasks.named("preBuild") {
-    dependsOn(cargoNdk, stageData, stageNotoEmoji)
+    dependsOn(cargoNdk, stageData, stageNotoEmoji, stageExpat)
 }
 
 dependencies {
