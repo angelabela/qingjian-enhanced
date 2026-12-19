@@ -23,8 +23,14 @@ class ToolbarIconEffectsPanel(
 ) : PanelView(context, palette, actions, headerHeight) {
     private val card = RectF()
     private val scroll = scrollable(false) { x, y ->
-        x >= card.left && x <= card.right && y >= card.top + ink.dp(38f) && y <= card.bottom
+        x >= card.left && x <= card.right && y >= card.top + ink.dp(72f) && y <= card.bottom
     }
+    private fun capsuleEnabled(): Boolean = Settings.preferences(context)
+        .getBoolean(Settings.KEY_TOOLBAR_SELECTED_SPRING_GLASS, true)
+    private fun capsuleToggleBounds() = RectF(
+        card.left + ink.dp(12f), card.top + ink.dp(34f),
+        card.right - ink.dp(12f), card.top + ink.dp(68f),
+    )
     private var activeSlider = -1
 
     private val labels = listOf("色相 Hue", "饱和度 Saturation", "亮度 Value", "图标大小", "柔和光晕")
@@ -86,12 +92,25 @@ class ToolbarIconEffectsPanel(
         ink.textStart(canvas, "拖动调整数值，松手后同步应用；避免面板抖动", 11f, palette.gloss,
             card.left + ink.dp(14f), card.top + ink.dp(24f), card.right - ink.dp(12f))
 
-        val rowTop = card.top + ink.dp(34f)
+        val capsuleBounds = capsuleToggleBounds()
+        val capsuleOn = capsuleEnabled()
+        ink.round(canvas, capsuleBounds, 10f, palette.functionalKey)
+        ink.textStart(canvas, "选中图标弹簧玻璃胶囊效果", 11.5f, palette.text,
+            capsuleBounds.left + ink.dp(10f), capsuleBounds.centerY() + ink.dp(4f),
+            capsuleBounds.right - ink.dp(62f))
+        val switchRect = RectF(capsuleBounds.right - ink.dp(48f), capsuleBounds.centerY() - ink.dp(10f),
+            capsuleBounds.right - ink.dp(10f), capsuleBounds.centerY() + ink.dp(10f))
+        ink.round(canvas, switchRect, 10f, if (capsuleOn) palette.brand else palette.gloss)
+        ink.fill.color = palette.surface
+        canvas.drawCircle(if (capsuleOn) switchRect.right - ink.dp(10f) else switchRect.left + ink.dp(10f),
+            switchRect.centerY(), ink.dp(7f), ink.fill)
+
+        val rowTop = card.top + ink.dp(76f)
         val rowStep = ink.dp(43f)
         val viewportBottom = card.bottom - ink.dp(7f)
         scroll.max = (labels.size * rowStep - (viewportBottom - rowTop)).coerceAtLeast(0f)
         canvas.save()
-        canvas.clipRect(card.left, rowTop, card.right, viewportBottom)
+        canvas.clipRect(card.left, card.top + ink.dp(72f), card.right, viewportBottom)
         canvas.translate(0f, -scroll.offset)
         labels.forEachIndexed { index, label ->
             val top = rowTop + index * rowStep
@@ -233,10 +252,15 @@ class ToolbarIconEffectsPanel(
                 virtualId = 35000 + index,
             )
         }.filter { RectF.intersects(it.bounds, RectF(card.left, card.top + ink.dp(38f), card.right, card.bottom)) }
-        return elements + listOfNotNull(
+        val capsuleOn = capsuleEnabled()
+        val capsuleElement = AccessibilityElement(
+            "选中图标弹簧玻璃胶囊效果，${if (capsuleOn) "已开启" else "已关闭"}",
+            capsuleToggleBounds(), selected = capsuleOn, checked = capsuleOn, virtualId = 35010,
+        )
+        return listOf(capsuleElement) + elements + listOfNotNull(
             accessibilityScrollElement(
                 "图标栏效果设置列表，可滚动",
-                RectF(card.left, card.top + ink.dp(38f), card.right, card.bottom - ink.dp(6f)),
+                RectF(card.left, card.top + ink.dp(72f), card.right, card.bottom - ink.dp(6f)),
                 scroll,
                 virtualId = 1000005,
             ),
@@ -281,6 +305,12 @@ class ToolbarIconEffectsPanel(
     }
 
     override fun onTap(x: Float, y: Float) {
-        if (isRightIcon(x, y)) actions.openSettings()
+        if (isRightIcon(x, y)) { actions.openSettings(); return }
+        if (capsuleToggleBounds().contains(x, y)) {
+            Settings.preferences(context).edit()
+                .putBoolean(Settings.KEY_TOOLBAR_SELECTED_SPRING_GLASS, !capsuleEnabled()).apply()
+            actions.refreshTextEffects()
+            invalidate()
+        }
     }
 }

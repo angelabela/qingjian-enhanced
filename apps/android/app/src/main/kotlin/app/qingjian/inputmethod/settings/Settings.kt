@@ -306,6 +306,7 @@ data class Settings(
         const val KEY_BACKGROUND_STYLE = "keyboard_background_style"
         const val KEY_ADAPTIVE_TOOLBAR_ICONS = "adaptive_toolbar_icon_colors" // 697 legacy preference
         const val KEY_LIQUID_GLASS_ICONS = "liquid_glass_toolbar_icons"
+        const val KEY_TOOLBAR_SELECTED_SPRING_GLASS = "toolbar_selected_spring_glass_capsule"
         const val KEY_CANDIDATE_SELECTION_EFFECT = "candidate_selection_effect"
         /** 新版候选选中框样式独立存储，旧版已删除的五种编号不会映射到新样式。 */
         const val KEY_CANDIDATE_SELECTION_STYLE = "candidate_selection_style_v2"

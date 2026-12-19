@@ -678,7 +678,8 @@ class DownloadProPanel(
         })
         watermarkPanel = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = rounded(palette.surface, palette.faint)
+            background = null
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
             visibility = View.GONE
             alpha = 0f
             setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -687,6 +688,7 @@ class DownloadProPanel(
         watermarkToggle = Button(context).apply {
             text = "视频去水印：关闭"
             styleSecondary(this)
+            visibility = View.GONE
             setOnClickListener {
                 watermarkEnabled = !watermarkEnabled
                 text = if (watermarkEnabled) "视频去水印：开启" else "视频去水印：关闭"
@@ -774,7 +776,7 @@ class DownloadProPanel(
             rightMargin = dp(12)
             topMargin = dp(6)
             // Keep a visible inset between the playback controls and panel edge.
-            bottomMargin = dp(40)
+            bottomMargin = dp(52)
         })
         rangeControlRow = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -935,6 +937,7 @@ class DownloadProPanel(
                 infoText.text = "时长：${formatVideoTime(player.duration)}    画质：源站可用视频流    格式：MP4"
             }
             val hasVideoSource = parsedReady || localVideoUri != null
+            updateWatermarkAvailability()
             controlsRow.visibility = if (hasVideoSource) View.VISIBLE else View.GONE
             downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
             downloadButton.text = "下载"
@@ -1083,6 +1086,7 @@ class DownloadProPanel(
                     parsedInfo?.duration?.takeIf { it > 0 }?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "未知"
                 }
                 controlsRow.visibility = if (parsedReady) View.VISIBLE else View.GONE
+                updateWatermarkAvailability()
                 downloadButton.visibility = if (parsedReady) View.VISIBLE else View.GONE
                 playOverlay.visibility = View.VISIBLE
                 playOverlay.isEnabled = true
@@ -1528,12 +1532,33 @@ class DownloadProPanel(
         popup.showAsDropDown(anchor, 0, dp(4))
     }
 
+    private fun updateWatermarkAvailability() {
+        if (!::watermarkToggle.isInitialized) return
+        val available = !audioOnly && (parsedReady || localVideoUri != null)
+        watermarkToggle.visibility = if (available) View.VISIBLE else View.GONE
+        if (!available) {
+            watermarkEnabled = false
+            watermarkToggle.text = "视频去水印：关闭"
+            watermarkSelections.clear()
+            if (::watermarkSelectionOverlay.isInitialized) {
+                watermarkSelectionOverlay.visibility = View.GONE
+                watermarkSelectionOverlay.invalidate()
+            }
+            if (::watermarkPanel.isInitialized) {
+                watermarkPanel.animate().cancel()
+                watermarkPanel.alpha = 0f
+                watermarkPanel.visibility = View.GONE
+            }
+        }
+    }
+
     private fun resetParsedState() {
         DownloadProSession.parsedInfo = null
         DownloadProSession.parsedReady = false
         DownloadProSession.audioOnly = false
         DownloadProSession.localVideoUri = null
         localVideoUri = null
+        updateWatermarkAvailability()
         context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
             .edit().remove(DownloadProStorage.LOCAL_VIDEO_URI).apply()
         DownloadProSession.audioPreviewCachePath = null
@@ -1552,6 +1577,7 @@ class DownloadProPanel(
         parsedInfo = null
         parsedReady = false
         audioOnly = false
+        updateWatermarkAvailability()
         xDownloadUrl = null
         xTitle = null
         douyinDownloadUrl = null
@@ -1604,6 +1630,7 @@ class DownloadProPanel(
         // 开始解析网络媒体时清除先前的本地文件来源，避免按钮误把网络视频当成本地视频提取。
         localVideoUri = null
         DownloadProSession.localVideoUri = null
+        updateWatermarkAvailability()
         context.getSharedPreferences(DownloadProStorage.PREFERENCES, Context.MODE_PRIVATE)
             .edit().remove(DownloadProStorage.LOCAL_VIDEO_URI).apply()
         if (isDouyinHost(uri.host.orEmpty()) && musicShare?.platform != "汽水音乐") {
@@ -1769,6 +1796,7 @@ class DownloadProPanel(
                             else -> "已解析到媒体信息，但没有可直接预览的单文件地址；仍可下载"
                         }
                     }
+                    updateWatermarkAvailability()
                     rememberUrl(sourceUrl)
                     DownloadProSession.url = sourceUrl
                     DownloadProSession.parsedInfo = parsedInfo
@@ -1914,6 +1942,7 @@ class DownloadProPanel(
                     post {
                         parsedInfo = null
                         parsedReady = true
+                        updateWatermarkAvailability()
                         parsedFileSize = size
                         douyinDownloadUrl = downloadUrl
                         douyinPreviewUrl = previewUrl
@@ -2878,6 +2907,7 @@ class DownloadProPanel(
         runCatching { videoView.suspendPlayback() }
         releaseAudioPlayer()
         localVideoUri = uri
+        updateWatermarkAvailability()
         watermarkSelections.clear()
         if (::watermarkSelectionOverlay.isInitialized) watermarkSelectionOverlay.invalidate()
         if (::watermarkClearButton.isInitialized) watermarkClearButton.text = "清空选区"
@@ -2912,6 +2942,7 @@ class DownloadProPanel(
         currentTimeText.text = "00:00"
         totalTimeText.text = "00:00"
         controlsRow.visibility = View.VISIBLE
+        updateWatermarkAvailability()
         downloadButton.visibility = View.GONE
         audioButton.visibility = View.VISIBLE
         trimVideoButton.visibility = View.VISIBLE
@@ -3436,6 +3467,7 @@ class DownloadProPanel(
         parsedInfo = state.parsedInfo
         parsedReady = state.parsedReady
         audioOnly = state.audioOnly
+        updateWatermarkAvailability()
         audioPreviewCacheFile = state.audioPreviewCachePath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
         if (audioPreviewCacheFile == null) state.audioPreviewCachePath = null
         douyinDownloadUrl = state.douyinDownloadUrl
@@ -3837,14 +3869,15 @@ private object DownloadProRuntime {
         ensureYoutubeDl(context)
         if (ffmpegInitialized) return
         FFmpeg.getInstance().init(context.applicationContext)
-        // FFmpeg ZIP 缺少 fontconfig 需要的 Expat 与 libsrt 需要的 OpenSSL 3。
-        // APK 随包提供 arm64 动态库；拷贝到 FFmpeg 私有 usr/lib 以满足 ELF DT_NEEDED。
+        // FFmpeg ZIP 的 fontconfig/libsrt/x265 分别需要 Expat、OpenSSL 3 与 POSIX named semaphore。
+        // APK 随包提供 arm64 动态库；拷贝到 FFmpeg 私有 usr/lib 后再执行 FFmpeg 命令。
         val nativeDir = File(context.applicationInfo.nativeLibraryDir)
         val ffmpegLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
         if (ffmpegLibDir.isDirectory) {
             listOf(
                 "libexpat.so" to "libexpat.so.1",
                 "libcrypto.so" to "libcrypto.so.3",
+                "libandroid-posix-semaphore.so" to "libandroid-posix-semaphore.so",
             ).forEach { (packagedName, runtimeName) ->
                 val packaged = File(nativeDir, packagedName)
                 if (packaged.isFile) {

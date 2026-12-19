@@ -110,7 +110,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun critterCentipedeSizeTop() = critterControlTop(3)
     private fun critterSpiderSizeTop() = critterControlTop(4)
     private fun critterSnakeSizeTop() = critterControlTop(5)
-    private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 12)
+    private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 24)
     private val critterCentipedeCount get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_COUNT, 1).coerceIn(0, 3)
     private fun clickBurstTop() = fallingPetalsTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstShapeTop() = clickBurstTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
@@ -521,7 +521,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         else -> 50
     }
     private fun critterControlMax(index: Int) = when (index) {
-        0 -> 12
+        0 -> 24
         2 -> 3
         1 -> 170
         6 -> 400

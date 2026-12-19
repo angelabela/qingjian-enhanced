@@ -901,7 +901,9 @@ class Toolbar(
             logoLastFrame = 0L
         }
 
-        val liquidGlassEnabled = Settings.preferences(context).getBoolean(Settings.KEY_LIQUID_GLASS_ICONS, true)
+        val toolbarPrefs = Settings.preferences(context)
+        val liquidGlassEnabled = toolbarPrefs.getBoolean(Settings.KEY_LIQUID_GLASS_ICONS, true)
+        val selectedCapsuleEnabled = toolbarPrefs.getBoolean(Settings.KEY_TOOLBAR_SELECTED_SPRING_GLASS, true)
         val backdrop = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) backdropProvider?.invoke() else null
         capsuleBackdrop = backdrop
         capsuleBackdropWidth = viewWidth
@@ -978,12 +980,14 @@ class Toolbar(
         // 选中胶囊与图标保持在同一水平线上。
         if (selectedIndex >= 0) {
             val save = canvas.save()
-            pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
+            if (selectedCapsuleEnabled) {
+                pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
+            }
             val tool = tools[selectedIndex]
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
             drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 27 * density,
                 iconColor, backdrop, viewWidth, liquidGlassEnabled, selected = true)
-            pill.drawOptics(canvas, selectedCy)
+            if (selectedCapsuleEnabled) pill.drawOptics(canvas, selectedCy)
             canvas.restoreToCount(save)
             requestInvalidate()
         } else {

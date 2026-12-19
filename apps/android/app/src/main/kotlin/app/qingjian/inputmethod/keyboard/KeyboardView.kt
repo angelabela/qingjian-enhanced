@@ -198,7 +198,7 @@ class KeyboardView(
     }
     // 蚂蚁与蜈蚣独立于萤火虫层，关闭时只淡出自身。
     private val critterDp = resources.displayMetrics.density
-    private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 12)
+    private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 24)
     private var geckoCreature = Gecko(critterDp)
     private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; plants = plantField; addCreature(geckoCreature); attachEcosystem(gardenEcoRuntime.ecosystem) }
     private var critterPresetApplied = ""
