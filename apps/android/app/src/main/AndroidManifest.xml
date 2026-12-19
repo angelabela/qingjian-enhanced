@@ -54,6 +54,7 @@
     </queries>
 
     <application
+        android:extractNativeLibs="true"
         android:name=".QingjianApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
