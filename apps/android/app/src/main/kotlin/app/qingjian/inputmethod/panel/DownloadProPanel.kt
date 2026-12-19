@@ -490,11 +490,6 @@ class DownloadProPanel(
                     canvas.drawRect(current, fill)
                     canvas.drawRect(current, edge)
                 }
-                if (watermarkEnabled && watermarkSelections.isEmpty() && !dragging) {
-                    edge.style = Paint.Style.FILL
-                    canvas.drawText("拖动框选水印区域，可连续选择多个", dp(12).toFloat(), dp(24).toFloat(), numberPaint)
-                    edge.style = Paint.Style.STROKE
-                }
             }
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (!watermarkEnabled) return false
@@ -724,9 +719,12 @@ class DownloadProPanel(
             text = "处理方式：智能修复（局部补画）"
             styleSecondary(this)
             setOnClickListener {
-                val choices = arrayOf("智能修复（局部补画）", "柔化模糊遮盖")
-                android.app.AlertDialog.Builder(context).setTitle("水印处理方式")
-                    .setItems(choices) { _, which -> text = "处理方式：" + choices[which] }.show()
+                // 直接在按钮上循环切换，避免输入法窗口内弹出 Activity Dialog 导致宿主面板退出。
+                text = if (text.toString().contains("模糊")) {
+                    "处理方式：智能修复（局部补画）"
+                } else {
+                    "处理方式：柔化模糊遮盖"
+                }
             }
         }
         watermarkPanel.addView(watermarkMethodButton, LinearLayout.LayoutParams(-1, dp(38)))
@@ -734,9 +732,12 @@ class DownloadProPanel(
             text = "处理范围：整个视频"
             styleSecondary(this)
             setOnClickListener {
-                val choices = arrayOf("整个视频", "当前截取区段")
-                android.app.AlertDialog.Builder(context).setTitle("处理范围")
-                    .setItems(choices) { _, which -> text = "处理范围：" + choices[which] }.show()
+                // 整个视频 / 当前截取区段在按钮上直接切换，不创建独立弹窗窗口。
+                text = if (text.toString().contains("当前截取区段")) {
+                    "处理范围：整个视频"
+                } else {
+                    "处理范围：当前截取区段"
+                }
             }
         }
         watermarkPanel.addView(watermarkRangeButton, LinearLayout.LayoutParams(-1, dp(38)))
@@ -744,14 +745,9 @@ class DownloadProPanel(
             text = "水印移动：固定位置"
             styleSecondary(this)
             setOnClickListener {
-                android.app.AlertDialog.Builder(context).setTitle("水印移动方式")
-                    .setItems(arrayOf("固定位置", "自动跟踪移动水印")) { _, which ->
-                        if (which == 0) text = "水印移动：固定位置"
-                        else {
-                            Toast.makeText(context, "自动跟踪尚未接入；当前先支持固定位置水印修复", Toast.LENGTH_LONG).show()
-                            text = "水印移动：固定位置"
-                        }
-                    }.show()
+                // 自动跟踪尚未实现，不展示会误导用户的可选项，也不弹出会关闭面板的对话框。
+                text = "水印移动：固定位置"
+                Toast.makeText(context, "当前支持固定位置水印；自动跟踪功能尚未接入", Toast.LENGTH_SHORT).show()
             }
         }
         watermarkPanel.addView(watermarkMotionButton, LinearLayout.LayoutParams(-1, dp(38)))
@@ -3126,8 +3122,13 @@ class DownloadProPanel(
                 } ?: error("无法读取所选视频文件")
                 if (input.length() <= 0L) error("所选视频文件为空")
                 ensureFfmpeg()
-                val ffmpeg = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
-                if (!ffmpeg.isFile || !ffmpeg.canExecute()) error("FFmpeg 执行文件不可用，请重新安装应用")
+                // youtubedl-android 的 libffmpeg.zip.so 是资源压缩包，不是可执行文件。
+                // FFmpeg.getInstance().init() 已将其解压到 noBackupFilesDir 下的 usr/bin。
+                val ffmpegRoot = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg")
+                val ffmpeg = File(ffmpegRoot, "usr/bin/ffmpeg")
+                if (!ffmpeg.isFile) error("FFmpeg 程序未正确解压：${ffmpeg.absolutePath}")
+                if (!ffmpeg.canExecute()) ffmpeg.setExecutable(true, false)
+                if (!ffmpeg.canExecute()) error("FFmpeg 程序没有执行权限")
                 val command = mutableListOf(ffmpeg.absolutePath, "-hide_banner", "-loglevel", "error", "-y")
                 if (trimMode) command.addAll(listOf("-ss", String.format(java.util.Locale.US, "%.3f", startMs / 1000.0)))
                 command.addAll(listOf("-i", input.absolutePath))
@@ -3156,9 +3157,10 @@ class DownloadProPanel(
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
                     "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output.absolutePath,
                 ))
-                val ffmpegLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+                val ffmpegLibDir = File(ffmpegRoot, "usr/lib")
                 val runningProcess = ProcessBuilder(command).redirectErrorStream(true).apply {
                     environment()["LD_LIBRARY_PATH"] = ffmpegLibDir.absolutePath + ":" + context.applicationInfo.nativeLibraryDir
+                    environment()["PATH"] = File(ffmpegRoot, "usr/bin").absolutePath + ":" + (environment()["PATH"] ?: "")
                 }.start()
                 process = runningProcess
                 var lastError = ""
