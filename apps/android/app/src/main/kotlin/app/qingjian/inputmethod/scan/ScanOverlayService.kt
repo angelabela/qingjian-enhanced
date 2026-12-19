@@ -120,6 +120,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
     @Volatile private var objectDetector: ObjectDetector? = null
     @Volatile private var lastObjectCount = -1
     private lateinit var captureButton: ScanToolbarIconView
+    private lateinit var galleryOcrButton: ScanToolbarIconView
     private lateinit var objectCountButton: ScanToolbarIconView
     private var objectCountTitle: TextView? = null
     private var compactObjectCountTitle: TextView? = null
@@ -572,6 +573,25 @@ class ScanOverlayService : Service(), LifecycleOwner {
         // 拍照按钮属于相机画面，采用常见相机底部中央快门布局。
         root.addView(captureButton, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(14)
+        })
+        // 相机悬浮窗左下角独立相册入口：选图后直接执行中文 OCR，并把结果送回当前编辑框。
+        galleryOcrButton = ScanToolbarIconView(viewContext, PanelIcons.Icon.CAMERA, "从相册选择图片并识别文字").apply {
+            setIconColor(0xFFFFFFFF.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xCC17212F.toInt())
+                setStroke(dp(2), 0xEEFFFFFF.toInt())
+            }
+            setOnClickListener {
+                finishPrefixEditing()
+                val picker = Intent(this@ScanOverlayService, ScanGalleryOcrActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(picker)
+            }
+        }
+        root.addView(galleryOcrButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.BOTTOM or Gravity.LEFT).apply {
+            leftMargin = dp(14)
+            bottomMargin = dp(18)
         })
         root.addView(objectCountButton, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(14)
