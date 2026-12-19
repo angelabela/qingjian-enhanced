@@ -112,7 +112,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun critterSnakeSizeTop() = critterControlTop(5)
     private val critterAntCount get() = prefs.getInt(KEY_CRITTER_ANT_COUNT, 5).coerceIn(1, 24)
     private val critterCentipedeCount get() = prefs.getInt(KEY_CRITTER_CENTIPEDE_COUNT, 1).coerceIn(0, 3)
-    private fun clickBurstTop() = fallingPetalsTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun critterControlsBottom() = critterPresetTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP * 6)
+    private fun clickBurstTop() = if (critters && critterExpanded) critterControlsBottom() else critterPresetTop()
     private fun clickBurstShapeTop() = clickBurstTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun clickBurstPaletteTop() = clickBurstShapeTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun stretchTop() = clickBurstShapeTop() + if (clickBurstEnabled) ink.dp(PanelMetrics.CONTROL_ROW_DP * if (clickBurstShape == 4) 2 else 1) else 0f
@@ -196,6 +197,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(backgroundHaloTop(), "点击按键背景光晕", backgroundHalo),
             Triple(dandelionTop(), "蒲公英种子", dandelion),
             Triple(fallingPetalsTop(), "飘落花瓣", fallingPetals),
+            Triple(plantsTop(), "植物和花朵", plants),
+            Triple(crittersTop(), "生物生态", critters),
             Triple(clickBurstTop(), "按键点击效果", clickBurstEnabled),
         ).forEach { (rowTop, label, enabled) ->
             elements += AccessibilityElement(
@@ -350,6 +353,18 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawFireflyCount(canvas, fireflyCountTop())
         drawToggle(canvas, dandelionTop(), "蒲公英种子", dandelion, "少量带冠毛的种子随风飘过，阵风时轻轻上扬")
         drawToggle(canvas, fallingPetalsTop(), "飘落花瓣", fallingPetals, "花瓣缓慢旋转、左右轻摆并自然飘落")
+        drawToggle(canvas, plantsTop(), "植物和花朵", plants, "植物与花朵在键盘边缘自然生长和摇曳")
+        drawToggle(canvas, crittersTop(), "生物生态", critters, "蚂蚁、蜈蚣、蜘蛛、蛇与壁虎在键盘区域活动")
+        if (critters && critterExpanded) {
+            drawCritterPreset(canvas, critterPresetTop())
+            drawCritterStepper(canvas, 0, critterAntCountTop(), "蚂蚁数量")
+            drawCritterStepper(canvas, 1, critterAntSizeTop(), "蚂蚁大小")
+            drawCritterStepper(canvas, 2, critterCentipedeCountTop(), "蜈蚣数量")
+            drawCritterStepper(canvas, 3, critterCentipedeSizeTop(), "蜈蚣大小")
+            drawCritterStepper(canvas, 4, critterSpiderSizeTop(), "蜘蛛大小")
+            drawCritterStepper(canvas, 5, critterSnakeSizeTop(), "蛇大小")
+            drawCritterStepper(canvas, 6, critterControlTop(6), "壁虎大小")
+        }
         drawToggle(canvas, clickBurstTop(), "按键点击效果", clickBurstEnabled, "按键抬起时迸出所选图案")
         if (clickBurstEnabled) {
             drawClickBurstChoices(canvas, clickBurstShapeTop())
@@ -757,9 +772,31 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= dandelionTop() && contentY < fallingPetalsTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY_DANDELION, !dandelion).apply()
             notifyChanged()
-        } else if (contentY >= fallingPetalsTop() && contentY < clickBurstTop()) {
+        } else if (contentY >= fallingPetalsTop() && contentY < plantsTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY_PETALS, !fallingPetals).apply()
             notifyChanged()
+        } else if (contentY >= plantsTop() && contentY < crittersTop()) {
+            prefs.edit().putBoolean(KEY_PLANTS, !plants).apply()
+            notifyChanged()
+        } else if (contentY >= crittersTop() && contentY < critterPresetTop()) {
+            if (critters && !critterExpanded) {
+                prefs.edit().putBoolean(KEY_CRITTER_EXPANDED, true).apply()
+            } else {
+                prefs.edit().putBoolean(KEY_CRITTERS, !critters)
+                    .putBoolean(KEY_CRITTER_EXPANDED, !critters).apply()
+            }
+            notifyChanged()
+        } else if (critters && critterExpanded && contentY >= critterPresetTop() && contentY < critterControlTop(0)) {
+            val chip = critterPresetChipWidth()
+            val relativeX = x - critterPresetStartX()
+            val index = (relativeX / (chip + ink.dp(4f))).toInt()
+            if (index in 0..2 && relativeX >= 0f && relativeX <= chip * 3f + ink.dp(8f)) {
+                val preset = arrayOf("GENTLE", "NORMAL", "WILD")[index]
+                prefs.edit().putString(KEY_CRITTER_PRESET, preset).apply()
+                notifyChanged()
+            }
+        } else if (critters && critterExpanded && handleCritterStepperTap(x, contentY)) {
+            // Stepper taps are also handled by onTouchEvent for repeat-on-hold.
         } else if (contentY >= clickBurstTop() && contentY < clickBurstShapeTop()) {
             val enabled = !clickBurstEnabled
             prefs.edit().putBoolean(KEY_CLICK_BURST, enabled).apply()
@@ -882,8 +919,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val contentY = event.y + scroll.offset
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) && critterExpanded) {
+        val contentY = event.y + scroll.offset - ink.dp(38f)
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y) && critters && critterExpanded) {
             val stepperHit = critterStepperButtonAt(event.x, contentY)
             if (stepperHit != null) {
                 activeStepperIndex = stepperHit.first
