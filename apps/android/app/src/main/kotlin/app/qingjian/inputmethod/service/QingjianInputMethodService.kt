@@ -2599,6 +2599,10 @@ class QingjianInputMethodService :
         return replaced
     }
 
+    override fun translateClipboardText(text: String) {
+        toggleTranslate(text)
+    }
+
     override fun commitClipboardText(text: String) {
         val prefs = Settings.preferences(this)
         val connection = currentInputConnection
@@ -3034,7 +3038,7 @@ class QingjianInputMethodService :
      * 工具栏的翻译：开快捷翻译条（再点一下收起，译文留着）。没配云端就提示去设置。
      * 方向胶囊写学习语言。
      */
-    private fun toggleTranslate() {
+    private fun toggleTranslate(initialText: String? = null) {
         if (editor is TranslateBar) {
             closeEditor()
             panel?.bar?.setActivePanel(null)
@@ -3065,6 +3069,7 @@ class QingjianInputMethodService :
                 quickTranslate.discard()
                 closeEditor()
             },
+            initialText = initialText.orEmpty(),
         )
         quickTranslate.bar = bar
         engine.setMetered(false)
