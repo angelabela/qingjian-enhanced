@@ -520,11 +520,12 @@ class Toolbar(
         // 将每一帧的滚动冲量叠加到当前弹簧，而不是只覆盖一个几乎看不见的角度。
         val incoming = delta / slot * 22f + impulse
         toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.48f + incoming).coerceIn(-32f, 32f)
-        if (toolbarWobbleAnimator?.isRunning == true) return
+        // 每次新的手指位移都重置弹簧相位，避免旧动画跑到正弦零点后，
+        // 后续冲量虽然更新了振幅却几乎没有可见位移（此前“有代码但看不到”的关键问题）。
         toolbarWobbleAnimator?.cancel()
         toolbarWobbleProgress = 0f
         toolbarWobbleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 620L
+            duration = 540L
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
                 toolbarWobbleProgress = it.animatedValue as Float
@@ -544,7 +545,7 @@ class Toolbar(
     private fun iconWobbleShift(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
         val damping = kotlin.math.exp(-progress * 3.65f)
-        val phase = progress * 24f - relative * 0.88f - 0.72f
+        val phase = progress * 24f - relative * 0.88f + 0.28f
         return toolbarWobbleAmplitude * 0.42f * density * damping * kotlin.math.sin(phase)
     }
 
@@ -552,14 +553,14 @@ class Toolbar(
     private fun iconWobbleY(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
         val damping = kotlin.math.exp(-progress * 3.65f)
-        val phase = progress * 24f - relative * 0.88f + 0.55f
+        val phase = progress * 24f - relative * 0.88f + 1.48f
         return toolbarWobbleAmplitude * 0.25f * density * damping * kotlin.math.sin(phase)
     }
 
     private fun iconWobbleScale(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
         val damping = kotlin.math.exp(-progress * 3.65f)
-        val phase = progress * 24f - relative * 0.88f - 1.1f
+        val phase = progress * 24f - relative * 0.88f + 0.62f
         return 1f + toolbarWobbleAmplitude * 0.0024f * damping * kotlin.math.sin(phase)
     }
 
