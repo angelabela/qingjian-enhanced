@@ -22,6 +22,12 @@ class Species(
 ) {
     val prey: MutableSet<String> = HashSet()          // 能吃谁
     val predators: MutableSet<String> = HashSet()     // 被谁吃
+
+    var kind: SpeciesKind = SpeciesKind.BASE          // 基础物种（系统生成）/ 可领养物种（用户饲养）
+    var basePower: Float = 1f                         // 初始攻击力：同一物种的所有个体完全一样
+    var powerCap: Float = 4f                          // 攻击力上限 = basePower × powerCap
+    var sizeCap: Float = 1.8f                         // 体型上限（相对初始体型的倍数）
+    val rivals: MutableSet<String> = HashSet()        // 见面就会互相攻击的物种（不一定是捕食关系）
 }
 
 /** 食物链：所有物种登记在这里，捕食关系是一张表，新增物种只需要登记并 link */
@@ -32,6 +38,11 @@ object FoodWeb {
     fun get(id: String): Species? = all[id]
     fun all(): Collection<Species> = all.values
     fun link(predator: Species, prey: Species) { predator.prey.add(prey.id); prey.predators.add(predator.id) }
+    /** 两个物种天生互相敌对：见面就会攻击对方，由攻击力决定谁赢 */
+    fun rival(a: Species, b: Species) { a.rivals.add(b.id); b.rivals.add(a.id) }
+
+    /** 确保所有内置物种都已登记（读取存档、领养前调用一次） */
+    fun ensureLoaded() { listOf(ANT, CENTIPEDE, SNAKE, SPIDER, Gecko.SPECIES).size }
     fun eats(predator: String, prey: String): Boolean = all[predator]?.prey?.contains(prey) == true
 
     //                                      id           名称    级 体长   走    逃     察觉天敌 察觉猎物 在场(最短,最长) 恢复
@@ -44,6 +55,11 @@ object FoodWeb {
         link(CENTIPEDE, ANT)       // 蜈蚣吃蚂蚁
         link(SNAKE, CENTIPEDE)     // 蛇吃蜈蚣
         link(SPIDER, ANT)          // 蜘蛛吃蚂蚁
+        ANT.kind = SpeciesKind.BASE; ANT.basePower = 1f                       // 基础物种：系统生成，不参与领养
+        SPIDER.kind = SpeciesKind.ADOPTABLE; SPIDER.basePower = 4f
+        CENTIPEDE.kind = SpeciesKind.ADOPTABLE; CENTIPEDE.basePower = 8f
+        SNAKE.kind = SpeciesKind.ADOPTABLE; SNAKE.basePower = 16f
+        rival(CENTIPEDE, SPIDER)                                               // 蜈蚣和蜘蛛天生互相攻击
     }
 }
 
@@ -69,6 +85,10 @@ interface Creature {
     val bodyRadiusDp: Float get() = 6f
     /** 被别的虫子挤开时，把自己平移 (dx, dy) */
     fun nudge(dx: Float, dy: Float) {}
+    /** 成长带来的体型倍数，由 CritterField 每帧同步（默认忽略，实现了就会跟着档案变大） */
+    var scaleK: Float
+        get() = 1f
+        set(_) {}
     fun onTouch(px: Float, py: Float)
 }
 

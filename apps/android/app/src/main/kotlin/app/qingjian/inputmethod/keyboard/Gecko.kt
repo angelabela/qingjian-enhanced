@@ -23,6 +23,8 @@ class Gecko(private val dp: Float) : Creature {
         val SPECIES: Species = FoodWeb.register(Species("gecko", "壁虎", 3, 30f, 30f, 110f, 80f, 140f, 25f, 40f, 40f)).also {
             FoodWeb.link(it, FoodWeb.ANT)
             FoodWeb.link(FoodWeb.SNAKE, it)
+            it.kind = SpeciesKind.ADOPTABLE; it.basePower = 12f
+            FoodWeb.rival(it, FoodWeb.SPIDER)
         }
         private const val PI_F = 3.1415927f
         private const val TWO_PI = 6.2831855f
@@ -48,6 +50,7 @@ class Gecko(private val dp: Float) : Creature {
     override val bodyPoints: Int get() = 6
     override fun bodyPoint(k: Int, out: FloatArray) { val j = min(k * 2, N - 1); out[0] = gx[j]; out[1] = gy[j] }
     override val bodyRadiusDp: Float get() = 7f
+    override var scaleK: Float = 1f
     override fun nudge(dx: Float, dy: Float) { x += dx; y += dy }
 
     private var st = G_WAIT
@@ -92,15 +95,7 @@ class Gecko(private val dp: Float) : Creature {
     private var kind = 0
     private var base = 0; private var belly = 0; private var spotC = 0; private var bandC = 0
     private var irisC = 0; private var legC = 0; private var regenC = 0
-    private var baseSizeDp = 30f
     private var sizeDp = 30f
-    /** 由按键效果设置面板控制；调整时当前个体立即缩放，新出生个体沿用相同比例。 */
-    var sizeScale: Float = 1f
-        set(value) {
-            field = value.coerceIn(0.5f, 4f)
-            sizeDp = baseSizeDp * field
-            SPECIES.sizeDp = sizeDp
-        }
     private var walkSpd = 30f
     private var hasLids = false
     private val spotK = IntArray(26); private val spotL = FloatArray(26); private val spotR = FloatArray(26)
@@ -141,9 +136,11 @@ class Gecko(private val dp: Float) : Creature {
     }
 
     // ───────── 工具 ─────────
-    private fun rnd(a: Float, b: Float) = a + Random.nextFloat() * (b - a)
+    var lookSeed = 0L                                        // 外观种子：非 0 时，种类、颜色、斑点每次出生都一样
+    private var lookRng: Random = Random.Default
+    private fun rnd(a: Float, b: Float) = a + lookRng.nextFloat() * (b - a)
     private fun deg(r: Float) = r * 57.29578f
-    private fun unit() = sizeDp * dp / TOTAL_U
+    private fun unit() = sizeDp * dp * scaleK / TOTAL_U
     private fun wrap(a: Float): Float {
         var v = a
         while (v > PI_F) v -= TWO_PI
@@ -179,22 +176,23 @@ class Gecko(private val dp: Float) : Creature {
 
     // ───────── 出生 ─────────
     private fun spawn(env: CreatureEnv) {
-        kind = Random.nextInt(4)
+        lookRng = if (lookSeed != 0L) Random(lookSeed) else Random.Default
+        kind = lookRng.nextInt(4)
         seed = rnd(0f, 10f)
         when (kind) {
             0 -> { base = jit(0xFFE3C070.toInt()); belly = 0xFFF4EBD2.toInt(); spotC = jit(0xFF5A3A1E.toInt()); bandC = jit(0xFF6A4A28.toInt())
-                   irisC = 0xFFC8B060.toInt(); baseSizeDp = 32f; walkSpd = 26f; hasLids = true }
+                   irisC = 0xFFC8B060.toInt(); sizeDp = 32f; walkSpd = 26f; hasLids = true }
             1 -> { base = jit(0xFFC9B9A8.toInt()); belly = 0xFFEDE3D4.toInt(); spotC = jit(0xFF7A6A5A.toInt()); bandC = jit(0xFF6A5A4A.toInt())
-                   irisC = 0xFFD0B070.toInt(); baseSizeDp = 28f; walkSpd = 34f; hasLids = false }
+                   irisC = 0xFFD0B070.toInt(); sizeDp = 28f; walkSpd = 34f; hasLids = false }
             2 -> { base = jit(0xFF3DB04A.toInt()); belly = 0xFFE8EFA8.toInt(); spotC = jit(0xFFD8402A.toInt()); bandC = jit(0xFF2A8A38.toInt())
-                   irisC = 0xFFE8A040.toInt(); baseSizeDp = 27f; walkSpd = 32f; hasLids = false }
+                   irisC = 0xFFE8A040.toInt(); sizeDp = 27f; walkSpd = 32f; hasLids = false }
             else -> { base = jit(0xFF6E8AA8.toInt()); belly = 0xFFDDE4EC.toInt(); spotC = jit(0xFFE07A2A.toInt()); bandC = jit(0xFF4A5E78.toInt())
-                   irisC = 0xFFE0C070.toInt(); baseSizeDp = 34f; walkSpd = 28f; hasLids = false }
+                   irisC = 0xFFE0C070.toInt(); sizeDp = 34f; walkSpd = 28f; hasLids = false }
         }
-        sizeDp = baseSizeDp * sizeScale
         legC = mixC(base, 0xFF000000.toInt(), 0.12f)
         regenC = mixC(base, 0xFFFFFFFF.toInt(), 0.28f)
-        for (i in spotK.indices) { spotK[i] = Random.nextInt(2, N - 1); spotL[i] = rnd(-0.75f, 0.75f); spotR[i] = rnd(0.7f, 1.8f) }
+        for (i in spotK.indices) { spotK[i] = lookRng.nextInt(2, N - 1); spotL[i] = rnd(-0.75f, 0.75f); spotR[i] = rnd(0.7f, 1.8f) }
+        lookRng = Random.Default
         SPECIES.sizeDp = sizeDp
         age = 0f; life = rnd(SPECIES.lifeMin, SPECIES.lifeMax); cd = 2f; timer = 0f
         spd = 0f; turn = 0f; mouth = 0f; tongue = 0f; headTurn = 0f; headTilt = 0f; dtOn = dtOn && dtT < 6f

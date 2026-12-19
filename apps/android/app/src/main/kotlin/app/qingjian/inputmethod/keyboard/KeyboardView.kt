@@ -958,7 +958,7 @@ class KeyboardView(
         critterField.antSizeDp = antSize
         critterField.centipedeLenDp = centipedeSize
         critterField.snakeLenDp = snakeSize
-        critterField.spider.sizeScale = spiderSize
+        critterField.spider.scaleK = spiderSize
         critterField.spiderEnabled = true
         extraCentipedeFields.forEachIndexed { index, field ->
             field.centipedeEnabled = index + 1 < requestedCentipedes

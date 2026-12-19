@@ -48,8 +48,7 @@ class SpiderField(private val dp: Float) {
     var gapMinSec = 40f                      // 两次出现的间隔
     var gapMaxSec = 120f
     var alphaMul = 1f
-    /** 本体大小倍率；蛛丝锚点与活动区域不随倍率漂移。 */
-    var sizeScale = 1f
+    var scaleK = 1f                          // 体型倍率，由花园面板控制
     var silkColor = 0xFFE9EEF5.toInt()       // 蛛丝颜色。浅色键盘可换成偏灰的 0xFFB8C4D4
     val visible: Boolean get() = st != S_WAIT
     val stateName: String get() = arrayOf("WAIT", "DROP", "ENTER", "WALK", "PAUSE", "STALK", "POUNCE", "EAT", "FLEE", "FREEZE",
@@ -110,6 +109,7 @@ class SpiderField(private val dp: Float) {
 
     // ───────── 种类参数 ─────────
     private var kind = SpiderKind.ORB
+    var scaleK = 1f                          // 成长带来的体型倍数
     private var sizeDp = 15f
     private var legK = 1f
     private var legW = 1f
@@ -192,10 +192,12 @@ class SpiderField(private val dp: Float) {
     private val restYs = floatArrayOf(-66f, -34f, 8f, 54f)
 
     // ───────── 工具 ─────────
-    private fun rnd(a: Float, b: Float) = a + Random.nextFloat() * (b - a)
+    var lookSeed = 0L                                        // 外观种子：非 0 时，种类和颜色每次出生都一样
+    private var lookRng: Random = Random.Default
+    private fun rnd(a: Float, b: Float) = a + lookRng.nextFloat() * (b - a)
     private fun deg(r: Float) = r * 57.29578f
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-    private fun unit() = sizeDp * dp / 70f
+    private fun unit() = sizeDp * dp * scaleK / 70f
 
     private fun wrap(a: Float): Float {
         var v = a
@@ -298,7 +300,8 @@ class SpiderField(private val dp: Float) {
     }
 
     private fun spawn() {
-        kind = when (Random.nextInt(10)) {
+        lookRng = if (lookSeed != 0L) Random(lookSeed) else Random.Default
+        kind = when (lookRng.nextInt(10)) {
             0, 1, 2 -> SpiderKind.ORB
             3, 4, 5 -> SpiderKind.JUMPING
             6, 7 -> SpiderKind.WOLF
@@ -327,6 +330,7 @@ class SpiderField(private val dp: Float) {
                 colCep = jit(0xFFB08A50.toInt()); colLeg = jit(0xFFB0804A.toInt()); colLeg2 = jit(0xFF4A3420.toInt())
             }
         }
+        lookRng = Random.Default
         val ac = abdL * 0.42f
         abdShader = RadialGradient(-abdW * 0.3f, ac - abdL * 0.15f, abdL * 0.8f,
             intArrayOf(mixCol(colA, 0xFFFFFFFF.toInt(), 0.22f), colA, colB),
@@ -341,7 +345,7 @@ class SpiderField(private val dp: Float) {
         rest = 1f; gait = Random.nextFloat(); dead = false; preyMode = 0; tgt = -1; trN = 0; dlFade = 0f
         if (Random.nextFloat() < (if (isWeb()) 0.65f else 0.3f)) {         // 垂丝降落
             dropX = rnd(area.left + 0.2f * area.width(), area.right - 0.2f * area.width())
-            dropAnchorY = area.top
+            dropAnchorY = area.top - 40f * dp
             dropY = rnd(area.top + 0.25f * area.height(), area.top + 0.6f * area.height())
             x = dropX; y = area.top - 22f * dp; ang = HALF_PI
             hang = 1f; curl = 0.6f
@@ -488,7 +492,7 @@ class SpiderField(private val dp: Float) {
         if (webOn) { webFading = true; building = false }
         if (isWeb() || Random.nextFloat() < 0.4f) {       // 吐丝顺着丝爬上去
             climbAx = x.coerceIn(area.left + 30f * dp, area.right - 30f * dp)
-            climbAy = area.top
+            climbAy = area.top - 40f * dp
         } else climbAx = Float.NaN
         st = S_LEAVE; timer = 0f; preyMode = 0
     }
@@ -905,13 +909,13 @@ class SpiderField(private val dp: Float) {
         val fade = if (st == S_FREEZE && dead) 1f else 1f
 
         c.save()                                                       // 影子留在地面
-        c.translate(x + so, y + so); c.rotate(rot); c.scale(unit() * sizeScale, unit() * sizeScale)
+        c.translate(x + so, y + so); c.rotate(rot); c.scale(unit(), unit())
         rf.set(-cepW, -31f, cepW, -1f); c.drawOval(rf, fill(0x30000000, (a * (1f - 0.5f * liftH)).toInt()))
         rf.set(-abdW, -2f, abdW, abdL - 2f); c.drawOval(rf, fill(0x30000000, (a * (1f - 0.5f * liftH)).toInt()))
         c.restore()
 
         c.save()
-        c.translate(x, y - lift); c.rotate(rot); c.scale(u * sizeScale, u * sizeScale)
+        c.translate(x, y - lift); c.rotate(rot); c.scale(u, u)
         val swing = if (st == S_DROP) 4f * sin(clock * 1.7f + seedF) else 0f
         if (swing != 0f) c.rotate(swing)
         drawLegs(c, a)

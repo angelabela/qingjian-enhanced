@@ -24,7 +24,8 @@ class SnakeSkin(
     val bands: IntArray   // 环带颜色序列（仅 BANDED 使用）
 ) {
     companion object {
-        private fun rnd(a: Float, b: Float) = a + Random.nextFloat() * (b - a)
+        private var cur: Random = Random.Default          // 生成皮肤时临时换成带种子的随机源
+        private fun rnd(a: Float, b: Float) = a + cur.nextFloat() * (b - a)
         private fun c(v: Long) = v.toInt()
 
         private fun jit(col: Int): Int {
@@ -41,7 +42,13 @@ class SnakeSkin(
             SnakeSkin(kind, jit(c(base)), jit(c(belly)), jit(c(pattern)), jit(c(pattern2)),
                 c(outline), c(iris), jit(c(head)), bands)
 
-        fun random(): SnakeSkin = when (Random.nextInt(11)) {
+        /** 传入带种子的 Random（Random(档案.lookSeed)），同一个体每次生成的种类、颜色、深浅都一样 */
+        fun random(rng: Random = Random.Default): SnakeSkin {
+            cur = rng
+            try { return pick() } finally { cur = Random.Default }
+        }
+
+        private fun pick(): SnakeSkin = when (cur.nextInt(11)) {
             0 -> mk(SnakeKind.STRIPED, 0xFF4E5A2E, 0xFFD9D9A0, 0xFFE6D44A, 0xFFEDE060, 0xFF1E2410, 0xFF5A3A12, 0xFF3F4A24)   // 束带蛇
             1 -> mk(SnakeKind.STRIPED, 0xFF16120E, 0xFFE8E2C8, 0xFFD6342C, 0xFFF0EAD2, 0xFF000000, 0xFF3A2A18, 0xFF1E1A14)   // 红侧束带蛇
             2 -> mk(SnakeKind.STRIPED, 0xFF3E2A1E, 0xFFEFD9A0, 0xFFE88A2A, 0xFFEBD9A0, 0xFF1A100A, 0xFF4A2C10, 0xFF3A261A)   // 带蛇
