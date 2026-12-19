@@ -133,6 +133,7 @@ class DownloadProPanel(
     private lateinit var watermarkRangeButton: Button
     private lateinit var watermarkMotionButton: Button
     private lateinit var watermarkProgressLabel: TextView
+    private lateinit var watermarkProcessButton: Button
     private lateinit var previewScroll: HorizontalScrollView
     private var basePreviewHeightPx = 0
     private lateinit var controlsRow: LinearLayout
@@ -573,6 +574,7 @@ class DownloadProPanel(
             elevation = dp(6).toFloat()
         }
         videoArea.addView(playOverlay, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+        watermarkSelectionOverlay.bringToFront()
         controlsRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -712,9 +714,14 @@ class DownloadProPanel(
             text = "水印移动：固定位置"
             styleSecondary(this)
             setOnClickListener {
-                val choices = arrayOf("固定位置", "自动跟踪移动水印")
                 android.app.AlertDialog.Builder(context).setTitle("水印移动方式")
-                    .setItems(choices) { _, which -> text = "水印移动：" + choices[which] }.show()
+                    .setItems(arrayOf("固定位置", "自动跟踪移动水印")) { _, which ->
+                        if (which == 0) text = "水印移动：固定位置"
+                        else {
+                            Toast.makeText(context, "自动跟踪尚未接入；当前先支持固定位置水印修复", Toast.LENGTH_LONG).show()
+                            text = "水印移动：固定位置"
+                        }
+                    }.show()
             }
         }
         watermarkPanel.addView(watermarkMotionButton, LinearLayout.LayoutParams(-1, dp(38)))
@@ -725,6 +732,12 @@ class DownloadProPanel(
             setPadding(dp(4), dp(5), dp(4), dp(3))
         }
         watermarkPanel.addView(watermarkProgressLabel, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        watermarkProcessButton = Button(context).apply {
+            text = "开始去水印并保存"
+            stylePrimary(this)
+            setOnClickListener { processWatermark() }
+        }
+        watermarkPanel.addView(watermarkProcessButton, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
         previewContainer.addView(watermarkPanel, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
@@ -2989,6 +3002,168 @@ class DownloadProPanel(
                 runCatching { extractor?.release() }
                 if (output.exists()) output.delete()
                 outputDir.deleteRecursively()
+            }
+        }
+    }
+
+
+    /** 固定区域视频去水印：FFmpeg delogo 局部补画或模糊遮盖，输出到用户下载目录。 */
+    private fun processWatermark() {
+        if (busy) return
+        val uri = localVideoUri
+        if (uri == null) {
+            Toast.makeText(context, "请先下载视频或点击“打开本地视频”载入文件", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!watermarkEnabled) {
+            Toast.makeText(context, "请先开启“视频去水印”", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selected = watermarkSelection
+        if (selected == null) {
+            Toast.makeText(context, "请先在视频画面上拖动框选水印区域", Toast.LENGTH_LONG).show()
+            return
+        }
+        val vw = videoView.width
+        val vh = videoView.height
+        if (vw <= 0 || vh <= 0 || videoWidth <= 0 || videoHeight <= 0) {
+            Toast.makeText(context, "视频画面尚未准备好，请稍后再试", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val left = (selected.left - videoView.left).coerceAtLeast(0f)
+        val top = (selected.top - videoView.top).coerceAtLeast(0f)
+        val right = (selected.right - videoView.left).coerceAtMost(vw.toFloat())
+        val bottom = (selected.bottom - videoView.top).coerceAtMost(vh.toFloat())
+        if (right - left < dp(8) || bottom - top < dp(8)) {
+            Toast.makeText(context, "选区没有落在视频画面内，请重新框选", Toast.LENGTH_LONG).show()
+            return
+        }
+        val x = (left / vw * videoWidth).toInt().coerceIn(0, videoWidth - 2)
+        val y = (top / vh * videoHeight).toInt().coerceIn(0, videoHeight - 2)
+        val w = ((right - left) / vw * videoWidth).toInt().coerceAtMost(videoWidth - x)
+        val h = ((bottom - top) / vh * videoHeight).toInt().coerceAtMost(videoHeight - y)
+        if (w < 2 || h < 2) {
+            Toast.makeText(context, "水印选区太小，请重新框选", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val blurMode = watermarkMethodButton.text.toString().contains("模糊")
+        val trimMode = watermarkRangeButton.text.toString().contains("当前截取区段")
+        val startMs = if (trimMode) rangeSelector.startMs.coerceAtLeast(0L) else 0L
+        val endMs = if (trimMode) rangeSelector.endMs else videoView.duration.toLong()
+        if (trimMode && endMs <= startMs) {
+            Toast.makeText(context, "当前截取区段无效，请重新选择", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val expectedDurationMs = if (trimMode) endMs - startMs else videoView.duration.toLong()
+        busy = true
+        watermarkProcessButton.isEnabled = false
+        watermarkProcessButton.text = "正在处理…"
+        trimVideoButton.isEnabled = false
+        audioButton.isEnabled = false
+        downloadButton.isEnabled = false
+        progressBar.isIndeterminate = false
+        progressBar.progress = 0
+        progressBar.visibility = View.VISIBLE
+        progressInfoText.text = "正在准备视频去水印…"
+        progressInfoText.visibility = View.VISIBLE
+        infoPanel.visibility = View.VISIBLE
+        watermarkProgressLabel.text = "已框选处理区域：x=" + x + "，y=" + y + "，宽=" + w + "，高=" + h
+        worker.execute {
+            val workDir = File(context.cacheDir, "download-pro/watermark-" + System.currentTimeMillis()).apply { mkdirs() }
+            val input = File(workDir, "source-video")
+            val output = File(workDir, "watermark-removed.mp4")
+            var process: Process? = null
+            try {
+                context.contentResolver.openInputStream(uri)?.use { source ->
+                    input.outputStream().use { target -> source.copyTo(target) }
+                } ?: error("无法读取所选视频文件")
+                if (input.length() <= 0L) error("所选视频文件为空")
+                ensureFfmpeg()
+                val ffmpeg = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+                if (!ffmpeg.isFile || !ffmpeg.canExecute()) error("FFmpeg 执行文件不可用，请重新安装应用")
+                val command = mutableListOf(ffmpeg.absolutePath, "-hide_banner", "-loglevel", "error", "-y")
+                if (trimMode) command.addAll(listOf("-ss", String.format(java.util.Locale.US, "%.3f", startMs / 1000.0)))
+                command.addAll(listOf("-i", input.absolutePath))
+                if (trimMode) command.addAll(listOf("-t", String.format(java.util.Locale.US, "%.3f", (endMs - startMs) / 1000.0)))
+                if (blurMode) {
+                    val graph = "[0:v]split[base][patch];[patch]crop=" + w + ":" + h + ":" + x + ":" + y +
+                        ",boxblur=18:2[blurred];[base][blurred]overlay=" + x + ":" + y + "[outv]"
+                    command.addAll(listOf("-filter_complex", graph, "-map", "[outv]", "-map", "0:a?"))
+                } else {
+                    command.addAll(listOf("-vf", "delogo=x=" + x + ":y=" + y + ":w=" + w + ":h=" + h + ":show=0", "-map", "0:v:0", "-map", "0:a?"))
+                }
+                command.addAll(listOf(
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                    "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output.absolutePath,
+                ))
+                val ffmpegLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+                process = ProcessBuilder(command).redirectErrorStream(true).apply {
+                    environment()["LD_LIBRARY_PATH"] = ffmpegLibDir.absolutePath + ":" + context.applicationInfo.nativeLibraryDir
+                }.start()
+                var lastError = ""
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        if (line.startsWith("out_time_ms=")) {
+                            val processedUs = line.substringAfter('=').toLongOrNull() ?: 0L
+                            if (expectedDurationMs > 0L) {
+                                val percent = (processedUs * 100.0 / (expectedDurationMs * 1000.0)).toInt().coerceIn(0, 99)
+                                post {
+                                    progressBar.isIndeterminate = false
+                                    progressBar.progress = percent
+                                    progressInfoText.text = "正在" + (if (blurMode) "模糊处理" else "局部修复") + "视频画面… " + percent + "%"
+                                    watermarkProgressLabel.text = "视频处理进度：" + percent + "%"
+                                }
+                            } else {
+                                post {
+                                    progressBar.isIndeterminate = true
+                                    progressInfoText.text = "正在处理视频画面…"
+                                }
+                            }
+                        } else if (line.isNotBlank() && !line.contains("=")) {
+                            lastError = line.take(500)
+                        }
+                    }
+                }
+                val exitCode = process.waitFor()
+                if (exitCode != 0 || !output.isFile || output.length() <= 0L) {
+                    error(lastError.ifBlank { "FFmpeg 处理失败（退出码 " + exitCode + "）" })
+                }
+                post {
+                    progressBar.progress = 100
+                    progressInfoText.text = "处理完成，正在保存到下载目录…"
+                    watermarkProgressLabel.text = "画面处理完成，正在保存文件"
+                }
+                val savedPath = saveVideoToDestination(output)
+                val result = "视频去水印完成：" + savedPath + "\n文件大小：" + formatFileSize(output.length())
+                post {
+                    progressBar.visibility = View.GONE
+                    progressInfoText.text = result
+                    watermarkProgressLabel.text = "处理完成：已保存到 " + savedPath
+                    DownloadProSession.lastResult = result
+                    DownloadProSession.statusText = "视频去水印完成"
+                    Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runCatching { process?.destroy() }
+                post {
+                    progressBar.visibility = View.GONE
+                    val message = error.message ?: error.javaClass.simpleName
+                    progressInfoText.text = "视频去水印失败：" + message
+                    watermarkProgressLabel.text = "处理失败：" + message
+                }
+            } finally {
+                input.delete()
+                output.delete()
+                workDir.deleteRecursively()
+                post {
+                    watermarkProcessButton.isEnabled = true
+                    watermarkProcessButton.text = "开始去水印并保存"
+                    trimVideoButton.isEnabled = true
+                    audioButton.isEnabled = true
+                    downloadButton.isEnabled = true
+                    busy = false
+                }
             }
         }
     }
