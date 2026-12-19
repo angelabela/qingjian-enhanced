@@ -109,7 +109,6 @@ class SpiderField(private val dp: Float) {
 
     // ───────── 种类参数 ─────────
     private var kind = SpiderKind.ORB
-    var scaleK = 1f                          // 成长带来的体型倍数
     private var sizeDp = 15f
     private var legK = 1f
     private var legW = 1f

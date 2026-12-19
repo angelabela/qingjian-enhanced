@@ -22,6 +22,9 @@ class GardenPanel(
     private val card = RectF()
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) && y > card.top + ink.dp(48f) }
     private var activeSlider = -1
+    private var pendingTapIndex = -1
+    private var downX = 0f
+    private var downY = 0f
     private val masterBounds = RectF()
 
     private data class Row(
@@ -138,7 +141,7 @@ class GardenPanel(
                 }
                 else -> {
                     ink.textStart(canvas, row.label, 12f, palette.text, card.left + ink.dp(14f),
-                        top + h * 0.5f + ink.dp(4f), card.right - ink.dp(10f))
+                        top + ink.dp(17f), card.right - ink.dp(10f))
                     val labels = listOf("温和", "普通", "狂野")
                     val values = listOf("GENTLE", "NORMAL", "WILD")
                     val current = prefs.getString(row.key, "NORMAL") ?: "NORMAL"
@@ -195,31 +198,46 @@ class GardenPanel(
                 if (contentY >= top && contentY <= bottom) index = i
                 top = bottom
             }
-            if (index >= 0) {
-                val row = rows[index]
+            if (index >= 0 && rows[index].type == 1) {
+                val sliderY = rowTop(index) + ink.dp(47f)
+                if (kotlin.math.abs(contentY - sliderY) <= ink.dp(16f)) {
+                    activeSlider = index
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    updateSlider(event.x, index)
+                    return true
+                }
+            }
+            pendingTapIndex = index
+            downX = event.x
+            downY = event.y
+            return super.onTouchEvent(event)
+        }
+        if (event.actionMasked == MotionEvent.ACTION_MOVE && pendingTapIndex >= 0) {
+            if (kotlin.math.hypot(event.x - downX, event.y - downY) > ink.dp(9f)) pendingTapIndex = -1
+            return super.onTouchEvent(event)
+        }
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            val pending = pendingTapIndex
+            val tap = pending >= 0 && kotlin.math.hypot(event.x - downX, event.y - downY) <= ink.dp(12f)
+            pendingTapIndex = -1
+            val handled = super.onTouchEvent(event)
+            if (tap) {
+                val row = rows[pending]
                 when (row.type) {
-                    0 -> {
-                        prefs.edit().putBoolean(row.key, !enabled(row)).apply()
-                        notifyChanged()
-                        return true
-                    }
-                    1 -> {
-                        activeSlider = index
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        updateSlider(event.x, index)
-                        return true
-                    }
+                    0 -> prefs.edit().putBoolean(row.key, !enabled(row)).apply()
                     2 -> {
                         val gap = ink.dp(4f)
                         val chipW = (card.width() - ink.dp(28f) - gap * 2f) / 3f
                         val chip = ((event.x - card.left - ink.dp(14f)) / (chipW + gap)).toInt().coerceIn(0, 2)
                         prefs.edit().putString(row.key, listOf("GENTLE", "NORMAL", "WILD")[chip]).apply()
-                        notifyChanged()
-                        return true
                     }
                 }
+                notifyChanged()
+                return true
             }
+            return handled
         }
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) pendingTapIndex = -1
         return super.onTouchEvent(event)
     }
 
