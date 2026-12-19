@@ -578,7 +578,7 @@ class FunctionPanel(
 
     private fun cellWidth() = card.width() / columns
 
-    private fun cellHeight() = minOf(ink.dp(86f), card.height() / maxOf(2, (features.size + columns - 1) / columns))
+    private fun cellHeight() = ink.dp(86f)
 
     private fun drawVoiceEffectSettings(canvas: Canvas) {
         val top = card.top + ink.dp(8f)
@@ -1538,13 +1538,14 @@ class FunctionPanel(
         val top = card.top + ink.dp(4f)
         val cellH = cellHeight()
         val cellW = cellWidth()
-        // 面板缩小时网格单元也同步压缩；图标、角标和文字按格高缩放并整体裁切，
-        // 不让内容绘制到卡片外，也不改变正常高度时的原有图标风格。
-        val compact = (cellH / ink.dp(86f)).coerceIn(0.42f, 1f)
-        val iconSize = 30f * compact
-        val labelSize = (13f * compact).coerceAtLeast(9f)
+        val rows = (features.size + columns - 1) / columns
+        featureScroll.max = (rows * cellH - (card.height() - ink.dp(8f))).coerceAtLeast(0f)
+        // 常用功能保持固定图标与文字尺寸；面板空间不足时滚动，不压缩控件。
+        val iconSize = 30f
+        val labelSize = 13f
         canvas.save()
         canvas.clipRect(card)
+        canvas.translate(0f, -featureScroll.offset)
         features.forEachIndexed { i, feature ->
             val cx = card.left + cellW * (i % columns + 0.5f)
             val cy = top + cellH * (i / columns + 0.5f)
