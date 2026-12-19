@@ -99,6 +99,8 @@ class QingjianInputMethodService :
     GameMode.Host {
     private lateinit var engine: Engine
     private var cursorGlowOverlay: CursorGlowOverlay? = null
+    /** 普通输入法面板的外层立体高光框；游戏键盘使用自己的全屏容器。 */
+    private var panelGlowFrame: PanelEdgeHighlightView? = null
     private val phraseTransliterator by lazy { Transliterator.getInstance("Han-Latin; Latin-ASCII") }
     private lateinit var composer: Composer
     private var panel: InputPanel? = null
@@ -882,14 +884,17 @@ class QingjianInputMethodService :
         panelToRestore?.let(panel::open)
         reopenPanel = null
         game.wrap(target, settings, gameSettings, panel.view)?.let { frame ->
+            panelGlowFrame = null
             neon = null
             return frame
         }
+        val glowFrame = PanelEdgeHighlightView(this, panel.view)
+        panelGlowFrame = glowFrame
         val glow = NeonEdgeView(this)
         neon = glow
         panel.addOverlay(glow)
         AppLog.info("input view ready in ${android.os.SystemClock.elapsedRealtime() - viewBuildStartedAt}ms engineReady=${engine.ready}")
-        return panel.view
+        return glowFrame
     }
 
     /** 游戏键盘不进横屏的全屏编辑（那会盖住游戏），其余照系统的判断。 */
@@ -898,6 +903,16 @@ class QingjianInputMethodService :
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         game.computeInsets(outInsets, window.window?.decorView?.height)
+        // 外框顶部的光晕不应让宿主应用额外上移；只按内框内容顶部计算可见区域。
+        panelGlowFrame?.let { frame ->
+            val location = IntArray(2)
+            frame.getLocationInWindow(location)
+            val contentTop = location[1] + frame.contentTopInset
+            if (contentTop > 0) {
+                outInsets.contentTopInsets = contentTop
+                outInsets.visibleTopInsets = contentTop
+            }
+        }
     }
 
     override val editorPackage: String? get() = currentInputEditorInfo?.packageName
