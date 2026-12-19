@@ -934,8 +934,7 @@ class Toolbar(
                 else raw.toInt().coerceIn(0, tools.lastIndex)
         }
 
-        // 滚动时采用 LoopIconBar 的中心鱼眼 + 边缘收缩：中心图标突出，
-        // 两侧逐级缩小并轻微向中心倾斜，循环槽位仍保持无缝衔接。
+        // 滚动时采用中心鱼眼 + 边缘收缩；不再加入波浪式尺寸起伏或弹簧摆动。
         fun iconDistance(relative: Int): Float {
             val position = relative + 0.5f - fraction
             val center = (visibleSlots - 1) / 2f
@@ -945,8 +944,7 @@ class Toolbar(
             val distance = iconDistance(relative).coerceIn(0f, 1.6f)
             val fishEye = 0.30f * kotlin.math.exp(-distance * 1.55f)
             val edgeShrink = 0.20f * (distance / 1.15f).coerceIn(0f, 1f)
-            val arc = (1f - cos((relative + 0.5f - fraction - (visibleSlots - 1) / 2f) * 0.34f)) * 0.035f
-            return (1f + fishEye - edgeShrink - arc).coerceIn(0.72f, 1.30f)
+            return (1f + fishEye - edgeShrink).coerceIn(0.72f, 1.30f)
         }
         fun iconTilt(relative: Int): Float {
             val position = relative + 0.5f - fraction
@@ -977,7 +975,7 @@ class Toolbar(
         canvas.save()
         canvas.clipRect(logoSlot, 0f, divider, barHeight)
         val contentLayer = canvas.saveLayer(logoSlot, 0f, divider, barHeight, null)
-        // 选中胶囊与图标在同一条浅弧线上，弧度收敛，避免图标上下跳动过大。
+        // 选中胶囊与图标保持在同一水平线上。
         if (selectedIndex >= 0) {
             val save = canvas.save()
             pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
