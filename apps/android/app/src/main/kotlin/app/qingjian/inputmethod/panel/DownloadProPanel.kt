@@ -6,6 +6,9 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -121,6 +124,15 @@ class DownloadProPanel(
     private var locationReceiverRegistered = false
     private lateinit var previewContainer: LinearLayout
     private lateinit var videoArea: FrameLayout
+    private var watermarkEnabled = false
+    private var watermarkSelection: RectF? = null
+    private lateinit var watermarkSelectionOverlay: View
+    private lateinit var watermarkPanel: LinearLayout
+    private lateinit var watermarkToggle: Button
+    private lateinit var watermarkMethodButton: Button
+    private lateinit var watermarkRangeButton: Button
+    private lateinit var watermarkMotionButton: Button
+    private lateinit var watermarkProgressLabel: TextView
     private lateinit var previewScroll: HorizontalScrollView
     private var basePreviewHeightPx = 0
     private lateinit var controlsRow: LinearLayout
@@ -446,6 +458,73 @@ class DownloadProPanel(
             clipToPadding = true
         }
         previewScroll.addView(videoArea, FrameLayout.LayoutParams(-1, -1))
+        // 水印选区覆盖在视频预览上，拖动时用半透明矩形显示，坐标按预览区域归一化保存。
+        watermarkSelectionOverlay = object : View(context) {
+            private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x5533B5FF }
+            private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFF33B5FF.toInt()
+                style = Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+            }
+            private var dragStartX = 0f
+            private var dragStartY = 0f
+            private var dragX = 0f
+            private var dragY = 0f
+            private var dragging = false
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val box = if (dragging) RectF(dragStartX, dragStartY, dragX, dragY).apply {
+                    sort()
+                } else watermarkSelection
+                box?.let {
+                    canvas.drawRect(it, fill)
+                    canvas.drawRect(it, edge)
+                }
+                if (watermarkEnabled && box == null) {
+                    edge.style = Paint.Style.FILL
+                    canvas.drawText("拖动框选水印区域", dp(12).toFloat(), dp(24).toFloat(), edge)
+                    edge.style = Paint.Style.STROKE
+                }
+            }
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (!watermarkEnabled) return false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        dragStartX = event.x.coerceIn(0f, width.toFloat())
+                        dragStartY = event.y.coerceIn(0f, height.toFloat())
+                        dragX = dragStartX
+                        dragY = dragStartY
+                        dragging = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        invalidate()
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        dragX = event.x.coerceIn(0f, width.toFloat())
+                        dragY = event.y.coerceIn(0f, height.toFloat())
+                        invalidate()
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        dragX = event.x.coerceIn(0f, width.toFloat())
+                        dragY = event.y.coerceIn(0f, height.toFloat())
+                        val box = RectF(dragStartX, dragStartY, dragX, dragY).apply { sort() }
+                        if (box.width() >= dp(12) && box.height() >= dp(12)) watermarkSelection = box
+                        dragging = false
+                        invalidate()
+                        watermarkProgressLabel.text = if (watermarkSelection != null) "已选定水印区域，可继续设置处理选项" else "区域太小，请重新框选"
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        dragging = false
+                        invalidate()
+                        return true
+                    }
+                }
+                return true
+            }
+        }.apply { visibility = View.GONE }
+        videoArea.addView(watermarkSelectionOverlay, FrameLayout.LayoutParams(-1, -1))
         previewContainer.addView(previewScroll, LinearLayout.LayoutParams(-1, dp(1)).apply {
             leftMargin = dp(8)
             rightMargin = dp(8)
