@@ -14,10 +14,6 @@ import android.graphics.RectF
 import android.graphics.LinearGradient
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import androidx.dynamicanimation.animation.DynamicAnimation
-import androidx.dynamicanimation.animation.FloatValueHolder
-import androidx.dynamicanimation.animation.SpringAnimation
-import androidx.dynamicanimation.animation.SpringForce
 import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
@@ -77,106 +73,58 @@ private data class VoicePanelStyle(val isDisabled: Boolean, val isSpectrumGlow: 
 }
 
 private class SlidingPill(
-    private val invalidate: () -> Unit,
-    private val dp: (Float) -> Float,
-    private val themeColor: Int,
-    private val blur: BackdropBlur?,
+    private val invalidate: () -> Unit, private val dp: (Float) -> Float,
+    private val themeColor: Int, private val blur: BackdropBlur?,
 ) {
-
     private var left = 0f
     private var right = 0f
     private var inited = false
-    /** hide() 后保留上次位置，下一次打开其他工具时胶囊可从旧图标滑过来。 */
     private var hasPosition = false
     val hasPreviousPosition: Boolean get() = hasPosition
-    /** 当前弹簧动画的实时中心，供选中图标沿胶囊坐标移动。 */
     val centerX: Float get() = (left + right) / 2f
     private val rect = RectF()
-    private val glass = GlassCapsule(dp).apply {
-        // 选中胶囊不再铺主题色底；只保留真实背景放大/折射、边缘高光与动态光斑。
-        tint = 0
-        bodyAlpha = 0
-    }
-    private val fast = 520f
-    private val slow = 240f
-
-    private fun newSpring(onValue: (Float) -> Unit) =
-        SpringAnimation(FloatValueHolder()).apply {
-            spring = SpringForce().apply {
-                stiffness = fast
-                dampingRatio = SpringForce.DAMPING_RATIO_LOW_BOUNCY
-            }
-            setMinimumVisibleChange(DynamicAnimation.MIN_VISIBLE_CHANGE_PIXELS)
-            addUpdateListener { _, value, _ -> onValue(value); invalidate() }
-        }
-
-    private val leftAnim = newSpring { left = it }
-    private val rightAnim = newSpring { right = it }
-
+    private val glass = GlassCapsule(dp).apply { tint = 0; bodyAlpha = 0 }
+    private var positionAnimator: ValueAnimator? = null
     fun moveTo(targetCx: Float, targetW: Float, animate: Boolean = true) {
         val targetLeft = targetCx - targetW / 2f
         val targetRight = targetCx + targetW / 2f
+        positionAnimator?.cancel()
         if (!hasPosition || !animate) {
-            inited = true
-            hasPosition = true
-            leftAnim.cancel()
-            rightAnim.cancel()
-            left = targetLeft
-            right = targetRight
-            invalidate()
-            return
+            inited = true; hasPosition = true; left = targetLeft; right = targetRight
+            invalidate(); return
         }
-        // 即使中间经过无选中工具的状态，也从上一次的位置继续弹簧过渡。
+        val fromLeft = left; val fromRight = right
         inited = true
-        val movingRight = targetCx > (left + right) / 2f
-        leftAnim.spring.stiffness = if (movingRight) slow else fast
-        rightAnim.spring.stiffness = if (movingRight) fast else slow
-        leftAnim.setStartValue(left)
-        leftAnim.spring.finalPosition = targetLeft
-        rightAnim.setStartValue(right)
-        rightAnim.spring.finalPosition = targetRight
-        leftAnim.start()
-        rightAnim.start()
+        positionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 210L; interpolator = DecelerateInterpolator(1.35f)
+            addUpdateListener {
+                val f = it.animatedValue as Float
+                left = fromLeft + (targetLeft - fromLeft) * f
+                right = fromRight + (targetRight - fromRight) * f
+                invalidate()
+            }
+            start()
+        }
     }
-
-    fun setTintColor(color: Int) {
-        // 兼容旧调用入口，但选中胶囊始终保持无色透明透镜。
-        glass.tint = 0
-        glass.bodyAlpha = 0
-        invalidate()
-    }
-
-    fun hide() {
-        leftAnim.cancel()
-        rightAnim.cancel()
-        inited = false
-        invalidate()
-    }
-
+    fun setTintColor(color: Int) { glass.tint = 0; glass.bodyAlpha = 0; invalidate() }
+    fun hide() { positionAnimator?.cancel(); inited = false; invalidate() }
     private fun prepareGlass(cy: Float, viewWidth: Int, viewHeight: Int, recordBackground: (Canvas) -> Unit): Boolean {
         if (!inited) return false
-        val height = dp(38f)
-        val safeLeft = minOf(left, right - height)
+        val height = dp(38f); val safeLeft = minOf(left, right - height)
         rect.set(safeLeft, cy - height / 2f, right, cy + height / 2f)
-        glass.backdrop = if (blur != null) {
-            { c, pillRect -> blur.draw(c, pillRect, viewWidth, viewHeight, recordBackground) }
-        } else null
+        glass.backdrop = if (blur != null) { { c, pillRect -> blur.draw(c, pillRect, viewWidth, viewHeight, recordBackground) } } else null
         return true
     }
-
     fun drawBase(canvas: Canvas, cy: Float, viewWidth: Int, viewHeight: Int, recordBackground: (Canvas) -> Unit) {
         if (prepareGlass(cy, viewWidth, viewHeight, recordBackground)) glass.drawBase(canvas, rect)
     }
-
     fun drawOptics(canvas: Canvas, cy: Float) {
         if (!inited) return
         val phase = (SystemClock.uptimeMillis() % 2400L).toFloat() / 2400f
         glass.drawOptics(canvas, rect, phase)
     }
-
     fun draw(canvas: Canvas, cy: Float, viewWidth: Int, viewHeight: Int, recordBackground: (Canvas) -> Unit) {
-        drawBase(canvas, cy, viewWidth, viewHeight, recordBackground)
-        drawOptics(canvas, cy)
+        drawBase(canvas, cy, viewWidth, viewHeight, recordBackground); drawOptics(canvas, cy)
     }
 }
 
@@ -309,12 +257,6 @@ class Toolbar(
     private var compactVoiceOffsetAnimator: ValueAnimator? = null
     private var compactVoiceRestoreOffset: Float? = null
     private var compactVoicePinRequested = false
-    // 手指滚动与语音图标归位时，图标群带轻微弹簧摆动并快速阻尼收敛。
-    private var toolbarWobbleAmplitude = 0f
-    private var toolbarWobbleProgress = 1f
-    // 每次弹簧冲量使用不同起始相位，避免所有图标从同一拍同步启动。
-    private var toolbarWobblePhaseOffset = 0f
-    private var toolbarWobbleAnimator: ValueAnimator? = null
     private var lastDrawViewWidth = 0
     private var compactVoiceStyle = VoicePanelStyle.resolve(context)
     private val compactPhysicsView = PhysicsWaveView(context).apply {
@@ -367,8 +309,6 @@ class Toolbar(
             }
         } else {
             if (compactVoiceExpanded) {
-                // 语音胶囊消失时给图标群一个可见的弹簧回弹冲量。
-                kickToolbarWobble(0f, lastDrawViewWidth, impulse = 17f)
                 compactVoicePinRequested = false
                 compactVoiceOffsetAnimator?.cancel()
                 compactVoiceRestoreOffset?.let { saved ->
@@ -414,16 +354,13 @@ class Toolbar(
             targetOffset + kotlin.math.round((offset - targetOffset) / cycle) * cycle
         } else targetOffset.coerceIn(0f, maxOffset(viewWidth))
         if (abs(target - offset) < 0.5f) return
-        autoScroll.cancel()
+        autoScroll?.cancel()
         compactVoiceOffsetAnimator?.cancel()
         compactVoiceOffsetAnimator = ValueAnimator.ofFloat(offset, target).apply {
             duration = 420L
-            // A gentle overshoot, followed by icon-group wobble, makes the microphone return feel springy.
-            interpolator = android.view.animation.OvershootInterpolator(0.58f)
+            interpolator = DecelerateInterpolator(1.25f)
             addUpdateListener {
-                val previous = offset
                 offset = it.animatedValue as Float
-                kickToolbarWobble(offset - previous, viewWidth)
                 requestInvalidate()
             }
             start()
@@ -455,7 +392,7 @@ class Toolbar(
             nextActiveTool?.let(ToolbarMotionIcons::play)
         }
         autoScrolledSelection = -1
-        autoScroll.cancel()
+        autoScroll?.cancel()
         if (selectionPanel == null) {
             lastPillIndex = -1
             pill.hide()
@@ -487,17 +424,16 @@ class Toolbar(
     private var autoScrolledSelection = -1
     // 分屏/旋转改变视口后，即使选中工具没变，也必须重新计算其可见位置。
     private var lastAutoScrollViewportWidth = -1
-    private var autoScrollMax = 0f
-    private val autoScrollHolder = FloatValueHolder(0f)
-    private val autoScroll = SpringAnimation(autoScrollHolder).apply {
-        spring = SpringForce().apply {
-            // 低一些的刚度与略低阻尼，让滑动停止后保留更明显的惯性滑行。
-            stiffness = 270f
-            dampingRatio = 0.78f
-        }
-        addUpdateListener { _, value, _ ->
-            offset = if (isLoopingScroll) value else value.coerceIn(0f, autoScrollMax)
-            requestInvalidate()
+    private var autoScroll: ValueAnimator? = null
+    private fun animateScrollOffset(target: Float, viewWidth: Int, durationMs: Long = 260L) {
+        autoScroll?.cancel()
+        val start = offset
+        val end = if (isLoopingScroll) target else target.coerceIn(0f, maxOffset(viewWidth))
+        if (abs(end - start) < 0.5f) { offset = end; requestInvalidate(); return }
+        autoScroll = ValueAnimator.ofFloat(start, end).apply {
+            duration = durationMs; interpolator = DecelerateInterpolator(1.25f)
+            addUpdateListener { offset = it.animatedValue as Float; requestInvalidate() }
+            start()
         }
     }
 
@@ -517,87 +453,18 @@ class Toolbar(
         return if (forward > tools.size / 2) forward - tools.size else forward
     }
 
-    private fun kickToolbarWobble(delta: Float, viewWidth: Int, impulse: Float = 0f) {
-        if (tools.isEmpty() || viewWidth <= 0 || (abs(delta) < 0.15f && impulse == 0f)) return
-        val slot = middleSlot(viewWidth).coerceAtLeast(1f)
-        val scrollImpulse = if (abs(delta) >= 0.15f) {
-            kotlin.math.sign(delta) * (4.2f + abs(delta) / slot * 48f)
-        } else 0f
-        val incoming = scrollImpulse + impulse
-        toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.34f + incoming * 1.42f).coerceIn(-58f, 58f)
-        toolbarWobbleAnimator?.cancel()
-        toolbarWobbleProgress = 0f
-        toolbarWobblePhaseOffset = (SystemClock.uptimeMillis() % 1700L) / 1700f * 6.28318f
-        toolbarWobbleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 760L
-            interpolator = android.view.animation.LinearInterpolator()
-            addUpdateListener {
-                toolbarWobbleProgress = it.animatedValue as Float
-                requestInvalidate()
-            }
-            start()
-        }
-    }
-
-    // 滑动时模拟一阵风从手指方向吹过：图标逐个错相倾斜、顺风偏移并形成柔和波浪。
-    private fun iconWobbleEnvelope(relative: Int): Float =
-        kotlin.math.exp(-abs(relative.toFloat()) * 0.10f)
-
-    private fun windPhase(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        // 相位随滑动进度向前推进，风从一侧扫向另一侧，而不是每个图标同时抖动。
-        return progress * 13.5f - relative * 1.08f + toolbarWobblePhaseOffset
-    }
-
-    private fun iconWobbleAngle(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val envelope = kotlin.math.exp(-progress * 1.85f) * iconWobbleEnvelope(relative)
-        return toolbarWobbleAmplitude * 0.62f * envelope * kotlin.math.sin(windPhase(relative))
-    }
-
-    private fun iconWobbleShift(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val envelope = kotlin.math.exp(-progress * 1.85f) * iconWobbleEnvelope(relative)
-        // 风向偏移加上沿图标栏传播的波峰，幅度较大但仍限制在槽位安全范围。
-        val gust = kotlin.math.sin(windPhase(relative) + 0.72f)
-        return toolbarWobbleAmplitude * 0.48f * density * envelope * gust
-    }
-
-    private fun iconWobbleY(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val envelope = kotlin.math.exp(-progress * 1.85f) * iconWobbleEnvelope(relative)
-        return toolbarWobbleAmplitude * 0.24f * density * envelope *
-            kotlin.math.sin(windPhase(relative) + 1.9f)
-    }
-
-    private fun iconWobbleScale(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val envelope = kotlin.math.exp(-progress * 1.85f) * iconWobbleEnvelope(relative)
-        return 1f + toolbarWobbleAmplitude * 0.0018f * envelope *
-            kotlin.math.sin(windPhase(relative) + 2.5f)
-    }
-
     fun scrollTo(value: Float, viewWidth: Int) {
-        val previous = offset
-        autoScroll.cancel()
+        autoScroll?.cancel()
         compactVoiceOffsetAnimator?.cancel()
         offset = if (isLoopingScroll) value else value.coerceIn(0f, maxOffset(viewWidth))
-        kickToolbarWobble(offset - previous, viewWidth)
         if (compactVoiceExpanded) compactVoiceRestoreOffset = offset
     }
 
-    /** 无限循环模式不设边界；普通单项工具栏仍保留有限滚动与橡皮筋回弹。 */
+    /** 无限循环模式不设边界；普通工具栏直接限制在有效范围，不产生橡皮筋回弹。 */
     fun scrollToElastic(value: Float, viewWidth: Int, overscrollLimit: Float) {
-        val previous = offset
-        autoScroll.cancel()
+        autoScroll?.cancel()
         compactVoiceOffsetAnimator?.cancel()
-        if (isLoopingScroll) {
-            offset = value
-        } else {
-            val limit = overscrollLimit.coerceAtLeast(1f)
-            offset = value.coerceIn(-limit, maxOffset(viewWidth) + limit)
-        }
-        kickToolbarWobble(offset - previous, viewWidth)
+        offset = if (isLoopingScroll) value else value.coerceIn(0f, maxOffset(viewWidth))
         if (compactVoiceExpanded) compactVoiceRestoreOffset = offset
     }
 
@@ -606,7 +473,7 @@ class Toolbar(
         if (lastAutoScrollViewportWidth != viewWidth) {
             lastAutoScrollViewportWidth = viewWidth
             autoScrolledSelection = -1
-            autoScroll.cancel()
+            autoScroll?.cancel()
             if (!isLoopingScroll) offset = offset.coerceIn(0f, maxOffset(viewWidth))
         }
         if (index < 0 || index >= tools.size || index == autoScrolledSelection) return
@@ -628,11 +495,8 @@ class Toolbar(
             }.coerceIn(0f, maxOffset(viewWidth))
         }
         if (kotlin.math.abs(target - offset) < 1f) return
-        autoScroll.cancel()
-        autoScrollMax = maxOffset(viewWidth)
-        autoScrollHolder.value = offset
-        autoScroll.spring.finalPosition = target
-        autoScroll.start()
+        autoScroll?.cancel()
+        animateScrollOffset(target, viewWidth)
     }
 
     /** 为每个工具图标分别采样背景 RGB；中间图标随横向滚动更新采样位置。 */
@@ -1069,12 +933,7 @@ class Toolbar(
             return if (isLoopingScroll) Math.floorMod(raw, tools.size.toLong()).toInt()
                 else raw.toInt().coerceIn(0, tools.lastIndex)
         }
-        fun arcY(relative: Int): Float {
-            val position = relative + 0.5f - fraction
-            val center = (visibleSlots - 1) / 2f
-            val angle = (position - center) * 0.34f
-            return (1f - cos(angle)) * 3.6f * density
-        }
+
         // 滚动时采用 LoopIconBar 的中心鱼眼 + 边缘收缩：中心图标突出，
         // 两侧逐级缩小并轻微向中心倾斜，循环槽位仍保持无缝衔接。
         fun iconDistance(relative: Int): Float {
@@ -1103,7 +962,7 @@ class Toolbar(
             logoSlot + slot * (selectedRelative + 0.5f - fraction) +
                 if (selectedRelative > voiceRelative) voiceEffectWidth else 0f
         } else 0f
-        val selectedCy = cy + if (selectedIndex >= 0) arcY(selectedRelative) else 0f
+        val selectedCy = cy
         if (selectedIndex >= 0) {
             if (lastPillIndex < 0 && !pill.hasPreviousPosition) {
                 pill.moveTo(selectedCx + 14f * density, 56f * density, animate = false)
@@ -1124,10 +983,6 @@ class Toolbar(
             pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
-            canvas.translate(iconWobbleShift(selectedRelative), iconWobbleY(selectedRelative))
-            canvas.rotate(iconWobbleAngle(selectedRelative), selectedCx, selectedCy)
-            val wobbleScale = iconWobbleScale(selectedRelative)
-            canvas.scale(wobbleScale, wobbleScale, selectedCx, selectedCy)
             drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 27 * density,
                 iconColor, backdrop, viewWidth, liquidGlassEnabled, selected = true)
             pill.drawOptics(canvas, selectedCy)
@@ -1150,17 +1005,13 @@ class Toolbar(
                     else -> baseCx
                 }
                 val iconColor = iconColors.getOrElse(index) { fixedIconColor(tool) }
-                val iconCy = cy + arcY(relative)
+                val iconCy = cy
                 val save = canvas.save()
                 val iconScale = arcScale(relative)
                 canvas.scale(iconScale, iconScale, cx, iconCy)
                 // 侧边图标做轻微 3D 翻转感；横向缩放模拟绕竖轴旋转，避免额外创建动画对象。
                 canvas.scale(kotlin.math.cos(Math.toRadians(iconTilt(relative).toDouble())).toFloat(),
                     1f, cx, iconCy)
-                canvas.translate(iconWobbleShift(relative), iconWobbleY(relative))
-                canvas.rotate(iconWobbleAngle(relative), cx, iconCy)
-                val wobbleScale = iconWobbleScale(relative)
-                canvas.scale(wobbleScale, wobbleScale, cx, iconCy)
                 val fadeLayer = canvas.saveLayerAlpha(
                     cx - 20f * density, iconCy - 20f * density,
                     cx + 20f * density, iconCy + 20f * density, iconFade(relative)
