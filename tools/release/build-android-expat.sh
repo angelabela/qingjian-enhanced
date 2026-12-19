@@ -66,16 +66,16 @@ cp "$OPENSSL_LIB" "$OUT/arm64-v8a/libcrypto.so"
 SEMAPHORE_WORK="${TMPDIR:-/tmp}/qingjian-posix-semaphore-arm64"
 SEMAPHORE_SRC="$SEMAPHORE_WORK/semaphore.c"
 mkdir -p "$SEMAPHORE_WORK"
-curl --fail --location --retry 3 --output "$SEMAPHORE_SRC" \\
+curl --fail --location --retry 3 --output "$SEMAPHORE_SRC" \
   https://raw.githubusercontent.com/termux/termux-packages/0cb89e24e5d872af1d4cd84f452100a45d3696a0/packages/libandroid-posix-semaphore/semaphore.c
 # Use the app-private cache directory for named semaphores; /data/local/tmp is
 # not writable from an ordinary application sandbox.
 sed -i 's|^#define SEM_PREFIX .*|#define SEM_PREFIX "/data/data/app.qingjian.inputmethod/cache/sem."|' "$SEMAPHORE_SRC"
-"$CLANG" --target="$TARGET" --sysroot="$SYSROOT" -fPIC -O2 \\
-  -Dsem_open=libandroid_sem_open \\
-  -Dsem_close=libandroid_sem_close \\
-  -Dsem_unlink=libandroid_sem_unlink \\
-  -shared -pthread -Wl,-soname,libandroid-posix-semaphore.so \\
+"$CLANG" --target="$TARGET" --sysroot="$SYSROOT" -fPIC -O2 \
+  -Dsem_open=libandroid_sem_open \
+  -Dsem_close=libandroid_sem_close \
+  -Dsem_unlink=libandroid_sem_unlink \
+  -shared -pthread -Wl,-soname,libandroid-posix-semaphore.so \
   -o "$OUT/arm64-v8a/libandroid-posix-semaphore.so" "$SEMAPHORE_SRC"
 test -s "$OUT/arm64-v8a/libandroid-posix-semaphore.so"
 
