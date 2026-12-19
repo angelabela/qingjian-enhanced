@@ -195,6 +195,7 @@ class CritterField(
     private val blood = BloodFx(dp)           // 逼真的血迹
     private val creatures = ArrayList<Creature>()   // 通过 addCreature 接入的新物种（最多同时绘制 8 个）
     private val creatureOut = FloatArray(2)
+    private var cCoilDir = 1f                // 进食时盘卷的方向
     private var cScaleK = 1f                 // 蜈蚣、蛇的成长体型倍数
     private var snScaleK = 1f
     private var gore = 0.67f                 // 最近一场战斗的血腥程度，决定喷血量和血泊大小
@@ -241,6 +242,7 @@ class CritterField(
     private var snElev = 0f
     private var snStrikeHit = false
     private var snStartled = false
+    private var snPauseT = 0f                // 游走时停顿嗅探
     private var snSkin: SnakeSkin = SnakeSkin.random()
     private val snakeRenderer = SnakeRenderer(dp)
 
@@ -249,7 +251,7 @@ class CritterField(
     private val crRot = FloatArray(CR); private val crFade = FloatArray(CR)
     private val crTimer = FloatArray(CR)
     private val crLife = FloatArray(CR)          // 用户投的糖粒的剩余寿命
-    private val crKind = IntArray(CR)            // 0 面包屑，1 糖粒
+    private val crKind = IntArray(CR)            // 0 面包屑，1 糖粒，2 死去的蚂蚁
     private var userFood = 0                     // 当前可被搬走的糖粒数量
     private val crAlive = BooleanArray(CR)
     private val crCarrier = IntArray(CR) { -1 }
@@ -1153,6 +1155,7 @@ class CritterField(
         alarmT = 12f                                           // 同伴被吃，释放警报信息素
         cVictim = t
         cState = C_EAT; cTimer = 0f; cEatDur = rnd(2.0f, 2.8f); cEmitT = 0f
+        cCoilDir = if (Random.nextBoolean()) 1f else -1f
         cSpd = 0f
         if (bloodOn()) {                                    // 鲜血喷溅
             blood.splash(heldX(), heldY(), (8 + 24f * gore).toInt(), cAng, 2.6f, 190f * dp)
@@ -1271,6 +1274,8 @@ class CritterField(
                 if (v < 0 || aState[v] != A_EATEN) {
                     cState = C_PAUSE; cTimer = 0f; cDur = 1f; cCd = 6f; cVictim = -1
                 } else {
+                    cWant = 14f * dp
+                    cAng += cCoilDir * 1.7f * dt
                     cEmitT -= dt
                     if (cEmitT <= 0f) {
                         cEmitT = 0.3f
@@ -1372,6 +1377,8 @@ class CritterField(
             }
         }
         cSpd += (cWant - cSpd) * min(1f, (if (cState == C_SCARED) 12f else 4f) * dt)
+        if (!cClip && cSpd > 5f * dp && cState != C_EAT && cState != C_DYING && cStuckT <= 0f)
+            cAng += 0.9f * sin(clock * 7f) * min(1.5f, cSpd / (FoodWeb.CENTIPEDE.walkSpd * dp)) * dt
         hx += cos(cAng) * cSpd * dt
         hy += sin(cAng) * cSpd * dt
         pushTrail()
@@ -1381,7 +1388,8 @@ class CritterField(
         cGait += min(if (cFrantic) 8.5f else 5.5f, cSpd / u * C_BETA / (2f * C_S)) * dt
         cRest += ((if (cSpd < 3f * dp) 1f else 0f) - cRest) * min(1f, 5f * dt)
         cYaw += (wrap(cAng - a0) / max(dt, 0.001f) * 0.1f - cYaw) * min(1f, 6f * dt)
-        val jawT = if (cState == C_HUNT || cState == C_STRIKE) 1f
+        val jawT = if (cState == C_STRIKE) 1f
+                   else if (cState == C_HUNT) (if (cTarget >= 0 && hypot(aX[cTarget] - hx, aY[cTarget] - hy) > 40f * dp) 0.3f else 1f)
                    else if (cState == C_EAT) 0.65f + 0.35f * sin(clock * 9f)     // 咀嚼
                    else 0.12f
         cJaw += (jawT - cJaw) * min(1f, 8f * dt)
@@ -1604,9 +1612,11 @@ class CritterField(
             }
             S_DIGEST -> {                                        // 消化：身上的凸起慢慢变小
                 wave = 0.3f
-                if (snTimer > 2.6f) startSnakeLeave(false)
+                if (snTimer < 1.8f && (snTimer % 0.9f) < 0.4f) mouthT = 0.7f
+                if (snTimer > 4.5f) startSnakeLeave(false)
             }
             S_LEAVE -> {
+                if (snStartled && snTimer < 0.5f) { snWant = 0f; wave = 1.8f; mouthT = 1f }
                 snWant = if (snStartled) FoodWeb.SNAKE.fleeSpd * dp else 55f * dp
                 wave = 0.9f
                 val left = snHx < area.centerX()
@@ -1618,6 +1628,13 @@ class CritterField(
             }
         }
 
+        if (snState == S_PROWL) {
+            if (snPauseT > 0f) {
+                snPauseT -= dt; snWant = 0f; wave = 0.15f; snTurn *= 0.9f
+                snFlickCd = min(snFlickCd, 0.35f)
+                if (snCd <= 0f && centipedeTargetable()) snPauseT = 0f
+            } else if (!centipedeTargetable() && Random.nextFloat() < 0.14f * dt) snPauseT = rnd(1.2f, 3f)
+        } else snPauseT = 0f
         snSpd += (snWant - snSpd) * min(1f, (if (snState == S_STRIKE) 30f else 4f) * dt)
         if (wave != 0f) snAng += wave * 4f * sin(snPhase) * dt * min(1f, snSpd / (20f * dp))   // 蛇行：头左右摆，身体沿同一条路径跟随
         snHx += cos(snAng) * snSpd * dt
@@ -1820,7 +1837,20 @@ class CritterField(
         else { aState[i] = A_FLEE; aTimer[i] = 0f; aDur[i] = rnd(1f, 1.6f); aFleeAng[i] = ang; aCd[i] = 6f }
     }
 
+    private fun spawnCorpse(x: Float, y: Float, ang: Float) {
+        if (area.isEmpty) return
+        for (k in USER0 until CR) {
+            if (crAlive[k]) continue
+            crX[k] = x.coerceIn(area.left + 4f * dp, area.right - 4f * dp)
+            crY[k] = y.coerceIn(area.top + 4f * dp, area.bottom - 4f * dp)
+            crRot[k] = deg(ang); crFade[k] = 0f; crCarrier[k] = -1
+            crKind[k] = 2; crLife[k] = 40f; crAlive[k] = true
+            return
+        }
+    }
+
     private fun killAnt(i: Int) {
+        spawnCorpse(aX[i], aY[i], aAng[i])
         if (bloodOn()) { blood.splash(aX[i], aY[i], 6, aAng[i], 2.6f, 80f * dp); blood.stain(aX[i], aY[i], 2.5f * dp) }
         aState[i] = A_WAIT; aTimer[i] = 0f; aDur[i] = antRecoverSec + rnd(0f, 4f); aClip[i] = false
     }
@@ -2550,6 +2580,20 @@ class CritterField(
     }
 
     private fun paintCrumb(c: Canvas, rad: Float, rotDeg: Float, a: Int, kind: Int) {
+        if (kind == 2) {
+            c.save(); c.rotate(rotDeg); c.scale(rad * 1.7f, rad * 1.7f)
+            val dark = 0xFF3B2B24.toInt()
+            rf.set(-1f, -0.42f, -0.1f, 0.42f); c.drawOval(rf, fill(dark, a))
+            rf.set(-0.15f, -0.25f, 0.38f, 0.25f); c.drawOval(rf, fill(dark, a))
+            c.drawCircle(0.58f, 0f, 0.26f, fill(dark, a))
+            strokeP.color = withAlpha(0xFF2A1E18.toInt(), a); strokeP.strokeWidth = 0.07f
+            for (side in floatArrayOf(-1f, 1f)) for (j in 0..2) {
+                val x0 = -0.05f + j * 0.16f
+                c.drawLine(x0, side * 0.2f, x0 + 0.18f, side * 0.58f, strokeP)
+                c.drawLine(x0 + 0.18f, side * 0.58f, x0 - 0.02f, side * 0.7f, strokeP)
+            }
+            c.restore(); return
+        }
         val body = if (kind == 1) 0xFFFFF1F6.toInt() else 0xFFF3DDB0.toInt()
         val edge = if (kind == 1) 0xFFD9A8BC.toInt() else 0xFFB8935A.toInt()
         c.save()
@@ -2619,7 +2663,7 @@ class CritterField(
         val cr = aCrumb[i]
         if (cr >= 0) {
             c.save(); c.translate(0f, -50f)
-            paintCrumb(c, 13f, crRot[cr], a, crKind[cr])
+            paintCrumb(c, 13f, if (crKind[cr] == 2) -90f else crRot[cr], a, crKind[cr])
             c.restore()
         }
         if (eat > 0f) {                                         // 身上的血
@@ -2683,6 +2727,12 @@ class CritterField(
         else if (st == A_PAUSE) { if (aKind[i] == 1) { amp = 0.8f; freq = 3.5f } else { amp = 0.12f; freq = 6f } }
         else if (st == A_CARRY) { amp = 0.15f; freq = 6f }
         else if (st == A_FLEE || st == A_EATEN) { amp = 0.35f; freq = 18f }
+        if (st == A_WALK || st == A_SEEK || st == A_CARRY || st == A_LEAVE) {
+            for (j in 0 until antCount) {
+                if (j == i || !solid(j)) continue
+                if (hypot(aX[j] - aX[i], aY[j] - aY[i]) < 16f * dp) { amp = max(amp, 0.5f); freq = max(freq, 12f); break }
+            }
+        }
         strokeP.color = withAlpha(leg, a)
         strokeP.strokeWidth = 1.7f
         for (si in 0..1) {
@@ -2734,13 +2784,14 @@ class CritterField(
     /** 末对长腿：沿身体走过的轨迹拖在后面，先向外张开再向内收拢 */
     private fun drawTailLegs(c: Canvas, u: Float, a: Int) {
         val base = N_SEG - 1
+        val sw = if (cState == C_PAUSE || cState == C_HUNT || cState == C_EAT) 0.18f else 0.05f
         for (s in floatArrayOf(-1f, 1f)) {
             path.rewind()
             for (j in 0..N_TAIL) {
                 val idx = base + j
                 val ang = segA[idx]
                 val t = j / N_TAIL.toFloat()
-                val lat = (6f + 12f * sin(PI_F * min(1f, t * 1.1f)) + 3f * t) * u * s
+                val lat = (6f + 12f * sin(PI_F * min(1f, t * 1.1f)) + 3f * t) * u * s * (1f + sw * sin(clock * 3.2f + s * 1.3f + t * 2f))
                 val px = segX[idx] - sin(ang) * lat
                 val py = segY[idx] + cos(ang) * lat
                 if (j == 0) path.moveTo(px, py) else path.lineTo(px, py)
@@ -2751,7 +2802,7 @@ class CritterField(
             c.drawPath(path, strokeP)
             val idx = base + N_TAIL                             // 末端爪尖
             val ang = segA[idx]
-            val lat = (6f + 12f * sin(PI_F * 1f) + 3f) * u * s
+            val lat = (6f + 12f * sin(PI_F * 1f) + 3f) * u * s * (1f + sw * sin(clock * 3.2f + s * 1.3f + 2f))
             c.drawCircle(segX[idx] - sin(ang) * lat, segY[idx] + cos(ang) * lat, 1.6f * u, fill(centiClaw, a))
         }
     }
