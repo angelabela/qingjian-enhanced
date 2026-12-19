@@ -206,6 +206,7 @@ dependencies {
     implementation("com.google.mlkit:object-detection:17.0.2")
     // 拍照识图：中文与英文文字在本机识别，不上传照片。
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
     // 剪贴板搜索：预生成逐字拼音首字母，支持多音字。
     implementation("com.belerweb:pinyin4j:2.5.1")
     // 剪贴板文字二维码生成（本机处理，不上传内容）。
