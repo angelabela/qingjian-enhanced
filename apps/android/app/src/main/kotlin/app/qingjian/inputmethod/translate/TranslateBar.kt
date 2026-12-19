@@ -2,6 +2,7 @@ package app.qingjian.inputmethod.translate
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.ClipboardManager
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.text.Editable
@@ -70,6 +71,49 @@ class TranslateBar(
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
             super.deleteSurroundingText(beforeLength, afterLength).also { changed() }
+
+        /** 自绘翻译输入框不经过 EditText 默认菜单，显式处理系统键盘发来的粘贴命令。 */
+        override fun performContextMenuAction(id: Int): Boolean {
+            val start = Selection.getSelectionStart(text).coerceAtLeast(0)
+            val end = Selection.getSelectionEnd(text).coerceAtLeast(0)
+            val left = minOf(start, end)
+            val right = maxOf(start, end)
+            return when (id) {
+                android.R.id.paste -> {
+                    val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                    if (clip == null || clip.itemCount == 0) false
+                    else {
+                        val pasted = clip.getItemAt(0).coerceToText(context)
+                        if (pasted.isNullOrEmpty()) false else commitText(pasted, 1)
+                    }
+                }
+                android.R.id.copy -> {
+                    if (left == right) false else {
+                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                            android.content.ClipData.newPlainText("翻译原文", text.subSequence(left, right)),
+                        )
+                        true
+                    }
+                }
+                android.R.id.cut -> {
+                    if (left == right) false else {
+                        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                            android.content.ClipData.newPlainText("翻译原文", text.subSequence(left, right)),
+                        )
+                        text.delete(left, right)
+                        Selection.setSelection(text, left.coerceAtMost(text.length))
+                        changed()
+                        true
+                    }
+                }
+                android.R.id.selectAll -> {
+                    Selection.setSelection(text, 0, text.length)
+                    invalidate()
+                    true
+                }
+                else -> super.performContextMenuAction(id)
+            }
+        }
     }
 
     /** Composer 不在组句时的键：删除删光标前一个字，回车确定。 */
