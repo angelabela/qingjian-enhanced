@@ -39,11 +39,23 @@ if [[ ! -f "$OPENSSL_SRC/Configure" ]]; then
   tar -xzf "$OPENSSL_WORK/openssl.tar.gz" --strip-components=1 -C "$OPENSSL_SRC"
 fi
 mkdir -p "$OPENSSL_BUILD"
+TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+CLANG="$TOOLCHAIN/bin/clang"
+TARGET="aarch64-linux-android26"
+SYSROOT="$TOOLCHAIN/sysroot"
+export CC="$CLANG --target=$TARGET --sysroot=$SYSROOT"
+export CXX="$TOOLCHAIN/bin/clang++ --target=$TARGET --sysroot=$SYSROOT"
+export AR="$TOOLCHAIN/bin/llvm-ar"
+export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+export CFLAGS="--target=$TARGET --sysroot=$SYSROOT -fPIC"
+export LDFLAGS="--target=$TARGET --sysroot=$SYSROOT"
 (
   cd "$OPENSSL_SRC"
-  ./Configure android-arm64 -D__ANDROID_API__=26 --prefix="$OPENSSL_BUILD/install" no-tests
+  # OpenSSL's android-arm64 target expects the removed NDK GCC wrapper.
+  # Use its linux-aarch64 build configuration with current NDK Clang instead.
+  ./Configure linux-aarch64 --prefix="$OPENSSL_BUILD/install" no-tests shared
   make -j2 build_libs
 )
-OPENSSL_LIB="$(find "$OPENSSL_SRC" "$OPENSSL_BUILD" -type f -name 'libcrypto.so.3' -o -name 'libcrypto.so' | head -n 1)"
+OPENSSL_LIB="$(find "$OPENSSL_SRC" "$OPENSSL_BUILD" -type f \( -name 'libcrypto.so.3' -o -name 'libcrypto.so' \) | head -n 1)"
 test -n "$OPENSSL_LIB"
 cp "$OPENSSL_LIB" "$OUT/arm64-v8a/libcrypto.so"
