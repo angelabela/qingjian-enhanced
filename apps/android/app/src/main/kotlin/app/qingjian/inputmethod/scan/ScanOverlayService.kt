@@ -71,6 +71,11 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.google.mlkit.vision.text.Text
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.objects.ObjectDetection
 import com.google.mlkit.vision.objects.ObjectDetector
 import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
@@ -113,7 +118,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
         // 先保证连续预览响应速度；低清条码仍可由 ML Kit 备用通道补识别。
         tryHarder = false, tryRotate = true, tryInvert = false, tryDownscale = true, maxNumberOfSymbols = 1,
     )) }
-    private lateinit var textRecognizer: TextRecognizer
+    private lateinit var textRecognizers: List<TextRecognizer>
     private var imageCapture: ImageCapture? = null
     @Volatile private var ocrMode = false
     @Volatile private var objectCountEnabled = false
@@ -215,7 +220,12 @@ class ScanOverlayService : Service(), LifecycleOwner {
             ocrMode = false
             squareScanShape = windowPrefs.getBoolean(KEY_SQUARE_SCAN_SHAPE, false)
             windowPrefs.edit().putBoolean(KEY_OCR_MODE, false).apply()
-            textRecognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+            textRecognizers = listOf(
+                TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()),
+                TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()),
+                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS),
+                TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()),
+            )
             scanner = BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(
                 Barcode.FORMAT_QR_CODE, Barcode.FORMAT_CODE_128, Barcode.FORMAT_CODE_39, Barcode.FORMAT_CODE_93,
                 Barcode.FORMAT_CODABAR, Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_ITF,
@@ -1263,7 +1273,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
     private fun closeMlKitClients() {
         if (!clientsClosed.compareAndSet(false, true)) return
         if (::scanner.isInitialized) runCatching { scanner.close() }
-        if (::textRecognizer.isInitialized) runCatching { textRecognizer.close() }
+        if (::textRecognizers.isInitialized) textRecognizers.forEach { runCatching { it.close() } }
         val detector = objectDetector
         objectDetector = null
         runCatching { detector?.close() }
@@ -1607,6 +1617,18 @@ class ScanOverlayService : Service(), LifecycleOwner {
         }
     }
 
+    /** 按文字脚本选择更匹配的模型结果，兼顾中英日韩混排。 */
+    private fun chooseBestOcrText(candidates: List<String>): String {
+        val values = candidates.filter { it.isNotBlank() }
+        if (values.isEmpty()) return ""
+        fun count(value: String, predicate: (Char) -> Boolean) = value.count(predicate)
+        values.firstOrNull { count(it) { ch -> ch in '\uAC00'..'\uD7AF' } > 0 }?.let { return it }
+        values.firstOrNull { count(it) { ch -> ch in '\u3040'..'\u30FF' || ch in '\u31F0'..'\u31FF' } > 0 }?.let { return it }
+        values.filter { count(it) { ch -> ch in '\u4E00'..'\u9FFF' } > 0 }
+            .maxByOrNull { count(it) { ch -> ch in '\u4E00'..'\u9FFF' } * 4 + it.length }?.let { return it }
+        return values.maxByOrNull { count(it) { ch -> ch in 'A'..'Z' || ch in 'a'..'z' } * 3 + it.count(Char::isWhitespace) + it.length } ?: ""
+    }
+
     /** 拍照识图仅在本机运行 ML Kit；识别完成后将整段文字写入当前输入框。 */
     private fun capturePhotoForOcr() {
         if (shuttingDown) return
@@ -1639,9 +1661,13 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     }
                     return
                 }
-                textRecognizer.process(InputImage.fromMediaImage(media, image.imageInfo.rotationDegrees))
-                    .addOnSuccessListener { result ->
-                        val recognized = result.text.trim()
+                val inputImage = InputImage.fromMediaImage(media, image.imageInfo.rotationDegrees)
+                val recognitionTasks = textRecognizers.map { it.process(inputImage) }
+                Tasks.whenAllComplete(recognitionTasks)
+                    .addOnSuccessListener { completed ->
+                        val candidates = completed.filter { it.isSuccessful }
+                            .mapNotNull { (it.result as? Text)?.text?.trim() }
+                        val recognized = chooseBestOcrText(candidates)
                         android.os.Handler(mainLooper).post {
                             if (shuttingDown) return@post
                             if (recognized.isBlank()) {
@@ -1654,9 +1680,7 @@ class ScanOverlayService : Service(), LifecycleOwner {
                     }
                     .addOnFailureListener {
                         android.os.Handler(mainLooper).post {
-                            if (!shuttingDown) {
-                                Toast.makeText(this@ScanOverlayService, "文字识别失败，请重试", Toast.LENGTH_SHORT).show()
-                            }
+                            if (!shuttingDown) Toast.makeText(this@ScanOverlayService, "文字识别失败，请重试", Toast.LENGTH_SHORT).show()
                         }
                     }
                     .addOnCompleteListener {
