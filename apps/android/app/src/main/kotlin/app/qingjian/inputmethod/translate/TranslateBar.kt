@@ -136,6 +136,15 @@ class TranslateBar(
     }
 
     /** Composer 不在组句时的键：删除删光标前一个字，回车确定。 */
+    /** Ctrl+V / 系统粘贴快捷键直接落到自绘翻译框，避免宿主 InputConnection 接收。 */
+    fun pasteClipboard(): Boolean {
+        val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return false
+        if (clip.itemCount == 0) return false
+        val pasted = clip.getItemAt(0).coerceToText(context)
+        if (pasted.isNullOrEmpty()) return false
+        return connection.commitText(pasted, 1)
+    }
+
     override fun onKey(keyCode: Int) {
         when (keyCode) {
             KeyEvent.KEYCODE_DEL -> {
