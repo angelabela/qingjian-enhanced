@@ -2791,7 +2791,7 @@ class QingjianInputMethodService :
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // 翻译条是自绘编辑器，Ctrl+V 必须由它消费，不能落到宿主当前输入框。
         if (keyCode == KeyEvent.KEYCODE_V && event.isCtrlPressed && editor is TranslateBar) {
-            return editor?.pasteClipboard() == true
+            return (editor as? TranslateBar)?.pasteClipboard() == true
         }
         if (keyCode == KeyEvent.KEYCODE_BACK && event.repeatCount == 0 && panel?.dismissFloatingCandidateWindow() == true) {
             backConsumed = true
