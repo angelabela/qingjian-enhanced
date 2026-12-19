@@ -10,19 +10,25 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.google.mlkit.vision.text.Text
 
 /**
- * 悬浮扫码的相册 OCR 中转 Activity。并行使用日文与中文模型，
- * 兼顾日文假名、汉字及中日混排文本；识别完成后将结果送回当前输入框。
+ * 悬浮扫码的相册 OCR 中转 Activity。并行识别中文、日文、英文和韩文，
+ * 根据文字脚本选择更合适的识别结果；识别完成后送回当前输入框。
  */
 class ScanGalleryOcrActivity : Activity() {
-    private lateinit var japaneseRecognizer: TextRecognizer
-    private lateinit var chineseRecognizer: TextRecognizer
+    private lateinit var recognizers: List<TextRecognizer>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        japaneseRecognizer = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
-        chineseRecognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+        recognizers = listOf(
+            TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()),
+            TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build()),
+            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS),
+            TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()),
+        )
         val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
             type = "image/*"
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -45,24 +51,12 @@ class ScanGalleryOcrActivity : Activity() {
         val uri = data.data!!
         runCatching { InputImage.fromFilePath(this, uri) }
             .onSuccess { image ->
-                val japaneseTask = japaneseRecognizer.process(image)
-                val chineseTask = chineseRecognizer.process(image)
-                Tasks.whenAllComplete(japaneseTask, chineseTask)
-                    .addOnSuccessListener {
-                        val japaneseText = if (japaneseTask.isSuccessful) {
-                            japaneseTask.result.text.trim()
-                        } else ""
-                        val chineseText = if (chineseTask.isSuccessful) {
-                            chineseTask.result.text.trim()
-                        } else ""
-                        // 含平假名/片假名时优先采用日文模型，纯汉字或中文场景取识别内容更完整的一份。
-                        val text = when {
-                            japaneseText.isBlank() -> chineseText
-                            chineseText.isBlank() -> japaneseText
-                            containsJapaneseKana(japaneseText) -> japaneseText
-                            japaneseText.length > chineseText.length -> japaneseText
-                            else -> chineseText
-                        }
+                val tasks = recognizers.map { it.process(image) }
+                Tasks.whenAllComplete(tasks)
+                    .addOnSuccessListener { completed ->
+                        val candidates = completed.filter { it.isSuccessful }
+                            .mapNotNull { (it.result as? Text)?.text?.trim() }
+                        val text = chooseBestOcrText(candidates)
                         if (text.isBlank()) {
                             Toast.makeText(this, "图片中没有识别到文字，请确认图片清晰", Toast.LENGTH_LONG).show()
                         } else {
@@ -87,12 +81,19 @@ class ScanGalleryOcrActivity : Activity() {
             }
     }
 
-    private fun containsJapaneseKana(value: String): Boolean =
-        value.any { it in '\u3040'..'\u30FF' || it in '\u31F0'..'\u31FF' }
+    private fun chooseBestOcrText(candidates: List<String>): String {
+        val values = candidates.filter { it.isNotBlank() }
+        if (values.isEmpty()) return ""
+        fun count(value: String, predicate: (Char) -> Boolean) = value.count(predicate)
+        values.firstOrNull { count(it) { ch -> ch in '\uAC00'..'\uD7AF' } > 0 }?.let { return it }
+        values.firstOrNull { count(it) { ch -> ch in '\u3040'..'\u30FF' || ch in '\u31F0'..'\u31FF' } > 0 }?.let { return it }
+        values.filter { count(it) { ch -> ch in '\u4E00'..'\u9FFF' } > 0 }
+            .maxByOrNull { count(it) { ch -> ch in '\u4E00'..'\u9FFF' } * 4 + it.length }?.let { return it }
+        return values.maxByOrNull { count(it) { ch -> ch in 'A'..'Z' || ch in 'a'..'z' } * 3 + it.count(Char::isWhitespace) + it.length } ?: ""
+    }
 
     override fun onDestroy() {
-        if (::japaneseRecognizer.isInitialized) japaneseRecognizer.close()
-        if (::chineseRecognizer.isInitialized) chineseRecognizer.close()
+        if (::recognizers.isInitialized) recognizers.forEach { runCatching { it.close() } }
         super.onDestroy()
     }
 
