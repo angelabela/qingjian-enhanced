@@ -309,12 +309,10 @@ class Toolbar(
     private var compactVoiceOffsetAnimator: ValueAnimator? = null
     private var compactVoiceRestoreOffset: Float? = null
     private var compactVoicePinRequested = false
-    // 手指滚动与语音图标归位时，图标群带轻微弹簧摆动并快速阻尼收敛。
-    private var toolbarWobbleAmplitude = 0f
-    private var toolbarWobbleProgress = 1f
-    // 每次弹簧冲量使用不同起始相位，避免所有图标从同一拍同步启动。
-    private var toolbarWobblePhaseOffset = 0f
-    private var toolbarWobbleAnimator: ValueAnimator? = null
+    // 滚动时使用轻柔的浮起—回落反馈，不再旋转或左右抖动图标。
+    private var toolbarMotionAmplitude = 0f
+    private var toolbarMotionProgress = 1f
+    private var toolbarMotionAnimator: ValueAnimator? = null
     private var lastDrawViewWidth = 0
     private var compactVoiceStyle = VoicePanelStyle.resolve(context)
     private val compactPhysicsView = PhysicsWaveView(context).apply {
@@ -368,7 +366,7 @@ class Toolbar(
         } else {
             if (compactVoiceExpanded) {
                 // 语音胶囊消失时给图标群一个可见的弹簧回弹冲量。
-                kickToolbarWobble(0f, lastDrawViewWidth, impulse = 17f)
+                kickToolbarMotion(0f, lastDrawViewWidth, impulse = 17f)
                 compactVoicePinRequested = false
                 compactVoiceOffsetAnimator?.cancel()
                 compactVoiceRestoreOffset?.let { saved ->
@@ -423,7 +421,7 @@ class Toolbar(
             addUpdateListener {
                 val previous = offset
                 offset = it.animatedValue as Float
-                kickToolbarWobble(offset - previous, viewWidth)
+                kickToolbarMotion(offset - previous, viewWidth)
                 requestInvalidate()
             }
             start()
@@ -516,64 +514,40 @@ class Toolbar(
         return if (forward > tools.size / 2) forward - tools.size else forward
     }
 
-    private fun kickToolbarWobble(delta: Float, viewWidth: Int, impulse: Float = 0f) {
+    private fun kickToolbarMotion(delta: Float, viewWidth: Int, impulse: Float = 0f) {
         if (tools.isEmpty() || viewWidth <= 0 || (abs(delta) < 0.15f && impulse == 0f)) return
         val slot = middleSlot(viewWidth).coerceAtLeast(1f)
-        // 将每一帧的滚动冲量叠加到当前弹簧，而不是只覆盖一个几乎看不见的角度。
-        // 日常拖动每帧位移很小，原系数会让非选中图标只有不到 1px 的微动。
-        // 放大滚动冲量并加入方向性最低响应，让整排图标都能看见错相弹簧动作。
         val scrollImpulse = if (abs(delta) >= 0.15f) {
-            kotlin.math.sign(delta) * (4.2f + abs(delta) / slot * 48f)
+            kotlin.math.sign(delta) * (0.22f + abs(delta) / slot * 0.9f)
         } else 0f
-        val incoming = scrollImpulse + impulse
-        toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.42f + incoming).coerceIn(-44f, 44f)
-        // 每次新的手指位移都重置弹簧相位，避免旧动画跑到正弦零点后，
-        // 后续冲量虽然更新了振幅却几乎没有可见位移（此前“有代码但看不到”的关键问题）。
-        toolbarWobbleAnimator?.cancel()
-        toolbarWobbleProgress = 0f
-        toolbarWobblePhaseOffset = (SystemClock.uptimeMillis() % 1700L) / 1700f * 6.28318f
-        toolbarWobbleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 760L
+        toolbarMotionAmplitude = (toolbarMotionAmplitude * 0.35f + scrollImpulse + impulse * 0.035f)
+            .coerceIn(-1.25f, 1.25f)
+        toolbarMotionAnimator?.cancel()
+        toolbarMotionProgress = 0f
+        toolbarMotionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 380L
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
-                toolbarWobbleProgress = it.animatedValue as Float
+                toolbarMotionProgress = it.animatedValue as Float
                 requestInvalidate()
             }
             start()
         }
     }
 
-    // 空间包络让靠近冲量中心的图标响应更明显，向两侧逐渐衰减；相位沿槽位传递。
-    private fun iconWobbleEnvelope(relative: Int): Float =
-        kotlin.math.exp(-abs(relative.toFloat()) * 0.16f)
-
-    private fun iconWobbleAngle(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
-        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset
-        return toolbarWobbleAmplitude * 0.92f * damping * kotlin.math.sin(phase)
+    // 各图标只做轻微缩放和向上浮起，错开节奏形成柔和的滚动波纹。
+    private fun iconMotionLift(relative: Int): Float {
+        val progress = toolbarMotionProgress.coerceIn(0f, 1f)
+        val envelope = kotlin.math.exp(-progress * 4.4f) * kotlin.math.exp(-abs(relative.toFloat()) * 0.11f)
+        val phase = progress * 7.2f - relative * 0.48f
+        return -1.8f * density * toolbarMotionAmplitude * envelope * kotlin.math.sin(phase)
     }
 
-    private fun iconWobbleShift(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
-        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 0.55f
-        return toolbarWobbleAmplitude * 0.62f * density * damping * kotlin.math.sin(phase)
-    }
-
-    /** 图标各自错相，弹性沿滑动方向传递；细微上下位移避免整排同步摇摆。 */
-    private fun iconWobbleY(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
-        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 1.72f
-        return toolbarWobbleAmplitude * 0.36f * density * damping * kotlin.math.sin(phase)
-    }
-
-    private fun iconWobbleScale(relative: Int): Float {
-        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
-        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 0.92f
-        return 1f + toolbarWobbleAmplitude * 0.0028f * damping * kotlin.math.sin(phase)
+    private fun iconMotionScale(relative: Int): Float {
+        val progress = toolbarMotionProgress.coerceIn(0f, 1f)
+        val envelope = kotlin.math.exp(-progress * 4.4f) * kotlin.math.exp(-abs(relative.toFloat()) * 0.11f)
+        val phase = progress * 7.2f - relative * 0.48f + 0.7f
+        return 1f + 0.025f * toolbarMotionAmplitude * envelope * kotlin.math.sin(phase)
     }
 
     fun scrollTo(value: Float, viewWidth: Int) {
@@ -581,7 +555,7 @@ class Toolbar(
         autoScroll.cancel()
         compactVoiceOffsetAnimator?.cancel()
         offset = if (isLoopingScroll) value else value.coerceIn(0f, maxOffset(viewWidth))
-        kickToolbarWobble(offset - previous, viewWidth)
+        kickToolbarMotion(offset - previous, viewWidth)
         if (compactVoiceExpanded) compactVoiceRestoreOffset = offset
     }
 
@@ -596,7 +570,7 @@ class Toolbar(
             val limit = overscrollLimit.coerceAtLeast(1f)
             offset = value.coerceIn(-limit, maxOffset(viewWidth) + limit)
         }
-        kickToolbarWobble(offset - previous, viewWidth)
+        kickToolbarMotion(offset - previous, viewWidth)
         if (compactVoiceExpanded) compactVoiceRestoreOffset = offset
     }
 
@@ -1105,9 +1079,9 @@ class Toolbar(
             pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
-            canvas.translate(iconWobbleShift(selectedRelative), iconWobbleY(selectedRelative))
-            canvas.rotate(iconWobbleAngle(selectedRelative), selectedCx, selectedCy)
-            val wobbleScale = iconWobbleScale(selectedRelative)
+            canvas.translate(iconMotionLift(selectedRelative), iconMotionLift(selectedRelative))
+            canvas.rotate(0f /* rotation removed for natural motion */selectedRelative), selectedCx, selectedCy)
+            val wobbleScale = iconMotionScale(selectedRelative)
             canvas.scale(wobbleScale, wobbleScale, selectedCx, selectedCy)
             drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 27 * density,
                 iconColor, backdrop, viewWidth, liquidGlassEnabled, selected = true)
@@ -1134,9 +1108,9 @@ class Toolbar(
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
-                canvas.translate(iconWobbleShift(relative), iconWobbleY(relative))
-                canvas.rotate(iconWobbleAngle(relative), cx, iconCy)
-                val wobbleScale = iconWobbleScale(relative)
+                canvas.translate(iconMotionLift(relative), iconMotionLift(relative))
+                canvas.rotate(0f /* rotation removed for natural motion */relative), cx, iconCy)
+                val wobbleScale = iconMotionScale(relative)
                 canvas.scale(wobbleScale, wobbleScale, cx, iconCy)
                 drawStyledIcon(canvas, tool.icon, tool, cx, iconCy, 26 * density,
                     iconColor, backdrop, viewWidth, liquidGlassEnabled)
