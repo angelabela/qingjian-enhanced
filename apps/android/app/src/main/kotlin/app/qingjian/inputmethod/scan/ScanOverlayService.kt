@@ -510,7 +510,6 @@ class ScanOverlayService : Service(), LifecycleOwner {
         val closeButton = ScanToolbarIconView(viewContext, PanelIcons.Icon.CLOSE, "关闭扫码窗口").apply {
             setOnClickListener { scanDiag("close button tapped", warning = true); finishPrefixEditing(); stopSelf() }
         }
-        toolbar.addView(closeButton, LinearLayout.LayoutParams(dp(36), dp(40)))
         // 整个标题栏由 DraggableHeaderLayout 统一处理拖动；子控件短按仍由自身接收。
 
         val header = object : DraggableHeaderLayout(viewContext) {
@@ -594,6 +593,8 @@ class ScanOverlayService : Service(), LifecycleOwner {
             }
         }
         toolbar.addView(galleryOcrButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        // 相册与关闭按钮交换原有位置：相册靠近工具区，关闭按钮位于最右端。
+        toolbar.addView(closeButton, LinearLayout.LayoutParams(dp(36), dp(40)))
         root.addView(objectCountButton, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             bottomMargin = dp(14)
         })
@@ -1622,8 +1623,10 @@ class ScanOverlayService : Service(), LifecycleOwner {
         val values = candidates.filter { it.isNotBlank() }
         if (values.isEmpty()) return ""
         fun count(value: String, predicate: (Char) -> Boolean) = value.count(predicate)
-        values.firstOrNull { count(it) { ch -> ch in '\uAC00'..'\uD7AF' } > 0 }?.let { return it }
-        values.firstOrNull { count(it) { ch -> ch in '\u3040'..'\u30FF' || ch in '\u31F0'..'\u31FF' } > 0 }?.let { return it }
+        values.filter { count(it) { ch -> ch in '\uAC00'..'\uD7AF' } > 0 }
+            .maxByOrNull { count(it) { ch -> ch in '\uAC00'..'\uD7AF' } * 10 + it.length }?.let { return it }
+        values.filter { count(it) { ch -> ch in '\u3040'..'\u30FF' || ch in '\u31F0'..'\u31FF' } > 0 }
+            .maxByOrNull { count(it) { ch -> ch in '\u3040'..'\u30FF' || ch in '\u31F0'..'\u31FF' } * 10 + it.length }?.let { return it }
         values.filter { count(it) { ch -> ch in '\u4E00'..'\u9FFF' } > 0 }
             .maxByOrNull { count(it) { ch -> ch in '\u4E00'..'\u9FFF' } * 4 + it.length }?.let { return it }
         return values.maxByOrNull { count(it) { ch -> ch in 'A'..'Z' || ch in 'a'..'z' } * 3 + it.count(Char::isWhitespace) + it.length } ?: ""
