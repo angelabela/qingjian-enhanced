@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 NDK="${1:?Android NDK path required}"
+export ANDROID_NDK_ROOT="$NDK"
 OUT="${2:?jniLibs output path required}"
 WORK="${TMPDIR:-/tmp}/qingjian-expat-arm64"
 SRC="$WORK/src"
