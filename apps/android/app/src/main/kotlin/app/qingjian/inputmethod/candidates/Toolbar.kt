@@ -518,8 +518,13 @@ class Toolbar(
         if (tools.isEmpty() || viewWidth <= 0 || (abs(delta) < 0.15f && impulse == 0f)) return
         val slot = middleSlot(viewWidth).coerceAtLeast(1f)
         // 将每一帧的滚动冲量叠加到当前弹簧，而不是只覆盖一个几乎看不见的角度。
-        val incoming = delta / slot * 22f + impulse
-        toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.48f + incoming).coerceIn(-32f, 32f)
+        // 日常拖动每帧位移很小，原系数会让非选中图标只有不到 1px 的微动。
+        // 放大滚动冲量并加入方向性最低响应，让整排图标都能看见错相弹簧动作。
+        val scrollImpulse = if (abs(delta) >= 0.15f) {
+            kotlin.math.sign(delta) * (4.2f + abs(delta) / slot * 48f)
+        } else 0f
+        val incoming = scrollImpulse + impulse
+        toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.42f + incoming).coerceIn(-44f, 44f)
         // 每次新的手指位移都重置弹簧相位，避免旧动画跑到正弦零点后，
         // 后续冲量虽然更新了振幅却几乎没有可见位移（此前“有代码但看不到”的关键问题）。
         toolbarWobbleAnimator?.cancel()
@@ -539,14 +544,14 @@ class Toolbar(
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
         val damping = kotlin.math.exp(-progress * 3.65f)
         val phase = progress * 24f - relative * 0.88f
-        return toolbarWobbleAmplitude * 1.12f * damping * kotlin.math.sin(phase)
+        return toolbarWobbleAmplitude * 1.42f * damping * kotlin.math.sin(phase)
     }
 
     private fun iconWobbleShift(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
         val damping = kotlin.math.exp(-progress * 3.65f)
         val phase = progress * 24f - relative * 0.88f + 0.28f
-        return toolbarWobbleAmplitude * 0.42f * density * damping * kotlin.math.sin(phase)
+        return toolbarWobbleAmplitude * 0.82f * density * damping * kotlin.math.sin(phase)
     }
 
     /** 图标群沿滚动方向错相弹跳；纵向抖动与尺寸脉冲让弹簧动作肉眼可辨。 */
@@ -554,14 +559,14 @@ class Toolbar(
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
         val damping = kotlin.math.exp(-progress * 3.65f)
         val phase = progress * 24f - relative * 0.88f + 1.48f
-        return toolbarWobbleAmplitude * 0.25f * density * damping * kotlin.math.sin(phase)
+        return toolbarWobbleAmplitude * 0.52f * density * damping * kotlin.math.sin(phase)
     }
 
     private fun iconWobbleScale(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
         val damping = kotlin.math.exp(-progress * 3.65f)
         val phase = progress * 24f - relative * 0.88f + 0.62f
-        return 1f + toolbarWobbleAmplitude * 0.0024f * damping * kotlin.math.sin(phase)
+        return 1f + toolbarWobbleAmplitude * 0.0042f * damping * kotlin.math.sin(phase)
     }
 
     fun scrollTo(value: Float, viewWidth: Int) {
