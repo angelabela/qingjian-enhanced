@@ -1,0 +1,227 @@
+package app.qingjian.inputmethod.panel
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.RectF
+import android.view.MotionEvent
+import app.qingjian.inputmethod.background.DynamicBackgroundActivity
+import app.qingjian.inputmethod.panel.base.PanelMetrics
+import app.qingjian.inputmethod.panel.base.PanelView
+import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
+
+@SuppressLint("ViewConstructor")
+class GardenPanel(
+    context: Context,
+    palette: app.qingjian.inputmethod.theme.Palette,
+    actions: PanelActions,
+    headerHeight: Float,
+) : PanelView(context, palette, actions, headerHeight) {
+    private val prefs = context.getSharedPreferences(DynamicBackgroundActivity.PREFS, Context.MODE_PRIVATE)
+    private val card = RectF()
+    private val scroll = scrollable(false) { x, y -> card.contains(x, y) && y > card.top + ink.dp(48f) }
+    private var activeSlider = -1
+    private val masterBounds = RectF()
+
+    private data class Row(
+        val label: String,
+        val key: String,
+        val type: Int,
+        val min: Int = 0,
+        val max: Int = 100,
+        val default: Int = 0,
+        val suffix: String = "",
+    )
+
+    private val rows = listOf(
+        Row("植物和花朵", "keyboard_key_plants", 0),
+        Row("草丛数量", "keyboard_garden_plant_density", 1, 2, 40, 14, " 丛"),
+        Row("风力强度", "keyboard_garden_plant_wind", 1, 0, 200, 100, "%"),
+        Row("开花比例", "keyboard_garden_flower_share", 1, 0, 100, 45, "%"),
+        Row("蚂蚁、蜈蚣与蜘蛛", "keyboard_key_critters", 0),
+        Row("动物行为预设", "keyboard_key_critter_preset", 2),
+        Row("蚂蚁数量", "keyboard_key_critter_ant_count", 1, 1, 12, 5, " 只"),
+        Row("蚂蚁大小", "keyboard_key_critter_ant_size_dp", 1, 6, 24, 14, " dp"),
+        Row("蜈蚣数量", "keyboard_key_critter_centipede_count", 1, 0, 3, 1, " 条"),
+        Row("蜈蚣长度", "keyboard_key_critter_centipede_size_dp", 1, 40, 180, 74, " dp"),
+        Row("蜘蛛大小", "keyboard_key_critter_spider_size", 1, 50, 200, 100, "%"),
+        Row("小蛇长度", "keyboard_key_critter_snake_size_dp", 1, 60, 280, 120, " dp"),
+        Row("壁虎大小", "keyboard_key_critter_gecko_size_percent", 1, 50, 400, 100, "%"),
+        Row("蜈蚣捕食概率", "keyboard_garden_eat_chance", 1, 0, 100, 35, "%"),
+        Row("打字时动物淡化", "keyboard_garden_typing_dim", 1, 0, 100, 45, "%"),
+        Row("蜘蛛最短出现间隔", "keyboard_garden_spider_gap_min", 1, 5, 300, 40, " 秒"),
+        Row("蜘蛛最长出现间隔", "keyboard_garden_spider_gap_max", 1, 10, 600, 120, " 秒"),
+        Row("战斗强弱差异", "keyboard_garden_combat_sharpness", 1, 50, 300, 160, "%"),
+        Row("成长概率", "keyboard_garden_growth_chance", 1, 0, 100, 40, "%"),
+        Row("战败成长损失", "keyboard_garden_defeat_penalty", 1, 0, 100, 15, "%"),
+        Row("小蛇出现", "keyboard_garden_snake_enabled", 0),
+        Row("蜘蛛捕食蚂蚁", "keyboard_garden_spider_hunts", 0),
+        Row("战斗血迹效果", "keyboard_garden_blood_enabled", 0),
+    )
+    private val rowHeights get() = rows.map { if (it.type == 1) ink.dp(64f) else if (it.type == 2) ink.dp(62f) else ink.dp(48f) }
+
+    private fun rowTop(index: Int): Float {
+        var y = card.top + ink.dp(54f)
+        for (i in 0 until index) y += rowHeights[i]
+        return y
+    }
+
+    private fun value(row: Row): Int = prefs.getInt(row.key, row.default).coerceIn(row.min, row.max)
+    private fun enabled(row: Row): Boolean =
+        prefs.getBoolean(row.key, row.key == "keyboard_garden_blood_enabled" ||
+            row.key == "keyboard_garden_snake_enabled" || row.key == "keyboard_garden_spider_hunts")
+
+    private fun notifyChanged() {
+        context.sendBroadcast(Intent(DynamicBackgroundActivity.ACTION_SETTINGS_CHANGED).setPackage(context.packageName))
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        drawHeader(canvas, null, Icon.SETTINGS)
+        ink.text(canvas, "我的花园", 16f, palette.text, width * 0.5f, headerHeight * 0.5f)
+        card.set(ink.dp(10f), headerHeight, width - ink.dp(10f), height - ink.dp(8f))
+        ink.round(canvas, card, PanelMetrics.CARD_RADIUS_DP, palette.surface)
+
+        val masterOn = prefs.getBoolean("keyboard_garden_enabled", false)
+        masterBounds.set(card.left + ink.dp(12f), card.top + ink.dp(8f), card.right - ink.dp(12f), card.top + ink.dp(42f))
+        ink.round(canvas, masterBounds, 10f, if (masterOn) palette.brand else palette.functionalKey)
+        ink.textStart(canvas, if (masterOn) "我的花园 · 已开启" else "我的花园 · 已关闭",
+            13f, if (masterOn) palette.onBrand else palette.text,
+            masterBounds.left + ink.dp(12f), masterBounds.centerY() + ink.dp(4f), masterBounds.right - ink.dp(60f))
+        val switch = RectF(masterBounds.right - ink.dp(48f), masterBounds.centerY() - ink.dp(11f),
+            masterBounds.right - ink.dp(8f), masterBounds.centerY() + ink.dp(11f))
+        ink.round(canvas, switch, 11f, if (masterOn) palette.onBrand else palette.gloss)
+        ink.fill.color = if (masterOn) palette.brand else palette.surface
+        canvas.drawCircle(if (masterOn) switch.right - ink.dp(11f) else switch.left + ink.dp(11f),
+            switch.centerY(), ink.dp(8f), ink.fill)
+
+        var contentHeight = 0f
+        rowHeights.forEach { contentHeight += it }
+        val viewport = card.bottom - ink.dp(8f) - (card.top + ink.dp(50f))
+        scroll.max = (contentHeight - viewport).coerceAtLeast(0f)
+        canvas.save()
+        canvas.clipRect(card.left, card.top + ink.dp(50f), card.right, card.bottom - ink.dp(6f))
+        canvas.translate(0f, -scroll.offset)
+        rows.forEachIndexed { index, row ->
+            val top = rowTop(index)
+            val h = rowHeights[index]
+            when (row.type) {
+                0 -> {
+                    ink.textStart(canvas, row.label, 12.5f, palette.text, card.left + ink.dp(14f),
+                        top + h * 0.5f + ink.dp(4f), card.right - ink.dp(74f))
+                    val on = enabled(row)
+                    val sw = RectF(card.right - ink.dp(54f), top + h * 0.5f - ink.dp(10f),
+                        card.right - ink.dp(14f), top + h * 0.5f + ink.dp(10f))
+                    ink.round(canvas, sw, 10f, if (on) palette.brand else palette.functionalKey)
+                    ink.fill.color = palette.surface
+                    canvas.drawCircle(if (on) sw.right - ink.dp(10f) else sw.left + ink.dp(10f),
+                        sw.centerY(), ink.dp(7f), ink.fill)
+                }
+                1 -> {
+                    val v = value(row)
+                    ink.textStart(canvas, row.label, 12f, palette.text, card.left + ink.dp(14f),
+                        top + ink.dp(18f), card.right - ink.dp(75f))
+                    ink.text(canvas, v.toString() + row.suffix, 11f, palette.brand,
+                        card.right - ink.dp(34f), top + ink.dp(18f))
+                    val left = card.left + ink.dp(18f)
+                    val right = card.right - ink.dp(18f)
+                    val y = top + ink.dp(47f)
+                    ink.fill.color = palette.functionalKey
+                    ink.fill.strokeWidth = ink.dp(4f)
+                    ink.fill.strokeCap = android.graphics.Paint.Cap.ROUND
+                    canvas.drawLine(left, y, right, y, ink.fill)
+                    val x = left + (right - left) * ((v - row.min).toFloat() / (row.max - row.min).coerceAtLeast(1))
+                    ink.fill.color = palette.brand
+                    canvas.drawLine(left, y, x, y, ink.fill)
+                    canvas.drawCircle(x, y, ink.dp(6f), ink.fill)
+                }
+                else -> {
+                    ink.textStart(canvas, row.label, 12f, palette.text, card.left + ink.dp(14f),
+                        top + h * 0.5f + ink.dp(4f), card.right - ink.dp(10f))
+                    val labels = listOf("温和", "普通", "狂野")
+                    val values = listOf("GENTLE", "NORMAL", "WILD")
+                    val current = prefs.getString(row.key, "NORMAL") ?: "NORMAL"
+                    val gap = ink.dp(4f)
+                    val chipW = (card.width() - ink.dp(28f) - gap * 2f) / 3f
+                    labels.forEachIndexed { i, label ->
+                        val r = RectF(card.left + ink.dp(14f) + i * (chipW + gap), top + ink.dp(30f),
+                            card.left + ink.dp(14f) + i * (chipW + gap) + chipW, top + ink.dp(56f))
+                        ink.round(canvas, r, 7f, if (current == values[i]) palette.brand else palette.functionalKey)
+                        ink.text(canvas, label, 10f, if (current == values[i]) palette.onBrand else palette.text,
+                            r.centerX(), r.centerY() + ink.dp(3f))
+                    }
+                }
+            }
+        }
+        canvas.restore()
+    }
+
+    private fun updateSlider(x: Float, index: Int) {
+        val row = rows[index]
+        val left = card.left + ink.dp(18f)
+        val right = card.right - ink.dp(18f)
+        val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val v = row.min + (fraction * (row.max - row.min)).toInt()
+        prefs.edit().putInt(row.key, v.coerceIn(row.min, row.max)).apply()
+        invalidate()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && masterBounds.contains(event.x, event.y)) {
+            val enabled = prefs.getBoolean("keyboard_garden_enabled", false)
+            prefs.edit().putBoolean("keyboard_garden_enabled", !enabled).apply()
+            notifyChanged()
+            return true
+        }
+        if (activeSlider >= 0) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> updateSlider(event.x, activeSlider)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    updateSlider(event.x, activeSlider)
+                    activeSlider = -1
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    notifyChanged()
+                }
+            }
+            return true
+        }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
+            val contentY = event.y + scroll.offset
+            var index = -1
+            var top = card.top + ink.dp(54f)
+            rows.forEachIndexed { i, _ ->
+                val bottom = top + rowHeights[i]
+                if (contentY >= top && contentY <= bottom) index = i
+                top = bottom
+            }
+            if (index >= 0) {
+                val row = rows[index]
+                when (row.type) {
+                    0 -> {
+                        prefs.edit().putBoolean(row.key, !enabled(row)).apply()
+                        notifyChanged()
+                        return true
+                    }
+                    1 -> {
+                        activeSlider = index
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        updateSlider(event.x, index)
+                        return true
+                    }
+                    2 -> {
+                        val gap = ink.dp(4f)
+                        val chipW = (card.width() - ink.dp(28f) - gap * 2f) / 3f
+                        val chip = ((event.x - card.left - ink.dp(14f)) / (chipW + gap)).toInt().coerceIn(0, 2)
+                        prefs.edit().putString(row.key, listOf("GENTLE", "NORMAL", "WILD")[chip]).apply()
+                        notifyChanged()
+                        return true
+                    }
+                }
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun onBack() = actions.openPanel(PanelKind.FUNCTIONS)
+}
