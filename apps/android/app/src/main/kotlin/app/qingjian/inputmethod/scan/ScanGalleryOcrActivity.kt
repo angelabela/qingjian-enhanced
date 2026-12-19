@@ -13,12 +13,11 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
  * 识别完成后通过扫码结果广播送入当前输入框，Activity 随即退出。
  */
 class ScanGalleryOcrActivity : Activity() {
-    private val recognizer by lazy {
-        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
-    }
+    private lateinit var recognizer: com.google.mlkit.vision.text.TextRecognizer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
         val picker = Intent(Intent.ACTION_GET_CONTENT).apply {
             type = "image/*"
             addCategory(Intent.CATEGORY_OPENABLE)
