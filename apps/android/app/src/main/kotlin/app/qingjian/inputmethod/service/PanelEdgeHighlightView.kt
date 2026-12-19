@@ -62,7 +62,8 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
     }
 
     private fun applyStyle() {
-        val inset = if (prefs.getBoolean("panel_edge_highlight_enabled", true)) dpInt(glowDp + bevelDp) else 0
+        val bevel = prefs.getInt("panel_edge_highlight_bevel", 4).coerceIn(0, 8).toFloat()
+        val inset = if (prefs.getBoolean("panel_edge_highlight_enabled", true)) dpInt(glowDp + bevel) else 0
         setPadding(inset, inset, inset, 0)
         dirty = true
         requestLayout()
@@ -70,7 +71,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        if (key == null || key == "panel_edge_highlight_enabled") applyStyle()
+        if (key == null || key == "panel_edge_highlight_enabled" || key == "panel_edge_highlight_bevel") applyStyle()
         else if (key.startsWith("panel_edge_highlight_")) rebuild()
     }
 
@@ -113,7 +114,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
 
         val glow = prefs.getInt("panel_edge_highlight_glow", 35).coerceIn(0, 100) / 100f
         val intensity = prefs.getInt("panel_edge_highlight_intensity", 55).coerceIn(0, 100) / 100f
-        val bevel = dp(bevelDp)
+        val bevel = dp(prefs.getInt("panel_edge_highlight_bevel", 4).coerceIn(0, 8).toFloat())
         val color = selectedGlowColor()
         val g = dp(glowDp)
         val radius = dp(cornerDp)
