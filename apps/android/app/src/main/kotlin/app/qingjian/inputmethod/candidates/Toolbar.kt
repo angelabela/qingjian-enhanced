@@ -518,8 +518,8 @@ class Toolbar(
         if (tools.isEmpty() || viewWidth <= 0 || (abs(delta) < 0.15f && impulse == 0f)) return
         val slot = middleSlot(viewWidth).coerceAtLeast(1f)
         // 将每一帧的滚动冲量叠加到当前弹簧，而不是只覆盖一个几乎看不见的角度。
-        val incoming = delta / slot * 16f + impulse
-        toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.62f + incoming).coerceIn(-24f, 24f)
+        val incoming = delta / slot * 22f + impulse
+        toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.48f + incoming).coerceIn(-32f, 32f)
         if (toolbarWobbleAnimator?.isRunning == true) return
         toolbarWobbleAnimator?.cancel()
         toolbarWobbleProgress = 0f
@@ -536,16 +536,31 @@ class Toolbar(
 
     private fun iconWobbleAngle(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 3.25f)
-        val phase = progress * 19f - relative * 0.82f
-        return toolbarWobbleAmplitude * damping * kotlin.math.sin(phase)
+        val damping = kotlin.math.exp(-progress * 3.65f)
+        val phase = progress * 24f - relative * 0.88f
+        return toolbarWobbleAmplitude * 1.12f * damping * kotlin.math.sin(phase)
     }
 
     private fun iconWobbleShift(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 3.25f)
-        val phase = progress * 19f - relative * 0.82f - 0.7f
-        return toolbarWobbleAmplitude * 0.22f * density * damping * kotlin.math.sin(phase)
+        val damping = kotlin.math.exp(-progress * 3.65f)
+        val phase = progress * 24f - relative * 0.88f - 0.72f
+        return toolbarWobbleAmplitude * 0.42f * density * damping * kotlin.math.sin(phase)
+    }
+
+    /** 图标群沿滚动方向错相弹跳；纵向抖动与尺寸脉冲让弹簧动作肉眼可辨。 */
+    private fun iconWobbleY(relative: Int): Float {
+        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
+        val damping = kotlin.math.exp(-progress * 3.65f)
+        val phase = progress * 24f - relative * 0.88f + 0.55f
+        return toolbarWobbleAmplitude * 0.25f * density * damping * kotlin.math.sin(phase)
+    }
+
+    private fun iconWobbleScale(relative: Int): Float {
+        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
+        val damping = kotlin.math.exp(-progress * 3.65f)
+        val phase = progress * 24f - relative * 0.88f - 1.1f
+        return 1f + toolbarWobbleAmplitude * 0.0024f * damping * kotlin.math.sin(phase)
     }
 
     fun scrollTo(value: Float, viewWidth: Int) {
@@ -1077,8 +1092,10 @@ class Toolbar(
             pill.drawBase(canvas, selectedCy, viewWidth, barHeight.toInt().coerceAtLeast(1), bgRecorder)
             val tool = tools[selectedIndex]
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
-            canvas.translate(iconWobbleShift(selectedRelative), 0f)
+            canvas.translate(iconWobbleShift(selectedRelative), iconWobbleY(selectedRelative))
             canvas.rotate(iconWobbleAngle(selectedRelative), selectedCx, selectedCy)
+            val wobbleScale = iconWobbleScale(selectedRelative)
+            canvas.scale(wobbleScale, wobbleScale, selectedCx, selectedCy)
             drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 27 * density,
                 iconColor, backdrop, viewWidth, liquidGlassEnabled, selected = true)
             pill.drawOptics(canvas, selectedCy)
@@ -1104,8 +1121,10 @@ class Toolbar(
                 val iconCy = cy + arcY(relative)
                 val save = canvas.save()
                 canvas.scale(arcScale(relative), arcScale(relative), cx, iconCy)
-                canvas.translate(iconWobbleShift(relative), 0f)
+                canvas.translate(iconWobbleShift(relative), iconWobbleY(relative))
                 canvas.rotate(iconWobbleAngle(relative), cx, iconCy)
+                val wobbleScale = iconWobbleScale(relative)
+                canvas.scale(wobbleScale, wobbleScale, cx, iconCy)
                 drawStyledIcon(canvas, tool.icon, tool, cx, iconCy, 26 * density,
                     iconColor, backdrop, viewWidth, liquidGlassEnabled)
                 canvas.restoreToCount(save)
