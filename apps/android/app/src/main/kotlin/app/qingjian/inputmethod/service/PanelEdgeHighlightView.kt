@@ -62,7 +62,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
     }
 
     private fun applyStyle() {
-        val inset = dpInt(glowDp + bevelDp)
+        val inset = if (prefs.getBoolean("panel_edge_highlight_enabled", true)) dpInt(glowDp + bevelDp) else 0
         setPadding(inset, inset, inset, 0)
         dirty = true
         requestLayout()
@@ -70,7 +70,8 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        if (key == null || key.startsWith("panel_edge_highlight_")) rebuild()
+        if (key == null || key == "panel_edge_highlight_enabled") applyStyle()
+        else if (key.startsWith("panel_edge_highlight_")) rebuild()
     }
 
     fun rebuild() {
