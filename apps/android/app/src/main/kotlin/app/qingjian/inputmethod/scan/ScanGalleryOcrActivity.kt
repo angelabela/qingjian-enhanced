@@ -85,8 +85,10 @@ class ScanGalleryOcrActivity : Activity() {
         val values = candidates.filter { it.isNotBlank() }
         if (values.isEmpty()) return ""
         fun count(value: String, predicate: (Char) -> Boolean) = value.count(predicate)
-        values.firstOrNull { count(it) { ch -> ch in '\uAC00'..'\uD7AF' } > 0 }?.let { return it }
-        values.firstOrNull { count(it) { ch -> ch in '\u3040'..'\u30FF' || ch in '\u31F0'..'\u31FF' } > 0 }?.let { return it }
+        values.filter { count(it) { ch -> ch in '\uAC00'..'\uD7AF' } > 0 }
+            .maxByOrNull { count(it) { ch -> ch in '\uAC00'..'\uD7AF' } * 10 + it.length }?.let { return it }
+        values.filter { count(it) { ch -> ch in '\u3040'..'\u30FF' || ch in '\u31F0'..'\u31FF' } > 0 }
+            .maxByOrNull { count(it) { ch -> ch in '\u3040'..'\u30FF' || ch in '\u31F0'..'\u31FF' } * 10 + it.length }?.let { return it }
         values.filter { count(it) { ch -> ch in '\u4E00'..'\u9FFF' } > 0 }
             .maxByOrNull { count(it) { ch -> ch in '\u4E00'..'\u9FFF' } * 4 + it.length }?.let { return it }
         return values.maxByOrNull { count(it) { ch -> ch in 'A'..'Z' || ch in 'a'..'z' } * 3 + it.count(Char::isWhitespace) + it.length } ?: ""
