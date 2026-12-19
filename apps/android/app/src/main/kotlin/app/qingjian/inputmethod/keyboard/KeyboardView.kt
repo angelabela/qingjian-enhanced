@@ -929,23 +929,49 @@ class KeyboardView(
         }
         critterField.autoArea = false
         val requestedPreset = keyEffectPrefs.getString("keyboard_key_critter_preset", "NORMAL") ?: "NORMAL"
-        if (requestedPreset != critterPresetApplied) {
-            val preset = runCatching { CritterPreset.valueOf(requestedPreset) }.getOrDefault(CritterPreset.NORMAL)
+        val preset = runCatching { CritterPreset.valueOf(requestedPreset) }.getOrDefault(CritterPreset.NORMAL)
+        if (preset.name != critterPresetApplied) {
             critterField.applyPreset(preset)
             critterPresetApplied = preset.name
         }
-        critterField.eatChance = keyEffectPrefs.getInt("keyboard_garden_eat_chance", 35).coerceIn(0, 100) / 100f
-        critterField.bloodEnabled = keyEffectPrefs.getBoolean("keyboard_garden_blood_enabled", true)
-        critterField.snakeEnabled = keyEffectPrefs.getBoolean("keyboard_garden_snake_enabled", true)
-        critterField.spiderHunts = keyEffectPrefs.getBoolean("keyboard_garden_spider_hunts", true)
+        val gentle = preset == CritterPreset.GENTLE
+        val wild = preset == CritterPreset.WILD
+        val defaultEatChance = if (gentle) 0 else if (wild) 60 else 35
+        val defaultSnakeMin = if (wild) 15 else 30
+        val defaultSnakeMax = if (wild) 40 else 80
+        val defaultSpiderMin = if (gentle) 90 else if (wild) 20 else 40
+        val defaultSpiderMax = if (gentle) 240 else if (wild) 50 else 120
+        critterField.eatChance = keyEffectPrefs.getInt("keyboard_garden_eat_chance", defaultEatChance).coerceIn(0, 100) / 100f
+        critterField.bloodEnabled = keyEffectPrefs.getBoolean("keyboard_garden_blood_enabled", !gentle)
+        critterField.snakeEnabled = keyEffectPrefs.getBoolean("keyboard_garden_snake_enabled", !gentle)
+        critterField.spiderHunts = keyEffectPrefs.getBoolean("keyboard_garden_spider_hunts", !gentle)
+        critterField.spiderEnabled = keyEffectPrefs.getBoolean("keyboard_garden_spider_enabled", true)
         critterField.typingDim = keyEffectPrefs.getInt("keyboard_garden_typing_dim", 45).coerceIn(0, 100) / 100f
-        critterField.spider.gapMinSec = keyEffectPrefs.getInt("keyboard_garden_spider_gap_min", 40).coerceIn(5, 300).toFloat()
-        critterField.spider.gapMaxSec = keyEffectPrefs.getInt("keyboard_garden_spider_gap_max", 120).coerceIn(10, 600).toFloat()
-        gardenEcoRuntime.ecosystem.rules.winSharpness =
-            keyEffectPrefs.getInt("keyboard_garden_combat_sharpness", 160).coerceIn(50, 300) / 100f
+        critterField.maxCrumbs = keyEffectPrefs.getInt("keyboard_garden_max_crumbs", 2).coerceIn(0, 5)
+        critterField.backChance = keyEffectPrefs.getInt("keyboard_garden_back_chance", 50).coerceIn(0, 100) / 100f
+        critterField.catchChance = keyEffectPrefs.getInt("keyboard_garden_catch_chance", if (wild) 90 else 75).coerceIn(0, 100) / 100f
+        critterField.snakeGapMin = keyEffectPrefs.getInt("keyboard_garden_snake_gap_min", defaultSnakeMin).coerceIn(5, 240).toFloat()
+        critterField.snakeGapMax = keyEffectPrefs.getInt("keyboard_garden_snake_gap_max", defaultSnakeMax).coerceIn(10, 360).toFloat()
+        critterField.snakeThickDp = keyEffectPrefs.getInt("keyboard_garden_snake_thickness", 3).coerceIn(1, 10).toFloat()
+        critterField.antRecoverSec = keyEffectPrefs.getInt("keyboard_garden_ant_recover", 12).coerceIn(3, 90).toFloat()
+        critterField.centipedeRecoverSec = keyEffectPrefs.getInt("keyboard_garden_centipede_recover", 26).coerceIn(3, 180).toFloat()
+        critterField.alphaMul = keyEffectPrefs.getInt("keyboard_garden_alpha", 100).coerceIn(0, 100) / 100f
+        critterField.lowPower = keyEffectPrefs.getBoolean("keyboard_garden_low_power", false)
+        critterField.spider.gapMinSec = keyEffectPrefs.getInt("keyboard_garden_spider_gap_min", defaultSpiderMin).coerceIn(5, 300).toFloat()
+        critterField.spider.gapMaxSec = keyEffectPrefs.getInt("keyboard_garden_spider_gap_max", defaultSpiderMax).coerceIn(10, 600).toFloat()
+        val combatRules = gardenEcoRuntime.ecosystem.rules
+        combatRules.winSharpness = keyEffectPrefs.getInt("keyboard_garden_combat_sharpness", 160).coerceIn(50, 300) / 100f
+        combatRules.escapeBase = keyEffectPrefs.getInt("keyboard_garden_escape_chance", 30).coerceIn(0, 90) / 100f
+        combatRules.minWin = keyEffectPrefs.getInt("keyboard_garden_min_win", 3).coerceIn(1, 20) / 100f
+        combatRules.maxWin = keyEffectPrefs.getInt("keyboard_garden_max_win", 97).coerceIn(80, 99) / 100f
+        combatRules.goreLevel = if (critterField.bloodEnabled) GoreLevel.FULL else GoreLevel.OFF
         (gardenEcoRuntime.ecosystem.growth as? DefaultGrowthRules)?.let { growth ->
             growth.powerGainChance = keyEffectPrefs.getInt("keyboard_garden_growth_chance", 40).coerceIn(0, 100) / 100f
+            growth.gainMin = keyEffectPrefs.getInt("keyboard_garden_gain_min", 3).coerceIn(1, 20) / 100f
+            growth.gainMax = keyEffectPrefs.getInt("keyboard_garden_gain_max", 7).coerceIn(1, 30) / 100f
             growth.defeatPenalty = keyEffectPrefs.getInt("keyboard_garden_defeat_penalty", 15).coerceIn(0, 100) / 100f
+            growth.hungerSecFull = keyEffectPrefs.getInt("keyboard_garden_hunger_sec", 600).coerceIn(60, 1800).toFloat()
+            growth.sizeFollow = keyEffectPrefs.getInt("keyboard_garden_size_follow", 2).coerceIn(1, 10) / 100f
         }
         val requestedCentipedes = keyEffectPrefs.getInt("keyboard_key_critter_centipede_count", 1).coerceIn(0, 3)
         critterField.centipedeEnabled = requestedCentipedes > 0
@@ -954,16 +980,21 @@ class KeyboardView(
         val spiderSize = keyEffectPrefs.getInt("keyboard_key_critter_spider_size", 100).coerceIn(50, 200) / 100f
         val snakeSize = keyEffectPrefs.getInt("keyboard_key_critter_snake_size_dp", 120).coerceIn(60, 280).toFloat()
         val geckoSize = keyEffectPrefs.getInt("keyboard_key_critter_gecko_size_percent", 100).coerceIn(50, 400) / 100f
-        geckoCreature.scaleK = geckoSize
+        geckoCreature.sizeScale = geckoSize
         critterField.antSizeDp = antSize
         critterField.centipedeLenDp = centipedeSize
         critterField.snakeLenDp = snakeSize
-        critterField.spider.scaleK = spiderSize
-        critterField.spiderEnabled = true
+        critterField.spider.sizeScale = spiderSize
         extraCentipedeFields.forEachIndexed { index, field ->
             field.centipedeEnabled = index + 1 < requestedCentipedes
             field.centipedeLenDp = centipedeSize
             field.antSizeDp = antSize
+            field.eatChance = critterField.eatChance
+            field.bloodEnabled = critterField.bloodEnabled
+            field.backChance = critterField.backChance
+            field.centipedeRecoverSec = critterField.centipedeRecoverSec
+            field.antRecoverSec = critterField.antRecoverSec
+            field.alphaMul = critterField.alphaMul
             field.autoArea = false
             field.spiderEnabled = false
             // SnakeArt 的追猎蛇只由主场景持有；附加场景只负责额外蜈蚣，避免重复生成追猎蛇。

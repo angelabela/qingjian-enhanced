@@ -43,20 +43,38 @@ class GardenPanel(
         Row("风力强度", "keyboard_garden_plant_wind", 1, 0, 200, 100, "%"),
         Row("开花比例", "keyboard_garden_flower_share", 1, 0, 100, 45, "%"),
         Row("蚂蚁、蜈蚣与蜘蛛", "keyboard_key_critters", 0),
+        Row("蜘蛛出现", "keyboard_garden_spider_enabled", 0),
         Row("动物行为预设", "keyboard_key_critter_preset", 2),
         Row("蚂蚁数量", "keyboard_key_critter_ant_count", 1, 1, 12, 5, " 只"),
         Row("蚂蚁大小", "keyboard_key_critter_ant_size_dp", 1, 6, 24, 14, " dp"),
+        Row("蚂蚁食物数量", "keyboard_garden_max_crumbs", 1, 0, 5, 2, " 粒"),
+        Row("按键背面钻出概率", "keyboard_garden_back_chance", 1, 0, 100, 50, "%"),
         Row("蜈蚣数量", "keyboard_key_critter_centipede_count", 1, 0, 3, 1, " 条"),
         Row("蜈蚣长度", "keyboard_key_critter_centipede_size_dp", 1, 40, 180, 74, " dp"),
+        Row("蚂蚁恢复时间", "keyboard_garden_ant_recover", 1, 3, 90, 12, " 秒"),
+        Row("蜈蚣恢复时间", "keyboard_garden_centipede_recover", 1, 3, 180, 26, " 秒"),
         Row("蜘蛛大小", "keyboard_key_critter_spider_size", 1, 50, 200, 100, "%"),
         Row("小蛇长度", "keyboard_key_critter_snake_size_dp", 1, 60, 280, 120, " dp"),
+        Row("小蛇最短出现间隔", "keyboard_garden_snake_gap_min", 1, 5, 240, 30, " 秒"),
+        Row("小蛇最长出现间隔", "keyboard_garden_snake_gap_max", 1, 10, 360, 80, " 秒"),
+        Row("小蛇身粗细", "keyboard_garden_snake_thickness", 1, 1, 10, 3, " dp"),
+        Row("蛇抓住蜈蚣概率", "keyboard_garden_catch_chance", 1, 0, 100, 75, "%"),
         Row("壁虎大小", "keyboard_key_critter_gecko_size_percent", 1, 50, 400, 100, "%"),
         Row("蜈蚣捕食概率", "keyboard_garden_eat_chance", 1, 0, 100, 35, "%"),
+        Row("动物整体透明度", "keyboard_garden_alpha", 1, 0, 100, 100, "%"),
+        Row("低功耗模式", "keyboard_garden_low_power", 0),
         Row("打字时动物淡化", "keyboard_garden_typing_dim", 1, 0, 100, 45, "%"),
         Row("蜘蛛最短出现间隔", "keyboard_garden_spider_gap_min", 1, 5, 300, 40, " 秒"),
         Row("蜘蛛最长出现间隔", "keyboard_garden_spider_gap_max", 1, 10, 600, 120, " 秒"),
         Row("战斗强弱差异", "keyboard_garden_combat_sharpness", 1, 50, 300, 160, "%"),
         Row("成长概率", "keyboard_garden_growth_chance", 1, 0, 100, 40, "%"),
+        Row("战斗逃脱概率", "keyboard_garden_escape_chance", 1, 0, 90, 30, "%"),
+        Row("最低胜率", "keyboard_garden_min_win", 1, 1, 20, 3, "%"),
+        Row("最高胜率", "keyboard_garden_max_win", 1, 80, 99, 97, "%"),
+        Row("攻击成长幅度下限", "keyboard_garden_gain_min", 1, 1, 20, 3, "%"),
+        Row("攻击成长幅度上限", "keyboard_garden_gain_max", 1, 1, 30, 7, "%"),
+        Row("饥饿周期", "keyboard_garden_hunger_sec", 1, 60, 1800, 600, " 秒"),
+        Row("体型成长速度", "keyboard_garden_size_follow", 1, 1, 10, 2, "%"),
         Row("战败成长损失", "keyboard_garden_defeat_penalty", 1, 0, 100, 15, "%"),
         Row("小蛇出现", "keyboard_garden_snake_enabled", 0),
         Row("蜘蛛捕食蚂蚁", "keyboard_garden_spider_hunts", 0),
@@ -70,10 +88,29 @@ class GardenPanel(
         return y
     }
 
-    private fun value(row: Row): Int = prefs.getInt(row.key, row.default).coerceIn(row.min, row.max)
-    private fun enabled(row: Row): Boolean =
-        prefs.getBoolean(row.key, row.key == "keyboard_garden_blood_enabled" ||
-            row.key == "keyboard_garden_snake_enabled" || row.key == "keyboard_garden_spider_hunts")
+    private fun presetName(): String = prefs.getString("keyboard_key_critter_preset", "NORMAL") ?: "NORMAL"
+    private fun defaultValue(row: Row): Int {
+        val preset = presetName()
+        return when (row.key) {
+            "keyboard_garden_eat_chance" -> if (preset == "GENTLE") 0 else if (preset == "WILD") 60 else 35
+            "keyboard_garden_spider_gap_min" -> if (preset == "GENTLE") 90 else if (preset == "WILD") 20 else 40
+            "keyboard_garden_spider_gap_max" -> if (preset == "GENTLE") 240 else if (preset == "WILD") 50 else 120
+            "keyboard_garden_snake_gap_min" -> if (preset == "WILD") 15 else 30
+            "keyboard_garden_snake_gap_max" -> if (preset == "WILD") 40 else 80
+            "keyboard_garden_catch_chance" -> if (preset == "WILD") 90 else 75
+            else -> row.default
+        }
+    }
+    private fun value(row: Row): Int = prefs.getInt(row.key, defaultValue(row)).coerceIn(row.min, row.max)
+    private fun enabled(row: Row): Boolean {
+        val gentle = presetName() == "GENTLE"
+        val default = when (row.key) {
+            "keyboard_garden_blood_enabled", "keyboard_garden_snake_enabled", "keyboard_garden_spider_hunts" -> !gentle
+            "keyboard_garden_spider_enabled" -> true
+            else -> false
+        }
+        return prefs.getBoolean(row.key, default)
+    }
 
     private fun notifyChanged() {
         context.sendBroadcast(Intent(DynamicBackgroundActivity.ACTION_SETTINGS_CHANGED).setPackage(context.packageName))

@@ -51,6 +51,7 @@ class Gecko(private val dp: Float) : Creature {
     override fun bodyPoint(k: Int, out: FloatArray) { val j = min(k * 2, N - 1); out[0] = gx[j]; out[1] = gy[j] }
     override val bodyRadiusDp: Float get() = 7f
     override var scaleK: Float = 1f
+    var sizeScale: Float = 1f                 // 用户设置的体型倍率，与成长倍率分开
     override fun nudge(dx: Float, dy: Float) { x += dx; y += dy }
 
     private var st = G_WAIT
@@ -140,7 +141,7 @@ class Gecko(private val dp: Float) : Creature {
     private var lookRng: Random = Random.Default
     private fun rnd(a: Float, b: Float) = a + lookRng.nextFloat() * (b - a)
     private fun deg(r: Float) = r * 57.29578f
-    private fun unit() = sizeDp * dp * scaleK / TOTAL_U
+    private fun unit() = sizeDp * dp * scaleK * sizeScale / TOTAL_U
     private fun wrap(a: Float): Float {
         var v = a
         while (v > PI_F) v -= TWO_PI

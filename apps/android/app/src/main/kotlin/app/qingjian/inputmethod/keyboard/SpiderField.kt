@@ -48,7 +48,8 @@ class SpiderField(private val dp: Float) {
     var gapMinSec = 40f                      // 两次出现的间隔
     var gapMaxSec = 120f
     var alphaMul = 1f
-    var scaleK = 1f                          // 体型倍率，由花园面板控制
+    var scaleK = 1f                          // 由生态成长系统控制
+    var sizeScale = 1f                       // 用户设置的体型倍率
     var silkColor = 0xFFE9EEF5.toInt()       // 蛛丝颜色。浅色键盘可换成偏灰的 0xFFB8C4D4
     val visible: Boolean get() = st != S_WAIT
     val stateName: String get() = arrayOf("WAIT", "DROP", "ENTER", "WALK", "PAUSE", "STALK", "POUNCE", "EAT", "FLEE", "FREEZE",
@@ -196,7 +197,7 @@ class SpiderField(private val dp: Float) {
     private fun rnd(a: Float, b: Float) = a + lookRng.nextFloat() * (b - a)
     private fun deg(r: Float) = r * 57.29578f
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-    private fun unit() = sizeDp * dp * scaleK / 70f
+    private fun unit() = sizeDp * dp * scaleK * sizeScale / 70f
 
     private fun wrap(a: Float): Float {
         var v = a

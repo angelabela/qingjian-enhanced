@@ -125,7 +125,7 @@ class DownloadProPanel(
     private lateinit var previewContainer: LinearLayout
     private lateinit var videoArea: FrameLayout
     private var watermarkEnabled = false
-    private var watermarkSelection: RectF? = null
+    private val watermarkSelections = mutableListOf<RectF>()
     private lateinit var watermarkSelectionOverlay: View
     private lateinit var watermarkPanel: LinearLayout
     private lateinit var watermarkToggle: Button
@@ -134,6 +134,7 @@ class DownloadProPanel(
     private lateinit var watermarkMotionButton: Button
     private lateinit var watermarkProgressLabel: TextView
     private lateinit var watermarkProcessButton: Button
+    private lateinit var watermarkClearButton: Button
     private lateinit var previewScroll: HorizontalScrollView
     private var basePreviewHeightPx = 0
     private lateinit var controlsRow: LinearLayout
@@ -467,6 +468,11 @@ class DownloadProPanel(
                 style = Paint.Style.STROKE
                 strokeWidth = dp(2).toFloat()
             }
+            private val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = dp(14).toFloat()
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
             private var dragStartX = 0f
             private var dragStartY = 0f
             private var dragX = 0f
@@ -474,16 +480,19 @@ class DownloadProPanel(
             private var dragging = false
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
-                val box = if (dragging) RectF(dragStartX, dragStartY, dragX, dragY).apply {
-                    sort()
-                } else watermarkSelection
-                box?.let {
-                    canvas.drawRect(it, fill)
-                    canvas.drawRect(it, edge)
+                watermarkSelections.forEachIndexed { index, region ->
+                    canvas.drawRect(region, fill)
+                    canvas.drawRect(region, edge)
+                    canvas.drawText((index + 1).toString(), region.left + dp(6), region.top + dp(18), numberPaint)
                 }
-                if (watermarkEnabled && box == null) {
+                if (dragging) {
+                    val current = RectF(dragStartX, dragStartY, dragX, dragY).apply { sort() }
+                    canvas.drawRect(current, fill)
+                    canvas.drawRect(current, edge)
+                }
+                if (watermarkEnabled && watermarkSelections.isEmpty() && !dragging) {
                     edge.style = Paint.Style.FILL
-                    canvas.drawText("拖动框选水印区域", dp(12).toFloat(), dp(24).toFloat(), edge)
+                    canvas.drawText("拖动框选水印区域，可连续选择多个", dp(12).toFloat(), dp(24).toFloat(), numberPaint)
                     edge.style = Paint.Style.STROKE
                 }
             }
@@ -510,10 +519,20 @@ class DownloadProPanel(
                         dragX = event.x.coerceIn(0f, width.toFloat())
                         dragY = event.y.coerceIn(0f, height.toFloat())
                         val box = RectF(dragStartX, dragStartY, dragX, dragY).apply { sort() }
-                        if (box.width() >= dp(12) && box.height() >= dp(12)) watermarkSelection = box
+                        if (box.width() >= dp(12) && box.height() >= dp(12)) {
+                            if (watermarkSelections.size < 8) {
+                                watermarkSelections.add(RectF(box))
+                                if (::watermarkClearButton.isInitialized) watermarkClearButton.text = "清空选区（" + watermarkSelections.size + "）"
+                                if (::watermarkProgressLabel.isInitialized) watermarkProgressLabel.text =
+                                    "已框选 " + watermarkSelections.size + " 个区域，可继续框选其他水印"
+                            } else {
+                                Toast.makeText(context, "最多支持同时处理 8 个水印区域", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            Toast.makeText(context, "区域太小，请重新框选", Toast.LENGTH_SHORT).show()
+                        }
                         dragging = false
                         invalidate()
-                        watermarkProgressLabel.text = if (watermarkSelection != null) "已选定水印区域，可继续设置处理选项" else "区域太小，请重新框选"
                         return true
                     }
                     MotionEvent.ACTION_CANCEL -> {
@@ -680,9 +699,10 @@ class DownloadProPanel(
                 if (watermarkEnabled) {
                     watermarkPanel.visibility = View.VISIBLE
                     watermarkPanel.animate().alpha(1f).setDuration(180).start()
-                    watermarkProgressLabel.text = "在上方视频画面拖动，框选需要处理的水印区域"
+                    watermarkProgressLabel.text = "在上方视频画面拖动，可连续框选多个水印区域"
                 } else {
-                    watermarkSelection = null
+                    watermarkSelections.clear()
+                    watermarkClearButton.text = "清空选区"
                     watermarkSelectionOverlay.invalidate()
                     watermarkPanel.animate().alpha(0f).setDuration(180).withEndAction { watermarkPanel.visibility = View.GONE }.start()
                     watermarkProgressLabel.text = "去水印功能已关闭"
@@ -690,6 +710,17 @@ class DownloadProPanel(
             }
         }
         watermarkPanel.addView(watermarkToggle, LinearLayout.LayoutParams(-1, dp(38)))
+        watermarkClearButton = Button(context).apply {
+            text = "清空选区"
+            styleSecondary(this)
+            setOnClickListener {
+                watermarkSelections.clear()
+                watermarkClearButton.text = "清空选区"
+                watermarkSelectionOverlay.invalidate()
+                watermarkProgressLabel.text = "选区已清空，请重新框选水印区域"
+            }
+        }
+        watermarkPanel.addView(watermarkClearButton, LinearLayout.LayoutParams(-1, dp(34)))
         watermarkMethodButton = Button(context).apply {
             text = "处理方式：智能修复（局部补画）"
             styleSecondary(this)
@@ -2840,6 +2871,9 @@ class DownloadProPanel(
         runCatching { videoView.suspendPlayback() }
         releaseAudioPlayer()
         localVideoUri = uri
+        watermarkSelections.clear()
+        if (::watermarkSelectionOverlay.isInitialized) watermarkSelectionOverlay.invalidate()
+        if (::watermarkClearButton.isInitialized) watermarkClearButton.text = "清空选区"
         DownloadProSession.localVideoUri = uri.toString()
         parsedReady = false
         audioOnly = false
@@ -3019,9 +3053,9 @@ class DownloadProPanel(
             Toast.makeText(context, "请先开启“视频去水印”", Toast.LENGTH_SHORT).show()
             return
         }
-        val selected = watermarkSelection
-        if (selected == null) {
-            Toast.makeText(context, "请先在视频画面上拖动框选水印区域", Toast.LENGTH_LONG).show()
+        val selectedRegions = watermarkSelections.map { RectF(it) }
+        if (selectedRegions.isEmpty()) {
+            Toast.makeText(context, "请先在视频画面上拖动框选至少一个水印区域", Toast.LENGTH_LONG).show()
             return
         }
         val viewWidth = videoView.width
@@ -3030,29 +3064,28 @@ class DownloadProPanel(
             Toast.makeText(context, "视频画面尚未准备好，请稍后再试", Toast.LENGTH_SHORT).show()
             return
         }
-        // GpuVideoPreviewView uses render transforms for pinch zoom and pan. The
-        // selection overlay stays in videoArea coordinates, so map against the
-        // transformed preview bounds rather than the unscaled TextureView bounds.
+        // 将所有选区映射到缩放、平移后的真实视频坐标。
         val scaleX = videoView.scaleX.coerceAtLeast(0.001f)
         val scaleY = videoView.scaleY.coerceAtLeast(0.001f)
         val contentLeft = videoView.left + videoView.pivotX * (1f - scaleX) + videoView.translationX
         val contentTop = videoView.top + videoView.pivotY * (1f - scaleY) + videoView.translationY
         val contentWidth = viewWidth * scaleX
         val contentHeight = viewHeight * scaleY
-        val left = (selected.left - contentLeft).coerceAtLeast(0f)
-        val top = (selected.top - contentTop).coerceAtLeast(0f)
-        val right = (selected.right - contentLeft).coerceAtMost(contentWidth)
-        val bottom = (selected.bottom - contentTop).coerceAtMost(contentHeight)
-        if (right - left < dp(8) || bottom - top < dp(8)) {
-            Toast.makeText(context, "选区没有落在视频画面内，请重新框选", Toast.LENGTH_LONG).show()
-            return
+        data class WatermarkRect(val x: Int, val y: Int, val w: Int, val h: Int)
+        val regions = selectedRegions.mapNotNull { selected ->
+            val left = (selected.left - contentLeft).coerceAtLeast(0f)
+            val top = (selected.top - contentTop).coerceAtLeast(0f)
+            val right = (selected.right - contentLeft).coerceAtMost(contentWidth)
+            val bottom = (selected.bottom - contentTop).coerceAtMost(contentHeight)
+            if (right - left < dp(8) || bottom - top < dp(8)) return@mapNotNull null
+            val x = (left / contentWidth * videoWidth).toInt().coerceIn(0, videoWidth - 2)
+            val y = (top / contentHeight * videoHeight).toInt().coerceIn(0, videoHeight - 2)
+            val w = ((right - left) / contentWidth * videoWidth).toInt().coerceAtMost(videoWidth - x)
+            val h = ((bottom - top) / contentHeight * videoHeight).toInt().coerceAtMost(videoHeight - y)
+            if (w < 2 || h < 2) null else WatermarkRect(x, y, w, h)
         }
-        val x = (left / contentWidth * videoWidth).toInt().coerceIn(0, videoWidth - 2)
-        val y = (top / contentHeight * videoHeight).toInt().coerceIn(0, videoHeight - 2)
-        val w = ((right - left) / contentWidth * videoWidth).toInt().coerceAtMost(videoWidth - x)
-        val h = ((bottom - top) / contentHeight * videoHeight).toInt().coerceAtMost(videoHeight - y)
-        if (w < 2 || h < 2) {
-            Toast.makeText(context, "水印选区太小，请重新框选", Toast.LENGTH_SHORT).show()
+        if (regions.size != selectedRegions.size) {
+            Toast.makeText(context, "有选区没有完整落在视频画面内，请调整后重新框选", Toast.LENGTH_LONG).show()
             return
         }
         val blurMode = watermarkMethodButton.text.toString().contains("模糊")
@@ -3076,7 +3109,7 @@ class DownloadProPanel(
         progressInfoText.text = "正在准备视频去水印…"
         progressInfoText.visibility = View.VISIBLE
         infoPanel.visibility = View.VISIBLE
-        watermarkProgressLabel.text = "已框选处理区域：x=" + x + "，y=" + y + "，宽=" + w + "，高=" + h
+        watermarkProgressLabel.text = "已框选 " + regions.size + " 个处理区域"
         worker.execute {
             val workDir = File(context.cacheDir, "download-pro/watermark-" + System.currentTimeMillis()).apply { mkdirs() }
             val input = File(workDir, "source-video")
@@ -3095,11 +3128,23 @@ class DownloadProPanel(
                 command.addAll(listOf("-i", input.absolutePath))
                 if (trimMode) command.addAll(listOf("-t", String.format(java.util.Locale.US, "%.3f", (endMs - startMs) / 1000.0)))
                 if (blurMode) {
-                    val graph = "[0:v]split[base][patch];[patch]crop=" + w + ":" + h + ":" + x + ":" + y +
-                        ",boxblur=18:2[blurred];[base][blurred]overlay=" + x + ":" + y + "[outv]"
+                    val graph = buildString {
+                        regions.forEachIndexed { index, region ->
+                            val baseLabel = if (index == 0) "0:v" else "stage" + (index - 1)
+                            val outputLabel = if (index == regions.lastIndex) "outv" else "stage" + index
+                            append("[" + baseLabel + "]split[base" + index + "][patch" + index + "];")
+                            append("[patch" + index + "]crop=" + region.w + ":" + region.h + ":" + region.x + ":" + region.y)
+                            append(",boxblur=18:2[blur" + index + "];")
+                            append("[base" + index + "][blur" + index + "]overlay=" + region.x + ":" + region.y + "[" + outputLabel + "]")
+                            if (index != regions.lastIndex) append(";")
+                        }
+                    }
                     command.addAll(listOf("-filter_complex", graph, "-map", "[outv]", "-map", "0:a?"))
                 } else {
-                    command.addAll(listOf("-vf", "delogo=x=" + x + ":y=" + y + ":w=" + w + ":h=" + h + ":show=0", "-map", "0:v:0", "-map", "0:a?"))
+                    val filters = regions.joinToString(",") { region ->
+                        "delogo=x=" + region.x + ":y=" + region.y + ":w=" + region.w + ":h=" + region.h + ":show=0"
+                    }
+                    command.addAll(listOf("-vf", filters, "-map", "0:v:0", "-map", "0:a?"))
                 }
                 command.addAll(listOf(
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "19",
