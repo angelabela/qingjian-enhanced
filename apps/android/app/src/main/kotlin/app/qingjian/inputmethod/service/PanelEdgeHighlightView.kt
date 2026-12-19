@@ -204,7 +204,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
         val glowEnabled = prefs.getInt("panel_edge_highlight_glow", 35) > 0
         bitmapPaint.alpha = if (glowEnabled) {
             (255f * (0.78f + 0.22f * sin(elapsed * 2f * PI.toFloat() / 3f))).toInt()
-        } else 255
+        } else 0
         canvas.drawBitmap(glow, 0f, 0f, bitmapPaint)
         bitmapPaint.alpha = 255
         canvas.drawBitmap(bevel, 0f, 0f, bitmapPaint)
