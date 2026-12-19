@@ -1535,16 +1535,27 @@ class FunctionPanel(
     }
 
     private fun drawFeatures(canvas: Canvas) {
-        val top = card.top + ink.dp(8f)
+        val top = card.top + ink.dp(4f)
+        val cellH = cellHeight()
+        val cellW = cellWidth()
+        // 面板缩小时网格单元也同步压缩；图标、角标和文字按格高缩放并整体裁切，
+        // 不让内容绘制到卡片外，也不改变正常高度时的原有图标风格。
+        val compact = (cellH / ink.dp(86f)).coerceIn(0.42f, 1f)
+        val iconSize = 30f * compact
+        val labelSize = (13f * compact).coerceAtLeast(9f)
+        canvas.save()
+        canvas.clipRect(card)
         features.forEachIndexed { i, feature ->
-            val cx = card.left + cellWidth() * (i % columns + 0.5f)
-            val cy = top + cellHeight() * (i / columns + 0.5f)
+            val cx = card.left + cellW * (i % columns + 0.5f)
+            val cy = top + cellH * (i / columns + 0.5f)
             val color = if (feature.on) palette.brand else palette.text
-            ink.icon(canvas, feature.icon, cx, cy - ink.dp(12f), 30f, color)
-            if (feature.on) drawBadge(canvas, cx + ink.dp(18f), cy - ink.dp(26f))
+            ink.icon(canvas, feature.icon, cx, cy - cellH * 0.12f, iconSize, color)
+            if (feature.on) drawBadge(canvas, cx + iconSize * 0.58f, cy - cellH * 0.34f)
             val label = if (feature.on) palette.brand else palette.gloss
-            ink.text(canvas, feature.label, 13f, label, cx, cy + ink.dp(20f), maxWidth = cellWidth() - ink.dp(4f))
+            ink.text(canvas, feature.label, labelSize, label, cx, cy + cellH * 0.30f,
+                maxWidth = (cellW - ink.dp(4f)).coerceAtLeast(ink.dp(12f)))
         }
+        canvas.restore()
     }
 
     private fun drawBadge(canvas: Canvas, cx: Float, cy: Float) {
