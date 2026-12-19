@@ -23,7 +23,7 @@ interface PanelActions {
     fun commitClipboardText(text: String)
 
     /** 剪贴板条目翻译：自动判断源语言，译文提交到当前宿主输入框。 */
-    fun translateClipboardText(text: String)
+    fun translateClipboardText(text: String, targetLanguage: String? = null)
 
     /** AI 回复整段替换当前输入框内容，并保留一次撤销快照。 */
     fun replaceInputText(text: String): Boolean
