@@ -152,6 +152,8 @@ class SpiderField(private val dp: Float) {
     private var buildT = 0f
     private var webL = 1f
     private var webShake = 0f
+    private var sensing = false
+    private var senseT = 0f
     private var webAge = 0f
     private var webLife = 90f
     private val frX = FloatArray(N_FR); private val frY = FloatArray(N_FR)
@@ -296,7 +298,7 @@ class SpiderField(private val dp: Float) {
     // ───────── 出生 / 复位 ─────────
     private fun reset() {
         st = S_WAIT; timer = 0f; gap = rnd(gapMinSec, gapMaxSec)
-        webOn = false; building = false; preyMode = 0; tgt = -1; dlFade = 0f
+        webOn = false; building = false; preyMode = 0; tgt = -1; dlFade = 0f; sensing = false; senseT = 0f
     }
 
     private fun spawn() {
@@ -339,7 +341,7 @@ class SpiderField(private val dp: Float) {
             intArrayOf(mixCol(colCep, 0xFFFFFFFF.toInt(), 0.2f), colCep, mixCol(colCep, 0xFF000000.toInt(), 0.45f)),
             floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
 
-        age = 0f; life = rnd(35f, 60f); cd = 2f; timer = 0f; webOn = false
+        age = 0f; life = rnd(35f, 60f); cd = 2f; timer = 0f; webOn = false; sensing = false; senseT = 0f
         for (k in 0 until 7) { blobX[k] = rnd(-0.65f, 0.65f) * abdW; blobY[k] = rnd(2f, 0.8f * abdL); blobR[k] = rnd(2.5f, 5.5f) }
         spd = 0f; turn = 0f; curl = 0f; crouch = 0f; liftH = 0f; probe = 0f; groom = 0f; hang = 0f
         rest = 1f; gait = Random.nextFloat(); dead = false; preyMode = 0; tgt = -1; trN = 0; dlFade = 0f
@@ -681,19 +683,27 @@ class SpiderField(private val dp: Float) {
             }
             S_SIT -> {
                 x += (hubX - x) * min(1f, 4f * dt); y += (hubY - y) * min(1f, 4f * dt)
-                ang = turnToward(ang, HALF_PI, 3f, dt)                // 头朝下倒挂
+                if (!sensing) ang = turnToward(ang, HALF_PI, 3f, dt)
                 probe = 0.35f + 0.25f * sin(clock * 1.3f)
                 webAge += dt
-                if (w != null && cd <= 0f) {                          // 有猎物撞上网
+                if (w != null && cd <= 0f) {
                     val p = nearestPrey(hubX, hubY, webR * 0.85f)
-                    if (p >= 0 && Random.nextFloat() < 4f * dt) {
-                        tgt = p; w.preyStuck(p, true); webShake = 1f; st = S_RUSH; timer = 0f
-                    }
-                }
+                    if (p >= 0) {
+                        if (!sensing) { sensing = true; senseT = rnd(0.7f, 1.3f) }
+                        senseT -= dt
+                        ang = turnToward(ang, atan2(w.preyY(p) - y, w.preyX(p) - x), 4f, dt)
+                        probe = 0.7f + 0.2f * sin(clock * 14f)
+                        if (senseT <= 0f) {
+                            sensing = false
+                            tgt = p; w.preyStuck(p, true); webShake = 1f; st = S_RUSH; timer = 0f
+                        }
+                    } else sensing = false
+                } else sensing = false
                 if (webAge > webLife) { st = S_TEAR; timer = 0f }
                 if (w != null && w.threatAt(hubX, hubY, 60f * dp, thr)) startLeave()
             }
             S_RUSH -> {
+                sensing = false
                 val ww = w
                 if (ww == null || tgt < 0 || !ww.preyAvailable(tgt)) { st = S_SIT; timer = 0f; cd = 3f }
                 else {
