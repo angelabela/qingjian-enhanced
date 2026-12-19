@@ -491,8 +491,9 @@ class Toolbar(
     private val autoScrollHolder = FloatValueHolder(0f)
     private val autoScroll = SpringAnimation(autoScrollHolder).apply {
         spring = SpringForce().apply {
-            stiffness = 430f
-            dampingRatio = SpringForce.DAMPING_RATIO_NO_BOUNCY
+            // 低一些的刚度与略低阻尼，让滑动停止后保留更明显的惯性滑行。
+            stiffness = 270f
+            dampingRatio = 0.78f
         }
         addUpdateListener { _, value, _ ->
             offset = if (isLoopingScroll) value else value.coerceIn(0f, autoScrollMax)
@@ -523,7 +524,7 @@ class Toolbar(
             kotlin.math.sign(delta) * (4.2f + abs(delta) / slot * 48f)
         } else 0f
         val incoming = scrollImpulse + impulse
-        toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.42f + incoming).coerceIn(-44f, 44f)
+        toolbarWobbleAmplitude = (toolbarWobbleAmplitude * 0.34f + incoming * 1.42f).coerceIn(-58f, 58f)
         toolbarWobbleAnimator?.cancel()
         toolbarWobbleProgress = 0f
         toolbarWobblePhaseOffset = (SystemClock.uptimeMillis() % 1700L) / 1700f * 6.28318f
@@ -538,35 +539,42 @@ class Toolbar(
         }
     }
 
+    // 滑动时模拟一阵风从手指方向吹过：图标逐个错相倾斜、顺风偏移并形成柔和波浪。
     private fun iconWobbleEnvelope(relative: Int): Float =
-        kotlin.math.exp(-abs(relative.toFloat()) * 0.16f)
+        kotlin.math.exp(-abs(relative.toFloat()) * 0.10f)
+
+    private fun windPhase(relative: Int): Float {
+        val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
+        // 相位随滑动进度向前推进，风从一侧扫向另一侧，而不是每个图标同时抖动。
+        return progress * 13.5f - relative * 1.08f + toolbarWobblePhaseOffset
+    }
 
     private fun iconWobbleAngle(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
-        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset
-        return toolbarWobbleAmplitude * 0.92f * damping * kotlin.math.sin(phase)
+        val envelope = kotlin.math.exp(-progress * 1.85f) * iconWobbleEnvelope(relative)
+        return toolbarWobbleAmplitude * 0.62f * envelope * kotlin.math.sin(windPhase(relative))
     }
 
     private fun iconWobbleShift(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
-        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 0.55f
-        return toolbarWobbleAmplitude * 0.62f * density * damping * kotlin.math.sin(phase)
+        val envelope = kotlin.math.exp(-progress * 1.85f) * iconWobbleEnvelope(relative)
+        // 风向偏移加上沿图标栏传播的波峰，幅度较大但仍限制在槽位安全范围。
+        val gust = kotlin.math.sin(windPhase(relative) + 0.72f)
+        return toolbarWobbleAmplitude * 0.48f * density * envelope * gust
     }
 
     private fun iconWobbleY(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
-        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 1.72f
-        return toolbarWobbleAmplitude * 0.36f * density * damping * kotlin.math.sin(phase)
+        val envelope = kotlin.math.exp(-progress * 1.85f) * iconWobbleEnvelope(relative)
+        return toolbarWobbleAmplitude * 0.24f * density * envelope *
+            kotlin.math.sin(windPhase(relative) + 1.9f)
     }
 
     private fun iconWobbleScale(relative: Int): Float {
         val progress = toolbarWobbleProgress.coerceIn(0f, 1f)
-        val damping = kotlin.math.exp(-progress * 2.75f) * iconWobbleEnvelope(relative)
-        val phase = progress * 18f - relative * 1.42f + toolbarWobblePhaseOffset + 0.92f
-        return 1f + toolbarWobbleAmplitude * 0.0028f * damping * kotlin.math.sin(phase)
+        val envelope = kotlin.math.exp(-progress * 1.85f) * iconWobbleEnvelope(relative)
+        return 1f + toolbarWobbleAmplitude * 0.0018f * envelope *
+            kotlin.math.sin(windPhase(relative) + 2.5f)
     }
 
     fun scrollTo(value: Float, viewWidth: Int) {
