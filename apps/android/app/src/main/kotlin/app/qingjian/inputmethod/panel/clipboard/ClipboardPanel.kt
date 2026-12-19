@@ -2802,7 +2802,7 @@ class ClipboardPanel(
         val choices = SettingChoices.learningLanguages
         val options = listOf(PhonePopupAction("自动识别（默认学习语言）", true) {
             actions.translateClipboardText(text, null)
-        }) + choices.map { choice ->
+        }) + choices.filter { it.label != "不显示译文" }.map { choice ->
             PhonePopupAction(choice.label, false) { actions.translateClipboardText(text, choice.key) }
         } + PhonePopupAction("取消", false) {}
         showPhonePopup("选择翻译目标语言", "源语言由翻译引擎自动识别", options)
