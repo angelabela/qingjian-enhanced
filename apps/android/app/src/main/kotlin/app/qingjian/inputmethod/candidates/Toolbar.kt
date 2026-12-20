@@ -985,7 +985,15 @@ class Toolbar(
             }
             val tool = tools[selectedIndex]
             val iconColor = iconColors.getOrElse(selectedIndex) { fixedIconColor(tool) }
-            drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 27 * density,
+            // 选中图标沿用它在滚动弧形栏中的原始尺寸比例与侧边透视，
+            // 只绘制选中反馈，不重置为中心放大尺寸。
+            val selectedScale = arcScale(selectedRelative)
+            canvas.scale(selectedScale, selectedScale, selectedCx, selectedCy)
+            canvas.scale(
+                kotlin.math.cos(Math.toRadians(iconTilt(selectedRelative).toDouble())).toFloat(),
+                1f, selectedCx, selectedCy,
+            )
+            drawStyledIcon(canvas, tool.icon, tool, selectedCx, selectedCy, 26 * density,
                 iconColor, backdrop, viewWidth, liquidGlassEnabled, selected = true)
             if (selectedCapsuleEnabled) pill.drawOptics(canvas, selectedCy)
             canvas.restoreToCount(save)
