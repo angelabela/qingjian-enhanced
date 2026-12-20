@@ -106,6 +106,43 @@ val stageExpat by tasks.registering(Exec::class) {
     outputs.upToDateWhen { false }
 }
 
+// youtubedl-android 的 FFmpeg libglib 需要 libandroid-support.so，但上游只把它放在 Python ZIP 内，
+// Android linker 不会从 app 私有 no_backup 目录自动搜索。构建时从 AAR 内的 libpython.zip.so
+// 提取到应用 jniLibs，确保它与 libffmpeg.so 一起位于 Android linker 的原生库搜索路径。
+val stageAndroidSupport by tasks.registering {
+    group = "qingjian"
+    description = "Extract libandroid-support.so from bundled Python ZIP into app native library search path"
+    val output = nativeLibs.get().asFile.resolve("arm64-v8a/libandroid-support.so")
+    outputs.file(output)
+    doLast {
+        output.parentFile.mkdirs()
+        var extracted = false
+        configurations.getByName("debugRuntimeClasspath").files
+            .filter { it.extension == "aar" }
+            .forEach { aar ->
+                if (extracted) return@forEach
+                java.util.zip.ZipFile(aar).use { archive ->
+                    val pythonZipEntry = archive.getEntry("jni/arm64-v8a/libpython.zip.so") ?: return@use
+                    archive.getInputStream(pythonZipEntry).use { packagedZip ->
+                        java.util.zip.ZipInputStream(packagedZip).use { pythonZip ->
+                            var entry = pythonZip.nextEntry
+                            while (entry != null && !extracted) {
+                                if (!entry.isDirectory && entry.name.endsWith("usr/lib/libandroid-support.so")) {
+                                    output.outputStream().use { sink -> pythonZip.copyTo(sink) }
+                                    extracted = output.isFile && output.length() > 0L
+                                }
+                                pythonZip.closeEntry()
+                                entry = pythonZip.nextEntry
+                            }
+                        }
+                    }
+                }
+            }
+        if (!extracted) throw GradleException("Could not extract usr/lib/libandroid-support.so from youtubedl-android libpython.zip.so")
+        logger.lifecycle("Staged app native dependency: ${output.absolutePath} (${output.length()} bytes)")
+    }
+}
+
 // Rust 侧：cargo ndk 编出 libqingjian_android.so，放进 jniLibs 源目录。要先 `cargo install cargo-ndk`。
 val cargoNdk by tasks.registering(Exec::class) {
     group = "qingjian"
@@ -185,7 +222,7 @@ stageData.configure {
 }
 
 tasks.named("preBuild") {
-    dependsOn(cargoNdk, stageData, stageNotoEmoji, stageExpat)
+    dependsOn(cargoNdk, stageData, stageNotoEmoji, stageExpat, stageAndroidSupport)
 }
 
 dependencies {
