@@ -121,10 +121,10 @@ val stageAndroidSupport by tasks.registering {
             .filter { it.extension == "aar" }
             .forEach { aar ->
                 if (extracted) return@forEach
-                java.util.zip.ZipFile(aar).use { archive ->
+                ZipFile(aar).use { archive ->
                     val pythonZipEntry = archive.getEntry("jni/arm64-v8a/libpython.zip.so") ?: return@use
                     archive.getInputStream(pythonZipEntry).use { packagedZip ->
-                        java.util.zip.ZipInputStream(packagedZip).use { pythonZip ->
+                        ZipInputStream(packagedZip).use { pythonZip ->
                             var entry = pythonZip.nextEntry
                             while (entry != null && !extracted) {
                                 if (!entry.isDirectory && entry.name.endsWith("usr/lib/libandroid-support.so")) {
