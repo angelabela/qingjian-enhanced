@@ -212,6 +212,7 @@ impl Engine {
         // 频率分桶只在诊断日志开启时统计，避免正常输入增加额外开销。
         let mut abbrev_frequency_buckets = [0usize; 7];
         let mut abbrev_selected_exempt = 0usize;
+        let mut abbrev_logged_samples = 0usize;
         // 不同切分共享很多前缀（`zh g d o…` 的各种切法前几段一样），同一次查询里同一个模式只查一遍
         let mut memo: HashMap<String, Vec<Match<'_>>> = HashMap::new();
         // 有一种切法全是完整音节时，别的切法里拆开的音节（`shan` 拆成 `s h an` / `sha n`）多半不是用户的意思
@@ -303,17 +304,21 @@ impl Engine {
                     if user_word || learned_weight > 0 {
                         abbrev_selected_exempt += 1;
                     }
-                    tracing::debug!(
-                        target: "qingjian_abbrev_diag",
-                        text = hit.text,
-                        pinyin = hit.pinyin,
-                        frequency,
-                        abbreviated,
-                        user_word,
-                        learned_weight,
-                        exact = hit.exact,
-                        "abbreviation word frequency"
-                    );
+                    // 每次查询最多记录 32 个样本，完整分布仍由下面的桶计数覆盖。
+                    if abbrev_logged_samples < 32 {
+                        tracing::debug!(
+                            target: "qingjian_abbrev_diag",
+                            text = hit.text,
+                            pinyin = hit.pinyin,
+                            frequency,
+                            abbreviated,
+                            user_word,
+                            learned_weight,
+                            exact = hit.exact,
+                            "abbreviation word frequency sample"
+                        );
+                        abbrev_logged_samples += 1;
+                    }
                 }
                 if abbreviated >= 3
                     && u64::from(hit.frequency) < ABBREV_MIN_FREQUENCY
