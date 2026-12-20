@@ -1686,7 +1686,23 @@ class CritterField(
     }
 
     // ───────── 战斗规则接入（Ecosystem） ─────────
-    private fun recOf(sp: Species, key: String): CreatureRecord? {
+        /** 新增物种之间也按食物链捕食（如螳螂捕食蜜蜂、壁虎/螳螂捕食蚂蚁档案）。 */
+    private fun eatCreature(id: String, x: Float, y: Float, r: Float): Boolean {
+        var best = -1
+        var bd = r
+        for (k in creatures.indices) {
+            val cr = creatures[k]
+            if (!cr.alive || cr.species.id != id) continue
+            val d = hypot(cr.x - x, cr.y - y)
+            if (d < bd) { bd = d; best = k }
+        }
+        if (best < 0) return false
+        val cr = creatures[best]
+        if (eco != null && engage(x, y, "${cr.species.id}#$best") != OutcomeKind.EATEN) return false
+        return cr.takeBy()
+    }
+
+private fun recOf(sp: Species, key: String): CreatureRecord? {
         val e = eco ?: return null
         return e.record(key) ?: (if (sp.kind == SpeciesKind.BASE) e.bindBase(sp.id, key) else e.bindAdopted(sp.id, key))
     }
@@ -2180,7 +2196,7 @@ class CritterField(
             nearest(x, y, r, me.predators, out)
 
         override fun eat(id: String, x: Float, y: Float, r: Float): Boolean {
-            if (id != "ant") return false
+            if (id != "ant") return eatCreature(id, x, y, r)
             var best = -1
             var bd = r
             for (i in 0 until antCount) {
