@@ -11,7 +11,7 @@ use super::{
     SpanCache, SpanWord, TONE_PENALTY, fallback_log_prob, kept_hits, reading_cost,
     transition_log_prob,
 };
-use crate::ranking::weight_bonus;
+use crate::ranking::{abbreviated_long_tail_penalty, weight_bonus};
 use crate::zhuyin::tone;
 
 mod diverse;
@@ -208,7 +208,17 @@ where
                         .model
                         .log_prob((start > 0).then_some(previous.text.as_str()), &hit.text)
                         .unwrap_or(fallback);
-                    let static_score = previous.static_score + static_step;
+                    // 三个及以上简拼位置中的低频词（常见于人名、标题和语料长尾）显著降权。
+                    // 用户选过或个人 n-gram 学过的词豁免；完整拼音跨度不受影响。
+                    let long_tail_penalty = if abbreviated_span
+                        && input.weight(&hit.text) == 0
+                        && input.personal.count(&hit.text) == 0
+                    {
+                        abbreviated_long_tail_penalty(hit.frequency)
+                    } else {
+                        0.0
+                    };
+                    let static_score = previous.static_score + static_step - long_tail_penalty;
                     let single_char_penalty = if abbreviated_head
                         && hit.text.chars().count() == 1
                     {
@@ -221,7 +231,7 @@ where
                         text: hit.text.clone(),
                         syllables: hit.syllables.clone(),
                         score: score + bonus - hit.penalty - hit.tone - hit.reading
-                            - single_char_penalty + emitted,
+                            - single_char_penalty - long_tail_penalty + emitted,
                         static_score,
                         back,
                         placeholder: false,
