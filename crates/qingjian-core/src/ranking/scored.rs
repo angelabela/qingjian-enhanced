@@ -60,11 +60,11 @@ pub type SortKey<'a> = (
 
 impl<'a> Scored<'a> {
     /// 第一档只接受用户实际敲出的原样读音；模糊音不能因累计学习权重冒充精确命中。
-    fn first_tier(&self) -> bool {
+    fn first_tier(&self, choice: u32) -> bool {
         // 三个及以上简拼位置时，低频精确命中常是人名、标题或语料长尾。
         // 不过滤候选，只让它们退出「精确首档」；全拼、用户词和已学习词保持原优先级。
         let long_tail_abbreviation =
-            self.abbreviated >= 3 && self.hit.frequency < ABBREV_LONG_TAIL_FREQUENCY && self.weight == 0;
+            self.abbreviated >= 3 && self.hit.frequency < ABBREV_LONG_TAIL_FREQUENCY && self.weight == 0 && choice == 0;
         self.hit.exact && !self.hit.secondary && !self.altered() && !long_tail_abbreviation
     }
 
@@ -85,7 +85,7 @@ impl<'a> Scored<'a> {
         let coverage = u128::from(u8::try_from(self.coverage).unwrap_or(u8::MAX));
         let abbreviated = u128::from(u8::try_from(self.abbreviated).unwrap_or(u8::MAX));
         (u128::from(!self.split) << 99)
-            | (u128::from(self.first_tier()) << 98)
+            | (u128::from(self.first_tier(0)) << 98)
             | (coverage << 90)
             | ((0xFF - abbreviated) << 82)
             | (u128::from(self.full_last) << 81)
@@ -105,7 +105,7 @@ impl<'a> Scored<'a> {
             self.hit.frequency
         };
         (
-            Reverse(self.first_tier()),
+            Reverse(self.first_tier(choice)),
             Reverse(self.coverage),
             self.abbreviated,
             Reverse(self.full_last),
