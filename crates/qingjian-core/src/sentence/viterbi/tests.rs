@@ -659,3 +659,39 @@ fn decoder_limit_matrix_benchmark() {
         }
     }
 }
+
+
+#[test]
+fn abbreviated_sentence_downweights_long_tail_but_full_pinyin_keeps_it() {
+    let dictionary = Dictionary::parse(
+        "西药\\txi yao\\t10000\\n稀有\\txi you\\t100\\n",
+    )
+    .unwrap();
+    struct LongTailContext;
+    impl LanguageModel for LongTailContext {
+        fn log_prob(&self, _previous: Option<&str>, word: &str) -> Option<f64> {
+            match word {
+                "稀有" => Some(-1.0),
+                "西药" => Some(-2.0),
+                _ => None,
+            }
+        }
+    }
+    let run = |patterns: &[Vec<SyllablePattern<'_>>]| {
+        convert(
+            &SearchInput::new(
+                &[&dictionary],
+                &LongTailContext,
+                Personal::NONE,
+                |_| 0,
+                |_, _| 0.0,
+            ),
+            patterns,
+            &mut SpanCache::default(),
+        )
+        .unwrap()
+        .text
+    };
+    assert_eq!(run(&abbreviated(&["x", "y"])), "西药");
+    assert_eq!(run(&complete(&["xi", "you"])), "稀有");
+}
