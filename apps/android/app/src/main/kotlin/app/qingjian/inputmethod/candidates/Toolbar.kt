@@ -681,7 +681,7 @@ class Toolbar(
         val size = baseSize * toolbarIconSizeScale
         val pad = size * 0.72f + 14f * density
         val layer = canvas.saveLayer(cx - pad, cy - pad, cx + pad, cy + pad, iconEffectLayerPaint)
-        if (selected) canvas.scale(1.035f, 1.035f, cx, cy)
+        // 选中状态只叠加描边/胶囊反馈，不改变图标本身的尺寸。
         if (toolbarIconGlowScale > 0f) drawIconGlow(canvas, icon, cx, cy, size, color, toolbarIconGlowScale)
         when {
             tool != null && ToolbarMotionIcons.supports(tool) -> {
