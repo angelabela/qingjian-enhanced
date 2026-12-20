@@ -53,6 +53,7 @@ mod tests {
             text: text.to_owned(),
             syllables: vec!["ba".to_owned()],
             frequency: 1,
+            bucket_total_frequency: 1,
             secondary: false,
             penalty: 0.0,
             tone: 0.0,
