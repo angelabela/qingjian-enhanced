@@ -344,18 +344,6 @@ internal class ButterflyField(
     }
 
 
-    private fun spotX(i: Int): Float {
-        if (fl[i] >= 0) return (plants?.flowerX(fl[i]) ?: x[i]) + jitter[i] * 6f * dp
-        val rect = keys[topRow[spot[i]]]
-        return rect.centerX() + jitter[i] * rect.width()
-    }
-
-    private fun spotY(i: Int): Float {
-        if (fl[i] >= 0) return (plants?.flowerY(fl[i]) ?: y[i]) - 1.5f * dp
-        val rect = keys[topRow[spot[i]]]
-        return rect.top + rect.height() * restYFrac
-    }
-
     private fun tryLand(i: Int) {
         if (tryLandOnFlower(i)) return
         var best = -1
@@ -423,6 +411,7 @@ internal class ButterflyField(
             for (i in 0 until count) {
                 if (state[i] in APPROACH..REST) {
                     releaseSpot(i)
+                    releaseFlower(i)
                     state[i] = FLY
                 }
             }
@@ -473,7 +462,7 @@ internal class ButterflyField(
     }
 
     private fun approachStep(i: Int, dt: Float) {
-        if (!hasSpot(i)) { release(i); state[i] = FLY; return }
+        if (!hasSpot(i)) { releaseSpot(i); releaseFlower(i); state[i] = FLY; return }
 
         val dx = spotX(i) - x[i]
         val dy = spotY(i) - y[i]
