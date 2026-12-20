@@ -3897,6 +3897,25 @@ private object DownloadProRuntime {
                     android.util.Log.w("QJ_FFMPEG", "packaged dependency missing: $packagedName")
                 }
             }
+
+            // FFmpeg 0.18.1 的 libglib-2.0.so.0.8600.0 依赖 libandroidsupport.so
+            // (名称无连字符)。Python runtime 已解压同源兼容库 libandroid-support.so；
+            // 复制并按 FFmpeg 所需名称提供兼容库。
+            val pythonSupport = File(
+                context.noBackupFilesDir,
+                "youtubedl-android/packages/python/usr/lib/libandroid-support.so",
+            )
+            val ffmpegSupport = File(ffmpegLibDir, "libandroidsupport.so")
+            if (pythonSupport.isFile) {
+                if (!ffmpegSupport.isFile || ffmpegSupport.length() != pythonSupport.length()) {
+                    pythonSupport.copyTo(ffmpegSupport, overwrite = true)
+                }
+                android.util.Log.i("QJ_FFMPEG", "staged libandroidsupport.so from Python runtime")
+            } else {
+                android.util.Log.w("QJ_FFMPEG", "Python runtime libandroid-support.so not found")
+            }
+        } else {
+            android.util.Log.w("QJ_FFMPEG", "FFmpeg runtime usr/lib directory missing")
         }
         ffmpegInitialized = true
     }
