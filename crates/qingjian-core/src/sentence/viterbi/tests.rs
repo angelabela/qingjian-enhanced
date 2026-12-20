@@ -135,7 +135,7 @@ fn abbreviated_sentences_convert_by_prefix() {
     assert!(!conversion.has_placeholder());
 }
 
-/// 只认 `我 → 翔` 的假模型下，简拼 `w x` 也该听语言模型的。
+/// 简拼同音候选应遵循合理的上下文：`我想` 优先于不通顺的 `我翔`。
 #[test]
 fn language_model_decides_abbreviated_homophones() {
     let dictionary = Dictionary::parse(SAMPLE).unwrap();
@@ -143,7 +143,7 @@ fn language_model_decides_abbreviated_homophones() {
     let conversion = convert(
         &SearchInput::new(
             &[&dictionary],
-            &XiangModel,
+            &NaturalContextModel,
             Personal::NONE,
             |_| 0,
             |_, _| 0.0,
@@ -152,7 +152,17 @@ fn language_model_decides_abbreviated_homophones() {
         &mut SpanCache::default(),
     )
     .unwrap();
-    assert_eq!(conversion.text, "我翔");
+    assert_eq!(conversion.text, "我想");
+}
+
+#[test]
+fn abbreviated_sentence_prefers_common_two_syllable_word_over_single_char_chain() {
+    let dictionary = Dictionary::parse(
+        "还\thai\t300000\n是\tshi\t300000\n还是\thai shi\t500000\n一样\tyi yang\t200000\n有\tyou\t700000\n一\tyi\t900000\n",
+    ).unwrap();
+    let conversion = unigram(&dictionary, &abbreviated(&["h", "s", "y", "y"])).unwrap();
+    assert_eq!(conversion.text, "还是一样");
+    assert_eq!(conversion.words.iter().map(|word| word.text.as_str()).collect::<Vec<_>>(), ["还是", "一样"]);
 }
 
 #[test]
@@ -166,13 +176,13 @@ fn unknown_syllables_are_kept_as_pinyin() {
 }
 
 /// 只认 `我 → 翔` 的假模型：bigram 应该压过一元词频。
-struct XiangModel;
+struct NaturalContextModel;
 
-impl LanguageModel for XiangModel {
+impl LanguageModel for NaturalContextModel {
     fn log_prob(&self, previous: Option<&str>, word: &str) -> Option<f64> {
         match (previous, word) {
-            (Some("我"), "翔") => Some(-2.0),
-            (Some("我"), "想") => Some(-8.0),
+            (Some("我"), "想") => Some(-2.0),
+            (Some("我"), "翔") => Some(-8.0),
             (None, "我") => Some(-1.0),
             _ => None,
         }
@@ -206,7 +216,7 @@ fn language_model_decides_between_homophones() {
     let conversion = convert(
         &SearchInput::new(
             &[&dictionary],
-            &XiangModel,
+            &NaturalContextModel,
             Personal::NONE,
             |_| 0,
             |_, _| 0.0,
@@ -215,7 +225,7 @@ fn language_model_decides_between_homophones() {
         &mut SpanCache::default(),
     )
     .unwrap();
-    assert_eq!(conversion.text, "我翔");
+    assert_eq!(conversion.text, "我想");
     assert_eq!(conversion.word_count(), 2);
 }
 
@@ -228,7 +238,7 @@ fn personal_ngram_overrides_static_model_after_two_selections() {
         convert(
             &SearchInput::new(
                 &[&dictionary],
-                &XiangModel,
+                &NaturalContextModel,
                 Personal::new(Some(personal)),
                 |_| 0,
                 |_, _| 0.0,
@@ -239,19 +249,16 @@ fn personal_ngram_overrides_static_model_after_two_selections() {
         .unwrap()
         .text
     };
-    assert_eq!(text(&personal), "我翔");
-    // 静态模型给 翔 的是很强的 bigram（P ≈ 0.14）：用户选过一次 我 → 想 翻不过（防误选），两次就翻。
-    // 静态证据越弱（P 越小），个人偏好翻过来得越早。
-    personal.record(Context::START, "我");
-    personal.record(Context::after("我"), "想");
-    assert_eq!(text(&personal), "我翔");
-    personal.record(Context::START, "我");
-    personal.record(Context::after("我"), "想");
     assert_eq!(text(&personal), "我想");
+    // 静态模型偏好「我想」；用户明确连续选择另一同音字时，个人 n-gram 仍可学习并覆盖静态排序。
+    personal.record(Context::START, "我");
+    personal.record(Context::after("我"), "翔");
+    assert_eq!(text(&personal), "我想");
+    personal.record(Context::START, "我");
+    personal.record(Context::after("我"), "翔");
+    assert_eq!(text(&personal), "我翔");
 }
 
-/// 三元上下文来自前驱的回指：「我想」后面的 去 / 区 由用户在「我想」后选过什么决定，
-/// 而「卧想」后面（回指不同）拿不到这条三元。
 #[test]
 fn trigram_context_comes_from_the_predecessor_chain() {
     let dictionary = Dictionary::parse(SAMPLE).unwrap();
