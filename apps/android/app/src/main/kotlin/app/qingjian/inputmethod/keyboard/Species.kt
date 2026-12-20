@@ -42,7 +42,7 @@ object FoodWeb {
     fun rival(a: Species, b: Species) { a.rivals.add(b.id); b.rivals.add(a.id) }
 
     /** 确保所有内置物种都已登记（读取存档、领养前调用一次） */
-    fun ensureLoaded() { listOf(ANT, CENTIPEDE, SNAKE, SPIDER, Gecko.SPECIES).size }
+    fun ensureLoaded() { listOf(ANT, CENTIPEDE, SNAKE, SPIDER, Gecko.SPECIES, Mantis.SPECIES, Bee.SPECIES).size }
     fun eats(predator: String, prey: String): Boolean = all[predator]?.prey?.contains(prey) == true
 
     //                                      id           名称    级 体长   走    逃     察觉天敌 察觉猎物 在场(最短,最长) 恢复
@@ -89,6 +89,14 @@ interface Creature {
     var scaleK: Float
         get() = 1f
         set(_) {}
+    /** 外观种子：来自个体档案，非 0 时每次出生的外观（种类、颜色）都一样 */
+    var lookSeed: Long
+        get() = 0L
+        set(_) {}
+    /** 在空中飞的物种：不参与地面的"不互相穿过"，地面的虫子也不会绕开它 */
+    val airborne: Boolean get() = false
+    /** 被捕食者吃掉：个体自己处理消失，成功返回 true */
+    fun takeBy(): Boolean = false
     fun onTouch(px: Float, py: Float)
 }
 
