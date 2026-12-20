@@ -504,13 +504,36 @@ impl Engine {
         whole: bool,
         want: usize,
     ) -> Vec<Conversion> {
+        let diag = tracing::enabled!(
+            target: "qingjian_sentence_diag",
+            tracing::Level::DEBUG
+        );
+        if diag {
+            let shown: Vec<String> = patterns
+                .iter()
+                .map(|p| format!("{}{}", p.text, if p.complete { "" } else { "*" }))
+                .collect();
+            tracing::debug!(
+                target: "qingjian_sentence_diag",
+                input = %shown.join("'"),
+                typos,
+                whole,
+                want,
+                "sentence_paths: enter"
+            );
+        }
+
         let dictionaries = self.all_dictionaries();
         let expanded = self.expand_positions(patterns, typos);
-        let k = if self.reranks_paths() {
+        let mut k = if self.reranks_paths() {
             RESCORE_PATHS.max(want)
         } else {
             want
         };
+        // 仅在诊断目标启用时多取路径，不改变正常候选数量。
+        if diag {
+            k = k.max(8);
+        }
         let table = self.char_table(patterns);
         let emission = |start: usize, text: &str, syllables: &[String]| {
             table.as_deref().map_or(0.0, |table| {
@@ -535,6 +558,24 @@ impl Engine {
             k,
             &mut self.span_cache.borrow_mut(),
         );
+        if diag {
+            if paths.is_empty() {
+                tracing::debug!(
+                    target: "qingjian_sentence_diag",
+                    "sentence_paths: no paths"
+                );
+            }
+            for (index, path) in paths.iter().take(8).enumerate() {
+                tracing::debug!(
+                    target: "qingjian_sentence_diag",
+                    rank = index + 1,
+                    text = %path.text,
+                    score = path.score,
+                    placeholder = path.has_placeholder(),
+                    "sentence_paths: path"
+                );
+            }
+        }
         // 与最优路径差得太远的不参与：那种差距多半是个人 n-gram 拉开的
         if paths.len() > 1 {
             let floor = paths[0].score - self.neural_margin;
