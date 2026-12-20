@@ -79,7 +79,7 @@ pub const SINGLE_CHARS_BEFORE_FUZZY: usize = 9;
 /// 简拼长尾词的额外负分：频率越低，惩罚越重；只用于至少三个简拼位置。
 /// 完整拼音不调用它，用户主动选择过的词由调用方豁免。
 pub(crate) fn abbreviated_long_tail_penalty(frequency: u32) -> f64 {
-    let retained = match frequency {
+    let retained: f64 = match frequency {
         0..=4 => 0.01,
         5..=9 => 0.025,
         10..=49 => 0.05,
