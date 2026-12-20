@@ -373,8 +373,10 @@ where
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     scored.dedup_by(|a, b| a.3.text == b.3.text);
     // 归一分母必须覆盖整个首字母桶，而不是截断后的前 N 个候选；只统计唯一词，避免跨词库重复计数。
+    let mut bucket_words = std::collections::HashSet::new();
     let bucket_total_frequency = scored
         .iter()
+        .filter(|(_, _, _, hit)| bucket_words.insert(hit.text))
         .map(|(_, _, _, hit)| u64::from(hit.frequency))
         .sum::<u64>()
         .max(1);
