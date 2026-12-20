@@ -53,6 +53,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.zip.ZipFile
 
 /**
  * 下载面板进程内会话，供面板切换后恢复解析信息。
@@ -3898,21 +3899,48 @@ private object DownloadProRuntime {
                 }
             }
 
-            // FFmpeg 0.18.1 的 libglib-2.0.so.0.8600.0 依赖 libandroidsupport.so
-            // (名称无连字符)。Python runtime 已解压同源兼容库 libandroid-support.so；
-            // 复制并按 FFmpeg 所需名称提供兼容库。
+            // FFmpeg 0.18.1 的 libglib-2.0.so.0.8600.0 需要 libandroidsupport.so
+            // (注意 FFmpeg 的 SONAME 无连字符，而 Python ZIP 中原名为 libandroid-support.so)。
+            // Python runtime 可能尚未被执行过，因此不能只依赖 no_backup 下已解压的文件；
+            // 直接从 APK 随包的 libpython.zip.so (ZIP 格式) 提取，确保冷启动首次检测也能准备好。
+            val ffmpegSupport = File(ffmpegLibDir, "libandroidsupport.so")
             val pythonSupport = File(
                 context.noBackupFilesDir,
                 "youtubedl-android/packages/python/usr/lib/libandroid-support.so",
             )
-            val ffmpegSupport = File(ffmpegLibDir, "libandroidsupport.so")
+            var supportCopied = false
             if (pythonSupport.isFile) {
-                if (!ffmpegSupport.isFile || ffmpegSupport.length() != pythonSupport.length()) {
-                    pythonSupport.copyTo(ffmpegSupport, overwrite = true)
+                pythonSupport.copyTo(ffmpegSupport, overwrite = true)
+                supportCopied = true
+                android.util.Log.i("QJ_FFMPEG", "staged libandroidsupport.so from extracted Python runtime")
+            }
+            if (!supportCopied) {
+                val pythonZip = File(nativeDir, "libpython.zip.so")
+                if (pythonZip.isFile) {
+                    runCatching {
+                        ZipFile(pythonZip).use { zip ->
+                            val entry = zip.entries().asSequence().firstOrNull {
+                                !it.isDirectory && it.name.endsWith("usr/lib/libandroid-support.so")
+                            } ?: throw IllegalStateException("libandroid-support.so not found in libpython.zip.so")
+                            zip.getInputStream(entry).use { input ->
+                                ffmpegSupport.outputStream().use { output -> input.copyTo(output) }
+                            }
+                        }
+                    }.onSuccess {
+                        supportCopied = ffmpegSupport.isFile && ffmpegSupport.length() > 0L
+                        if (supportCopied) android.util.Log.i(
+                            "QJ_FFMPEG",
+                            "extracted libandroidsupport.so directly from packaged Python ZIP",
+                        )
+                    }.onFailure {
+                        android.util.Log.e("QJ_FFMPEG", "failed to extract libandroidsupport.so from Python ZIP", it)
+                    }
+                } else {
+                    android.util.Log.e("QJ_FFMPEG", "packaged libpython.zip.so missing from native library directory")
                 }
-                android.util.Log.i("QJ_FFMPEG", "staged libandroidsupport.so from Python runtime")
-            } else {
-                android.util.Log.w("QJ_FFMPEG", "Python runtime libandroid-support.so not found")
+            }
+            if (!supportCopied) {
+                android.util.Log.e("QJ_FFMPEG", "unable to stage required libandroidsupport.so")
             }
         } else {
             android.util.Log.w("QJ_FFMPEG", "FFmpeg runtime usr/lib directory missing")
