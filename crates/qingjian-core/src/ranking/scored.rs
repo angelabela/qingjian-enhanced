@@ -2,6 +2,9 @@ use std::cmp::Reverse;
 
 use qingjian_dictionary::Match;
 
+/// 简拼长尾词的首档词频下限。低于此值仍可翻页找到，不参与简拼首档竞争。
+const ABBREV_LONG_TAIL_FREQUENCY: u32 = 500;
+
 /// 一条待排序的词库命中。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scored<'a> {
@@ -58,7 +61,11 @@ pub type SortKey<'a> = (
 impl<'a> Scored<'a> {
     /// 第一档只接受用户实际敲出的原样读音；模糊音不能因累计学习权重冒充精确命中。
     fn first_tier(&self) -> bool {
-        self.hit.exact && !self.hit.secondary && !self.altered()
+        // 三个及以上简拼位置时，低频精确命中常是人名、标题或语料长尾。
+        // 不过滤候选，只让它们退出「精确首档」；全拼、用户词和已学习词保持原优先级。
+        let long_tail_abbreviation =
+            self.abbreviated >= 3 && self.hit.frequency < ABBREV_LONG_TAIL_FREQUENCY && self.weight == 0;
+        self.hit.exact && !self.hit.secondary && !self.altered() && !long_tail_abbreviation
     }
 
     /// 命中不是敲的原样（模糊音或敲错变体）。
