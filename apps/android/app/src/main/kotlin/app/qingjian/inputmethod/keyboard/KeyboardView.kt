@@ -185,6 +185,7 @@ class KeyboardView(
     private val fireflyField = FireflyKeyboard(resources.displayMetrics.density)
     // 植物与花朵独立开关；顶部草丛绘制在键帽后，底部草丛绘制在键帽前。
     private val plantField = PlantField(resources.displayMetrics.density)
+    private val butterflyField = ButterflyField(resources.displayMetrics.density, 4).also { it.plants = plantField }
     private var plantLastFrame = 0L
     private data class GardenEcoRuntime(val persistence: RecordPersistence, val ecosystem: Ecosystem)
     private val gardenEcoRuntime by lazy(LazyThreadSafetyMode.NONE) {
