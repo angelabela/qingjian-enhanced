@@ -10,6 +10,9 @@ pub struct SpanWord {
     /// 词库静态词频。
     pub frequency: u32,
 
+    /// 当前输入前缀桶内所有唯一命中的词频总和，用于简拼条件概率归一。
+    pub bucket_total_frequency: u64,
+
     /// 来自补充词库，兜底打分多扣一点（[`super::super::SECONDARY_PENALTY`]）。
     pub secondary: bool,
 
