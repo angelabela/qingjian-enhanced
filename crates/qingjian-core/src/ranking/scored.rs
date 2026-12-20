@@ -2,6 +2,8 @@ use std::cmp::Reverse;
 
 use qingjian_dictionary::Match;
 
+use super::abbreviated_long_tail_penalty;
+
 /// 简拼长尾词的首档词频下限。低于此值仍可翻页找到，不参与简拼首档竞争。
 const ABBREV_LONG_TAIL_FREQUENCY: u32 = 500;
 
@@ -47,6 +49,7 @@ pub type PreselectKey = u128;
 /// 然后比较打折后的静态词频、个人累计使用次数与上下文分；模糊音频率已按惩罚放大折扣。
 pub type SortKey<'a> = (
     Reverse<bool>,
+    Reverse<bool>,
     Reverse<usize>,
     usize,
     Reverse<bool>,
@@ -60,12 +63,17 @@ pub type SortKey<'a> = (
 
 impl<'a> Scored<'a> {
     /// 第一档只接受用户实际敲出的原样读音；模糊音不能因累计学习权重冒充精确命中。
+    fn long_tail_abbreviation(&self, choice: u32) -> bool {
+        self.abbreviated >= 3
+            && self.hit.frequency < ABBREV_LONG_TAIL_FREQUENCY
+            && self.weight == 0
+            && choice == 0
+    }
+
     fn first_tier(&self, choice: u32) -> bool {
         // 三个及以上简拼位置时，低频精确命中常是人名、标题或语料长尾。
-        // 不过滤候选，只让它们退出「精确首档」；全拼、用户词和已学习词保持原优先级。
-        let long_tail_abbreviation =
-            self.abbreviated >= 3 && self.hit.frequency < ABBREV_LONG_TAIL_FREQUENCY && self.weight == 0 && choice == 0;
-        self.hit.exact && !self.hit.secondary && !self.altered() && !long_tail_abbreviation
+        // 不过滤候选，但从精确首档和普通候选组中后移；全拼、用户词和已学习词不受影响。
+        self.hit.exact && !self.hit.secondary && !self.altered() && !self.long_tail_abbreviation(choice)
     }
 
     /// 命中不是敲的原样（模糊音或敲错变体）。
@@ -78,6 +86,9 @@ impl<'a> Scored<'a> {
         // 系数 4 与上下文惩罚保持同一 penalty；常见 0.69 惩罚约折为原频率的 1/16。
         let frequency = if self.altered() {
             (f64::from(self.hit.frequency) * (-self.penalty * 4.0).exp()) as u32
+        } else if self.long_tail_abbreviation(0) {
+            (f64::from(self.hit.frequency)
+                * (-abbreviated_long_tail_penalty(self.hit.frequency)).exp()) as u32
         } else {
             self.hit.frequency
         };
@@ -86,13 +97,14 @@ impl<'a> Scored<'a> {
         let abbreviated = u128::from(u8::try_from(self.abbreviated).unwrap_or(u8::MAX));
         (u128::from(!self.split) << 99)
             | (u128::from(self.first_tier(0)) << 98)
-            | (coverage << 90)
-            | ((0xFF - abbreviated) << 82)
-            | (u128::from(self.full_last) << 81)
-            | (u128::from(0xFF - self.tone_cost) << 73)
-            | (u128::from(frequency) << 41)
-            | (u128::from(self.weight) << 9)
-            | (u128::from(!self.altered()) << 8)
+            | (u128::from(!self.long_tail_abbreviation(0)) << 97)
+            | (coverage << 89)
+            | ((0xFF - abbreviated) << 81)
+            | (u128::from(self.full_last) << 80)
+            | (u128::from(0xFF - self.tone_cost) << 72)
+            | (u128::from(frequency) << 40)
+            | (u128::from(self.weight) << 8)
+            | (u128::from(!self.altered()) << 7)
             | (0xFF - chars)
     }
 
@@ -101,11 +113,15 @@ impl<'a> Scored<'a> {
         // 预选与最终排序使用同一份模糊音折扣；系数 4 使常见 0.69 惩罚约折为原频率的 1/16。
         let frequency = if self.altered() {
             (f64::from(self.hit.frequency) * (-self.penalty * 4.0).exp()) as u32
+        } else if self.long_tail_abbreviation(choice) {
+            (f64::from(self.hit.frequency)
+                * (-abbreviated_long_tail_penalty(self.hit.frequency)).exp()) as u32
         } else {
             self.hit.frequency
         };
         (
             Reverse(self.first_tier(choice)),
+            Reverse(!self.long_tail_abbreviation(choice)),
             Reverse(self.coverage),
             self.abbreviated,
             Reverse(self.full_last),
