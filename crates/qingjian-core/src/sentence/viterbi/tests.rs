@@ -664,7 +664,7 @@ fn decoder_limit_matrix_benchmark() {
 #[test]
 fn abbreviated_sentence_downweights_long_tail_but_full_pinyin_keeps_it() {
     let dictionary = Dictionary::parse(
-        "西药\\txi yao\\t10000\\n稀有\\txi you\\t100\\n",
+        "西药\txi yao\t10000\n稀有\txi you\t100\n",
     )
     .unwrap();
     struct LongTailContext;
