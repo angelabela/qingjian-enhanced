@@ -88,6 +88,8 @@ class Gecko(private val dp: Float) : Creature {
     private var lungeT = 0f
     private var eatT = 0f
     private var blinkT = 2f
+    private var tailWag = 0f                 // 潜行时尾巴左右摆动
+    private var headLift = 0f                // 领地展示时抬起前身
     private var tailFrac = 1f
     private var regen = false
     private var seed = 0f
@@ -241,6 +243,19 @@ class Gecko(private val dp: Float) : Creature {
             ga[j] = atan2(gy[p] - gy[n], gx[p] - gx[n])
         }
         ga[0] = ang
+        if (tailWag > 0.01f) {
+            for (k in BODY until N) {
+                val f = (k - BODY + 1f) / (N - BODY)
+                val lat = sin(clock * 9f - k * 0.7f) * tailWag * 0.8f * segPx * f
+                gx[k] += -sin(ga[k]) * lat
+                gy[k] += cos(ga[k]) * lat
+            }
+            for (j in BODY until N) {
+                val p = j - 1
+                val n = min(j + 1, N - 1)
+                ga[j] = atan2(gy[p] - gy[n], gx[p] - gx[n])
+            }
+        }
     }
 
     private fun pushTrail() {
@@ -305,6 +320,7 @@ class Gecko(private val dp: Float) : Creature {
         var mouthT = 0f
         var tongueT = 0f
         var headT = 0f
+        var liftT = 0f
         val area = env.area
 
         when (st) {
@@ -330,6 +346,7 @@ class Gecko(private val dp: Float) : Creature {
             G_PAUSE -> {
                 when (pauseKind) {
                     0 -> headT = 0.7f * sin(clock * 1.6f + seed)                       // 左右张望
+                    3 -> liftT = max(0f, sin(timer * PI_F * 2.5f))                      // 领地展示/俯卧撑
                     1 -> {                                                              // 舔眼睛
                         val t = (timer / pauseDur).coerceIn(0f, 1f)
                         tongueT = sin(PI_F * t).coerceAtLeast(0f)
@@ -399,6 +416,14 @@ class Gecko(private val dp: Float) : Creature {
         ang = ang0 + wrap(ang - ang0).coerceIn(-maxTurn * dt, maxTurn * dt)
         x += cos(ang) * spd * dt
         y += sin(ang) * spd * dt
+        val wagT = when (st) {
+            G_STALK -> 1f
+            G_LUNGE -> 0.5f
+            G_PAUSE -> if (pauseKind == 2 || pauseKind == 3) 0.4f else 0.15f
+            else -> 0.12f
+        }
+        tailWag += (wagT - tailWag) * min(1f, 6f * dt)
+        headLift += (liftT - headLift) * min(1f, 14f * dt)
         pushTrail(); layout()
 
         headTurn += (headT - headTurn) * min(1f, 8f * dt)
@@ -579,7 +604,8 @@ class Gecko(private val dp: Float) : Creature {
     private fun drawHead(c: Canvas, a: Int, u: Float) {
         val headAng = ga[0] + headTurn
         c.save()
-        c.translate(gx[1], gy[1]); c.rotate(deg(headAng) + 90f); c.scale(u, u)
+        val headScale = u * (1f + 0.12f * headLift)
+        c.translate(gx[1], gy[1]); c.rotate(deg(headAng) + 90f); c.scale(headScale, headScale)
         c.drawPath(headPath, fill(mixC(base, 0xFFFFFFFF.toInt(), 0.08f), a))
         strokeP.color = withAlpha(0x44000000, a); strokeP.strokeWidth = 1f
         c.drawPath(headPath, strokeP)
