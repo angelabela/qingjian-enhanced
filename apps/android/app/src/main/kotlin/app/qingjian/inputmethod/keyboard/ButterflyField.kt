@@ -67,6 +67,7 @@ internal class ButterflyField(
     private val state = IntArray(count)
     private val kind = IntArray(count)
     private val spot = IntArray(count) { -1 }
+    private val fl = IntArray(count) { -1 } // 花朵停歇点
 
     private var keys: List<RectF> = emptyList()
     private var topRow = IntArray(0)
@@ -75,6 +76,7 @@ internal class ButterflyField(
     private var lastTouch = -10f
     private var mix = 0f
     private var inited = false
+    var plants: PlantField? = null // 与花园植物共享花朵互动
 
     private data class Spec(
         val base0: Int, val base1: Int, val border: Int, val borderW: Float,
@@ -251,7 +253,7 @@ internal class ButterflyField(
         }
         spotOwner = IntArray(topRow.size) { -1 }
         for (i in 0 until count) {
-            if (state[i] in APPROACH..REST) state[i] = FLY
+            if (state[i] in APPROACH..REST) { releaseSpot(i); releaseFlower(i); state[i] = FLY }
             spot[i] = -1
         }
     }
@@ -296,19 +298,66 @@ internal class ButterflyField(
         kind[i] = i % specs.size
         state[i] = FLY
         spot[i] = -1
+        fl[i] = -1
     }
 
+    private fun releaseFlower(i: Int) {
+        if (fl[i] >= 0) { plants?.occupy(fl[i], false); fl[i] = -1 }
+    }
+
+    /** 有可以停的地方：一个按键，或者一朵还开着的花 */
+    private fun hasSpot(i: Int): Boolean =
+        spot[i] in topRow.indices || (fl[i] >= 0 && (plants?.flowerOpen(fl[i]) ?: 0f) > 0.25f)
+
     private fun spotX(i: Int): Float {
+        if (fl[i] >= 0) return (plants?.flowerX(fl[i]) ?: x[i]) + jitter[i] * 6f * dp       // 停在花心附近，花被风吹动时跟着动
+        val r = keys[topRow[spot[i]]]
+        return r.centerX() + jitter[i] * r.width()
+    }
+
+    private fun spotY(i: Int): Float {
+        if (fl[i] >= 0) return (plants?.flowerY(fl[i]) ?: y[i]) - 1.5f * dp
+        val r = keys[topRow[spot[i]]]
+        return r.top + r.height() * restYFrac
+    }
+
+    /** 先看有没有开着的、没人停的花：有就去花上（蝴蝶更爱花），没有再找按键 */
+    private fun tryLandOnFlower(i: Int): Boolean {
+        val p = plants ?: return false
+        if (Random.nextFloat() > 0.7f) return false
+        var best = -1
+        var bd = Float.MAX_VALUE
+        for (j in 0 until p.flowerCount()) {
+            if (p.flowerOpen(j) < 0.6f || !p.flowerFree(j)) continue
+            val d = hypot(p.flowerX(j) - x[i], p.flowerY(j) - y[i]) + Random.nextFloat() * 100f * dp
+            if (d < bd) { bd = d; best = j }
+        }
+        if (best < 0) return false
+        fl[i] = best
+        p.occupy(best, true)
+        spot[i] = -1
+        jitter[i] = (Random.nextFloat() - 0.5f) * 0.6f
+        restHead[i] = (Random.nextFloat() - 0.5f) * 0.9f
+        state[i] = APPROACH
+        timer[i] = 0f
+        return true
+    }
+
+
+    private fun spotX(i: Int): Float {
+        if (fl[i] >= 0) return (plants?.flowerX(fl[i]) ?: x[i]) + jitter[i] * 6f * dp
         val rect = keys[topRow[spot[i]]]
         return rect.centerX() + jitter[i] * rect.width()
     }
 
     private fun spotY(i: Int): Float {
+        if (fl[i] >= 0) return (plants?.flowerY(fl[i]) ?: y[i]) - 1.5f * dp
         val rect = keys[topRow[spot[i]]]
         return rect.top + rect.height() * restYFrac
     }
 
     private fun tryLand(i: Int) {
+        if (tryLandOnFlower(i)) return
         var best = -1
         var bestDistance = Float.MAX_VALUE
         for (j in topRow.indices) {
@@ -340,6 +389,7 @@ internal class ButterflyField(
 
     private fun takeoff(i: Int, fromX: Float, fromY: Float, scared: Boolean) {
         releaseSpot(i)
+        releaseFlower(i)
         val angle = if (scared) atan2(y[i] - fromY, x[i] - fromX) + (Random.nextFloat() - 0.5f)
         else -1.5708f + (Random.nextFloat() - 0.5f) * 1.6f
         val takeoffSpeed = 85f * dp
@@ -423,10 +473,8 @@ internal class ButterflyField(
     }
 
     private fun approachStep(i: Int, dt: Float) {
-        if (spot[i] !in topRow.indices) {
-            state[i] = FLY
-            return
-        }
+        if (!hasSpot(i)) { release(i); state[i] = FLY; return }
+
         val dx = spotX(i) - x[i]
         val dy = spotY(i) - y[i]
         val distance = hypot(dx, dy).coerceAtLeast(0.001f)
@@ -445,10 +493,8 @@ internal class ButterflyField(
     }
 
     private fun landStep(i: Int, dt: Float) {
-        if (spot[i] !in topRow.indices) {
-            state[i] = FLY
-            return
-        }
+        if (!hasSpot(i)) { release(i); state[i] = FLY; return }
+
         timer[i] += dt
         val progress = min(1f, timer[i] / 0.7f)
         val k = min(1f, 7f * dt)
@@ -471,16 +517,15 @@ internal class ButterflyField(
     }
 
     private fun restStep(i: Int, dt: Float) {
-        if (spot[i] !in topRow.indices) {
-            state[i] = FLY
-            return
-        }
+        if (!hasSpot(i)) { release(i); state[i] = FLY; return }
+
         x[i] = spotX(i)
         y[i] = spotY(i)
         vx[i] = 0f
         vy[i] = 0f
         shadowA[i] = 1f
         timer[i] += dt
+        if (fl[i] >= 0 && Random.nextFloat() < 0.35f * dt) plants?.nudge(fl[i], (if (Random.nextBoolean()) 1f else -1f) * 0.08f)
         retarget[i] -= dt
         if (retarget[i] <= 0f) {
             if (restKT[i] < 0.5f) {
@@ -643,6 +688,7 @@ internal class ButterflyField(
         for (i in 0 until count) {
             state[i] = FLY
             spot[i] = -1
+            fl[i] = -1
             fade[i] = 0f
             shadowA[i] = 0f
         }
