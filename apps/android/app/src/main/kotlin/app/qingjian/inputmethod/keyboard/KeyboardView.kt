@@ -200,7 +200,9 @@ class KeyboardView(
     private val critterDp = resources.displayMetrics.density
     private var critterAntCountApplied = keyEffectPrefs.getInt("keyboard_key_critter_ant_count", 5).coerceIn(1, 24)
     private var geckoCreature = Gecko(critterDp)
-    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; plants = plantField; addCreature(geckoCreature); attachEcosystem(gardenEcoRuntime.ecosystem) }
+    private var mantisCreature = Mantis(critterDp)
+    private var beeCreature = Bee(critterDp).also { it.plants = plantField }
+    private var critterField = CritterField(critterDp, critterAntCountApplied).apply { autoArea = false; plants = plantField; addCreature(geckoCreature); addCreature(mantisCreature); addCreature(beeCreature); attachEcosystem(gardenEcoRuntime.ecosystem) }
     private var critterPresetApplied = ""
     private val extraCentipedeFields = Array(2) { CritterField(critterDp, 0).apply { autoArea = false; plants = plantField } }
     private var critterLastFrame = 0L
@@ -921,7 +923,9 @@ class KeyboardView(
         if (requestedAnts != critterAntCountApplied) {
             critterAntCountApplied = requestedAnts
             geckoCreature = Gecko(critterDp)
-            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; plants = plantField; addCreature(geckoCreature); attachEcosystem(gardenEcoRuntime.ecosystem) }
+            mantisCreature = Mantis(critterDp)
+            beeCreature = Bee(critterDp).also { it.plants = plantField }
+            critterField = CritterField(critterDp, requestedAnts).apply { autoArea = false; plants = plantField; addCreature(geckoCreature); addCreature(mantisCreature); addCreature(beeCreature); attachEcosystem(gardenEcoRuntime.ecosystem) }
             critterPresetApplied = ""
             critterField.area.set(0f, 0f, width.toFloat(), height.toFloat())
             updateSpiderOverlayArea()
