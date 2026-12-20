@@ -34,6 +34,7 @@ pub(super) fn spliced(
             earlier,
         };
         transition_log_prob(model, personal, context, &node.text, node.fallback)
+            - node.rank_penalty
     };
     let mut picks: Vec<(f64, f64, f64, usize, usize)> = Vec::new();
     for (j, pair) in chain.windows(2).enumerate() {
@@ -52,7 +53,8 @@ pub(super) fn spliced(
             }
             let fixed = model
                 .log_prob(Some(&alt.text), &next.text)
-                .unwrap_or(next.fallback);
+                .unwrap_or(next.fallback)
+                - next.rank_penalty;
             (dynamic, fixed)
         };
         let (old, old_static) = steps(base_index);
