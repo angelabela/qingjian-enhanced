@@ -506,7 +506,7 @@ internal class ButterflyField(
     }
 
     private fun restStep(i: Int, dt: Float) {
-        if (!hasSpot(i)) { release(i); state[i] = FLY; return }
+        if (!hasSpot(i)) { releaseSpot(i); releaseFlower(i); state[i] = FLY; return }
 
         x[i] = spotX(i)
         y[i] = spotY(i)
