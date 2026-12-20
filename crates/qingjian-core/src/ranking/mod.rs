@@ -76,6 +76,20 @@ pub const USER_WORDS_BEFORE_SINGLES: usize = 5;
 /// 光靠扣分 `zi` 开 z-zh 首选会是 只 而不是 子；不排在这里则沉到原样读音的几百个生僻字之后。
 pub const SINGLE_CHARS_BEFORE_FUZZY: usize = 9;
 
+/// 简拼长尾词的额外负分：频率越低，惩罚越重；只用于至少三个简拼位置。
+/// 完整拼音不调用它，用户主动选择过的词由调用方豁免。
+pub(crate) fn abbreviated_long_tail_penalty(frequency: u32) -> f64 {
+    let retained = match frequency {
+        0..=4 => 0.01,
+        5..=9 => 0.025,
+        10..=49 => 0.05,
+        50..=99 => 0.10,
+        100..=499 => 0.20,
+        _ => 1.0,
+    };
+    -retained.ln()
+}
+
 /// 用户选择次数换算成得分加成，词级排序与整句路径共用，见 [`WEIGHT_BONUS`]。
 pub fn weight_bonus(count: u32) -> f64 {
     WEIGHT_BONUS * (1.0 + f64::from(count.min(WEIGHT_CAP))).ln()
@@ -129,9 +143,9 @@ pub fn rank(
         let mut same_pinyin: Vec<_> = positions.iter().map(|&index| keyed[index]).collect();
         same_pinyin.sort_unstable_by(|a, b| {
             // 同拼音槽位内仍先保留注音声调代价；否则这里按词频二次排序会覆盖上面的声调排序。
-            a.0.4
-                .cmp(&b.0.4)
-                .then_with(|| a.0.5.cmp(&b.0.5))
+            a.0.5
+                .cmp(&b.0.5)
+                .then_with(|| a.0.6.cmp(&b.0.6))
                 .then_with(|| a.0.cmp(&b.0))
         });
         for (&position, candidate) in positions.iter().zip(same_pinyin) {
