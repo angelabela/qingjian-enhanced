@@ -139,7 +139,7 @@ class Gecko(private val dp: Float) : Creature {
     }
 
     // ───────── 工具 ─────────
-    var lookSeed = 0L                                        // 外观种子：非 0 时，种类、颜色、斑点每次出生都一样
+    override var lookSeed = 0L                                        // 外观种子：非 0 时，种类、颜色、斑点每次出生都一样
     private var lookRng: Random = Random.Default
     private fun rnd(a: Float, b: Float) = a + lookRng.nextFloat() * (b - a)
     private fun deg(r: Float) = r * 57.29578f
