@@ -215,8 +215,7 @@ where
                     // 三个及以上简拼位置中的低频词（常见于人名、标题和语料长尾）显著降权。
                     // 用户选过或个人 n-gram 学过的词豁免；完整拼音跨度不受影响。
                     let long_tail_penalty = if abbreviated_span
-                        && input.weight(&hit.text) == 0
-                        && input.personal.count(&hit.text) == 0
+                        && (input.weight)(&hit.text) == 0
                     {
                         abbreviated_long_tail_penalty(hit.frequency)
                     } else {
