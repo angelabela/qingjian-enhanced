@@ -55,6 +55,9 @@ struct Node {
 
     /// 这个词不在语言模型里时的兜底 log 概率：拼接备选时给它换个前词重算转移（见 [`splice`]）。
     fallback: f64,
+
+    /// 简拼长尾惩罚：拼接备选重新计算上下文转移时也必须保留。
+    rank_penalty: f64,
 }
 
 /// 把音节序列转成最可能的词序列。`positions` 每个位置是若干写法（第一种是敲的，其余是模糊音 / 敲错变体），
@@ -161,6 +164,7 @@ where
         placeholder: false,
         penalty: 0.0,
         fallback: 0.0,
+        rank_penalty: 0.0,
     });
     for start in 0..n {
         prune(&mut nodes[start], limits.beam_width, histories);
@@ -237,6 +241,7 @@ where
                         placeholder: false,
                         penalty,
                         fallback,
+                        rank_penalty: long_tail_penalty,
                     });
                 }
             }
@@ -264,6 +269,7 @@ where
                 placeholder: true,
                 penalty,
                 fallback: UNKNOWN_LOG_PROB,
+                rank_penalty: 0.0,
             });
         }
     }
