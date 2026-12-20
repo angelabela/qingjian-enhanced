@@ -175,7 +175,7 @@ fn unknown_syllables_are_kept_as_pinyin() {
     assert!(conversion.words.iter().filter(|w| w.placeholder).count() == 1);
 }
 
-/// 只认 `我 → 翔` 的假模型：bigram 应该压过一元词频。
+/// 合理上下文模型：常用词「我想」应优先于拆成单字的同音路径。
 struct NaturalContextModel;
 
 impl LanguageModel for NaturalContextModel {
@@ -226,7 +226,7 @@ fn language_model_decides_between_homophones() {
     )
     .unwrap();
     assert_eq!(conversion.text, "我想");
-    assert_eq!(conversion.word_count(), 2);
+    assert_eq!(conversion.word_count(), 1);
 }
 
 #[test]
