@@ -559,7 +559,20 @@ class CandidateBarView(
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 1.8f * density
     }
-    private val spotRadius = 8f * density
+    private val spotRadius = 2.7f * density
+    private val backgroundGradientPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val backgroundGradientShader = LinearGradient(
+        0f, 0f, 1f, 0f,
+        intArrayOf(0xFF42D6FF.toInt(), 0xFF8B5CFF.toInt(), 0xFFFF5FA2.toInt(), 0xFFFFC45C.toInt(), 0xFF42D6FF.toInt()),
+        null, Shader.TileMode.CLAMP,
+    )
+    private val backgroundGradientMatrix = Matrix()
+    private val elasticEdgeHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f * density
+        alpha = 95
+        maskFilter = android.graphics.BlurMaskFilter(7f * density, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
     private val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = android.graphics.RadialGradient(
             0f, 0f, spotRadius,
@@ -1452,7 +1465,7 @@ class CandidateBarView(
         Log.i("QJ_CANDIDATE_GEOMETRY",
             "stage=selection frame=$frameId selected=$index preClamp=$selectionDiagnosticRect final=$rect " +
                 "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
-        val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 6)
+        val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 7)
         val drawKey = "$frameId:$index:draw"
         if (lastPulseDiagnosticKey != drawKey) {
             lastPulseDiagnosticKey = drawKey
@@ -1460,7 +1473,7 @@ class CandidateBarView(
                 1 -> "gradient_glass_pill"
                 2 -> "neon_four_spots"
                 3 -> "neon_outline"
-                4 -> "edge_flow"
+                4 -> "background_gradient_cycle"
                 5 -> "solid_emphasis"
                 6 -> "simple_border"
                 else -> "elastic_capsule"
@@ -1497,8 +1510,7 @@ class CandidateBarView(
             }
             4 -> {
                 rebuildSelectBox(rect, effect)
-                updateNeonPalette(accent)
-                drawEdgeFlowSelection(canvas)
+                drawBackgroundGradientCycle(canvas)
             }
             5 -> drawSolidEmphasisSelection(canvas, rect, accent)
             6 -> drawSimpleBorderSelection(canvas, rect, accent)
@@ -1526,7 +1538,7 @@ class CandidateBarView(
             1 -> "gradient_glass_pill"
             2 -> "neon_four_spots"
             3 -> "neon_outline"
-            4 -> "edge_flow"
+            4 -> "background_gradient_cycle"
             5 -> "solid_emphasis"
             6 -> "simple_border"
             else -> "elastic_capsule"
@@ -1540,7 +1552,9 @@ class CandidateBarView(
     private fun drawElasticCapsuleSelection(canvas: Canvas, rect: RectF, accent: Int, breath: Float) {
         // 基础弹性胶囊维持原有外观与颜色设置。
         selectionGlowBounds.set(rect)
-        selectionGlowBounds.inset(-2.5f * density, -2f * density)
+        selectionGlowBounds.inset(-3.2f * density, -2.8f * density)
+        elasticEdgeHaloPaint.color = accent
+        canvas.drawRoundRect(selectionGlowBounds, 12f * density, 12f * density, elasticEdgeHaloPaint)
         selectionEffectBounds.set(rect)
         selectionEffectBounds.inset(-1.2f * density, -1f * density)
         if (elasticGradientShader == null || elasticGradientShaderAccent != accent) {
@@ -1708,13 +1722,16 @@ class CandidateBarView(
     }
 
     /** 恢复旧版沿边框流动的彩色亮边预设。 */
-    private fun drawEdgeFlowSelection(canvas: Canvas) {
-        canvas.drawPath(selectBoxPath, linePaint)
-        if (selectBoxPathLength <= 1f) return
-        val length = selectBoxPathLength * 0.16f
-        val start = (neonProgress * selectBoxPathLength * 0.72f) % selectBoxPathLength
-        strokeSelectBoxSegment(canvas, start, start + length, segmentGlowPaint)
-        strokeSelectBoxSegment(canvas, start, start + length, segmentLinePaint)
+    private fun drawBackgroundGradientCycle(canvas: Canvas) {
+        // 无描边的彩色背景，渐变横向循环流动，shader 不参与候选触摸命中。
+        backgroundGradientMatrix.setScale(selectBoxRect.width(), selectBoxRect.height())
+        backgroundGradientMatrix.postTranslate(selectBoxRect.left, selectBoxRect.top)
+        backgroundGradientMatrix.postTranslate(-selectBoxRect.width() * neonProgress, 0f)
+        backgroundGradientShader.setLocalMatrix(backgroundGradientMatrix)
+        backgroundGradientPaint.shader = backgroundGradientShader
+        backgroundGradientPaint.alpha = 190
+        canvas.drawRoundRect(selectBoxRect, selectBoxRadius, selectBoxRadius, backgroundGradientPaint)
+        backgroundGradientPaint.shader = null
     }
 
     private fun drawSolidEmphasisSelection(canvas: Canvas, rect: RectF, accent: Int) {
@@ -1750,7 +1767,7 @@ class CandidateBarView(
         val shouldRun = lastSelectionStyle in 2..4 && isAttachedToWindow && windowVisibility == View.VISIBLE
         if (shouldRun && neonAnimator == null) {
             neonAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 16000L
+                duration = 24000L
                 repeatCount = ValueAnimator.INFINITE
                 interpolator = LinearInterpolator()
                 addUpdateListener {
