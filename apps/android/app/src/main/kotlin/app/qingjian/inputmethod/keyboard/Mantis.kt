@@ -43,7 +43,9 @@ class Mantis(private val dp: Float) : Creature {
         private const val M_AMBUSH = 3; private const val M_STRIKE = 4; private const val M_EAT = 5
         private const val M_GROOM = 6; private const val M_THREAT = 7; private const val M_FLEE = 8
         private const val M_LEAVE = 9
-        private val BODY_PTS = floatArrayOf(11f, 0f, -8f, -15f)
+        private val BODY_PTS = floatArrayOf(14f, 5f, -4f, -14f)
+        private const val D2R = 0.017453292f
+        private val SIDES = floatArrayOf(-1f, 1f)
         // 体色：身体、浅色、深色、翅膀、复眼
         private val PAL = arrayOf(
             intArrayOf(0xFF6FA83A.toInt(), 0xFF9CCB5B.toInt(), 0xFF3F6B1E.toInt(), 0x99B7E08A.toInt(), 0xFFE8E2A0.toInt()),
@@ -101,7 +103,7 @@ class Mantis(private val dp: Float) : Creature {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
 
-    private fun u() = SPECIES.sizeDp * dp * scaleK / 30f
+    private fun u() = SPECIES.sizeDp * dp * scaleK / 36f      // 身体全长约 36 个单位（头尖 +17，腹末 -20）
     private fun rnd(a: Float, b: Float) = a + Random.nextFloat() * (b - a)
     private fun wrap(a: Float): Float { var r = a; while (r > PI.toFloat()) r -= 2f * PI.toFloat(); while (r < -PI.toFloat()) r += 2f * PI.toFloat(); return r }
     private fun turnToward(cur: Float, want: Float, rate: Float, dt: Float): Float {
@@ -130,8 +132,8 @@ class Mantis(private val dp: Float) : Creature {
     private fun wx(px: Float, py: Float, off: Float = 0f) = x - sin(ang) * off + cos(ang) * px - sin(ang) * py
     private fun wy(px: Float, py: Float, off: Float = 0f) = y + cos(ang) * off + sin(ang) * px + cos(ang) * py
 
-    private fun restX(i: Int) = if (i < 2) 3f else -9f
-    private fun restY(i: Int) = (if (i % 2 == 0) -1f else 1f) * (if (i < 2) 7f else 7.5f)
+    private fun restX(i: Int) = if (i < 2) 6f else -8f
+    private fun restY(i: Int) = (if (i % 2 == 0) -1f else 1f) * 9.5f
 
     private fun resetFeet() {
         val uu = u()
@@ -221,7 +223,7 @@ class Mantis(private val dp: Float) : Creature {
                 ang = turnToward(ang, bearing, 1.2f, dt)                // 身体慢慢跟着转过去
                 reachT = 0.12f
                 val d = hypot(tx - x, ty - y)
-                val rch = 21f * uu
+                val rch = 26f * uu                                     // 捕捉足完全伸出时能够到的距离
                 if (d > rch) {
                     wantSpd = 12f * dp * (0.5f + 0.5f * sin(clock * 2.4f + seed))   // 悄悄逼近：时快时慢，像在风里摇
                 } else if (abs(rel) < 0.35f && cd <= 0f) {
@@ -300,12 +302,19 @@ class Mantis(private val dp: Float) : Creature {
 
     private fun otherStepping(i: Int) = if (i == 0 || i == 3) (stepping[1] || stepping[2]) else (stepping[0] || stepping[3])
 
-    /** 步足：对角两条腿一组交替迈步，落脚点钉在地上，身体走远了才迈下一步 */
+    /** 步足：对角两条腿一组交替迈步，落脚点钉在地上。脚离髋太远（跑得太快、被挤开）时强制立刻迈一步 */
     private fun updateLegs(dt: Float, moving: Boolean) {
         val uu = u()
         for (i in 0 until 4) {
+            val side = if (i % 2 == 0) -1f else 1f
+            val hl = if (i < 2) 1.2f else -2.5f
+            val hipX = wx(hl * uu, side * 2f * uu)
+            val hipY = wy(hl * uu, side * 2f * uu)
+            val hd = hypot(fx[i] - hipX, fy[i] - hipY)
+            if (hd > 40f * uu) { resetFeet(); return }                 // 被推得太远（或瞬移）：脚直接回到身下
+            val tooFar = hd > 16.5f * uu
             if (stepping[i]) {
-                stepT[i] += dt / 0.2f
+                stepT[i] += dt / (if (tooFar) 0.1f else 0.2f)
                 val t = min(1f, stepT[i])
                 val e = t * t * (3f - 2f * t)
                 fx[i] = sx0[i] + (sx1[i] - sx0[i]) * e
@@ -315,7 +324,7 @@ class Mantis(private val dp: Float) : Creature {
                 val lead = if (moving) spd * 0.28f / uu else 0f
                 val ix = wx((restX(i) + lead) * uu, restY(i) * uu)
                 val iy = wy((restX(i) + lead) * uu, restY(i) * uu)
-                if (hypot(ix - fx[i], iy - fy[i]) > 4.5f * uu && !otherStepping(i)) {
+                if ((hypot(ix - fx[i], iy - fy[i]) > 4.5f * uu && !otherStepping(i)) || tooFar) {
                     sx0[i] = fx[i]; sy0[i] = fy[i]; sx1[i] = ix; sy1[i] = iy
                     stepT[i] = 0f; stepping[i] = true
                 }
@@ -335,78 +344,126 @@ class Mantis(private val dp: Float) : Creature {
         val ox = -sin(ang) * rock
         val oy = cos(ang) * rock
 
-        // 影子
-        rf.set(x - 15f * uu, y - 4f * uu + 1.5f * dp, x + 13f * uu, y + 4f * uu + 1.5f * dp)
-        c.save(); c.rotate(deg(ang), x, y); c.drawOval(rf, fillC(Color.argb(46, 0, 0, 0))); c.restore()
+        // 细长的影子
+        c.save(); c.translate(x + 1.2f * dp, y + 1.8f * dp); c.rotate(deg(ang))
+        rf.set(-17f * uu, -3f * uu, 17f * uu, 3f * uu); c.drawOval(rf, fillC(Color.argb(40, 0, 0, 0)))
+        c.restore()
 
-        // 步足（世界坐标）
-        for (i in 0 until 4) drawLeg(c, i, uu, pal, ox, oy)
+        for (i in 0 until 4) drawLeg(c, i, uu, pal, ox, oy)             // 步足钉在地上，用世界坐标画
 
         c.save()
         c.translate(x + ox, y + oy)
         c.rotate(deg(ang))
-        c.scale(uu * (1f - 0.18f * rise), uu)
+        c.scale(uu * (1f - 0.15f * rise), uu)
 
-        // 翅膀
+        drawAbdomen(c, pal)
+        rf.set(-3.4f, -2.3f, 3.8f, 2.3f); c.drawOval(rf, fillC(pal[2]))          // 中后胸
+        c.drawLine(-3f, 0f, 3.2f, 0f, lineC(pal[1], 0.35f))
         drawWings(c, pal)
+        drawProthorax(c, pal)
 
-        // 腹部、胸
-        rf.set(-17f, -2.7f, -2f, 2.7f); c.drawOval(rf, fillC(pal[0]))
-        for (j in 0..3) { val lx = -5f - j * 3.1f; c.drawLine(lx, -2.2f, lx, 2.2f, lineC(pal[2], 0.28f)) }
-        c.drawLine(-17f, -0.7f, -19f, -1.6f, lineC(pal[2], 0.35f)); c.drawLine(-17f, 0.7f, -19f, 1.6f, lineC(pal[2], 0.35f))
-        rf.set(-3.5f, -2.2f, 2f, 2.2f); c.drawOval(rf, fillC(pal[2]))
-        // 细长的前胸
-        rf.set(1.5f, -1.35f, 12.6f, 1.35f); c.drawOval(rf, fillC(pal[1]))
-        c.drawLine(2f, 0f, 12f, 0f, lineC(pal[2], 0.22f))
-
-        // 捕捉足
         val aim = wrap(atan2(ty - y, tx - x) - ang)
         drawFore(c, -1f, pal, aim)
         drawFore(c, 1f, pal, aim)
-
-        // 吃东西时前足夹着的猎物
-        if (st == M_EAT) { rf.set(16.4f, -1.2f, 20.6f, 1.2f); c.drawOval(rf, fillC(0xFF2A1E18.toInt())); c.drawCircle(21f, 0f, 0.8f, fillC(0xFF2A1E18.toInt())) }
-
+        if (st == M_EAT) {                                                        // 前足夹着的猎物
+            rf.set(17.2f, -1.0f, 20.6f, 1.0f); c.drawOval(rf, fillC(0xFF2A1E18.toInt()))
+            c.drawCircle(21.1f, 0f, 0.8f, fillC(0xFF2A1E18.toInt()))
+        }
         drawHead(c, pal, aim)
         c.restore()
     }
 
-    private fun drawWings(c: Canvas, pal: IntArray) {
-        if (wingOpen < 0.05f) {                                       // 收拢在背上
-            path.reset(); path.moveTo(2f, 0f)
-            path.cubicTo(-2f, -3.6f, -14f, -3.2f, -18.5f, 0f)
-            path.cubicTo(-14f, 3.2f, -2f, 3.6f, 2f, 0f)
-            c.drawPath(path, fillC(pal[3]))
-            c.drawPath(path, lineC(pal[2], 0.2f).also { it.alpha = it.alpha / 2 })
-            for (j in -1..1) c.drawLine(1f, j * 0.8f, -15f, j * 1.3f, lineC(pal[2], 0.15f).also { it.alpha = it.alpha / 3 })
-        } else {                                                      // 威吓：翅膀向两侧完全张开
-            for (s in floatArrayOf(-1f, 1f)) {
-                c.save(); c.translate(1f, s * 1.2f); c.rotate(s * (20f + 55f * wingOpen))
-                path.reset(); path.moveTo(0f, 0f)
-                path.cubicTo(-3f, -4.6f * wingOpen - 1f, -16f, -4f * wingOpen - 1f, -21f, 0f)
-                path.cubicTo(-16f, 4f * wingOpen + 1f, -3f, 4.6f * wingOpen + 1f, 0f, 0f)
-                c.drawPath(path, fillC(pal[3]))
-                c.drawPath(path, lineC(pal[2], 0.22f))
-                for (j in -1..1) c.drawLine(-1f, j * 0.9f, -17f, j * 1.8f * wingOpen, lineC(pal[2], 0.15f))
-                c.restore()
-            }
+    /** 腹部：细长，向末端收窄，分节，末端一对尾须 */
+    private fun drawAbdomen(c: Canvas, pal: IntArray) {
+        path.reset()
+        path.moveTo(-2.5f, -2.4f)
+        path.cubicTo(-7f, -3.3f, -13f, -2.6f, -17.6f, -0.45f)
+        path.lineTo(-17.6f, 0.45f)
+        path.cubicTo(-13f, 2.6f, -7f, 3.3f, -2.5f, 2.4f)
+        path.close()
+        c.drawPath(path, fillC(pal[0]))
+        c.drawPath(path, lineC(pal[2], 0.22f))
+        for (j in 0..5) {
+            val lx = -4f - j * 2.2f
+            val w = 2.7f - 0.33f * j
+            c.drawLine(lx, -w, lx, w, lineC(pal[2], 0.2f))
+        }
+        c.drawLine(-17.6f, -0.4f, -19.4f, -1.3f, lineC(pal[2], 0.3f))
+        c.drawLine(-17.6f, 0.4f, -19.4f, 1.3f, lineC(pal[2], 0.3f))
+    }
+
+    /** 前胸：螳螂最有辨识度的细长"脖子"，前端略膨大，肩部连着捕捉足 */
+    private fun drawProthorax(c: Canvas, pal: IntArray) {
+        path.reset()
+        path.moveTo(3.5f, -1.4f)
+        path.cubicTo(6f, -1.0f, 9f, -1.1f, 11.2f, -1.7f)
+        path.lineTo(13.2f, -1.1f)
+        path.lineTo(13.2f, 1.1f)
+        path.lineTo(11.2f, 1.7f)
+        path.cubicTo(9f, 1.1f, 6f, 1.0f, 3.5f, 1.4f)
+        path.close()
+        c.drawPath(path, fillC(pal[1]))
+        c.drawPath(path, lineC(pal[2], 0.22f))
+        c.drawLine(4f, 0f, 12.6f, 0f, lineC(pal[2], 0.25f))
+    }
+
+    /** 一侧收拢的前翅：叶片形，外缘鼓、内缘直，带中脉和斜脉，末端尖 */
+    private fun closedWing(c: Canvas, s: Float, pal: IntArray, wingFill: Int) {
+        path.reset()
+        path.moveTo(3.2f, s * 0.15f)
+        path.cubicTo(1.5f, s * 2.9f, -10f, s * 3.1f, -20.5f, s * 0.7f)
+        path.cubicTo(-12f, s * 0.55f, -3f, s * 0.2f, 3.2f, s * 0.15f)
+        c.drawPath(path, fillC(wingFill))
+        c.drawPath(path, lineC(pal[2], 0.2f))
+        path.reset(); path.moveTo(3f, s * 0.7f); path.quadTo(-8f, s * 2.1f, -19.5f, s * 0.8f)
+        c.drawPath(path, lineC(pal[2], 0.2f))
+        for (j in 0..5) {
+            val xx = 1f - j * 3.2f
+            c.drawLine(xx, s * (1.0f + 0.2f * j), xx - 2.2f, s * (2.6f - 0.25f * j), lineC(pal[2], 0.12f))
         }
     }
 
-    /** 步足：两节腿用几何方法求膝盖位置，膝盖向身体外侧弯 */
+    private fun drawWings(c: Canvas, pal: IntArray) {
+        val wingFill = (pal[3] and 0xFFFFFF) or (0xD8 shl 24)
+        if (wingOpen < 0.05f) {                                          // 平时：两片叶形前翅并拢盖在背上
+            for (s in SIDES) closedWing(c, s, pal, wingFill)
+            return
+        }
+        for (s in SIDES) {                                               // 威吓：先露出扇形的后翅，再把前翅向两侧掀开
+            val px = 1.5f
+            val py = s * 1.6f
+            val rad = 16f * wingOpen
+            val a0 = (100f - 10f * wingOpen) * D2R
+            val a1 = 165f * D2R
+            path.reset(); path.moveTo(px, py)
+            for (k in 0..8) { val th = a0 + (a1 - a0) * k / 8f; path.lineTo(px + cos(th) * rad, py + s * sin(th) * rad) }
+            path.close()
+            c.drawPath(path, fillC((pal[3] and 0xFFFFFF) or (0xAA shl 24)))
+            for (k in 0..8 step 2) { val th = a0 + (a1 - a0) * k / 8f; c.drawLine(px, py, px + cos(th) * rad, py + s * sin(th) * rad, lineC(pal[2], 0.15f)) }
+            c.drawPath(path, lineC(pal[2], 0.22f))
+            c.save()
+            c.translate(3.2f, s * 0.15f); c.rotate(-s * (20f + 50f * wingOpen)); c.translate(-3.2f, -s * 0.15f)
+            closedWing(c, s, pal, wingFill)
+            c.restore()
+        }
+    }
+
+    /** 步足：两节腿用几何法求膝盖，膝盖向身体外侧弯。脚点超出腿长时被限制在腿能够到的范围内，不会画出超长的腿 */
     private fun drawLeg(c: Canvas, i: Int, uu: Float, pal: IntArray, ox: Float, oy: Float) {
         val side = if (i % 2 == 0) -1f else 1f
-        val hipLocalX = if (i < 2) 0.5f else -2.5f
-        val hx = wx(hipLocalX * uu, side * 1.3f * uu, 0f) + ox
-        val hy = wy(hipLocalX * uu, side * 1.3f * uu, 0f) + oy
-        val l1 = 7.5f * uu
-        val l2 = 8.5f * uu
+        val hl = if (i < 2) 1.2f else -2.5f
+        val hx = wx(hl * uu, side * 2f * uu) + ox
+        val hy = wy(hl * uu, side * 2f * uu) + oy
+        val l1 = 8.5f * uu
+        val l2 = 9.5f * uu
         var dx = fx[i] - hx
         var dy = fy[i] - hy
         var d = hypot(dx, dy)
-        val reachMax = l1 + l2 - 0.05f * uu
+        val reachMax = l1 + l2 - 0.1f * uu
         if (d > reachMax) { dx *= reachMax / d; dy *= reachMax / d; d = reachMax }
-        if (d < 2f * uu) d = 2f * uu
+        if (d < 3f * uu) { val k = 3f * uu / max(d, 0.001f); dx *= k; dy *= k; d = 3f * uu }
+        val footX = hx + dx
+        val footY = hy + dy
         val a = (l1 * l1 - l2 * l2 + d * d) / (2f * d)
         val h = sqrt(max(0f, l1 * l1 - a * a))
         val ux = dx / d; val uy = dy / d
@@ -415,65 +472,96 @@ class Mantis(private val dp: Float) : Creature {
         val sgn = if (px * outX + py * outY >= 0f) 1f else -1f
         val kx = hx + ux * a + px * h * sgn
         val ky = hy + uy * a + py * h * sgn
-        val lift = if (stepping[i]) sin(min(1f, stepT[i]) * PI.toFloat()) * 1.2f * uu else 0f   // 迈步时脚抬起，腿显得更粗一点
-        c.drawLine(hx, hy, kx, ky, lineC(pal[2], 1.5f * uu + lift * 0.25f))
-        c.drawLine(kx, ky, fx[i], fy[i], lineC(pal[0], 1.05f * uu + lift * 0.2f))
-        c.drawCircle(fx[i], fy[i], 0.5f * uu, fillC(pal[2]))
+        val lift = if (stepping[i]) sin(min(1f, stepT[i]) * PI.toFloat()) else 0f
+        val col = if (i < 2) pal[0] else pal[2]                          // 后腿颜色深一点
+        c.drawLine(hx, hy, kx, ky, lineC(pal[2], 1.25f * uu))
+        c.drawLine(hx, hy, kx, ky, lineC(col, 0.85f * uu))
+        c.drawLine(kx, ky, footX, footY, lineC(pal[2], 0.95f * uu))
+        c.drawLine(kx, ky, footX, footY, lineC(pal[1], 0.6f * uu))
+        c.drawCircle(kx, ky, (0.55f + 0.25f * lift) * uu, fillC(pal[2]))     // 膝关节，迈步时更突出
+        c.drawCircle(footX, footY, 0.4f * uu, fillC(pal[2]))
     }
 
-    /** 捕捉足：股节粗大，胫节带刺。收拢时像在祈祷，伸出时直指猎物 */
+    /** 捕捉足：基节细长，股节粗大带刺，胫节折回来夹住。收拢时前端呈 V 形"祈祷"，伸出时直指猎物 */
     private fun drawFore(c: Canvas, s: Float, pal: IntArray, aim: Float) {
-        val sx = 11.5f
-        val sy = s * 1.7f
-        var fem = s * (0.30f + 0.9f * rise)
-        var rel = -s * (2.65f - 1.3f * rise)
-        fem = lerp(fem, (aim - neck * 0f).coerceIn(-0.8f, 0.8f) + s * 0.06f, reach)
-        rel = lerp(rel, -s * 0.08f, reach)
-        if (st == M_GROOM && s < 0f) rel += 0.9f * sin(clock * 8f)        // 梳理：一只前足的胫节来回擦另一只
-        if (st == M_EAT) { fem = s * 0.45f; rel = -s * 1.9f }
-        val ex = sx + cos(fem) * 8.5f
-        val ey = sy + sin(fem) * 8.5f
-        val ta = fem + rel
-        val tx2 = ex + cos(ta) * 7.5f
-        val ty2 = ey + sin(ta) * 7.5f
-        c.drawLine(sx, sy, ex, ey, lineC(pal[0], 2.1f))                     // 股节
-        c.drawLine(sx, sy, ex, ey, lineC(pal[1], 0.7f))
-        c.drawLine(ex, ey, tx2, ty2, lineC(pal[2], 1.4f))                   // 胫节
-        for (j in 1..4) {                                                   // 内侧的刺
+        val sx = 12.2f
+        val sy = s * 1.3f
+        var ca0 = s * (0.45f + 0.9f * rise)
+        var fa = s * (0.15f + 0.8f * rise)
+        var ra = -s * (2.9f - 1.6f * rise)
+        val aimC = aim.coerceIn(-0.8f, 0.8f)
+        ca0 = lerp(ca0, aimC * 0.5f, reach)
+        fa = lerp(fa, aimC, reach)
+        ra = lerp(ra, -s * 0.05f, reach)
+        if (st == M_GROOM && s < 0f) ra += 0.9f * sin(clock * 8f)         // 梳理：一只前足的胫节来回擦
+        if (st == M_EAT) { ca0 = s * 0.5f; fa = s * 0.05f; ra = -s * 2.6f }  // 两只前足在嘴前合拢，抱住猎物
+        val cx = sx + cos(ca0) * 4f
+        val cy = sy + sin(ca0) * 4f
+        val ex = cx + cos(fa) * 8f
+        val ey = cy + sin(fa) * 8f
+        val ta = fa + ra
+        val tx2 = ex + cos(ta) * 7f
+        val ty2 = ey + sin(ta) * 7f
+
+        c.drawLine(sx, sy, cx, cy, lineC(pal[1], 1.2f))                    // 基节
+        c.drawCircle(sx, sy, 0.8f, fillC(pal[2]))
+        c.drawLine(cx, cy, ex, ey, lineC(pal[2], 2.5f))                    // 股节
+        c.drawLine(cx, cy, ex, ey, lineC(pal[0], 1.9f))
+        c.drawLine(cx, cy, ex, ey, lineC(pal[1], 0.5f))
+        val na = fa - s * 1.5708f
+        for (j in 1..4) {                                                  // 股节内侧的刺
             val t = j / 5f
+            val bx = cx + (ex - cx) * t
+            val by = cy + (ey - cy) * t
+            c.drawLine(bx + cos(na) * 1.0f, by + sin(na) * 1.0f, bx + cos(na) * 2.1f + cos(fa) * 0.5f, by + sin(na) * 2.1f + sin(fa) * 0.5f, lineC(pal[2], 0.28f))
+        }
+        c.drawLine(ex, ey, tx2, ty2, lineC(pal[2], 1.5f))                  // 胫节
+        c.drawLine(ex, ey, tx2, ty2, lineC(pal[0], 1.0f))
+        val nb = ta - s * 1.5708f
+        for (j in 1..5) {
+            val t = j / 6f
             val bx = ex + (tx2 - ex) * t
             val by = ey + (ty2 - ey) * t
-            val na = ta + s * 1.57f
-            c.drawLine(bx, by, bx + cos(na) * 1.1f, by + sin(na) * 1.1f, lineC(pal[2], 0.25f))
+            c.drawLine(bx, by, bx + cos(nb) * 1.1f, by + sin(nb) * 1.1f, lineC(pal[2], 0.22f))
         }
-        c.drawLine(tx2, ty2, tx2 + cos(ta + s * 0.5f) * 1.1f, ty2 + sin(ta + s * 0.5f) * 1.1f, lineC(pal[2], 0.4f))   // 爪尖
+        c.drawLine(tx2, ty2, tx2 + cos(ta + s * 0.6f) * 1.5f, ty2 + sin(ta + s * 0.6f) * 1.5f, lineC(pal[2], 0.45f))   // 爪钩
+        c.drawCircle(ex, ey, 0.9f, fillC(pal[2]))                          // 肘关节
     }
 
+    /** 头：倒三角形，两侧是大而鼓的复眼，细长的触角，头可以相对前胸左右转 */
     private fun drawHead(c: Canvas, pal: IntArray, aim: Float) {
         c.save()
-        c.translate(13f, 0f)
+        c.translate(15f, 0f)
         c.rotate(deg(neck))
-        // 触角
-        for (s in floatArrayOf(-1f, 1f)) {
+        for (s in SIDES) {                                                // 触角
             val sw = 0.35f * sin(clock * 2f + s * 1.3f + seed)
-            path.reset(); path.moveTo(1.5f, s * 1.1f)
-            path.quadTo(7f, s * (2.6f + sw * 3f), 11f, s * (3.2f + sw * 5f))
-            c.drawPath(path, lineC(pal[2], 0.22f))
+            path.reset(); path.moveTo(0.8f, s * 0.9f)
+            path.quadTo(7f, s * (2.2f + sw * 2f), 12f, s * (5.2f + sw * 4f))
+            c.drawPath(path, lineC(pal[2], 0.2f))
         }
-        // 头
-        rf.set(-2f, -3.6f, 2.4f, 3.6f); c.drawOval(rf, fillC(pal[0]))
-        path.reset(); path.moveTo(2.4f, -1.6f); path.lineTo(4.2f, 0f); path.lineTo(2.4f, 1.6f); path.close()
-        c.drawPath(path, fillC(pal[1]))
-        // 复眼和瞳孔（瞳孔偏向猎物的方向）
-        val pdx = cos(aim - neck) * 0.55f
+        rf.set(-3.2f, -0.9f, 0.5f, 0.9f); c.drawOval(rf, fillC(pal[1]))     // 脖子与头相接
+        path.reset()
+        path.moveTo(3.4f, 0f); path.lineTo(0.8f, -2.9f)
+        path.quadTo(-0.8f, -3.5f, -1.9f, -2.4f)
+        path.lineTo(-1.9f, 2.4f)
+        path.quadTo(-0.8f, 3.5f, 0.8f, 2.9f)
+        path.close()
+        c.drawPath(path, fillC(pal[0]))
+        c.drawPath(path, lineC(pal[2], 0.2f))
+        val pdx = cos(aim - neck) * 0.55f                                  // 瞳孔偏向猎物
         val pdy = sin(aim - neck) * 0.55f
-        for (s in floatArrayOf(-1f, 1f)) {
-            rf.set(-1.5f, s * 3.0f - 1.9f, 1.9f, s * 3.0f + 1.9f); c.drawOval(rf, fillC(pal[4]))
-            c.drawCircle(0.2f + pdx, s * 3.0f + pdy, 0.7f, fillC(0xFF1B1B1B.toInt()))
+        for (s in SIDES) {
+            rf.set(-1.6f, s * 3.0f - 1.7f, 1.7f, s * 3.0f + 1.7f)
+            c.drawOval(rf, fillC(pal[4]))
+            c.drawOval(rf, lineC(pal[2], 0.18f))
+            c.drawCircle(0.1f + pdx, s * 3.0f + pdy, 0.75f, fillC(0xFF1B1B1B.toInt()))
+            c.drawCircle(0.4f, s * 3.0f - 0.5f, 0.3f, fillC(Color.argb(170, 255, 255, 255)))   // 复眼的高光
         }
-        // 上颚
-        c.drawLine(4.0f, -0.6f, 4.9f, -(0.3f + chew * 1.0f), lineC(pal[2], 0.3f))
-        c.drawLine(4.0f, 0.6f, 4.9f, 0.3f + chew * 1.0f, lineC(pal[2], 0.3f))
+        c.drawCircle(0.6f, 0f, 0.35f, fillC(pal[1]))                       // 单眼
+        c.drawCircle(0.2f, -0.8f, 0.28f, fillC(pal[1]))
+        c.drawCircle(0.2f, 0.8f, 0.28f, fillC(pal[1]))
+        c.drawLine(3.1f, -0.5f, 4.3f, -(0.3f + chew * 1.0f), lineC(pal[2], 0.3f))     // 上颚
+        c.drawLine(3.1f, 0.5f, 4.3f, 0.3f + chew * 1.0f, lineC(pal[2], 0.3f))
         c.restore()
     }
 }
