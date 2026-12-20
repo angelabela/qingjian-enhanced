@@ -430,7 +430,7 @@ fn long_tail_words_are_demoted_only_for_long_abbreviations() {
             split: false,
         },
         Scored {
-            hit: hit("常用词组", "xi yang", 900, true),
+            hit: hit("常用词组", "xi yang", 120, true),
             full_last: true,
             coverage: 4,
             abbreviated: 3,
