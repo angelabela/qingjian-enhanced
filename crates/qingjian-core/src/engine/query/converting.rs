@@ -273,7 +273,16 @@ impl Engine {
                 return Vec::new();
             }
         }
-        let wanted = if alternates && best.syllables.len() >= ALTERNATE_MIN_SYLLABLES {
+        // 简拼的词图容易被高频单字路径占满；多取三条整句，让有效的多词路径有机会进入候选栏。
+        // 只对非末尾的简拼位置启用，完整全拼与仅末尾未完成音节的行为保持不变。
+        let abbreviated_input = best
+            .syllables
+            .iter()
+            .take(best.syllables.len().saturating_sub(1))
+            .any(|syllable| !syllable.complete);
+        let wanted = if abbreviated_input {
+            3
+        } else if alternates && best.syllables.len() >= ALTERNATE_MIN_SYLLABLES {
             if self.has_choice_model() {
                 CHOICE_SENTENCE_CANDIDATES
             } else {
@@ -363,6 +372,11 @@ impl Engine {
         typos: bool,
         wanted: usize,
     ) -> Vec<Candidate> {
+        let abbreviated_input = best
+            .syllables
+            .iter()
+            .take(best.syllables.len().saturating_sub(1))
+            .any(|syllable| !syllable.complete);
         let mut paths = self.sentence_paths(&best.patterns(), typos, false, wanted);
         if paths.is_empty() {
             return Vec::new();
@@ -414,9 +428,10 @@ impl Engine {
                 && conversion.syllables.len() == best.syllables.len()
             {
                 CandidateKind::Chinese
-            } else if first {
+            } else if first && !abbreviated_input {
                 return Vec::new();
             } else {
+                // 简拼首条可能是整段单词或单字拼接噪声；跳过它，继续检查后面的多词路径。
                 continue;
             };
             if out.iter().any(|c| c.text == conversion.text) {
@@ -431,7 +446,7 @@ impl Engine {
                     && self.in_primary_dictionary(&items[index].text, &items[index].syllables)
                 {
                     // 首选与词级候选撞上：整句这边一条都不出（备选插在它前面会绕到那条词前面去）
-                    if first {
+                    if first && !abbreviated_input {
                         return Vec::new();
                     }
                     continue;
