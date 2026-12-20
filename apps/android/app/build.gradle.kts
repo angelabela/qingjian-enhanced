@@ -146,6 +146,27 @@ val stageAndroidSupport by tasks.registering {
     }
 }
 
+// youtubedl-android FFmpeg 0.18.1 的 librubberband.so 依赖 libc++_shared.so，
+// 但上游 ffmpeg AAR / 私有运行时 ZIP 漏打包该库。用同一 Android NDK 的 arm64 libc++
+// 放入 APK 的 native library 搜索路径，供 FFmpeg 私有目录内的 librubberband.so 动态链接。
+val stageLibcxxShared by tasks.registering(Copy::class) {
+    group = "qingjian"
+    description = "Package NDK libc++_shared.so required by bundled FFmpeg librubberband"
+    val ndkDir = android.sdkDirectory.resolve("ndk/${android.ndkVersion}")
+    val source = ndkDir.resolve("sources/cxx-stl/llvm-libc++/libs/arm64-v8a/libc++_shared.so")
+    val output = nativeLibs.get().asFile.resolve("arm64-v8a/libc++_shared.so")
+    from(source)
+    into(output.parentFile)
+    rename { "libc++_shared.so" }
+    doFirst {
+        if (!source.isFile || source.length() == 0L) {
+            throw GradleException("NDK libc++_shared.so not found: ${source.absolutePath}")
+        }
+        logger.lifecycle("Staging NDK libc++_shared.so (${source.length()} bytes)")
+    }
+    outputs.file(output)
+}
+
 // Rust 侧：cargo ndk 编出 libqingjian_android.so，放进 jniLibs 源目录。要先 `cargo install cargo-ndk`。
 val cargoNdk by tasks.registering(Exec::class) {
     group = "qingjian"
@@ -225,7 +246,7 @@ stageData.configure {
 }
 
 tasks.named("preBuild") {
-    dependsOn(cargoNdk, stageData, stageNotoEmoji, stageExpat, stageAndroidSupport)
+    dependsOn(cargoNdk, stageData, stageNotoEmoji, stageExpat, stageAndroidSupport, stageLibcxxShared)
 }
 
 dependencies {
