@@ -20,6 +20,9 @@ mod splice;
 /// 词库里没有的孤立音节（罕见音节没有单字）按这个 log 概率兜底，让路径总能走通。
 const UNKNOWN_LOG_PROB: f64 = -30.0;
 
+/// 简拼路径中的单字节点扣分：避免「还是 + 有 + 一」这类多段单字路径压过「还是 + 一样」。
+const ABBREVIATED_SINGLE_CHAR_PENALTY: f64 = 1.5;
+
 /// 这么多音节以上才拼接备选（见 `splice`）：短句的 n-best 本来就覆盖得到各处，再拼进来的那些
 /// 除一处外都与最优路径同字，选词模型整组打分时等于给最优路径多投几票，没上文时首选反而掉。
 const MIN_SPLICED_SYLLABLES: usize = 13;
@@ -196,11 +199,19 @@ where
                         .log_prob((start > 0).then_some(previous.text.as_str()), &hit.text)
                         .unwrap_or(fallback);
                     let static_score = previous.static_score + static_step;
+                    let single_char_penalty = if abbreviated_head
+                        && hit.text.chars().count() == 1
+                    {
+                        ABBREVIATED_SINGLE_CHAR_PENALTY
+                    } else {
+                        0.0
+                    };
                     nodes[end].push(Node {
                         start,
                         text: hit.text.clone(),
                         syllables: hit.syllables.clone(),
-                        score: score + bonus - hit.penalty - hit.tone - hit.reading + emitted,
+                        score: score + bonus - hit.penalty - hit.tone - hit.reading
+                            - single_char_penalty + emitted,
                         static_score,
                         back,
                         placeholder: false,
