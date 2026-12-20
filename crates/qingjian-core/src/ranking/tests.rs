@@ -414,3 +414,68 @@ fn a_prefix_choice_cannot_promote_a_split_reading_over_full_input_matches() {
     let texts: Vec<&str> = items.iter().map(|item| item.hit.text).collect();
     assert_eq!(texts, ["那", "你"]);
 }
+
+
+#[test]
+fn long_tail_words_are_demoted_only_for_long_abbreviations() {
+    let mut items = vec![
+        Scored {
+            hit: hit("稀有标题", "xi yao", 120, true),
+            full_last: true,
+            coverage: 4,
+            abbreviated: 3,
+            weight: 0,
+            penalty: 0.0,
+            tone_cost: 0,
+            split: false,
+        },
+        Scored {
+            hit: hit("常用词组", "xi yang", 900, true),
+            full_last: true,
+            coverage: 4,
+            abbreviated: 3,
+            weight: 0,
+            penalty: 0.0,
+            tone_cost: 0,
+            split: false,
+        },
+    ];
+    rank(&mut items, usize::MAX, |_| (0, 0.0));
+    assert_eq!(items[0].hit.text, "常用词组");
+    assert_eq!(items[1].hit.text, "稀有标题");
+
+    // 完整拼音不触发长尾降权。
+    for item in &mut items {
+        item.abbreviated = 0;
+    }
+    rank(&mut items, usize::MAX, |_| (0, 0.0));
+    assert_eq!(items[0].hit.text, "常用词组"); // 词频仍然正常参与排序
+}
+
+#[test]
+fn learned_long_tail_word_is_exempt_from_abbreviation_demotion() {
+    let mut items = vec![
+        Scored {
+            hit: hit("稀有标题", "xi yao", 120, true),
+            full_last: true,
+            coverage: 4,
+            abbreviated: 3,
+            weight: 1,
+            penalty: 0.0,
+            tone_cost: 0,
+            split: false,
+        },
+        Scored {
+            hit: hit("常用词组", "xi yang", 900, true),
+            full_last: true,
+            coverage: 4,
+            abbreviated: 3,
+            weight: 0,
+            penalty: 0.0,
+            tone_cost: 0,
+            split: false,
+        },
+    ];
+    rank(&mut items, usize::MAX, |_| (0, 0.0));
+    assert_eq!(items[0].hit.text, "稀有标题");
+}
