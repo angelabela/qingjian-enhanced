@@ -179,9 +179,19 @@ where
                 continue;
             }
             any = true;
+            let abbreviated_span = span
+                .iter()
+                .any(|position| position.iter().any(|pattern| !pattern.complete));
             for (_, hit) in kept_hits(&hits, limit, start, input.emission) {
                 let bonus = weight_bonus((input.weight)(&hit.text));
-                let fallback = fallback_log_prob(hit.frequency, hit.secondary, log_total);
+                // 简拼每个跨度都按自己的首字母桶归一：例如「还是」和「一样」分别使用 hs / yy 桶，
+                // 让两个高频词的条件概率相乘，而不是每段都被整个词库总频率稀释。
+                let bucket_log_total = if abbreviated_span {
+                    (hit.bucket_total_frequency.max(1) as f64).ln()
+                } else {
+                    log_total
+                };
+                let fallback = fallback_log_prob(hit.frequency, hit.secondary, bucket_log_total);
                 let emitted = (input.emission)(start, &hit.text, &hit.syllables);
                 for (score, back) in predecessors(
                     &nodes,
@@ -362,6 +372,12 @@ where
         .collect();
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     scored.dedup_by(|a, b| a.3.text == b.3.text);
+    // 归一分母必须覆盖整个首字母桶，而不是截断后的前 N 个候选；只统计唯一词，避免跨词库重复计数。
+    let bucket_total_frequency = scored
+        .iter()
+        .map(|(_, _, _, hit)| u64::from(hit.frequency))
+        .sum::<u64>()
+        .max(1);
     scored.truncate(limit);
     scored
         .into_iter()
@@ -369,6 +385,7 @@ where
             text: hit.text.to_owned(),
             syllables: hit.syllables().map(str::to_owned).collect(),
             frequency: hit.frequency,
+            bucket_total_frequency,
             secondary: hit.secondary,
             penalty,
             tone,
