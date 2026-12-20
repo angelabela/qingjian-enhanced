@@ -226,7 +226,8 @@ fn language_model_decides_between_homophones() {
     )
     .unwrap();
     assert_eq!(conversion.text, "我想");
-    assert_eq!(conversion.word_count(), 1);
+    // 输出文本正确即可；词图可保留「我 / 想」两个节点以使用上下文转移概率。
+    assert_eq!(conversion.word_count(), 2);
 }
 
 #[test]
