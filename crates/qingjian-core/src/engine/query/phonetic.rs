@@ -22,6 +22,9 @@ use crate::{
 /// 排序用的选择次数里，真在这串键下选过的一次顶这么多次全拼按简拼记的（见 [`ABBREVIATION_CHOICE_PREFIX`]）。
 const CHOICE_TIERS: u32 = 1024;
 
+/// 简拼命中长尾词的最低词频。先保持 0，仅采集真实频率分布；确认日志后再调高。
+const ABBREV_MIN_FREQUENCY: u64 = 0;
+
 impl Engine {
     /// 拼音侧（全拼 / 双拼 / 注音）的候选生成：整段作用域是一串读音。
     pub(super) fn query_phonetic(
@@ -202,6 +205,13 @@ impl Engine {
 
         let start = Instant::now();
         let mut scored = Vec::new();
+        let abbrev_diag = tracing::enabled!(
+            target: "qingjian_abbrev_diag",
+            tracing::Level::DEBUG
+        );
+        // 频率分桶只在诊断日志开启时统计，避免正常输入增加额外开销。
+        let mut abbrev_frequency_buckets = [0usize; 7];
+        let mut abbrev_selected_exempt = 0usize;
         // 不同切分共享很多前缀（`zh g d o…` 的各种切法前几段一样），同一次查询里同一个模式只查一遍
         let mut memo: HashMap<String, Vec<Match<'_>>> = HashMap::new();
         // 有一种切法全是完整音节时，别的切法里拆开的音节（`shan` 拆成 `s h an` / `sha n`）多半不是用户的意思
@@ -274,9 +284,44 @@ impl Engine {
                 {
                     penalty += FUZZY_PENALTY;
                 }
-                // 用户词至少算选过一次：简拼命中几万条时预选按词频会把它砍掉
+                // 用户词与已经有选择学习记录的词不参与长尾过滤。
                 let user_word =
                     hit.exact && !whole_split && user_words.contains(&(hit.text, hit.pinyin));
+                let learned_weight = self.learner.weight(hit.text);
+                if abbrev_diag && abbreviated >= 3 {
+                    let frequency = u64::from(hit.frequency);
+                    let bucket = match frequency {
+                        0 => 0,
+                        1..=4 => 1,
+                        5..=9 => 2,
+                        10..=49 => 3,
+                        50..=99 => 4,
+                        100..=999 => 5,
+                        _ => 6,
+                    };
+                    abbrev_frequency_buckets[bucket] += 1;
+                    if user_word || learned_weight > 0 {
+                        abbrev_selected_exempt += 1;
+                    }
+                    tracing::debug!(
+                        target: "qingjian_abbrev_diag",
+                        text = hit.text,
+                        pinyin = hit.pinyin,
+                        frequency,
+                        abbreviated,
+                        user_word,
+                        learned_weight,
+                        exact = hit.exact,
+                        "abbreviation word frequency"
+                    );
+                }
+                if abbreviated >= 3
+                    && u64::from(hit.frequency) < ABBREV_MIN_FREQUENCY
+                    && !user_word
+                    && learned_weight == 0
+                {
+                    continue;
+                }
                 scored.push(Scored {
                     hit,
                     full_last: typed_last || fuzzy_last,
@@ -327,6 +372,20 @@ impl Engine {
                     }
                 }
             }
+        }
+        if abbrev_diag {
+            tracing::debug!(
+                target: "qingjian_abbrev_diag",
+                frequency_0 = abbrev_frequency_buckets[0],
+                frequency_1_4 = abbrev_frequency_buckets[1],
+                frequency_5_9 = abbrev_frequency_buckets[2],
+                frequency_10_49 = abbrev_frequency_buckets[3],
+                frequency_50_99 = abbrev_frequency_buckets[4],
+                frequency_100_999 = abbrev_frequency_buckets[5],
+                frequency_1000_plus = abbrev_frequency_buckets[6],
+                selected_or_user_exempt = abbrev_selected_exempt,
+                "abbreviation frequency distribution"
+            );
         }
         let lookup = start.elapsed();
 
