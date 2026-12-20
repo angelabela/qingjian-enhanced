@@ -482,7 +482,7 @@ internal class ButterflyField(
     }
 
     private fun landStep(i: Int, dt: Float) {
-        if (!hasSpot(i)) { release(i); state[i] = FLY; return }
+        if (!hasSpot(i)) { releaseSpot(i); releaseFlower(i); state[i] = FLY; return }
 
         timer[i] += dt
         val progress = min(1f, timer[i] / 0.7f)
