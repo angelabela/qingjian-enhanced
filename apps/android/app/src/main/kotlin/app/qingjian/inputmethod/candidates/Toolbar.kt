@@ -80,6 +80,8 @@ private class SlidingPill(
     private var right = 0f
     private var inited = false
     private var hasPosition = false
+    private var targetLeft = Float.NaN
+    private var targetRight = Float.NaN
     val hasPreviousPosition: Boolean get() = hasPosition
     val centerX: Float get() = (left + right) / 2f
     private val rect = RectF()
@@ -87,10 +89,19 @@ private class SlidingPill(
     private var positionAnimator: ValueAnimator? = null
     fun moveTo(targetCx: Float, targetW: Float, animate: Boolean = true) {
         val targetLeft = targetCx - targetW / 2f
-        val targetRight = targetCx + targetW / 2f
+        val nextRight = targetCx + targetW / 2f
+        if (hasPosition && kotlin.math.abs(targetLeft - this.targetLeft) < 0.5f &&
+            kotlin.math.abs(nextRight - this.targetRight) < 0.5f) {
+            // Toolbar.onDraw 每帧都会更新选中图标坐标；目标没变时不要取消并重启弹簧，
+            // 否则动画永远只能走到一半，玻璃胶囊就像固定在旧图标旁。
+            if (positionAnimator?.isRunning == true) invalidate()
+            return
+        }
+        this.targetLeft = targetLeft
+        this.targetRight = nextRight
         positionAnimator?.cancel()
         if (!hasPosition || !animate) {
-            inited = true; hasPosition = true; left = targetLeft; right = targetRight
+            inited = true; hasPosition = true; left = targetLeft; right = nextRight
             invalidate(); return
         }
         val fromLeft = left; val fromRight = right
@@ -100,14 +111,14 @@ private class SlidingPill(
             addUpdateListener {
                 val f = it.animatedValue as Float
                 left = fromLeft + (targetLeft - fromLeft) * f
-                right = fromRight + (targetRight - fromRight) * f
+                right = fromRight + (nextRight - fromRight) * f
                 invalidate()
             }
             start()
         }
     }
     fun setTintColor(color: Int) { glass.tint = 0; glass.bodyAlpha = 0; invalidate() }
-    fun hide() { positionAnimator?.cancel(); inited = false; invalidate() }
+    fun hide() { positionAnimator?.cancel(); inited = false; targetLeft = Float.NaN; targetRight = Float.NaN; invalidate() }
     private fun prepareGlass(cy: Float, viewWidth: Int, viewHeight: Int, recordBackground: (Canvas) -> Unit): Boolean {
         if (!inited) return false
         val height = dp(38f); val safeLeft = minOf(left, right - height)
