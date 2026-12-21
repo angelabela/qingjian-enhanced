@@ -512,7 +512,8 @@ impl Engine {
             let user_word = covers_all
                 && item.hit.exact
                 && lifted.contains(&(item.hit.text, item.hit.pinyin));
-            let associated = covers_all && assoc_texts.contains(item.hit.text);\n            let by_full_pinyin = if covers_all {
+            let associated = covers_all && assoc_texts.contains(item.hit.text);
+            let by_full_pinyin = if covers_all {
                 abbreviation_keys
                     .get(covered)
                     .map_or(0, |key| self.learner.choice_weight(key, item.hit.text))
