@@ -326,8 +326,8 @@ class DynamicBackgroundPanel(
             canvas.drawCircle(left + (right - left) * (current / max), cy, ink.dp(6f), ink.fill)
         }
         val edgeTop = edgeSettingsTop(top)
-        ink.textStart(canvas, "面板边缘立体高光", 13f, palette.text, card.left + ink.dp(16f), edgeTop + ink.dp(22f), card.right - ink.dp(104f))
-        ink.text(canvas, if (edgeEnabled) "已开启" else "已关闭", 12f, if (edgeEnabled) palette.brand else palette.gloss, card.right - ink.dp(54f), edgeTop + ink.dp(22f))
+        ink.textStart(canvas, "面板边缘立体高光设置", 13f, palette.text, card.left + ink.dp(16f), edgeTop + ink.dp(22f), card.right - ink.dp(64f))
+        ink.text(canvas, if (edgeSettingsExpanded) "⌃ 收起" else "⌄ 点击展开", 12f, palette.gloss, card.right - ink.dp(54f), edgeTop + ink.dp(22f))
         ink.line(canvas, card.left + ink.dp(16f), edgeTop + rowHeight, card.right - ink.dp(16f), edgeTop + rowHeight, palette.faint)
         ink.textStart(canvas, "高光颜色", 13f, palette.text, card.left + ink.dp(16f), edgeTop + rowHeight + ink.dp(22f), card.right - ink.dp(100f))
         ink.text(canvas, edgeColorLabels[edgeColorMode], 12f, palette.brand, card.right - ink.dp(54f), edgeTop + rowHeight + ink.dp(22f))
@@ -413,7 +413,7 @@ class DynamicBackgroundPanel(
                 settingsPrefs.edit().putBoolean(Settings.KEY_LIQUID_GLASS_ICONS, !enabled).apply()
                 notifyChanged()
             }
-            contentY >= edgeSettingsTop(top) && contentY < edgeSettingsTop(top) + rowHeight -> update { putBoolean("panel_edge_highlight_enabled", !edgeEnabled) }
+            contentY >= edgeSettingsTop(top) && contentY < edgeSettingsTop(top) + rowHeight -> update { putBoolean("panel_edge_highlight_settings_expanded", !edgeSettingsExpanded) }
             contentY >= edgeSettingsTop(top) + rowHeight && contentY < edgeSettingsTop(top) + rowHeight * 2 -> update { putInt("panel_edge_highlight_color", (edgeColorMode + 1) % edgeColorLabels.size) }
             else -> {
                 val sliderIndex = (3..10).filter { it <= 5 || edgeSettingsExpanded }.firstOrNull { index ->
