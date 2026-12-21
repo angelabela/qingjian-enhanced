@@ -28,7 +28,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
 
     private val prefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
     private val density = resources.displayMetrics.density
-    private val cornerDp = 46f
+    private val cornerDp = prefs.getInt("panel_edge_highlight_corner_radius", 46).coerceIn(10, 100).toFloat()
     private val glowDp = 18f
     private val bevelDp = 3f
     private val path = Path()
@@ -64,14 +64,15 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
     private fun applyStyle() {
         val bevel = prefs.getInt("panel_edge_highlight_bevel", 4).coerceIn(0, 8).toFloat()
         val inset = if (prefs.getBoolean("panel_edge_highlight_enabled", true)) dpInt(glowDp + bevel) else 0
-        setPadding(inset, inset, inset, inset)
+        val sideMargin = dpInt(prefs.getInt("panel_edge_highlight_side_margin", 0).coerceIn(0, 40).toFloat())
+        setPadding(inset + sideMargin, inset, inset + sideMargin, inset)
         dirty = true
         requestLayout()
         invalidate()
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
-        if (key == null || key == "panel_edge_highlight_enabled" || key == "panel_edge_highlight_bevel") applyStyle()
+        if (key == null || key == "panel_edge_highlight_enabled" || key == "panel_edge_highlight_bevel" || key == "panel_edge_highlight_corner_radius" || key == "panel_edge_highlight_side_margin") applyStyle()
         else if (key.startsWith("panel_edge_highlight_")) rebuild()
     }
 
@@ -117,11 +118,12 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
         val bevel = dp(prefs.getInt("panel_edge_highlight_bevel", 4).coerceIn(0, 8).toFloat())
         val color = selectedGlowColor()
         val g = dp(glowDp)
-        val radius = dp(cornerDp)
+        val radius = dp(prefs.getInt("panel_edge_highlight_corner_radius", 46).coerceIn(10, 100).toFloat())
+        val sideMargin = dp(prefs.getInt("panel_edge_highlight_side_margin", 0).coerceIn(0, 40).toFloat())
         val wf = w.toFloat()
         val hf = h.toFloat()
 
-        bounds.set(g, g, wf - g, hf - g)
+        bounds.set(g + sideMargin, g, wf - g - sideMargin, hf - g)
         path.rewind()
         path.addRoundRect(bounds, radius, radius, Path.Direction.CW)
         inversePath.rewind()
