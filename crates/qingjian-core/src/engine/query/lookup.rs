@@ -62,6 +62,23 @@ impl Engine {
         ) - sentence::reading_cost(hit)
     }
 
+    /// 关联度：词在当前上文下的概率比不看上文时高多少（对数，不会为负）。
+    /// 没有上文、或模型不认识这对搭配时为 0。
+    pub(in crate::engine) fn context_affinity(&self, hit: &Match<'_>, log_total: f64) -> f64 {
+        let context = self.chain.context();
+        if context.previous.is_none() {
+            return 0.0;
+        }
+        let Some(with) = self
+            .language_model
+            .log_prob_trigram(context.earlier, context.previous, hit.text)
+        else {
+            return 0.0;
+        };
+        let without = (f64::from(hit.frequency) + 1.0).ln() - log_total;
+        (with - without).max(0.0)
+    }
+
     /// 主词库与用户词一起查（每个位置多种写法）。用户词是用户自己选过的（云联想接受的词等），排序上靠 weight 自然靠前。
     /// 补充词库只要音节数正好对上的：它的长词当前缀补全会占满第一页（`anzhao` 全是 按照规定 / 按照相关）。
     pub(in crate::engine) fn lookup_all(
