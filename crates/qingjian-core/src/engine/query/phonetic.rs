@@ -342,7 +342,7 @@ impl Engine {
                     full_last: typed_last || fuzzy_last,
                     coverage: covered_keys(count, segmentation.letters()),
                     abbreviated,
-                    weight: self.learner.weight(hit.text).max(u32::from(user_word || associated)),
+                    weight: self.learner.weight(hit.text).max(u32::from(user_word)),
                     penalty,
                     tone_cost: crate::zhuyin::tone::cost(hit.text, hit.syllables(), &tones),
                     split: whole_split,
@@ -657,7 +657,9 @@ impl Engine {
                     full_coverage = !item.split && item.coverage >= whole,
                     penalty = item.penalty,
                     altered = item.altered(),
-                    context_log_prob = self.word_log_prob(&item.hit, log_total),\n                    affinity = self.context_affinity(&item.hit, log_total),\n                    associated = assoc_texts.contains(item.hit.text),
+                    context_log_prob = self.word_log_prob(&item.hit, log_total),
+                    affinity = self.context_affinity(&item.hit, log_total),
+                    associated = assoc_texts.contains(item.hit.text),
                     "candidate ranking diagnostic"
                 );
             }
