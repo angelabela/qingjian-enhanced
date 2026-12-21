@@ -49,6 +49,9 @@ internal object Native {
 
     external fun destroy(handle: Long)
 
+    /** 在新一段拼音输入前，将编辑框光标前的文字同步给 Rust 组句上下文。 */
+    external fun setContext(handle: Long, before: String)
+
     external fun push(handle: Long, codePoint: Int): String?
 
     external fun backspace(handle: Long): String?
