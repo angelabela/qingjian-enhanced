@@ -368,14 +368,20 @@ impl Engine {
                         .entry(pattern_key(prefix))
                         .or_insert_with(|| self.lookup_exact_all(&positions[..prefix_len]));
                     let abbreviated = abbreviated_count(prefix);
-                    let mut prefix_hits: Vec<Match<'_>> = hits.iter().copied().collect();
-                    if prefix_len >= 2 && count >= 4 {
-                        prefix_hits.sort_unstable_by_key(|hit| {
-                            (Reverse(self.learner.weight(hit.text)), Reverse(hit.frequency))
+                    // 4 个以上音节时，中间长度的前缀词太多，只留选过的和最常用的几个，其余靠整句和单字覆盖
+                    let keep = if count >= 4 && prefix_len >= 2 {
+                        PREFIX_WORDS_KEPT_LONG_INPUT
+                    } else {
+                        usize::MAX
+                    };
+                    let mut kept_hits: Vec<Match<'_>> = hits.iter().copied().collect();
+                    if kept_hits.len() > keep {
+                        kept_hits.sort_unstable_by_key(|h| {
+                            (Reverse(self.learner.weight(h.text)), Reverse(h.frequency))
                         });
-                        prefix_hits.truncate(PREFIX_WORDS_KEPT_LONG_INPUT);
+                        kept_hits.truncate(keep);
                     }
-                    for hit in prefix_hits {
+                    for hit in kept_hits {
                         scored.push(Scored {
                             // 对整个输入来说它不是精确命中，只是覆盖了前面一部分
                             hit: Match {
