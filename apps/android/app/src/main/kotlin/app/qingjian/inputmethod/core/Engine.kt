@@ -296,6 +296,12 @@ class Engine(context: Context, private val onReady: () -> Unit) {
     var predicting = false
         private set
 
+    /** 编辑框已有文字的上文：只在新一段输入开始前同步到 Rust chain。 */
+    fun setContext(before: String) {
+        if (!ready) return
+        Native.setContext(handle, before.takeLast(16))
+    }
+
     /** 这段组句的光标前后文，云联想用。 */
     fun setSurrounding(before: String, after: String) {
         if (!predicting) return
