@@ -516,7 +516,7 @@ impl Engine {
                 abbreviation_keys
                     .get(covered)
                     .map_or(0, |key| self.learner.choice_weight(key, item.hit.text))
-                    .max(u32::from(user_word))
+                    .max(u32::from(user_word || associated))
                     .min(CHOICE_TIERS - 1)
             } else {
                 0
