@@ -127,7 +127,7 @@ impl Engine {
         }
         let mut han: Vec<char> = Vec::new();
         for c in before.chars().rev().take(12) {
-            if ('\\u{4e00}'..='\\u{9fff}').contains(&c) {
+            if ('一'..='鿿').contains(&c) {
                 han.push(c);
             } else {
                 break;
