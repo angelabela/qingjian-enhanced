@@ -28,7 +28,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
 
     private val prefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
     private val density = resources.displayMetrics.density
-    private val cornerDp = 22f
+    private val cornerDp = 46f
     private val glowDp = 18f
     private val bevelDp = 3f
     private val path = Path()
@@ -149,33 +149,68 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
         val bevelCanvas = Canvas(bevelLayer)
         bevelCanvas.save()
         bevelCanvas.clipPath(path)
-        val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        inner(bevelCanvas, innerPaint, 0f, 0f, bevel * 3f, Color.argb((intensity * 90f).toInt(), 0, 0, 0))
-        inner(bevelCanvas, innerPaint, 0f, bevel * 0.9f, bevel * 0.8f,
-            Color.argb((intensity * 180f).toInt(), 255, 255, 255))
-        inner(bevelCanvas, innerPaint, bevel * 0.7f, 0f, bevel * 0.8f,
-            Color.argb((intensity * 92f).toInt(), 255, 255, 255))
-        inner(bevelCanvas, innerPaint, -bevel * 0.8f, 0f, bevel * 0.9f,
-            Color.argb((intensity * 135f).toInt(), 0, 0, 0))
 
+        // Glass-panel base: translucent warm gray at the top, gradually deepening toward the bottom.
+        // Keep opacity modest so the existing keyboard/background effects remain visible underneath.
+        val glassFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, bounds.top, 0f, bounds.bottom,
+                intArrayOf(
+                    Color.argb((intensity * 78f).toInt(), 0x6E, 0x71, 0x6D),
+                    Color.argb((intensity * 96f).toInt(), 0x4A, 0x4C, 0x4A),
+                    Color.argb((intensity * 112f).toInt(), 0x1C, 0x1C, 0x1E),
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        bevelCanvas.drawPath(path, glassFill)
+
+        // Retain the existing soft inner bevel, but layer it over the glass tint.
+        val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        inner(bevelCanvas, innerPaint, 0f, 0f, bevel * 3f, Color.argb((intensity * 68f).toInt(), 0, 0, 0))
+        inner(bevelCanvas, innerPaint, 0f, bevel * 0.9f, bevel * 0.8f,
+            Color.argb((intensity * 145f).toInt(), 255, 255, 255))
+        inner(bevelCanvas, innerPaint, bevel * 0.7f, 0f, bevel * 0.8f,
+            Color.argb((intensity * 78f).toInt(), 255, 255, 255))
+        inner(bevelCanvas, innerPaint, -bevel * 0.8f, 0f, bevel * 0.9f,
+            Color.argb((intensity * 112f).toInt(), 0, 0, 0))
+
+        // A faint top reflection, clipped to the rounded panel silhouette.
         val glossHeight = (hf - g) * 0.22f
         val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, g, 0f, g + glossHeight,
-                Color.argb((intensity * 52f).toInt(), 255, 255, 255),
-                Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            shader = LinearGradient(
+                0f, bounds.top, 0f, bounds.top + glossHeight,
+                Color.argb((intensity * 46f).toInt(), 255, 255, 255),
+                Color.TRANSPARENT, Shader.TileMode.CLAMP,
+            )
         }
-        bevelCanvas.drawRect(g, g, wf - g, g + glossHeight, gloss)
+        bevelCanvas.drawRect(bounds.left, bounds.top, bounds.right, bounds.top + glossHeight, gloss)
         bevelCanvas.restore()
 
+        // Fine glass rim: strongest at the top, fading down and gently brightening at the bottom edge.
+        val rimBounds = RectF(bounds)
+        val rimWidth = dp(1.2f)
+        rimBounds.inset(rimWidth / 2f, rimWidth / 2f)
+        val rimPath = Path().apply {
+            addRoundRect(rimBounds, max(0f, radius - rimWidth / 2f), max(0f, radius - rimWidth / 2f), Path.Direction.CW)
+        }
         val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(1f)
-            shader = LinearGradient(0f, g, 0f, hf,
-                Color.argb((intensity * 176f).toInt(), 255, 255, 255),
-                Color.argb((intensity * 48f).toInt(), Color.red(color), Color.green(color), Color.blue(color)),
-                Shader.TileMode.CLAMP)
+            strokeWidth = rimWidth
+            shader = LinearGradient(
+                0f, bounds.top, 0f, bounds.bottom,
+                intArrayOf(
+                    Color.argb((intensity * 176f).toInt(), 255, 255, 255),
+                    Color.argb((intensity * 62f).toInt(), 255, 255, 255),
+                    Color.argb((intensity * 30f).toInt(), 255, 255, 255),
+                    Color.argb((intensity * 72f).toInt(), Color.red(color), Color.green(color), Color.blue(color)),
+                ),
+                floatArrayOf(0f, 0.14f, 0.78f, 1f),
+                Shader.TileMode.CLAMP,
+            )
         }
-        bevelCanvas.drawPath(path, rim)
+        bevelCanvas.drawPath(rimPath, rim)
 
         shimmerLength = wf * 0.35f
         shimmerShader = LinearGradient(0f, 0f, shimmerLength, 0f,
