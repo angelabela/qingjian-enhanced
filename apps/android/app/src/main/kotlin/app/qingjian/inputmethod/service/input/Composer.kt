@@ -388,6 +388,13 @@ class Composer(private val engine: Engine, private val host: Host) {
             pendingBackspaceSnapshot = null
         }
         val composingBeforeKey = composing
+        // 从空缓冲区开始输入时，先用宿主编辑框的真实光标前文恢复 Core chain。
+        // 此时还没有 composing/preedit，避免把预编辑拼音混进上下文。
+        if (!composingBeforeKey && engine.ready && !directInput &&
+            (key is Key.Letter || key is Key.Zhuyin || key is Key.Digit)
+        ) {
+            host.connection?.getTextBeforeCursor(16, 0)?.toString()?.let(engine::setContext)
+        }
         if (key != Key.Backspace && key != Key.Clear) {
             if (!undoGroupOpen) captureUndoSnapshot()
             val continuesWord = composingBeforeKey || key is Key.Letter || key is Key.Zhuyin || key is Key.Digit
