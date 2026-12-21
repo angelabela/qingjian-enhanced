@@ -131,6 +131,20 @@ pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_cloudTest<'loca
         .unwrap_or(std::ptr::null_mut())
 }
 
+/// 从编辑框光标前的文字恢复 Rust 侧连续上文。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_setContext<'local>(
+    mut env: JNIEnv<'local>,
+    _this: JObject<'local>,
+    handle: jlong,
+    before: JString<'local>,
+) {
+    let Ok(before) = env.get_string(&before).map(String::from) else {
+        return;
+    };
+    with_session(handle, |session| session.set_context_from_text(&before));
+}
+
 /// 这段组句的光标前后文（云联想用），壳在每段组句开头交一次。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_qingjian_inputmethod_core_Native_setSurrounding<'local>(
