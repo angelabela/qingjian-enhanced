@@ -63,10 +63,10 @@ class DynamicBackgroundPanel(
     private val edgeEnabled get() = prefs.getBoolean("panel_edge_highlight_enabled", true)
     private val edgeColorMode get() = prefs.getInt("panel_edge_highlight_color", 0).coerceIn(0, 2)
     private val edgeColorLabels = listOf("自动", "冰白", "青蓝")
-    private fun edgeSliderLabel(index: Int) = when (index) { 6 -> "高光强度"; 7 -> "倒角厚度"; else -> "外部光晕" }
-    private fun edgeSliderKey(index: Int) = when (index) { 6 -> "panel_edge_highlight_intensity"; 7 -> "panel_edge_highlight_bevel"; else -> "panel_edge_highlight_glow" }
-    private fun edgeSliderMax(index: Int) = if (index == 7) 8 else 100
-    private fun edgeSliderDefault(index: Int) = when (index) { 6 -> 55; 7 -> 4; else -> 35 }
+    private fun edgeSliderLabel(index: Int) = when (index) { 6 -> "高光强度"; 7 -> "倒角厚度"; 8 -> "外部光晕"; 9 -> "面板圆角半径"; else -> "左右边框边距" }
+    private fun edgeSliderKey(index: Int) = when (index) { 6 -> "panel_edge_highlight_intensity"; 7 -> "panel_edge_highlight_bevel"; 8 -> "panel_edge_highlight_glow"; 9 -> "panel_edge_highlight_corner_radius"; else -> "panel_edge_highlight_side_margin" }
+    private fun edgeSliderMax(index: Int) = when (index) { 7 -> 8; 9 -> 100; 10 -> 40; else -> 100 }
+    private fun edgeSliderDefault(index: Int) = when (index) { 6 -> 55; 7 -> 4; 8 -> 35; 9 -> 46; else -> 0 }
     private val effectStyles = listOf(
         0 to "极光流彩", 1 to "深海蓝潮", 2 to "日落熔金", 4 to "冰晶星雾",
         7 to "霓虹光幕", 8 to "星环脉冲",
@@ -160,7 +160,7 @@ class DynamicBackgroundPanel(
             val railY = rowTop + ink.dp(49f) - offset
             val label = if (index <= 5) labels[index] else edgeSliderLabel(index)
             elements += AccessibilityElement(
-                "$label，当前$current${if (index == 5 || index == 7) " dp" else "%"}",
+                "$label，当前$current${if (index == 5 || index == 7 || index >= 9) " dp" else "%"}",
                 RectF(railLeft, railY - ink.dp(14f), railRight, railY + ink.dp(14f)),
                 rangeMin = 0f,
                 rangeMax = max,
@@ -176,7 +176,7 @@ class DynamicBackgroundPanel(
             RectF(left, edgeTop - offset, right, edgeTop + rowHeight - offset), selected = edgeEnabled, checked = edgeEnabled)
         elements += AccessibilityElement("边缘高光颜色，${edgeColorLabels[edgeColorMode]}",
             RectF(left, edgeTop + rowHeight - offset, right, edgeTop + rowHeight * 2 - offset))
-        for (index in 6..8) {
+        for (index in 6..10) {
             val max = edgeSliderMax(index)
             val current = prefs.getInt(edgeSliderKey(index), edgeSliderDefault(index)).coerceIn(0, max)
             val rowTop = sliderRowTop(top, index)
@@ -334,7 +334,7 @@ class DynamicBackgroundPanel(
             val y = sliderRowTop(top, index); val max = edgeSliderMax(index).toFloat()
             val current = prefs.getInt(edgeSliderKey(index), edgeSliderDefault(index)).coerceIn(0, max.toInt())
             ink.textStart(canvas, edgeSliderLabel(index), 13f, palette.text, card.left + ink.dp(16f), y + ink.dp(22f), card.right - ink.dp(16f))
-            ink.text(canvas, if (index == 7) "$current dp" else "$current%", 12f, palette.brand, card.right - ink.dp(54f), y + ink.dp(22f))
+            ink.text(canvas, if (index == 7 || index >= 9) "$current dp" else "$current%", 12f, palette.brand, card.right - ink.dp(54f), y + ink.dp(22f))
             val left = card.left + ink.dp(18f); val right = card.right - ink.dp(18f); val cy = y + ink.dp(49f)
             ink.fill.color = palette.functionalKey; ink.fill.strokeWidth = ink.dp(4f); ink.fill.strokeCap = android.graphics.Paint.Cap.ROUND
             canvas.drawLine(left, cy, right, cy, ink.fill); ink.fill.color = palette.brand
@@ -414,7 +414,7 @@ class DynamicBackgroundPanel(
             contentY >= edgeSettingsTop(top) && contentY < edgeSettingsTop(top) + rowHeight -> update { putBoolean("panel_edge_highlight_enabled", !edgeEnabled) }
             contentY >= edgeSettingsTop(top) + rowHeight && contentY < edgeSettingsTop(top) + rowHeight * 2 -> update { putInt("panel_edge_highlight_color", (edgeColorMode + 1) % edgeColorLabels.size) }
             else -> {
-                val sliderIndex = (3..8).firstOrNull { index ->
+                val sliderIndex = (3..10).firstOrNull { index ->
                     val rowTop = sliderRowTop(top, index)
                     contentY >= rowTop && contentY < rowTop + rowHeight
                 } ?: return
@@ -438,7 +438,7 @@ class DynamicBackgroundPanel(
                 3 -> putInt(DynamicBackgroundActivity.KEY_ALPHA, (value * 100).toInt())
                 4 -> putInt(DynamicBackgroundActivity.KEY_BRIGHTNESS, (value * 200).toInt())
                 5 -> putInt(DynamicBackgroundActivity.KEY_BLUR, (value * 30).toInt())
-                in 6..8 -> putInt(edgeSliderKey(index), (value * edgeSliderMax(index)).toInt())
+                in 6..10 -> putInt(edgeSliderKey(index), (value * edgeSliderMax(index)).toInt())
             }
         }.apply()
     }
