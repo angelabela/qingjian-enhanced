@@ -20,7 +20,7 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * 输入法面板外框：子 View 放在光晕与倒角内侧，底部不留边。
+ * 输入法面板外框：子 View 放在光晕与倒角内侧，四角统一圆角，四边包含底部留白。
  * 光晕/斜面缓存到 Bitmap；动画帧只贴图和绘制扫光，不重复执行模糊。
  */
 internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLayout(context),
@@ -64,7 +64,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
     private fun applyStyle() {
         val bevel = prefs.getInt("panel_edge_highlight_bevel", 4).coerceIn(0, 8).toFloat()
         val inset = if (prefs.getBoolean("panel_edge_highlight_enabled", true)) dpInt(glowDp + bevel) else 0
-        setPadding(inset, inset, inset, 0)
+        setPadding(inset, inset, inset, inset)
         dirty = true
         requestLayout()
         invalidate()
@@ -121,7 +121,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
         val wf = w.toFloat()
         val hf = h.toFloat()
 
-        bounds.set(g, g, wf - g, hf + radius * 2f)
+        bounds.set(g, g, wf - g, hf - g)
         path.rewind()
         path.addRoundRect(bounds, radius, radius, Path.Direction.CW)
         inversePath.rewind()
