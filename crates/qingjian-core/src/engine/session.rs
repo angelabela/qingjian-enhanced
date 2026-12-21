@@ -120,6 +120,44 @@ impl EngineSession {
 }
 
 impl Engine {
+    /// 从编辑框光标前的文本恢复连续上文；正在组句时不覆盖当前链。
+    pub fn set_context_from_text(&mut self, before: &str) {
+        if !self.composition.text().is_empty() {
+            return;
+        }
+        let mut han: Vec<char> = Vec::new();
+        for c in before.chars().rev().take(12) {
+            if ('\\u{4e00}'..='\\u{9fff}').contains(&c) {
+                han.push(c);
+            } else {
+                break;
+            }
+        }
+        han.reverse();
+        let mut words: Vec<String> = Vec::new();
+        let mut end = han.len();
+        while end > 0 && words.len() < 2 {
+            let mut take = 1;
+            if !"的了着过地得吗呢吧啊".contains(han[end - 1]) {
+                for len in (2..=end.min(4)).rev() {
+                    let word: String = han[end - len..end].iter().collect();
+                    if self.language_model.log_prob(None, &word).is_some() {
+                        take = len;
+                        break;
+                    }
+                }
+            }
+            words.push(han[end - take..end].iter().collect());
+            end -= take;
+        }
+        let previous = words.first().cloned();
+        let earlier = words.get(1).cloned();
+        if self.chain.previous() == previous.as_deref() {
+            return;
+        }
+        self.chain.reset_context(earlier, previous);
+    }
+
     /// 在隐私边界丢弃当前装入的输入状态。与 [`Self::set_private`] 分开，避免平台壳
     /// 在组句第一帧后报告隐私状态时意外清掉新输入。
     pub fn discard_input(&mut self) {
