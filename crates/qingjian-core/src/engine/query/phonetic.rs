@@ -28,6 +28,13 @@ const ABBREV_MIN_FREQUENCY: u64 = 0;
 /// 长输入的中间前缀词候选上限，避免前缀命中数量过多拖入冷门词。
 const PREFIX_WORDS_KEPT_LONG_INPUT: usize = 5;
 
+/// 关联词：词在上文下的概率比不看上文高出这么多（对数，3.0 约 20 倍）才算有关联。
+const ASSOC_MIN_AFFINITY: f64 = 3.0;
+/// 关联词的词频下限，挡掉词库里的怪词。
+const ASSOC_MIN_FREQUENCY: u32 = 20;
+/// 最多提升几个关联词。
+const ASSOC_KEPT: usize = 3;
+
 impl Engine {
     /// 拼音侧（全拼 / 双拼 / 注音）的候选生成：整段作用域是一串读音。
     pub(super) fn query_phonetic(
@@ -335,7 +342,7 @@ impl Engine {
                     full_last: typed_last || fuzzy_last,
                     coverage: covered_keys(count, segmentation.letters()),
                     abbreviated,
-                    weight: self.learner.weight(hit.text).max(u32::from(user_word)),
+                    weight: self.learner.weight(hit.text).max(u32::from(user_word || associated)),
                     penalty,
                     tone_cost: crate::zhuyin::tone::cost(hit.text, hit.syllables(), &tones),
                     split: whole_split,
@@ -454,6 +461,31 @@ impl Engine {
             .map(|end| format!("{ABBREVIATION_CHOICE_PREFIX}{}", &letters[..end]))
             .collect();
         // 真在这串键下的选择排在前面；全拼选过按简拼记的、当作选过的用户词排在没选过的词前面、真选过的后面
+        // 关联词：只在多音节输入、有上文时找。整段命中的词里，上下文关联度最高的几个。
+        let assoc_texts: HashSet<&str> = if segmentations
+            .first()
+            .is_some_and(|s| s.syllables.len() >= 2)
+            && self.chain.context().previous.is_some()
+        {
+            let mut found: Vec<(f64, &str)> = scored
+                .iter()
+                .filter(|item| {
+                    !item.split
+                        && item.coverage >= whole
+                        && !item.hit.secondary
+                        && item.hit.frequency >= ASSOC_MIN_FREQUENCY
+                })
+                .filter_map(|item| {
+                    let affinity = self.context_affinity(&item.hit, log_total);
+                    (affinity >= ASSOC_MIN_AFFINITY).then_some((affinity, item.hit.text))
+                })
+                .collect();
+            found.sort_by(|a, b| b.0.total_cmp(&a.0));
+            found.into_iter().map(|(_, text)| text).take(ASSOC_KEPT).collect()
+        } else {
+            HashSet::new()
+        };
+
         let choice = |item: &Scored<'_>| {
             // 按字母的选择记录只有完整覆盖当前输入、且不是拆分读法时才算用户明确选过这串输入。
             // 前缀选择（如在 n 下选过「你」）不能在 na 下把「你」提到「哪/纳」之前。
@@ -480,7 +512,7 @@ impl Engine {
             let user_word = covers_all
                 && item.hit.exact
                 && lifted.contains(&(item.hit.text, item.hit.pinyin));
-            let by_full_pinyin = if covers_all {
+            let associated = covers_all && assoc_texts.contains(item.hit.text);\n            let by_full_pinyin = if covers_all {
                 abbreviation_keys
                     .get(covered)
                     .map_or(0, |key| self.learner.choice_weight(key, item.hit.text))
@@ -624,7 +656,7 @@ impl Engine {
                     full_coverage = !item.split && item.coverage >= whole,
                     penalty = item.penalty,
                     altered = item.altered(),
-                    context_log_prob = self.word_log_prob(&item.hit, log_total),
+                    context_log_prob = self.word_log_prob(&item.hit, log_total),\n                    affinity = self.context_affinity(&item.hit, log_total),\n                    associated = assoc_texts.contains(item.hit.text),
                     "candidate ranking diagnostic"
                 );
             }
