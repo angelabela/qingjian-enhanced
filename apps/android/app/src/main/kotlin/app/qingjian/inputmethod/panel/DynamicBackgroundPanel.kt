@@ -149,7 +149,7 @@ class DynamicBackgroundPanel(
             selected = glassOn,
             checked = glassOn,
         )
-        for (index in 3..8) {
+        for (index in 3..10) {
             val rowTop = sliderRowTop(top, index)
             val max = when (index) { 4 -> 200f; 5 -> 30f; 7 -> 8f; else -> 100f }
             val key = when (index) { 3 -> DynamicBackgroundActivity.KEY_ALPHA; 4 -> DynamicBackgroundActivity.KEY_BRIGHTNESS; 5 -> DynamicBackgroundActivity.KEY_BLUR; else -> edgeSliderKey(index) }
@@ -181,7 +181,7 @@ class DynamicBackgroundPanel(
             val current = prefs.getInt(edgeSliderKey(index), edgeSliderDefault(index)).coerceIn(0, max)
             val rowTop = sliderRowTop(top, index)
             val railY = rowTop + ink.dp(49f) - offset
-            elements += AccessibilityElement("${edgeSliderLabel(index)}，当前$current${if (index == 7) " dp" else "%"}",
+            elements += AccessibilityElement("${edgeSliderLabel(index)}，当前$current${if (index == 7 || index >= 9) " dp" else "%"}",
                 RectF(card.left + ink.dp(18f), railY - ink.dp(14f), card.right - ink.dp(18f), railY + ink.dp(14f)),
                 rangeMin = 0f, rangeMax = max.toFloat(), rangeCurrent = current.toFloat(),
                 onSetProgress = { value -> prefs.edit().putInt(edgeSliderKey(index), value.toInt().coerceIn(0, max)).apply(); notifyChanged() })
@@ -202,7 +202,7 @@ class DynamicBackgroundPanel(
         val top = card.top + ink.dp(8f)
         val viewportTop = top
         val viewportBottom = card.bottom - ink.dp(20f)
-        val totalHeight = sliderRowTop(top, 8) + rowHeight + ink.dp(18f) - top
+        val totalHeight = sliderRowTop(top, 10) + rowHeight + ink.dp(18f) - top
         scroll.max = (totalHeight - (viewportBottom - viewportTop)).coerceAtLeast(0f)
         if (restoreScrollPending) {
             scroll.drag(prefs.getFloat(scrollStateKey, 0f))
@@ -330,7 +330,7 @@ class DynamicBackgroundPanel(
         ink.textStart(canvas, "高光颜色", 13f, palette.text, card.left + ink.dp(16f), edgeTop + rowHeight + ink.dp(22f), card.right - ink.dp(100f))
         ink.text(canvas, edgeColorLabels[edgeColorMode], 12f, palette.brand, card.right - ink.dp(54f), edgeTop + rowHeight + ink.dp(22f))
         ink.line(canvas, card.left + ink.dp(16f), edgeTop + rowHeight * 2, card.right - ink.dp(16f), edgeTop + rowHeight * 2, palette.faint)
-        for (index in 6..8) {
+        for (index in 6..10) {
             val y = sliderRowTop(top, index); val max = edgeSliderMax(index).toFloat()
             val current = prefs.getInt(edgeSliderKey(index), edgeSliderDefault(index)).coerceIn(0, max.toInt())
             ink.textStart(canvas, edgeSliderLabel(index), 13f, palette.text, card.left + ink.dp(16f), y + ink.dp(22f), card.right - ink.dp(16f))
@@ -448,7 +448,7 @@ class DynamicBackgroundPanel(
         val top = card.top + ink.dp(8f)
         val contentY = event.y + scroll.offset
         if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
-            val sliderIndex = (3..8).firstOrNull { index ->
+            val sliderIndex = (3..10).firstOrNull { index ->
                 val rowTop = sliderRowTop(top, index)
                 contentY >= rowTop && contentY < rowTop + rowHeight
             }
