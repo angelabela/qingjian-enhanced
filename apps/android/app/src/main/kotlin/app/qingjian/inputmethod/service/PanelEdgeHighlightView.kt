@@ -28,7 +28,6 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
 
     private val prefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
     private val density = resources.displayMetrics.density
-    private val cornerDp = prefs.getInt("panel_edge_highlight_corner_radius", 46).coerceIn(10, 100).toFloat()
     private val glowDp = 18f
     private val bevelDp = 3f
     private val path = Path()
@@ -63,9 +62,12 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
 
     private fun applyStyle() {
         val bevel = prefs.getInt("panel_edge_highlight_bevel", 4).coerceIn(0, 8).toFloat()
-        val inset = if (prefs.getBoolean("panel_edge_highlight_enabled", true)) dpInt(glowDp + bevel) else 0
+        val enabled = prefs.getBoolean("panel_edge_highlight_enabled", true)
+        val verticalInset = if (enabled) dpInt(glowDp + bevel) else 0
         val sideMargin = dpInt(prefs.getInt("panel_edge_highlight_side_margin", 0).coerceIn(0, 40).toFloat())
-        setPadding(inset + sideMargin, inset, inset + sideMargin, inset)
+        // 左右边距只由用户参数控制；不再叠加 18dp 的光晕预留，避免设为 0 仍有大块空白。
+        setPadding(sideMargin, verticalInset, sideMargin, verticalInset)
+        (getChildAt(0))?.invalidateOutline()
         dirty = true
         requestLayout()
         invalidate()
@@ -123,7 +125,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
         val wf = w.toFloat()
         val hf = h.toFloat()
 
-        bounds.set(g + sideMargin, g, wf - g - sideMargin, hf - g)
+        bounds.set(sideMargin.toFloat(), g, wf - sideMargin, hf - g)
         path.rewind()
         path.addRoundRect(bounds, radius, radius, Path.Direction.CW)
         inversePath.rewind()
