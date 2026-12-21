@@ -25,6 +25,9 @@ const CHOICE_TIERS: u32 = 1024;
 /// 简拼命中长尾词的最低词频。先保持 0，仅采集真实频率分布；确认日志后再调高。
 const ABBREV_MIN_FREQUENCY: u64 = 0;
 
+/// 长输入的中间前缀词候选上限，避免前缀命中数量过多拖入冷门词。
+const PREFIX_WORDS_KEPT_LONG_INPUT: usize = 5;
+
 impl Engine {
     /// 拼音侧（全拼 / 双拼 / 注音）的候选生成：整段作用域是一串读音。
     pub(super) fn query_phonetic(
@@ -358,7 +361,14 @@ impl Engine {
                         .entry(pattern_key(prefix))
                         .or_insert_with(|| self.lookup_exact_all(&positions[..prefix_len]));
                     let abbreviated = abbreviated_count(prefix);
-                    for hit in hits.iter().copied() {
+                    let mut prefix_hits: Vec<Match<'_>> = hits.iter().copied().collect();
+                    if prefix_len >= 2 && count >= 4 {
+                        prefix_hits.sort_unstable_by_key(|hit| {
+                            (Reverse(self.learner.weight(hit.text)), Reverse(hit.frequency))
+                        });
+                        prefix_hits.truncate(PREFIX_WORDS_KEPT_LONG_INPUT);
+                    }
+                    for hit in prefix_hits {
                         scored.push(Scored {
                             // 对整个输入来说它不是精确命中，只是覆盖了前面一部分
                             hit: Match {
