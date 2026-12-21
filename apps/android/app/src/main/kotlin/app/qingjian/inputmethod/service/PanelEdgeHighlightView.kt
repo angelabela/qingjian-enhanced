@@ -64,7 +64,7 @@ internal class PanelEdgeHighlightView(context: Context, content: View) : FrameLa
         val bevel = prefs.getInt("panel_edge_highlight_bevel", 4).coerceIn(0, 8).toFloat()
         val enabled = prefs.getBoolean("panel_edge_highlight_enabled", true)
         val verticalInset = if (enabled) dpInt(glowDp + bevel) else 0
-        val sideMargin = dpInt(prefs.getInt("panel_edge_highlight_side_margin", 0).coerceIn(0, 40).toFloat())
+        val sideMargin = dpInt(prefs.getInt("panel_edge_highlight_side_margin", 2).coerceIn(0, 40).toFloat())
         // 左右边距只由用户参数控制；不再叠加 18dp 的光晕预留，避免设为 0 仍有大块空白。
         setPadding(sideMargin, verticalInset, sideMargin, verticalInset)
         (getChildAt(0))?.invalidateOutline()
