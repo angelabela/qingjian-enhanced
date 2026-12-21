@@ -995,25 +995,17 @@ class InputPanel(
 
     private val root = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = android.graphics.drawable.ColorDrawable(palette.board)
+        // 开启外框高光时，内部底色透明，让外层缓存的玻璃渐变和反光透出来。
+        background = android.graphics.drawable.ColorDrawable(
+            if (dynamicBackgroundPrefs.getBoolean("panel_edge_highlight_enabled", true)) Color.TRANSPARENT else palette.board
+        )
         clipChildren = false
         clipToPadding = false
-        // 输入法面板顶部左右圆角，底部保持方正；裁切范围覆盖候选栏、键盘与底部操作条。
+        // 面板四角（包含底部）与外层玻璃悬浮框统一使用 46dp 圆角。
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                val radius = 26f * context.resources.displayMetrics.density
-                val path = Path().apply {
-                    moveTo(radius, 0f)
-                    lineTo(view.width - radius, 0f)
-                    quadTo(view.width.toFloat(), 0f, view.width.toFloat(), radius)
-                    lineTo(view.width.toFloat(), view.height.toFloat())
-                    lineTo(0f, view.height.toFloat())
-                    lineTo(0f, radius)
-                    quadTo(0f, 0f, radius, 0f)
-                    close()
-                }
-                outline.setConvexPath(path)
+                outline.setRoundRect(0, 0, view.width, view.height, 46f * context.resources.displayMetrics.density)
             }
         }
         // Tips 行本身透明且高度固定；Tips 内容在这一行水平居中，不贴靠右侧。
@@ -1136,7 +1128,7 @@ class InputPanel(
             blur,
         )
         if (!effectEnabled) activeFlowBackground = null
-        root.background = android.graphics.drawable.ColorDrawable(palette.board)
+        root.background = android.graphics.drawable.ColorDrawable(\n            if (dynamicBackgroundPrefs.getBoolean(\"panel_edge_highlight_enabled\", true)) Color.TRANSPARENT else palette.board\n        )
         if (uri != null || !effectEnabled) bar.setAdaptiveToolbarKeyBackground(keyboard.toolbarIconBackgroundColor())
         else updateAdaptiveToolbarColors(force = true)
         root.invalidate()
