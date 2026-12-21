@@ -7,6 +7,11 @@ use super::Session;
 use crate::cloud::CloudSettings;
 
 impl Session {
+    /// 从输入框光标前的文字恢复 Core 连续上文。
+    pub fn set_context_from_text(&mut self, before: &str) {
+        self.engine.set_context_from_text(before);
+    }
+
     /// 接上或断开云端（快捷翻译用）：`None`、或配置起不来（没填密钥）都退回不联网。返回接没接上。
     /// 不记接口用量：用量文件靠文件锁合并，安卓上不支持（`lock() not supported`）。
     pub fn set_cloud(&mut self, settings: Option<&CloudSettings>) -> bool {
