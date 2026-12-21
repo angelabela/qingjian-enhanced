@@ -60,13 +60,15 @@ class DynamicBackgroundPanel(
     private fun sliderRowTop(top: Float, index: Int) =
         slidersTop(top) + (index - 3 + if (index >= 6) 2 else 0) * rowHeight + if (index >= 6) ink.dp(8f) else 0f
     private fun edgeSettingsTop(top: Float) = sliderRowTop(top, 5) + rowHeight + ink.dp(8f)
+    private fun edgeSettingsBottom(top: Float) = edgeSettingsTop(top) + rowHeight + if (edgeSettingsExpanded) rowHeight * 7 else 0f
+    private val edgeSettingsExpanded get() = prefs.getBoolean("panel_edge_highlight_settings_expanded", false)
     private val edgeEnabled get() = prefs.getBoolean("panel_edge_highlight_enabled", true)
     private val edgeColorMode get() = prefs.getInt("panel_edge_highlight_color", 0).coerceIn(0, 2)
     private val edgeColorLabels = listOf("自动", "冰白", "青蓝")
     private fun edgeSliderLabel(index: Int) = when (index) { 6 -> "高光强度"; 7 -> "倒角厚度"; 8 -> "外部光晕"; 9 -> "面板圆角半径"; else -> "左右边框边距" }
     private fun edgeSliderKey(index: Int) = when (index) { 6 -> "panel_edge_highlight_intensity"; 7 -> "panel_edge_highlight_bevel"; 8 -> "panel_edge_highlight_glow"; 9 -> "panel_edge_highlight_corner_radius"; else -> "panel_edge_highlight_side_margin" }
     private fun edgeSliderMax(index: Int) = when (index) { 7 -> 8; 9 -> 100; 10 -> 40; else -> 100 }
-    private fun edgeSliderDefault(index: Int) = when (index) { 6 -> 55; 7 -> 4; 8 -> 35; 9 -> 46; else -> 0 }
+    private fun edgeSliderDefault(index: Int) = when (index) { 6 -> 55; 7 -> 4; 8 -> 35; 9 -> 46; 10 -> 2; else -> 0 }
     private val effectStyles = listOf(
         0 to "极光流彩", 1 to "深海蓝潮", 2 to "日落熔金", 4 to "冰晶星雾",
         7 to "霓虹光幕", 8 to "星环脉冲",
@@ -202,7 +204,7 @@ class DynamicBackgroundPanel(
         val top = card.top + ink.dp(8f)
         val viewportTop = top
         val viewportBottom = card.bottom - ink.dp(20f)
-        val totalHeight = sliderRowTop(top, 10) + rowHeight + ink.dp(18f) - top
+        val totalHeight = (if (edgeSettingsExpanded) sliderRowTop(top, 10) + rowHeight else edgeSettingsTop(top) + rowHeight) + ink.dp(18f) - top
         scroll.max = (totalHeight - (viewportBottom - viewportTop)).coerceAtLeast(0f)
         if (restoreScrollPending) {
             scroll.drag(prefs.getFloat(scrollStateKey, 0f))
@@ -414,7 +416,7 @@ class DynamicBackgroundPanel(
             contentY >= edgeSettingsTop(top) && contentY < edgeSettingsTop(top) + rowHeight -> update { putBoolean("panel_edge_highlight_enabled", !edgeEnabled) }
             contentY >= edgeSettingsTop(top) + rowHeight && contentY < edgeSettingsTop(top) + rowHeight * 2 -> update { putInt("panel_edge_highlight_color", (edgeColorMode + 1) % edgeColorLabels.size) }
             else -> {
-                val sliderIndex = (3..10).firstOrNull { index ->
+                val sliderIndex = (3..10).filter { it <= 5 || edgeSettingsExpanded }.firstOrNull { index ->
                     val rowTop = sliderRowTop(top, index)
                     contentY >= rowTop && contentY < rowTop + rowHeight
                 } ?: return
