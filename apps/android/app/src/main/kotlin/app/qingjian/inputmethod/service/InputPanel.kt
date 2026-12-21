@@ -1128,7 +1128,9 @@ class InputPanel(
             blur,
         )
         if (!effectEnabled) activeFlowBackground = null
-        root.background = android.graphics.drawable.ColorDrawable(\n            if (dynamicBackgroundPrefs.getBoolean(\"panel_edge_highlight_enabled\", true)) Color.TRANSPARENT else palette.board\n        )
+        root.background = android.graphics.drawable.ColorDrawable(
+            if (dynamicBackgroundPrefs.getBoolean("panel_edge_highlight_enabled", true)) Color.TRANSPARENT else palette.board
+        )
         if (uri != null || !effectEnabled) bar.setAdaptiveToolbarKeyBackground(keyboard.toolbarIconBackgroundColor())
         else updateAdaptiveToolbarColors(force = true)
         root.invalidate()
