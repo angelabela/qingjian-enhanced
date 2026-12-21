@@ -1001,11 +1001,12 @@ class InputPanel(
         )
         clipChildren = false
         clipToPadding = false
-        // 面板四角（包含底部）与外层玻璃悬浮框统一使用 46dp 圆角。
+        // 面板四角（包含底部）与外层玻璃悬浮框统一使用设置中的圆角参数。
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, 46f * context.resources.displayMetrics.density)
+                val radiusDp = dynamicBackgroundPrefs.getInt("panel_edge_highlight_corner_radius", 46).coerceIn(10, 100).toFloat()
+                outline.setRoundRect(0, 0, view.width, view.height, radiusDp * context.resources.displayMetrics.density)
             }
         }
         // Tips 行本身透明且高度固定；Tips 内容在这一行水平居中，不贴靠右侧。
