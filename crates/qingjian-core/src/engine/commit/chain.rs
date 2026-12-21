@@ -50,6 +50,15 @@ impl CommitChain {
         self.same_buffer
     }
 
+    /// 用编辑框里光标前的文字重建上文；切换应用、粘贴或整句上屏后，
+    /// chain 里记录的上下文可能与实际输入框不一致。
+    pub fn reset_context(&mut self, earlier: Option<String>, previous: Option<String>) {
+        self.earlier = earlier;
+        self.previous = previous.map(|text| (text, Vec::new()));
+        self.same_buffer = false;
+        self.buffer_words.clear();
+    }
+
     /// 记下刚上屏的词；`buffer_left` 是上屏后缓冲区里是否还有拼音。
     pub fn advance(&mut self, text: &str, syllables: &[String], buffer_left: bool) {
         self.earlier = self.previous.take().map(|(text, _)| text);
