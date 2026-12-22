@@ -2020,13 +2020,6 @@ class ClipboardPanel(
             if (characterCount > 0) {
                 val label = "${characterCount}字"
                 val timeWidth = timestamp?.let(timestampPaint::measureText) ?: 0f
-                val sourceWidth = clip?.let { item ->
-                    timestampPaint.textSize = ink.sp(10f)
-                    val width = timestampPaint.measureText(if ("验证码" in clipCategoryByIndex.getOrNull(clipSourceIndex(i)).orEmpty())
-                        "来源：剪贴板 · 短信号码：系统未提供" else "来源：剪贴板")
-                    timestampPaint.textSize = ink.sp(11f)
-                    width
-                } ?: 0f
                 val right = width - margin - padding - timeWidth - if (timestamp != null) ink.dp(8f) else 0f
                 val chipWidth = countPaint.measureText(label) + ink.dp(12f)
                 val chipHeight = ink.dp(16f)
