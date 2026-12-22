@@ -1496,6 +1496,7 @@ class ClipboardPanel(
         val cellWidth = ((categoryGridRect.width() - cellGapX * 2f) / 3f).coerceAtLeast(ink.dp(30f))
         val contentHeight = ((categories.size + 2) / 3) * (cellHeight + cellGapY) - cellGapY
         categoryGridScroll.max = (contentHeight - categoryGridRect.height()).coerceAtLeast(0f)
+        val now = android.os.SystemClock.uptimeMillis()
 
         fun drawChip(index: Int, id: String, label: String, chipX: Float, chipY: Float, chipWidth: Float) {
             val elapsed = now - categoryAppearStartedAt - index * CATEGORY_STAGGER_MS
@@ -2610,7 +2611,7 @@ class ClipboardPanel(
             !showingPhrases && categoryChipRects.firstOrNull { it.second.contains(x, y) } != null -> {
                 val id = categoryChipRects.first { it.second.contains(x, y) }.first
                 activeClipCategory = if (activeClipCategory == id) null else id
-                    expanded = -1
+                expanded = -1
                     expansionAnimator?.cancel()
                     expansionProgress = 0f
                     lastCompletedSearchQuery = ""
