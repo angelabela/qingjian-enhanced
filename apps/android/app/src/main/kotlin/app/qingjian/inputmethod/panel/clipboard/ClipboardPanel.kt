@@ -1601,22 +1601,7 @@ class ClipboardPanel(
             }
         }
         canvas.restore()
-        // 四边使用透明渐隐而不是画实线边框，让分类区域自然融入输入法面板。
-        val edgeFade = ink.dp(12f)
-        val fadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        fadePaint.shader = LinearGradient(categoryGridRect.left, 0f, categoryGridRect.left + edgeFade, 0f,
-            intArrayOf(Color.TRANSPARENT, palette.surface), null, Shader.TileMode.CLAMP)
-        canvas.drawRect(categoryGridRect.left, categoryGridRect.top, categoryGridRect.left + edgeFade, categoryGridRect.bottom, fadePaint)
-        fadePaint.shader = LinearGradient(categoryGridRect.right - edgeFade, 0f, categoryGridRect.right, 0f,
-            palette.surface, Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawRect(categoryGridRect.right - edgeFade, categoryGridRect.top, categoryGridRect.right, categoryGridRect.bottom, fadePaint)
-        fadePaint.shader = LinearGradient(0f, categoryGridRect.top, 0f, categoryGridRect.top + edgeFade,
-            palette.surface, Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        canvas.drawRect(categoryGridRect.left, categoryGridRect.top, categoryGridRect.right, categoryGridRect.top + edgeFade, fadePaint)
-        fadePaint.shader = LinearGradient(0f, categoryGridRect.bottom - edgeFade, 0f, categoryGridRect.bottom,
-            Color.TRANSPARENT, palette.surface, Shader.TileMode.CLAMP)
-        canvas.drawRect(categoryGridRect.left, categoryGridRect.bottom - edgeFade, categoryGridRect.right, categoryGridRect.bottom, fadePaint)
-        fadePaint.shader = null
+        // 不在标签网格四周叠加遮罩或渐隐，保持标签与面板原有背景自然衔接。
         if (categoryChipRects.isEmpty()) {
             ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss,
                 categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
@@ -2001,22 +1986,32 @@ class ClipboardPanel(
         val characterCount = characterCountOf(i)
         if (timestamp != null || characterCount > 0) {
             val centerY = top + padding + bodyHeight + ink.dp(TIME_LINE_DP) / 2f
-            val sourceLabel = clip?.let { item ->
-                val isVerify = "验证码" in clipCategoryByIndex.getOrNull(clipSourceIndex(i)).orEmpty()
-                if (isVerify) "来源：剪贴板 · 短信号码：系统未提供" else "来源：剪贴板"
+            val isVerifyCode = clip != null &&
+                "验证码" in clipCategoryByIndex.getOrNull(clipSourceIndex(i)).orEmpty()
+            val sourceLabel = clip?.let {
+                if (isVerifyCode) "来源：剪贴板 · 短信号码未提供" else "来源：剪贴板"
             }
+            val metaRight = width - margin - padding
+            val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
+            timestampPaint.color = palette.gloss
+            timestampPaint.textSize = ink.sp(10f)
+            val timeWidth = timestamp?.let { timestampPaint.measureText(it) } ?: 0f
+            val gap = if (timestamp != null && sourceLabel != null) ink.dp(7f) else 0f
+            val sourceMaxWidth = (metaRight - margin - padding - timeWidth - gap).coerceAtLeast(0f)
             sourceLabel?.let { label ->
-                timestampPaint.color = palette.gloss
-                timestampPaint.textSize = ink.sp(10f)
-                val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
-                canvas.drawText(label, margin + padding, baseline, timestampPaint)
-                timestampPaint.textSize = ink.sp(11f)
+                // 来源文字与时间放在同一行、紧邻时间左侧；仅在极窄屏幕按比例缩小，不截断文本。
+                val measured = timestampPaint.measureText(label)
+                if (measured > sourceMaxWidth && sourceMaxWidth > 0f) {
+                    timestampPaint.textSize = (timestampPaint.textSize * sourceMaxWidth / measured).coerceAtLeast(ink.sp(7.5f))
+                }
+                val fittedWidth = timestampPaint.measureText(label)
+                canvas.drawText(label, (metaRight - timeWidth - gap - fittedWidth).coerceAtLeast(margin + padding), baseline, timestampPaint)
             }
             timestamp?.let {
-                timestampPaint.color = palette.gloss
-                val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
-                canvas.drawText(it, width - margin - padding, baseline, timestampPaint)
+                timestampPaint.textSize = ink.sp(10.5f)
+                canvas.drawText(it, metaRight - timestampPaint.measureText(it), baseline, timestampPaint)
             }
+            timestampPaint.textSize = ink.sp(11f)
             if (characterCount > 0) {
                 val label = "${characterCount}字"
                 val timeWidth = timestamp?.let(timestampPaint::measureText) ?: 0f
@@ -2741,11 +2736,13 @@ class ClipboardPanel(
                 expansionAnimator?.cancel()
                 expansionProgress = 0f
                 animateCategoryExpansion(categoryExpanded)
-                if (!categoryExpanded) activeClipCategory = null
-                lastCompletedSearchQuery = ""
-                lastCompletedSearchResults = clipSearchEntries
-                scheduleClipSearch(searchQuery)
-                animateCategoryListTransition()
+                if (!categoryExpanded) {
+                    activeClipCategory = null
+                    lastCompletedSearchQuery = ""
+                    lastCompletedSearchResults = clipSearchEntries
+                    scheduleClipSearch(searchQuery)
+                }
+                // 仅展开/收起标签面板，不重置剪贴板列表，也不触发整页淡入，避免主列表闪现。
                 Haptics.tap(context); invalidate()
             }
             !showingPhrases && searchRect.contains(x, y) -> {
