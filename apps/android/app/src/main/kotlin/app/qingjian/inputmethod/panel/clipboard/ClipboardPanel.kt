@@ -313,6 +313,7 @@ class ClipboardPanel(
     private var searchWidthProgress = 0f
     private var searchWidthAnimator: ValueAnimator? = null
     private var categoryExpanded = false
+    private var categoryShowAll = false
     private var categoryExpandProgress = 0f
     private var categoryExpandAnimator: ValueAnimator? = null
     private var categoryAppearStartedAt = 0L
@@ -376,6 +377,9 @@ class ClipboardPanel(
 
     private fun categoriesForText(value: String): Set<String> {
         val result = ClipClassifier.analyze(value)
+        val trimmed = value.trim()
+        val hasChinese = trimmed.any { it in '\u4e00'..'\u9fff' }
+        val hasLatin = trimmed.any { it in 'a'..'z' || it in 'A'..'Z' }
         val primary = when (result.kind) {
             ClipKind.PHONE -> "电话号码"
             ClipKind.URL -> "网页链接"
@@ -388,10 +392,14 @@ class ClipboardPanel(
             ClipKind.BANK_CARD -> "银行卡"
             ClipKind.EXPRESS -> "快递单号"
             ClipKind.PLATE -> "车牌号码"
+            ClipKind.WIFI -> "Wi-Fi信息"
+            ClipKind.SOCIAL -> "社交账号"
+            ClipKind.DATE_TIME -> "日期时间"
             ClipKind.TEXT -> when {
-                value.trim().length >= 180 || value.contains('\n') -> "长文本"
-                value.any { it in '\u4e00'..'\u9fff' } -> "中文文本"
-                value.any { it.isLetter() } -> "外文文本"
+                trimmed.length >= 180 || trimmed.contains('\n') -> "长文本"
+                hasChinese && hasLatin -> "中外混合文本"
+                hasChinese -> "中文文本"
+                hasLatin -> "外文文本"
                 else -> "文本内容"
             }
         }
@@ -402,7 +410,17 @@ class ClipboardPanel(
                 ClipKind.URL -> "含网页链接"
                 ClipKind.IP -> "含IP地址"
                 ClipKind.EMAIL -> "含邮箱地址"
-                else -> kind.label
+                ClipKind.ADDRESS -> "含地址信息"
+                ClipKind.CODE -> "含代码片段"
+                ClipKind.VERIFY -> "含验证码"
+                ClipKind.ID_CARD -> "含身份证"
+                ClipKind.BANK_CARD -> "含银行卡"
+                ClipKind.EXPRESS -> "含快递单号"
+                ClipKind.PLATE -> "含车牌号码"
+                ClipKind.WIFI -> "含Wi-Fi信息"
+                ClipKind.SOCIAL -> "含社交账号"
+                ClipKind.DATE_TIME -> "含日期时间"
+                ClipKind.TEXT -> "文本内容"
             }
         }
         return labels
@@ -1417,7 +1435,11 @@ class ClipboardPanel(
         categoryChipRects.clear()
         if (!categoryExpanded || categoryExpandProgress <= 0.01f) return
         val categories = availableClipCategories()
-        val signature = categories.map { it.first }
+        val showMore = categories.size > 6 && !categoryShowAll
+        val visibleCategories = if (showMore) categories.take(6) + ("__MORE__" to "更多") else {
+            if (categories.size > 6) categories + ("__LESS__" to "收起") else categories
+        }
+        val signature = visibleCategories.map { it.first } + if (categoryShowAll) "__ALL__" else "__TOP__"
         if (signature != categoryAnimationSignature) {
             categoryAnimationSignature = signature
             categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
@@ -1427,26 +1449,27 @@ class ClipboardPanel(
         var row = 0
         val rightLimit = deleteBackwardBounds().left - ink.dp(6f)
         val rowHeight = ink.dp(36f)
-        categories.forEachIndexed { index, (id, label) ->
+        visibleCategories.forEachIndexed { index, (id, label) ->
             val chipWidth = ink.measure(label, 10.5f) + ink.dp(18f)
             if (x + chipWidth > rightLimit && x > categoryRect.right + ink.dp(7f)) {
                 row++
                 x = categoryRect.right + ink.dp(6f)
             }
-            if (x + chipWidth > rightLimit) return@forEachIndexed
-            // 每个分类错开 86ms 进入，单个胶囊再完成 250ms 的上浮、缩放和渐显。
+            // 即使单个标签很宽也保留触控区域并换到新行，不再静默丢弃分类。
+            val safeWidth = chipWidth.coerceAtMost((rightLimit - x).coerceAtLeast(ink.dp(24f)))
+            // 每个分类错开进入，保留原有上浮、缩放、渐显和对角翻页效果。
             val elapsed = now - categoryAppearStartedAt - index * CATEGORY_STAGGER_MS
             val raw = (elapsed / CATEGORY_ITEM_REVEAL_MS.toFloat()).coerceIn(0f, 1f)
             val reveal = raw * raw * (3f - 2f * raw)
             val progress = minOf(categoryExpandProgress, reveal)
             if (progress <= 0.001f) {
                 categoryChipRects += id to RectF(x, categoryRect.top + row * rowHeight, x, categoryRect.top + row * rowHeight)
-                x += chipWidth + ink.dp(5f)
+                x += safeWidth + ink.dp(5f)
                 return@forEachIndexed
             }
             val floatY = kotlin.math.sin(categoryFloatPhase + index * 0.82f) * ink.dp(1.35f)
             val chipTop = categoryRect.top + row * rowHeight + ink.dp(3f) + ink.dp(7f) * (1f - progress) + floatY
-            val animatedWidth = chipWidth * progress
+            val animatedWidth = safeWidth * progress
             val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f) * (0.92f + 0.08f * progress))
             categoryChipRects += id to rect
             val chipLayerBounds = RectF(rect).apply { inset(-ink.dp(8f), -ink.dp(8f)) }
@@ -1455,7 +1478,6 @@ class ClipboardPanel(
             val radius = minOf(rect.height() / 2f, rect.width() / 2f)
             categoryChipClipPath.reset()
             categoryChipClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-            // 胶囊阴影在裁切前绘制，形成与剪贴板卡片分离的轻微悬浮层次。
             drawFloatingControl(canvas, rect, active = activeClipCategory == id)
             canvas.clipPath(categoryChipClipPath)
             if (progress > 0.72f) {
@@ -1466,7 +1488,7 @@ class ClipboardPanel(
             if (progress < 0.999f) drawDiagonalFadeMask(canvas, rect, progress)
             canvas.restoreToCount(chipClip)
             canvas.restoreToCount(chipSave)
-            x += chipWidth + ink.dp(5f)
+            x += safeWidth + ink.dp(5f)
         }
         if (categoryChipRects.isEmpty()) ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss, categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
     }
@@ -2515,16 +2537,25 @@ class ClipboardPanel(
             }
             !showingPhrases && categoryChipRects.firstOrNull { it.second.contains(x, y) } != null -> {
                 val id = categoryChipRects.first { it.second.contains(x, y) }.first
-                activeClipCategory = if (activeClipCategory == id) null else id
-                expanded = -1
-                expansionAnimator?.cancel()
-                expansionProgress = 0f
-                lastCompletedSearchQuery = ""
-                lastCompletedSearchResults = clipSearchEntries
-                scheduleClipSearch(searchQuery); Haptics.tap(context); invalidate()
+                if (id == "__MORE__" || id == "__LESS__") {
+                    categoryShowAll = id == "__MORE__"
+                    categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
+                    categoryAnimationSignature = emptyList()
+                } else {
+                    activeClipCategory = if (activeClipCategory == id) null else id
+                    expanded = -1
+                    expansionAnimator?.cancel()
+                    expansionProgress = 0f
+                    lastCompletedSearchQuery = ""
+                    lastCompletedSearchResults = clipSearchEntries
+                    scheduleClipSearch(searchQuery)
+                }
+                Haptics.tap(context); invalidate()
             }
             !showingPhrases && categoryRect.contains(x, y) -> {
                 categoryExpanded = !categoryExpanded
+                categoryShowAll = false
+                categoryAnimationSignature = emptyList()
                 expanded = -1
                 expansionAnimator?.cancel()
                 expansionProgress = 0f
