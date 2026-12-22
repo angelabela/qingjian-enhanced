@@ -190,48 +190,76 @@ class ToolbarIconEffectsPanel(
             ink.fill.style = Paint.Style.FILL
         }
         canvas.restore()
-        // 右侧独立预览区：跟随饱和度、亮度、尺寸、辉光和色相即时变化。
+        // 预览与 Toolbar.syncToolbarIconEffects 使用完全相同的颜色矩阵，
+        // 避免面板 HSV 着色与工具栏 ColorMatrix 着色出现色相/亮度偏差。
         val previewCx = card.left + card.width() * 0.82f
         val previewCy = rowTop + labels.size * rowStep * 0.5f
-        val sat = displayValue(1) / 100f
+        val saturation = displayValue(1)
+        val brightness = displayValue(2)
+        val hue = displayValue(0)
+        val sat = saturation / 100f
         val inv = 1f - sat
-        val bright = displayValue(2) / 100f
-        val previewTint = android.graphics.Color.HSVToColor(floatArrayOf(
-            displayValue(0).toFloat().coerceIn(0f, 360f),
-            sat.coerceIn(0f, 1f),
-            bright.coerceIn(0f, 2f) / 1.6f,
+        val bright = brightness / 100f
+        val colorMatrix = android.graphics.ColorMatrix(floatArrayOf(
+            (0.213f + 0.787f * sat) * bright, 0.715f * inv * bright, 0.072f * inv * bright, 0f, 0f,
+            0.213f * inv * bright, (0.715f + 0.285f * sat) * bright, 0.072f * inv * bright, 0f, 0f,
+            0.213f * inv * bright, 0.715f * inv * bright, (0.072f + 0.928f * sat) * bright, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f,
         ))
-        val matrix = android.graphics.ColorMatrix()
+        val hueMatrix = android.graphics.ColorMatrix().apply {
+            setRotate(0, hue.toFloat().coerceIn(0f, 360f))
+        }
+        colorMatrix.postConcat(hueMatrix)
+        val previewLayerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(colorMatrix)
+        }
         val previewBounds = RectF(previewCx - ink.dp(34f), previewCy - ink.dp(42f),
             previewCx + ink.dp(34f), previewCy + ink.dp(42f))
         ink.round(canvas, previewBounds, 14f, palette.functionalKey)
         ink.text(canvas, "实时预览", 9.5f, palette.gloss, previewCx, previewBounds.top + ink.dp(12f))
-        ink.fill.color = palette.text
-        ink.fill.colorFilter = android.graphics.PorterDuffColorFilter(previewTint, android.graphics.PorterDuff.Mode.SRC_IN)
-        val iconSize = ink.dp(32f) * displayValue(3) / 100f
+        val sizeScale = displayValue(3) / 100f
+        val iconSize = ink.dp(26f) * sizeScale
         val glow = displayValue(4) / 100f
+        val iconCenterY = previewCy + ink.dp(7f)
+        val layerPad = iconSize * 0.72f + ink.dp(14f)
+        canvas.saveLayer(previewCx - layerPad, iconCenterY - layerPad,
+            previewCx + layerPad, iconCenterY + layerPad, previewLayerPaint)
         canvas.save()
-        canvas.translate(previewCx, previewCy + ink.dp(7f))
-        canvas.scale(displayValue(3) / 100f, displayValue(3) / 100f)
+        canvas.translate(previewCx, iconCenterY)
+        canvas.scale(sizeScale, sizeScale)
         if (glow > 0f) {
-            // Soft halo is drawn directly behind the icon silhouette; the icon itself
-            // also receives a restrained shadow so the preview reflects the real effect.
-            ink.fill.colorFilter = null
-            ink.fill.color = previewTint
-            ink.fill.alpha = (glow.coerceAtMost(2f) * 48f).toInt().coerceIn(0, 96)
-            ink.fill.setShadowLayer(ink.dp(7f) * glow, 0f, 0f, previewTint)
-            canvas.drawCircle(0f, 0f, ink.dp(15f), ink.fill)
-            ink.fill.clearShadowLayer()
-            ink.fill.alpha = 255
+            val outerGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = palette.text
+                alpha = (92f * glow).toInt().coerceIn(0, 255)
+                strokeWidth = ink.dp(5.4f + 0.7f * (glow - 1f))
+                maskFilter = android.graphics.BlurMaskFilter(
+                    ink.dp(4.2f * glow).coerceAtLeast(ink.dp(0.5f)),
+                    android.graphics.BlurMaskFilter.Blur.NORMAL,
+                )
+            }
+            PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(26f), outerGlow)
+            outerGlow.color = palette.text
+            outerGlow.alpha = (112f * glow).toInt().coerceIn(0, 255)
+            outerGlow.strokeWidth = ink.dp(3.1f + 0.35f * (glow - 1f))
+            outerGlow.maskFilter = android.graphics.BlurMaskFilter(
+                ink.dp(1.65f * glow).coerceAtLeast(ink.dp(0.35f)),
+                android.graphics.BlurMaskFilter.Blur.NORMAL,
+            )
+            PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(26f), outerGlow)
         }
-        ink.fill.color = palette.text
-        ink.fill.colorFilter = android.graphics.PorterDuffColorFilter(previewTint, android.graphics.PorterDuff.Mode.SRC_IN)
-        if (glow > 0f) ink.fill.setShadowLayer(ink.dp(3.5f) * glow, 0f, 0f, previewTint)
-        PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(32f), ink.fill)
-        ink.fill.clearShadowLayer()
+        val previewIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = palette.text
+            strokeWidth = ink.dp(1.9f)
+        }
+        PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(26f), previewIconPaint)
         canvas.restore()
-        ink.fill.colorFilter = null
-        ink.fill.alpha = 255
+        canvas.restore()
     }
 
     override fun accessibilityElements(): List<AccessibilityElement> {
