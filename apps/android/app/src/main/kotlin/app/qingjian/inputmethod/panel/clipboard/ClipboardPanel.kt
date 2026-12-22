@@ -238,11 +238,11 @@ class ClipboardPanel(
             val categories = snapshot.map(::categoriesForClip)
             if (Thread.currentThread().isInterrupted) return@submit
             val counts = categories.asSequence().flatten().groupingBy { it }.eachCount()
-            // 分类列表显示每类命中条数；点分类胶囊后列表只显示该类条目。
-            // id 保持纯类别名，避免计数文字参与过滤。
+            // 分类胶囊只显示类别名称；总数量由顶部计数标签统一显示。
+            // 按命中数量排序，类别 ID 与显示文字保持一致，避免计数参与过滤。
             val labels = counts.entries
                 .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-                .map { (id, count) -> id to "$id（$count）" }
+                .map { (id, _) -> id to id }
             post {
                 if (generation != clipIndexGeneration) return@post
                 pendingIndex = null
