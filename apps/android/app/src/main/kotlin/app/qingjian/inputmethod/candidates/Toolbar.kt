@@ -533,25 +533,8 @@ class Toolbar(
         }
     }
 
-    /** 工具栏胶囊中的图标保留各自固定配色，不再随系统主题、键帽文字或背景采样变色。 */
-    private fun fixedIconColor(tool: ToolbarTool?): Int = when (tool) {
-        ToolbarTool.EMOJI -> 0xFF95664C.toInt()
-        ToolbarTool.KEYBOARDS -> 0xFF579FEA.toInt()
-        ToolbarTool.VOICE -> 0xFF398FE0.toInt()
-        ToolbarTool.SYMBOLS -> 0xFFFFA66F.toInt()
-        ToolbarTool.CLIPBOARD -> 0xFF398FE0.toInt()
-        ToolbarTool.DOWNLOAD_PRO -> 0xFF269B70.toInt()
-        ToolbarTool.TRANSLATE -> 0xFF55A9EA.toInt()
-        ToolbarTool.AI_EXPRESSION -> 0xFF9C83E9.toInt()
-        ToolbarTool.AI_CHAT -> 0xFF65BFE6.toInt()
-        ToolbarTool.PHRASES -> 0xFFF19AB7.toInt()
-        ToolbarTool.WIFI -> 0xFF397FCB.toInt()
-        ToolbarTool.RESIZE -> 0xFF9C83E9.toInt()
-        ToolbarTool.SWITCH_INPUT_METHOD -> 0xFF65BFA6.toInt()
-        ToolbarTool.SETTINGS -> 0xFF9CA9C8.toInt()
-        ToolbarTool.SCAN -> 0xFFA88BEF.toInt()
-        null -> 0xFF9AA8C8.toInt()
-    }
+    /** 工具栏所有图标共用键帽文字颜色，避免不同图标绘制器各自写死颜色。 */
+    private fun fixedIconColor(tool: ToolbarTool?): Int = adaptiveKeyTextColor
 
     private fun blendColor(background: Int, foreground: Int, amount: Float): Int {
         val a = amount.coerceIn(0f, 1f)
@@ -698,7 +681,6 @@ class Toolbar(
             tool != null && ToolbarMotionIcons.supports(tool) -> {
                 if (ToolbarMotionIcons.draw(canvas, tool, cx, cy, size, color)) requestInvalidate()
             }
-            ToolbarColorIcons.supports(icon) -> ToolbarColorIcons.draw(canvas, icon, cx, cy, size)
             liquidGlassEnabled -> drawLiquidGlassIcon(canvas, icon, cx, cy, size, backdrop, viewWidth, color)
             selected -> {
                 selectedIconPaint.color = withAlpha(color, 248)
