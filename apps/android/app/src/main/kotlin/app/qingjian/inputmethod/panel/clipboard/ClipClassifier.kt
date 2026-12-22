@@ -10,7 +10,8 @@ import kotlin.math.min
  */
 enum class ClipKind(val label: String) {
     PHONE("电话"), URL("网址"), IP("IP地址"), EMAIL("邮箱"), ADDRESS("地址"), CODE("代码"),
-    VERIFY("验证码"), ID_CARD("身份证"), BANK_CARD("银行卡"), EXPRESS("快递单号"), PLATE("车牌"), TEXT("文本")
+    VERIFY("验证码"), ID_CARD("身份证"), BANK_CARD("银行卡"), EXPRESS("快递单号"), PLATE("车牌"),
+    WIFI("Wi-Fi"), SOCIAL("社交账号"), DATE_TIME("日期时间"), TEXT("文本")
 }
 
 /**
@@ -126,6 +127,9 @@ object ClipClassifier {
     // ───────── 其他整条格式 ─────────
     private val email = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}""")
     private val emailInside = email
+    private val wifiInside = Regex("""(?i)(?:Wi[ -]?Fi|无线网络|网络名称|SSID)\\s*[:：]?\\s*[^\\s,，;；]{2,}(?:[\\s,，;；]+(?:密码|password|pwd)\\s*[:：]?\\s*[^\\s,，;；]{4,})?""")
+    private val socialInside = Regex("""(?i)(?:微信号|微信|QQ号|QQ|Telegram|TG|微博|抖音号|小红书号)\\s*[:：]?\\s*[A-Za-z0-9_@.-]{4,32}""")
+    private val dateTimeInside = Regex("""(?:20\\d{2}[-/.年]\\d{1,2}[-/.月]\\d{1,2}日?(?:\\s*[T ]?\\d{1,2}:\\d{2}(?::\\d{2})?)?|\\d{1,2}月\\d{1,2}日(?:\\s*\\d{1,2}:\\d{2})?)""")
     private val idCard = Regex("""[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]""")
     private val plate = Regex("""[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领][A-HJ-NP-Z][A-HJ-NP-Z0-9]{4,5}[A-HJ-NP-Z0-9挂学警港澳]""")
     private val codeWord = Regex("""验证码|校验码|动态码|确认码|取件码|提取码|code""", RegexOption.IGNORE_CASE)
@@ -272,6 +276,20 @@ object ClipClassifier {
         if (urlInside.containsMatchIn(t)) s.add(ClipKind.URL)
         if (ipInside.findAll(t).any { isIPv4(it.value) }) s.add(ClipKind.IP)
         if (emailInside.containsMatchIn(t)) s.add(ClipKind.EMAIL)
+        if (wifiInside.containsMatchIn(t)) s.add(ClipKind.WIFI)
+        if (socialInside.containsMatchIn(t)) s.add(ClipKind.SOCIAL)
+        if (dateTimeInside.containsMatchIn(t)) s.add(ClipKind.DATE_TIME)
+        // 混合文本中的敏感号码也参与分类筛选，但先做格式校验，避免普通数字串误判。
+        idCard.findAll(t).forEach { if (idChecksumOk(it.value)) s.add(ClipKind.ID_CARD) }
+        Regex("""(?<!\\d)(?:[3-6]\\d{15,18})(?!\\d)""").findAll(t).forEach {
+            val digits = it.value
+            if (luhnOk(digits)) s.add(ClipKind.BANK_CARD)
+        }
+        express.findAll(t).forEach { s.add(ClipKind.EXPRESS) }
+        plate.findAll(t.uppercase()).forEach { s.add(ClipKind.PLATE) }
+        if (addressScore(t) >= 0.8f) s.add(ClipKind.ADDRESS)
+        if (codeScore(t) >= minScore) s.add(ClipKind.CODE)
+        if (codeWord.containsMatchIn(t) && codeNumber.containsMatchIn(t)) s.add(ClipKind.VERIFY)
         return s
     }
 
@@ -289,6 +307,9 @@ object ClipClassifier {
             if (email.matches(t)) return hit(ClipKind.EMAIL, 0.98f, "邮箱格式")
         }
         if (t.length <= 300 && phone.matches(t)) return hit(ClipKind.PHONE, 0.97f, "整条是电话号码")
+        if (wifiInside.matches(t)) return hit(ClipKind.WIFI, 0.94f, "Wi-Fi名称或密码信息")
+        if (socialInside.matches(t)) return hit(ClipKind.SOCIAL, 0.92f, "社交账号格式")
+        if (dateTimeInside.matches(t)) return hit(ClipKind.DATE_TIME, 0.9f, "日期或时间格式")
         if (oneLine) {
             val d = t.replace(" ", "").replace("-", "")
             if (d.length == 18 && idCard.matches(d) && idChecksumOk(d)) return hit(ClipKind.ID_CARD, 0.99f, "身份证，校验位正确")
@@ -361,7 +382,10 @@ object ClipClassifier {
             "今天开会讨论了三个议题：\n1. 预算\n2. 排期\n3. 人员" to ClipKind.TEXT,
             "Hello world, this is a test (really)." to ClipKind.TEXT,
             "val x = 1" to ClipKind.CODE, "return to home (now)" to ClipKind.TEXT, "let me know (ok)" to ClipKind.TEXT,
-            "const a = 5;" to ClipKind.CODE, "ls -la /sdcard" to ClipKind.CODE, "cd /sdcard/DCIM" to ClipKind.CODE
+            "const a = 5;" to ClipKind.CODE, "ls -la /sdcard" to ClipKind.CODE, "cd /sdcard/DCIM" to ClipKind.CODE,
+            "Wi-Fi: HomeNet 密码: qingjian2026" to ClipKind.WIFI,
+            "微信号：qingjian_88" to ClipKind.SOCIAL,
+            "会议时间：2026-12-22 18:30" to ClipKind.DATE_TIME
         )
         val bad = ArrayList<String>()
         for ((text, want) in cases) {
