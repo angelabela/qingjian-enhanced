@@ -1583,6 +1583,11 @@ class ClipboardPanel(
                 val chipY = categoryGridRect.top + gridRow * (cellHeight + cellGapY) - categoryGridScroll.offset
                 if (chipY + cellHeight < categoryGridRect.top || chipY > categoryGridRect.bottom) return@forEachIndexed
                 drawChip(index + 6, item.first, item.second, chipX, chipY, cellWidth)
+                categoryChipRects.lastOrNull()?.let { entry ->
+                    val clipped = RectF(entry.second)
+                    if (!clipped.intersect(categoryGridRect)) clipped.setEmpty()
+                    categoryChipRects[categoryChipRects.lastIndex] = entry.first to clipped
+                }
             }
             canvas.restore()
         } else {
