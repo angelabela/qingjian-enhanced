@@ -387,8 +387,8 @@ class ClipboardPanel(
             ClipKind.EXPRESS -> "快递单号"
             ClipKind.PLATE -> "车牌号码"
             ClipKind.TEXT -> when {
-                value.trim().length >= 180 || value.contains('\\n') -> "长文本"
-                value.any { it in '\\u4e00'..'\\u9fff' } -> "中文文本"
+                value.trim().length >= 180 || value.contains('\n') -> "长文本"
+                value.any { it in '\u4e00'..'\u9fff' } -> "中文文本"
                 value.any { it.isLetter() } -> "外文文本"
                 else -> "文本内容"
             }
