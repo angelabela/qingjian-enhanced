@@ -37,11 +37,16 @@ object ClipboardStore {
 
     fun list(context: Context, limit: Int) = clipboard(context, JSONObject().put("op", "list"), limit)
 
-    fun add(context: Context, text: String, limit: Int) =
-        clipboard(context, JSONObject().put("op", "add").put("text", text), limit)
+    fun add(context: Context, text: String, limit: Int, sourcePackage: String? = null): List<ClipItem> {
+        val items = clipboard(context, JSONObject().put("op", "add").put("text", text), limit)
+        val packageName = sourcePackage?.takeIf { it.isNotBlank() } ?: return items
+        val target = items.firstOrNull { it.text == text } ?: return items
+        sourcePreferences(context).edit().putString(sourceKey(target), packageName).apply()
+        return attachSources(context, items)
+    }
 
     fun addImage(context: Context, bytes: ByteArray, extension: String, limit: Int): List<ClipItem> =
-        parseClips(runCatching { Native.clipboardAddImage(userDir(context), bytes, extension, limit) }.getOrNull())
+        attachSources(context, parseClips(runCatching { Native.clipboardAddImage(userDir(context), bytes, extension, limit) }.getOrNull()))
 
     fun remove(context: Context, index: Int, limit: Int) =
         clipboard(context, JSONObject().put("op", "remove").put("index", index), limit)
@@ -53,7 +58,7 @@ object ClipboardStore {
     fun clear(context: Context, limit: Int) = clipboard(context, JSONObject().put("op", "clear"), limit)
 
     private fun clipboard(context: Context, request: JSONObject, limit: Int): List<ClipItem> =
-        parseClips(runCatching { Native.clipboard(userDir(context), request.toString(), limit) }.getOrNull())
+        attachSources(context, parseClips(runCatching { Native.clipboard(userDir(context), request.toString(), limit) }.getOrNull()))
 
     private fun parseClips(json: String?): List<ClipItem> {
         json ?: return emptyList()
@@ -68,6 +73,28 @@ object ClipboardStore {
         }
     }
 
+    private fun sourcePreferences(context: Context) =
+        context.getSharedPreferences("clipboard_source_metadata", Context.MODE_PRIVATE)
+
+    private fun sourceKey(item: ClipItem): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(item.text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return "source_${item.copiedAtSeconds}_$digest"
+    }
+
+    private fun attachSources(context: Context, items: List<ClipItem>): List<ClipItem> {
+        val preferences = sourcePreferences(context)
+        val validKeys = items.asSequence().filter { it.text.isNotEmpty() }.map(::sourceKey).toSet()
+        return items.map { item ->
+            if (item.text.isEmpty()) item
+            else item.copy(sourcePackage = preferences.getString(sourceKey(item), null))
+        }.also {
+            // 清理已删除或已被新时间戳替代的旧来源记录。
+            val stale = preferences.all.keys.filter { it.startsWith("source_") && it !in validKeys }
+            if (stale.isNotEmpty()) preferences.edit().also { editor -> stale.forEach(editor::remove) }.apply()
+        }
+    }
     fun phrases(context: Context) = phrases(context, JSONObject().put("op", "list"))
 
     fun addPhrase(context: Context, text: String, group: String, code: String) =
