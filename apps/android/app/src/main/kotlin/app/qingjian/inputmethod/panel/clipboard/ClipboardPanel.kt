@@ -1499,7 +1499,8 @@ class ClipboardPanel(
         val topPlacement = ArrayList<Triple<Float, Int, Float>>(visibleCategories.size)
         var x = leftStart
         var row = 0
-        visibleCategories.take(if (categoryShowAll && hasMore) 6 else visibleCategories.size).forEach { (_, label) ->
+        val topItems = if (categoryShowAll && hasMore) topCategories + ("__LESS__" to "收起") else visibleCategories
+        topItems.forEach { (_, label) ->
             val desiredWidth = ink.measure(label, 10.5f) + ink.dp(18f)
             if (x + desiredWidth > rightLimit && x > leftStart + ink.dp(1f)) {
                 row++
@@ -1513,7 +1514,9 @@ class ClipboardPanel(
         val topBlockHeight = (topRows - 1) * rowHeight + chipHeight + ink.dp(8f)
         val topLimit = barBottom() + ink.dp(3f)
         val bottomLimit = height - ink.dp(FLOATING_BOTTOM_SAFE_DP + 4f)
-        val maxTop = (bottomLimit - topBlockHeight).coerceAtLeast(topLimit)
+        val expandedGridHeight = if (categoryShowAll && hasMore) ink.dp(3 * 34f + 2 * 5f + 5f) else 0f
+        // 展开时将完整的 3×3 网格纳入定位，避免被底部安全留白裁掉。
+        val maxTop = (bottomLimit - topBlockHeight - expandedGridHeight).coerceAtLeast(topLimit)
         val anchorTop = (categoryRect.top + ink.dp(3f)).coerceIn(topLimit, maxTop)
         val now = android.os.SystemClock.uptimeMillis()
 
@@ -1536,16 +1539,13 @@ class ClipboardPanel(
             val radius = minOf(rect.height() / 2f, rect.width() / 2f)
             categoryChipClipPath.reset()
             categoryChipClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-            // 展开后的次级分类采用透明磨砂填充，保留输入法背景透视。
-            val base = palette.surface
+            // 分类标签使用清晰的实色胶囊，不使用透明或磨砂背景。
             floatingControlPaint.style = Paint.Style.FILL
-            floatingControlPaint.color = if (categoryShowAll && index >= 6)
-                Color.argb(74, Color.red(base), Color.green(base), Color.blue(base))
-                else if (activeClipCategory == id) palette.brand else Color.argb(112, Color.red(base), Color.green(base), Color.blue(base))
+            floatingControlPaint.color = if (activeClipCategory == id) palette.brand else palette.functionalKey
             canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
             floatingControlPaint.style = Paint.Style.STROKE
             floatingControlPaint.strokeWidth = ink.dp(0.8f)
-            floatingControlPaint.color = Color.argb(72, Color.red(palette.text), Color.green(palette.text), Color.blue(palette.text))
+            floatingControlPaint.color = palette.faint
             canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
             floatingControlPaint.style = Paint.Style.FILL
             canvas.clipPath(categoryChipClipPath)
