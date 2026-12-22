@@ -320,6 +320,28 @@ class ClipboardPanel(
     private var categoryFloatPhase = 0f
     private var categoryFloatAnimator: ValueAnimator? = null
     private var activeClipCategory: String? = null
+    private var categoryListTransitionProgress = 1f
+    private var categoryListTransitionAnimator: ValueAnimator? = null
+    private fun animateCategoryListTransition() {
+        categoryListTransitionAnimator?.cancel()
+        categoryListTransitionProgress = 0f
+        categoryListTransitionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 360L
+            interpolator = android.view.animation.DecelerateInterpolator(1.25f)
+            addUpdateListener {
+                categoryListTransitionProgress = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    categoryListTransitionProgress = 1f
+                    categoryListTransitionAnimator = null
+                    invalidate()
+                }
+            })
+            start()
+        }
+    }
     private val categoryRect = RectF()
     private val categoryGridRect = RectF()
     private var categoryGridScrollOffset = 0f
@@ -1933,6 +1955,12 @@ class ClipboardPanel(
     }
 
     private fun drawCard(canvas: Canvas, i: Int, top: Float, bottom: Float) {
+        val transitionSave = canvas.save()
+        val transition = categoryListTransitionProgress.coerceIn(0f, 1f)
+        val enterOffset = ink.dp(9f) * (1f - transition)
+        canvas.translate(0f, enterOffset)
+        val transitionBounds = RectF(0f, top, width.toFloat(), bottom + enterOffset)
+        val transitionLayer = canvas.saveLayerAlpha(transitionBounds, (255f * transition).toInt().coerceIn(0, 255))
         val margin = ink.dp(CARD_MARGIN_DP)
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
@@ -1974,7 +2002,7 @@ class ClipboardPanel(
         if (timestamp != null || characterCount > 0) {
             val centerY = top + padding + bodyHeight + ink.dp(TIME_LINE_DP) / 2f
             val sourceLabel = clip?.let { item ->
-                val isVerify = ClipClassifier.analyze(item.text).kind == ClipKind.VERIFY
+                val isVerify = "验证码" in clipCategoryByIndex.getOrNull(clipSourceIndex(i)).orEmpty()
                 if (isVerify) "来源：剪贴板 · 短信号码：系统未提供" else "来源：剪贴板"
             }
             sourceLabel?.let { label ->
@@ -1994,7 +2022,7 @@ class ClipboardPanel(
                 val timeWidth = timestamp?.let(timestampPaint::measureText) ?: 0f
                 val sourceWidth = clip?.let { item ->
                     timestampPaint.textSize = ink.sp(10f)
-                    val width = timestampPaint.measureText(if (ClipClassifier.analyze(item.text).kind == ClipKind.VERIFY)
+                    val width = timestampPaint.measureText(if ("验证码" in clipCategoryByIndex.getOrNull(clipSourceIndex(i)).orEmpty())
                         "来源：剪贴板 · 短信号码：系统未提供" else "来源：剪贴板")
                     timestampPaint.textSize = ink.sp(11f)
                     width
@@ -2021,6 +2049,8 @@ class ClipboardPanel(
             if (expansionProgress < 0.999f) drawDiagonalFadeMask(canvas, actionBounds, expansionProgress)
             canvas.restoreToCount(save)
         }
+        canvas.restoreToCount(transitionLayer)
+        canvas.restoreToCount(transitionSave)
     }
 
     private fun actionLabels(): List<Pair<Icon, String>> {
@@ -2708,6 +2738,7 @@ class ClipboardPanel(
                     } else {
                         scheduleClipSearch(searchQuery)
                     }
+                animateCategoryListTransition()
                 Haptics.tap(context); invalidate()
             }
             !showingPhrases && categoryRect.contains(x, y) -> {
@@ -2720,7 +2751,9 @@ class ClipboardPanel(
                 if (!categoryExpanded) activeClipCategory = null
                 lastCompletedSearchQuery = ""
                 lastCompletedSearchResults = clipSearchEntries
-                scheduleClipSearch(searchQuery); Haptics.tap(context); invalidate()
+                scheduleClipSearch(searchQuery)
+                animateCategoryListTransition()
+                Haptics.tap(context); invalidate()
             }
             !showingPhrases && searchRect.contains(x, y) -> {
                 if (searchWidthProgress > 0.7f && x > searchRect.right - ink.dp(26f) && searchQuery.isNotEmpty()) updateSearchQuery("")
