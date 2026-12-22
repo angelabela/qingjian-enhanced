@@ -410,24 +410,12 @@ class ClipboardPanel(
 
     private fun animateCategoryExpansion(expanded: Boolean) {
         categoryExpandAnimator?.cancel()
-        if (expanded) {
-            categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
-            categoryFloatAnimator?.cancel()
-            categoryFloatAnimator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
-                duration = 2_800L
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = android.view.animation.LinearInterpolator()
-                addUpdateListener {
-                    categoryFloatPhase = it.animatedValue as Float
-                    invalidate()
-                }
-                start()
-            }
-        } else {
-            categoryFloatAnimator?.cancel()
-            categoryFloatAnimator = null
-            categoryFloatPhase = 0f
-        }
+        // 分类胶囊不再启动持续循环的浮动动画；该动画每帧 invalidate 整个剪贴板面板，
+        // 条目很多时会造成明显掉帧。分类展开/收起仍保留原有过渡动画。
+        categoryFloatAnimator?.cancel()
+        categoryFloatAnimator = null
+        categoryFloatPhase = 0f
+        if (expanded) categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
         categoryExpandAnimator = ValueAnimator.ofFloat(categoryExpandProgress, if (expanded) 1f else 0f).apply {
             duration = 620L
             interpolator = android.view.animation.DecelerateInterpolator(1.15f)
