@@ -1539,14 +1539,25 @@ class ClipboardPanel(
             val radius = minOf(rect.height() / 2f, rect.width() / 2f)
             categoryChipClipPath.reset()
             categoryChipClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-            // 分类标签使用清晰的实色胶囊，不使用透明或磨砂背景。
+            // 透明浮动胶囊：柔和投影、下缘暗边与上缘高光共同形成悬浮立体感。
             floatingControlPaint.style = Paint.Style.FILL
-            floatingControlPaint.color = if (activeClipCategory == id) palette.brand else palette.functionalKey
+            floatingControlPaint.color = if (activeClipCategory == id) {
+                Color.argb(188, Color.red(palette.brand), Color.green(palette.brand), Color.blue(palette.brand))
+            } else {
+                Color.argb(142, Color.red(palette.surface), Color.green(palette.surface), Color.blue(palette.surface))
+            }
+            floatingControlPaint.setShadowLayer(ink.dp(5f), 0f, ink.dp(2.2f), 0x55000000)
             canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
+            floatingControlPaint.clearShadowLayer()
             floatingControlPaint.style = Paint.Style.STROKE
             floatingControlPaint.strokeWidth = ink.dp(0.8f)
-            floatingControlPaint.color = palette.faint
+            floatingControlPaint.color = Color.argb(105, Color.red(palette.text), Color.green(palette.text), Color.blue(palette.text))
             canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
+            // 顶部窄高光，保留透明度并加强玻璃胶囊的立体边缘。
+            floatingControlPaint.strokeWidth = ink.dp(0.65f)
+            floatingControlPaint.color = Color.argb(150, 255, 255, 255)
+            canvas.drawLine(rect.left + radius * 0.55f, rect.top + ink.dp(1f),
+                rect.right - radius * 0.55f, rect.top + ink.dp(1f), floatingControlPaint)
             floatingControlPaint.style = Paint.Style.FILL
             canvas.clipPath(categoryChipClipPath)
             if (progress > 0.72f) ink.text(canvas, label, 10.5f,
@@ -2656,7 +2667,19 @@ class ClipboardPanel(
                     expansionProgress = 0f
                     lastCompletedSearchQuery = ""
                     lastCompletedSearchResults = clipSearchEntries
-                    scheduleClipSearch(searchQuery)
+                    // 分类切换先同步刷新可见列表，避免用户必须再次点击才能看到筛选结果。
+                    val category = activeClipCategory
+                    if (searchQuery.isBlank()) {
+                        visibleClipIndices = clips.indices.filter { index ->
+                            category == null || category in clipCategoryByIndex.getOrNull(index).orEmpty()
+                        }
+                        rebuildTimelineIndices()
+                        layouts.clear()
+                        arrange()
+                        invalidate()
+                    } else {
+                        scheduleClipSearch(searchQuery)
+                    }
                 }
                 Haptics.tap(context); invalidate()
             }
