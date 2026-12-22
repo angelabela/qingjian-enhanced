@@ -1756,8 +1756,8 @@ class ClipboardPanel(
     private fun textOf(i: Int): String {
         if (showingPhrases) return shownPhrases()[i].text
         val raw = clipAt(i)?.text.orEmpty()
-        val kind = ClipClassifier.classify(raw)
-        return if (ClipClassifier.isSensitive(kind)) ClipClassifier.maskForDisplay(raw, kind) else raw
+        // 剪贴板内容由用户主动保存与查看，敏感信息按原文展示；分类仍用于自动分组。
+        return raw
     }
 
     /**
