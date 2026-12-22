@@ -385,7 +385,7 @@ class ClipboardPanel(
     private fun drawFrostedClipCard(canvas: Canvas, rect: RectF) {
         val base = palette.surface
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(118, Color.red(base), Color.green(base), Color.blue(base))
+            color = Color.argb(160, Color.red(base), Color.green(base), Color.blue(base))
             style = Paint.Style.FILL
         }
         canvas.drawRoundRect(rect, ink.dp(12f), ink.dp(12f), fill)
@@ -1559,15 +1559,9 @@ class ClipboardPanel(
             val radius = minOf(rect.height() / 2f, rect.width() / 2f)
             categoryChipClipPath.reset()
             categoryChipClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-            floatingControlPaint.style = Paint.Style.FILL
-            // 标签只保留极淡的玻璃色层，不描边、不加投影或白色顶边，
-            // 让外轮廓与输入法透明面板自然融合。
-            floatingControlPaint.color = if (activeClipCategory == id) {
-                Color.argb(92, Color.red(palette.brand), Color.green(palette.brand), Color.blue(palette.brand))
-            } else {
-                Color.argb(42, Color.red(palette.surface), Color.green(palette.surface), Color.blue(palette.surface))
-            }
-            canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
+            // 分类标签直接复用剪贴板浮动图标的底色、圆角胶囊和柔和投影，
+            // 选中时使用主题强调色，未选中时使用面板表面色。
+            drawFloatingControl(canvas, rect, active = activeClipCategory == id)
             canvas.clipPath(categoryChipClipPath)
             if (progress > 0.72f) ink.text(canvas, label, 10.5f,
                 if (activeClipCategory == id) palette.onBrand else palette.text,
