@@ -129,7 +129,7 @@ object ClipClassifier {
     private val emailInside = email
     private val wifiInside = Regex("""(?i)(?:Wi[ -]?Fi|无线网络|网络名称|SSID)\s*[:：]?\s*[^\s,，;；]{2,}(?:[\s,，;；]+(?:密码|password|pwd)\s*[:：]?\s*[^\s,，;；]{4,})?""")
     private val socialInside = Regex("""(?i)(?:微信号|微信|QQ号|QQ|Telegram|TG|微博|抖音号|小红书号)\s*[:：]?\s*[A-Za-z0-9_@.-]{4,32}""")
-    private val dateTimeInside = Regex("""(?:20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:\s*[T ]?\d{1,2}:\d{2}(?::\d{2})?)?|\d{1,2}月\d{1,2}日(?:\s*\d{1,2}:\d{2})?)""")
+    private val dateTimeInside = Regex("""(?:(?:会议时间|时间|日期|创建时间|发送时间)\s*[:：]?\s*)?(?:20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:\s*[T ]?\d{1,2}:\d{2}(?::\d{2})?)?|\d{1,2}月\d{1,2}日(?:\s*\d{1,2}:\d{2})?)""")
     private val idCard = Regex("""[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]""")
     private val plate = Regex("""[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领][A-HJ-NP-Z][A-HJ-NP-Z0-9]{4,5}[A-HJ-NP-Z0-9挂学警港澳]""")
     private val codeWord = Regex("""验证码|校验码|动态码|确认码|取件码|提取码|code""", RegexOption.IGNORE_CASE)
