@@ -313,7 +313,6 @@ class ClipboardPanel(
     private var searchWidthProgress = 0f
     private var searchWidthAnimator: ValueAnimator? = null
     private var categoryExpanded = false
-    private var categoryShowAll = false
     private var categoryExpandProgress = 0f
     private var categoryExpandAnimator: ValueAnimator? = null
     private var categoryAppearStartedAt = 0L
@@ -324,7 +323,7 @@ class ClipboardPanel(
     private val categoryRect = RectF()
     private val categoryGridRect = RectF()
     private var categoryGridScrollOffset = 0f
-    private val categoryGridScroll = scrollable(false, friction = 0.012f, elastic = true) { x, y -> categoryShowAll && categoryGridRect.contains(x, y) }
+    private val categoryGridScroll = scrollable(false, friction = 0.012f, elastic = true) { x, y -> categoryExpanded && categoryGridRect.contains(x, y) }
     private val categoryChipRects = ArrayList<Pair<String, RectF>>()
     private val dateHeaderRects = ArrayList<Pair<String, RectF>>()
     private var dateHeaderTouchKey: String? = null
@@ -436,7 +435,7 @@ class ClipboardPanel(
     private fun restartCategoryRevealAnimation() {
         categoryRevealAnimator?.cancel()
         categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
-        val count = availableClipCategories().let { if (it.size > 6 && !categoryShowAll) 7 else it.size + if (it.size > 6) 1 else 0 }
+        val count = availableClipCategories().size
         val revealDuration = ((count - 1).coerceAtLeast(0) * CATEGORY_STAGGER_MS + CATEGORY_ITEM_REVEAL_MS).coerceAtLeast(260L)
         categoryRevealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = revealDuration
@@ -476,7 +475,7 @@ class ClipboardPanel(
             stopCategoryFloatAnimation()
             categoryFloatPhase = 0f
         }
-        val visibleCount = availableClipCategories().size.let { if (it > 6) if (categoryShowAll) it + 1 else 7 else it }
+        val visibleCount = availableClipCategories().size
         val staggerDuration = ((visibleCount - 1).coerceAtLeast(0) * CATEGORY_STAGGER_MS + CATEGORY_ITEM_REVEAL_MS)
         categoryExpandAnimator = ValueAnimator.ofFloat(categoryExpandProgress, if (expanded) 1f else 0f).apply {
             // 展开动画覆盖最后一个标签的错开渐显时间，避免动画停止后还要靠触摸触发重绘。
@@ -1478,14 +1477,7 @@ class ClipboardPanel(
         if (!categoryExpanded || categoryExpandProgress <= 0.01f) return
 
         val categories = availableClipCategories()
-        val topCategories = categories.take(6)
-        val hasMore = categories.size > 6
-        val visibleCategories = if (hasMore && !categoryShowAll) {
-            topCategories + ("__MORE__" to "更多")
-        } else if (hasMore) {
-            topCategories + ("__LESS__" to "收起")
-        } else categories
-        val signature = visibleCategories.map { it.first } + if (categoryShowAll) "__ALL__" else "__TOP__"
+        val signature = categories.map { it.first }
         if (signature != categoryAnimationSignature) {
             categoryAnimationSignature = signature
             restartCategoryRevealAnimation()
@@ -1493,32 +1485,17 @@ class ClipboardPanel(
 
         val rightLimit = deleteBackwardBounds().left - ink.dp(6f)
         val leftStart = categoryRect.right + ink.dp(6f)
-        val chipHeight = ink.dp(28f)
-        val gap = ink.dp(5f)
-        val rowHeight = ink.dp(36f)
-        val topPlacement = ArrayList<Triple<Float, Int, Float>>(visibleCategories.size)
-        var x = leftStart
-        var row = 0
-        val topItems = if (categoryShowAll && hasMore) topCategories + ("__LESS__" to "收起") else visibleCategories
-        topItems.forEach { (_, label) ->
-            val desiredWidth = ink.measure(label, 10.5f) + ink.dp(18f)
-            if (x + desiredWidth > rightLimit && x > leftStart + ink.dp(1f)) {
-                row++
-                x = leftStart
-            }
-            val safeWidth = desiredWidth.coerceAtMost((rightLimit - x).coerceAtLeast(ink.dp(24f)))
-            topPlacement += Triple(x, row, safeWidth)
-            x += safeWidth + gap
-        }
-        val topRows = (row + 1).coerceAtLeast(1)
-        val topBlockHeight = (topRows - 1) * rowHeight + chipHeight + ink.dp(8f)
         val topLimit = barBottom() + ink.dp(3f)
         val bottomLimit = height - ink.dp(FLOATING_BOTTOM_SAFE_DP + 4f)
-        val expandedGridHeight = if (categoryShowAll && hasMore) ink.dp(3 * 34f + 2 * 5f + 5f) else 0f
-        // 展开时将完整的 3×3 网格纳入定位，避免被底部安全留白裁掉。
-        val maxTop = (bottomLimit - topBlockHeight - expandedGridHeight).coerceAtLeast(topLimit)
-        val anchorTop = (categoryRect.top + ink.dp(3f)).coerceIn(topLimit, maxTop)
-        val now = android.os.SystemClock.uptimeMillis()
+        val cellGapX = ink.dp(5f)
+        val cellGapY = ink.dp(5f)
+        val cellHeight = ink.dp(34f)
+        val gridHeight = ink.dp(3 * 34f + 2 * 5f)
+        val gridTop = (categoryRect.top + ink.dp(3f)).coerceIn(topLimit, (bottomLimit - gridHeight).coerceAtLeast(topLimit))
+        categoryGridRect.set(leftStart, gridTop, rightLimit, (gridTop + gridHeight).coerceAtMost(bottomLimit))
+        val cellWidth = ((categoryGridRect.width() - cellGapX * 2f) / 3f).coerceAtLeast(ink.dp(30f))
+        val contentHeight = ((categories.size + 2) / 3) * (cellHeight + cellGapY) - cellGapY
+        categoryGridScroll.max = (contentHeight - categoryGridRect.height()).coerceAtLeast(0f)
 
         fun drawChip(index: Int, id: String, label: String, chipX: Float, chipY: Float, chipWidth: Float) {
             val elapsed = now - categoryAppearStartedAt - index * CATEGORY_STAGGER_MS
@@ -1531,7 +1508,7 @@ class ClipboardPanel(
             }
             val floatY = kotlin.math.sin(categoryFloatPhase + index * 0.82f) * ink.dp(1.35f)
             val rect = RectF(chipX, chipY + ink.dp(7f) * (1f - progress) + floatY,
-                chipX + chipWidth * progress, chipY + chipHeight * (0.92f + 0.08f * progress))
+                chipX + chipWidth * progress, chipY + ink.dp(34f) * (0.92f + 0.08f * progress))
             categoryChipRects += id to rect
             val chipLayerBounds = RectF(rect).apply { inset(-ink.dp(8f), -ink.dp(8f)) }
             val chipSave = canvas.saveLayerAlpha(chipLayerBounds, (255f * progress).toInt().coerceIn(0, 255))
@@ -1539,7 +1516,6 @@ class ClipboardPanel(
             val radius = minOf(rect.height() / 2f, rect.width() / 2f)
             categoryChipClipPath.reset()
             categoryChipClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
-            // 透明浮动胶囊：柔和投影、下缘暗边与上缘高光共同形成悬浮立体感。
             floatingControlPaint.style = Paint.Style.FILL
             floatingControlPaint.color = if (activeClipCategory == id) {
                 Color.argb(188, Color.red(palette.brand), Color.green(palette.brand), Color.blue(palette.brand))
@@ -1553,7 +1529,6 @@ class ClipboardPanel(
             floatingControlPaint.strokeWidth = ink.dp(0.8f)
             floatingControlPaint.color = Color.argb(105, Color.red(palette.text), Color.green(palette.text), Color.blue(palette.text))
             canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
-            // 顶部窄高光，保留透明度并加强玻璃胶囊的立体边缘。
             floatingControlPaint.strokeWidth = ink.dp(0.65f)
             floatingControlPaint.color = Color.argb(150, 255, 255, 255)
             canvas.drawLine(rect.left + radius * 0.55f, rect.top + ink.dp(1f),
@@ -1568,44 +1543,22 @@ class ClipboardPanel(
             canvas.restoreToCount(chipSave)
         }
 
-        topPlacement.forEachIndexed { index, placement ->
-            val (chipX, chipRow, chipWidth) = placement
-            val item = visibleCategories[index]
-            drawChip(index, item.first, item.second, chipX, anchorTop + chipRow * rowHeight + ink.dp(3f), chipWidth)
-        }
-
-        if (categoryShowAll && hasMore) {
-            val gridTop = anchorTop + topBlockHeight + ink.dp(5f)
-            val gridHeight = ink.dp(3 * 34f + 2 * 5f)
-            categoryGridRect.set(leftStart, gridTop, rightLimit, (gridTop + gridHeight).coerceAtMost(bottomLimit))
-            val cellGapX = ink.dp(5f)
-            val cellGapY = ink.dp(5f)
-            val cellWidth = ((categoryGridRect.width() - cellGapX * 2f) / 3f).coerceAtLeast(ink.dp(30f))
-            val cellHeight = ink.dp(34f)
-            val extra = categories.drop(6)
-            val contentHeight = ((extra.size + 2) / 3) * (cellHeight + cellGapY) - cellGapY
-            categoryGridScroll.max = (contentHeight - categoryGridRect.height()).coerceAtLeast(0f)
-            canvas.save()
-            canvas.clipRect(categoryGridRect)
-            extra.forEachIndexed { index, item ->
-                val gridRow = index / 3
-                val gridCol = index % 3
-                val chipX = categoryGridRect.left + gridCol * (cellWidth + cellGapX)
-                val chipY = categoryGridRect.top + gridRow * (cellHeight + cellGapY) - categoryGridScroll.offset
-                if (chipY + cellHeight < categoryGridRect.top || chipY > categoryGridRect.bottom) return@forEachIndexed
-                drawChip(index + 6, item.first, item.second, chipX, chipY, cellWidth)
-                categoryChipRects.lastOrNull()?.let { entry ->
-                    val clipped = RectF(entry.second)
-                    if (!clipped.intersect(categoryGridRect)) clipped.setEmpty()
-                    categoryChipRects[categoryChipRects.lastIndex] = entry.first to clipped
-                }
+        canvas.save()
+        canvas.clipRect(categoryGridRect)
+        categories.forEachIndexed { index, item ->
+            val gridRow = index / 3
+            val gridCol = index % 3
+            val chipX = categoryGridRect.left + gridCol * (cellWidth + cellGapX)
+            val chipY = categoryGridRect.top + gridRow * (cellHeight + cellGapY) - categoryGridScroll.offset
+            if (chipY + cellHeight < categoryGridRect.top || chipY > categoryGridRect.bottom) return@forEachIndexed
+            drawChip(index, item.first, item.second, chipX, chipY, cellWidth)
+            categoryChipRects.lastOrNull()?.let { entry ->
+                val clipped = RectF(entry.second)
+                if (!clipped.intersect(categoryGridRect)) clipped.setEmpty()
+                categoryChipRects[categoryChipRects.lastIndex] = entry.first to clipped
             }
-            canvas.restore()
-        } else {
-            categoryGridRect.setEmpty()
-            categoryGridScroll.max = 0f
-            categoryGridScroll.reset()
         }
+        canvas.restore()
         if (categoryChipRects.isEmpty()) {
             ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss,
                 categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
@@ -2656,12 +2609,7 @@ class ClipboardPanel(
             }
             !showingPhrases && categoryChipRects.firstOrNull { it.second.contains(x, y) } != null -> {
                 val id = categoryChipRects.first { it.second.contains(x, y) }.first
-                if (id == "__MORE__" || id == "__LESS__") {
-                    categoryShowAll = id == "__MORE__"
-                    categoryAnimationSignature = emptyList()
-                    restartCategoryRevealAnimation()
-                } else {
-                    activeClipCategory = if (activeClipCategory == id) null else id
+                activeClipCategory = if (activeClipCategory == id) null else id
                     expanded = -1
                     expansionAnimator?.cancel()
                     expansionProgress = 0f
@@ -2680,12 +2628,10 @@ class ClipboardPanel(
                     } else {
                         scheduleClipSearch(searchQuery)
                     }
-                }
                 Haptics.tap(context); invalidate()
             }
             !showingPhrases && categoryRect.contains(x, y) -> {
                 categoryExpanded = !categoryExpanded
-                categoryShowAll = false
                 categoryAnimationSignature = emptyList()
                 expanded = -1
                 expansionAnimator?.cancel()
