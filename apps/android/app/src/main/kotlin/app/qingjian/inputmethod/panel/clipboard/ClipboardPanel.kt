@@ -42,6 +42,8 @@ import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import app.qingjian.inputmethod.core.store.ClipItem
+import app.qingjian.inputmethod.panel.clipboard.ClipClassifier
+import app.qingjian.inputmethod.panel.clipboard.ClipKind
 import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import app.qingjian.inputmethod.core.store.ClipboardStore
 import app.qingjian.inputmethod.core.store.CodeView
@@ -351,80 +353,54 @@ class ClipboardPanel(
      * 网址标签带域名，代码标签尽量识别语言；无法细分时才回退到文本类型。
      * 分类在本机完成，不上传剪贴板原文。
      */
+    /** 条目背景：半透明磨砂底色+柔和边缘描线，让面板背景透出。 */
+    private fun drawFrostedClipCard(canvas: Canvas, rect: RectF) {
+        val base = palette.surface
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(118, Color.red(base), Color.green(base), Color.blue(base))
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(rect, ink.dp(12f), ink.dp(12f), fill)
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(72, Color.red(palette.text), Color.green(palette.text), Color.blue(palette.text))
+            style = Paint.Style.STROKE
+            strokeWidth = ink.dp(0.7f)
+        }
+        canvas.drawRoundRect(rect, ink.dp(12f), ink.dp(12f), border)
+    }
+
     private fun categoriesForClip(item: ClipItem): Set<String> =
         if (!item.image.isNullOrBlank()) linkedSetOf("图片内容") else categoriesForText(item.text)
 
     private fun categoriesForText(value: String): Set<String> {
-        val text = value.trim()
-        if (text.isEmpty()) return emptySet()
-        val labels = linkedSetOf<String>()
-        val compact = text.filterNot(Char::isWhitespace)
-        val digitCount = text.count(Char::isDigit)
-
-        val urlMatch = Regex("""(?:https?://|www\.)[^\s<>]+""", RegexOption.IGNORE_CASE).find(text)
-        if (urlMatch != null) {
-            val raw = urlMatch.value.trimEnd('.', ',', ';', ')', ']', '}', '，', '。')
-            val host = runCatching {
-                val normalized = if (raw.startsWith("www.", true)) "https://$raw" else raw
-                android.net.Uri.parse(normalized).host.orEmpty().removePrefix("www.")
-            }.getOrDefault("")
-            val domain = host.split('.').takeLast(2).joinToString(".")
-            labels += if (domain.isNotBlank()) "链接·$domain" else "网页链接"
+        val result = ClipClassifier.analyze(value)
+        val primary = when (result.kind) {
+            ClipKind.PHONE -> "电话号码"
+            ClipKind.URL -> "网页链接"
+            ClipKind.IP -> "IP地址"
+            ClipKind.EMAIL -> "邮箱地址"
+            ClipKind.ADDRESS -> "地址信息"
+            ClipKind.CODE -> "代码片段"
+            ClipKind.VERIFY -> "验证码"
+            ClipKind.ID_CARD -> "身份证"
+            ClipKind.BANK_CARD -> "银行卡"
+            ClipKind.EXPRESS -> "快递单号"
+            ClipKind.PLATE -> "车牌号码"
+            ClipKind.TEXT -> when {
+                value.trim().length >= 180 || value.contains('\\n') -> "长文本"
+                value.any { it in '\\u4e00'..'\\u9fff' } -> "中文文本"
+                value.any { it.isLetter() } -> "外文文本"
+                else -> "文本内容"
+            }
         }
-
-        if (Regex("""[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}""", RegexOption.IGNORE_CASE).containsMatchIn(text)) {
-            labels += "邮箱地址"
-        }
-        if (Regex("""^\d{4,8}$""").matches(compact)) labels += "验证码"
-        if (digitCount in 7..15 &&
-            Regex("""(?<!\d)(?:\+?\d[\d\s().-]{5,}\d)(?!\d)""").containsMatchIn(text)) {
-            labels += "电话号码"
-        }
-        if (Regex("""(?i)(wifi|wi-fi|ssid|无线网络|网络名称|密码\s*[:：])""").containsMatchIn(text)) {
-            labels += "Wi-Fi信息"
-        }
-        if (Regex("""(?i)(顺丰|中通|圆通|申通|韵达|京东物流|邮政|EMS|快递单号)""").containsMatchIn(text) ||
-            Regex("""(?i)\b(?:SF|YT|ZTO|STO|YTO|JD|EMS)[A-Z0-9]{8,18}\b""").containsMatchIn(compact)) {
-            labels += "快递单号"
-        }
-        if (Regex("""(?i)(订单号|订单编号|order\s*(?:id|no)|交易单号|流水号)""").containsMatchIn(text)) {
-            labels += "订单编号"
-        }
-        if (Regex("""(?:-?\d{1,3}\.\d{3,})\s*[,， ]\s*(?:-?\d{1,3}\.\d{3,})""").containsMatchIn(text)) {
-            labels += "地理坐标"
-        }
-        if (Regex("""(?:\d{4}[-年/]\d{1,2}[-月/]\d{1,2}日?)(?:[ T]\d{1,2}:\d{2})?""").containsMatchIn(text)) {
-            labels += "日期时间"
-        }
-
-        val codeLanguage = when {
-            Regex("""(?i)\b(fun|val|var|data class|suspend)\b""").containsMatchIn(text) -> "Kotlin代码"
-            Regex("""(?i)\b(public class|System\.out|@Override)\b""").containsMatchIn(text) -> "Java代码"
-            Regex("""(?i)\b(const|let|async|function|console\.log)\b|=>""").containsMatchIn(text) -> "JavaScript代码"
-            Regex("""(?i)\b(select|insert into|create table|where)\b""").containsMatchIn(text) -> "SQL语句"
-            text.startsWith("{") || (text.startsWith("[") && Regex("""["'][^"']+["']\s*:""").containsMatchIn(text)) -> "JSON数据"
-            Regex("""(?i)(<html|<body|<!doctype html)""").containsMatchIn(text) -> "HTML代码"
-            Regex("""(?i)\b(def|import|print\s*\()""").containsMatchIn(text) -> "Python代码"
-            else -> null
-        }
-        if (codeLanguage != null) labels += codeLanguage
-        else if (Regex("""(=>|\breturn\b|\bimport\b|[{};]{2,}|\bclass\s+\w+)""", RegexOption.IGNORE_CASE).containsMatchIn(text) ||
-            (text.count { it in "{}[]();=<>_/" } >= 3 && text.length >= 12)) {
-            labels += "代码片段"
-        }
-
-        val hasAddressStructure = Regex("""(省|市|区|县|路|街|巷|号|栋|单元|室|邮编|地址)""").containsMatchIn(text) ||
-            Regex("""(?:\d+号楼?|\d+栋|\d+单元|\d+室|\d+弄)""").containsMatchIn(text)
-        if (hasAddressStructure && "验证码" !in labels) labels += "地址信息"
-
-        if (labels.isEmpty()) {
-            when {
-                digitCount in 14..20 && Regex("""^[\d -]{14,20}$""").matches(text) -> labels += "数字编号"
-                Regex("""(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9-]{8,32}""").containsMatchIn(text) -> labels += "设备编号"
-                text.contains('\n') || text.length >= 180 -> labels += "长文本"
-                text.any { it in '\u4e00'..'\u9fff' } -> labels += "中文文本"
-                text.any { it.isLetter() } -> labels += "外文文本"
-                else -> labels += "文本内容"
+        val labels = linkedSetOf(primary)
+        result.contains.forEach { kind ->
+            labels += when (kind) {
+                ClipKind.PHONE -> "含电话号码"
+                ClipKind.URL -> "含网页链接"
+                ClipKind.IP -> "含IP地址"
+                ClipKind.EMAIL -> "含邮箱地址"
+                else -> kind.label
             }
         }
         return labels
@@ -1527,7 +1503,7 @@ class ClipboardPanel(
         PREVIEW_BUTTONS.forEachIndexed { i, label ->
             card.set(ink.dp(10f) + each * i + ink.dp(4f), barTop + ink.dp(8f), ink.dp(10f) + each * (i + 1) - ink.dp(4f), height - ink.dp(8f))
             val primary = i == PREVIEW_BUTTONS.lastIndex
-            ink.round(canvas, card, 12f, if (primary) palette.brand else palette.surface)
+            if (primary) ink.round(canvas, card, 12f, palette.brand) else drawFrostedClipCard(canvas, card)
             ink.text(canvas, label, 15f, if (primary) palette.onBrand else palette.text, card.centerX(), card.centerY(), bold = primary)
         }
     }
@@ -1835,7 +1811,7 @@ class ClipboardPanel(
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
         // 常用语与剪贴板使用完全相同的卡片底色、圆角和留白；每条仍独立成卡。
-        ink.round(canvas, card, 12f, palette.surface)
+        drawFrostedClipCard(canvas, card)
         val clip = if (showingPhrases) null else clipAt(i)
         val image = clip?.image
         val open = i == expanded
