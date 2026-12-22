@@ -443,16 +443,35 @@ class ClipboardPanel(
         }
     }
 
+    private fun startCategoryFloatAnimation() {
+        if (categoryFloatAnimator?.isRunning == true) return
+        categoryFloatAnimator?.cancel()
+        categoryFloatAnimator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
+            duration = 2800L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                categoryFloatPhase = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    private fun stopCategoryFloatAnimation() {
+        categoryFloatAnimator?.cancel()
+        categoryFloatAnimator = null
+    }
+
     private fun animateCategoryExpansion(expanded: Boolean) {
         categoryExpandAnimator?.cancel()
         categoryRevealAnimator?.cancel()
-        // 分类胶囊不再启动持续循环的浮动动画；该动画每帧 invalidate 整个剪贴板面板，
-        // 条目很多时会造成明显掉帧。分类展开/收起仍保留原有过渡动画。
-        categoryFloatAnimator?.cancel()
-        categoryFloatAnimator = null
-        categoryFloatPhase = 0f
         if (expanded) {
             categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
+            startCategoryFloatAnimation()
+        } else {
+            stopCategoryFloatAnimation()
+            categoryFloatPhase = 0f
         }
         val visibleCount = availableClipCategories().size.let { if (it > 6) if (categoryShowAll) it + 1 else 7 else it }
         val staggerDuration = ((visibleCount - 1).coerceAtLeast(0) * CATEGORY_STAGGER_MS + CATEGORY_ITEM_REVEAL_MS)
@@ -1132,8 +1151,7 @@ class ClipboardPanel(
     }
 
     override fun onDetachedFromWindow() {
-        categoryFloatAnimator?.cancel()
-        categoryFloatAnimator = null
+        stopCategoryFloatAnimation()
         categoryExpandAnimator?.cancel()
         categoryExpandAnimator = null
         removeCallbacks(dateHeaderLongPressRunnable)
