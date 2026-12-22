@@ -116,8 +116,12 @@ class ClipboardWatcher(
         if (Looper.myLooper() == Looper.getMainLooper()) onNewText(text)
         else main.post { onNewText(text) }
         if (settings.recordClipboard) {
-            ClipboardStore.add(context, text, settings.clipboardLimit)
-            AppLog.info("[CLIPBOARD_DIAG] text clip stored length=${text.length} timestamp=${clip.description.timestamp}")
+            // Android 13+ 能提供实际写入系统剪贴板的应用包名；旧系统/受限来源保持未知。
+            val sourcePackage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { manager?.primaryClipSource }.getOrNull()
+            } else null
+            ClipboardStore.add(context, text, settings.clipboardLimit, sourcePackage)
+            AppLog.info("[CLIPBOARD_DIAG] text clip stored length=${text.length} timestamp=${clip.description.timestamp} source=${sourcePackage ?: "unknown"}")
             ClipboardSync.changed()
         } else {
             AppLog.info("[CLIPBOARD_DIAG] text clip previewed only length=${text.length}")
