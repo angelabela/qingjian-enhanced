@@ -1462,6 +1462,25 @@ class ClipboardPanel(
         ink.icon(canvas, Icon.NEXT_CELL, pasteNextCellRect.centerX(), pasteNextCellRect.centerY(), 18f, if (pasteNextCell) palette.onBrand else palette.text)
     }
 
+    /** 根据当前网格几何位置命中标签，不依赖上一帧绘制留下的 Rect 缓存。 */
+    private fun categoryHitAt(x: Float, y: Float): String? {
+        if (!categoryExpanded || categoryExpandProgress <= 0.01f || !categoryGridRect.contains(x, y)) return null
+        val categories = availableClipCategories()
+        val gapX = ink.dp(5f)
+        val gapY = ink.dp(5f)
+        val cellHeight = ink.dp(34f)
+        val cellWidth = ((categoryGridRect.width() - gapX * 2f) / 3f).coerceAtLeast(ink.dp(30f))
+        val localX = x - categoryGridRect.left
+        val col = (localX / (cellWidth + gapX)).toInt()
+        if (col !in 0..2) return null
+        val row = ((y - categoryGridRect.top + categoryGridScroll.offset) / (cellHeight + gapY)).toInt()
+        val index = row * 3 + col
+        val chipLeft = categoryGridRect.left + col * (cellWidth + gapX)
+        val chipTop = categoryGridRect.top + row * (cellHeight + gapY) - categoryGridScroll.offset
+        if (x < chipLeft || x > chipLeft + cellWidth || y < chipTop || y > chipTop + cellHeight) return null
+        return categories.getOrNull(index)?.first
+    }
+
     private fun drawClipboardCategoryControls(canvas: Canvas) {
         if (categoryRect.isEmpty) return
         drawFloatingControl(canvas, categoryRect, active = categoryExpanded || activeClipCategory != null)
@@ -1560,6 +1579,22 @@ class ClipboardPanel(
             }
         }
         canvas.restore()
+        // 四边使用透明渐隐而不是画实线边框，让分类区域自然融入输入法面板。
+        val edgeFade = ink.dp(12f)
+        val fadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        fadePaint.shader = LinearGradient(categoryGridRect.left, 0f, categoryGridRect.left + edgeFade, 0f,
+            intArrayOf(Color.TRANSPARENT, palette.surface), null, Shader.TileMode.CLAMP)
+        canvas.drawRect(categoryGridRect.left, categoryGridRect.top, categoryGridRect.left + edgeFade, categoryGridRect.bottom, fadePaint)
+        fadePaint.shader = LinearGradient(categoryGridRect.right - edgeFade, 0f, categoryGridRect.right, 0f,
+            palette.surface, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawRect(categoryGridRect.right - edgeFade, categoryGridRect.top, categoryGridRect.right, categoryGridRect.bottom, fadePaint)
+        fadePaint.shader = LinearGradient(0f, categoryGridRect.top, 0f, categoryGridRect.top + edgeFade,
+            palette.surface, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawRect(categoryGridRect.left, categoryGridRect.top, categoryGridRect.right, categoryGridRect.top + edgeFade, fadePaint)
+        fadePaint.shader = LinearGradient(0f, categoryGridRect.bottom - edgeFade, 0f, categoryGridRect.bottom,
+            Color.TRANSPARENT, palette.surface, Shader.TileMode.CLAMP)
+        canvas.drawRect(categoryGridRect.left, categoryGridRect.bottom - edgeFade, categoryGridRect.right, categoryGridRect.bottom, fadePaint)
+        fadePaint.shader = null
         if (categoryChipRects.isEmpty()) {
             ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss,
                 categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
@@ -1938,6 +1973,17 @@ class ClipboardPanel(
         val characterCount = characterCountOf(i)
         if (timestamp != null || characterCount > 0) {
             val centerY = top + padding + bodyHeight + ink.dp(TIME_LINE_DP) / 2f
+            val sourceLabel = clip?.let { item ->
+                val isVerify = ClipClassifier.analyze(item.text).kind == ClipKind.VERIFY
+                if (isVerify) "来源：剪贴板 · 短信号码：系统未提供" else "来源：剪贴板"
+            }
+            sourceLabel?.let { label ->
+                timestampPaint.color = palette.gloss
+                timestampPaint.textSize = ink.sp(10f)
+                val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
+                canvas.drawText(label, margin + padding, baseline, timestampPaint)
+                timestampPaint.textSize = ink.sp(11f)
+            }
             timestamp?.let {
                 timestampPaint.color = palette.gloss
                 val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
@@ -1946,6 +1992,13 @@ class ClipboardPanel(
             if (characterCount > 0) {
                 val label = "${characterCount}字"
                 val timeWidth = timestamp?.let(timestampPaint::measureText) ?: 0f
+                val sourceWidth = clip?.let { item ->
+                    timestampPaint.textSize = ink.sp(10f)
+                    val width = timestampPaint.measureText(if (ClipClassifier.analyze(item.text).kind == ClipKind.VERIFY)
+                        "来源：剪贴板 · 短信号码：系统未提供" else "来源：剪贴板")
+                    timestampPaint.textSize = ink.sp(11f)
+                    width
+                } ?: 0f
                 val right = width - margin - padding - timeWidth - if (timestamp != null) ink.dp(8f) else 0f
                 val chipWidth = countPaint.measureText(label) + ink.dp(12f)
                 val chipHeight = ink.dp(16f)
@@ -2516,8 +2569,34 @@ class ClipboardPanel(
             if (removesDateHeader) ink.dp(DATE_HEADER_HEIGHT_DP) else 0f).coerceAtLeast(ink.dp(12f))
         clearAccessibilityElementFocusForContentReplacement()
         ClipboardStore.remove(context, sourceIndex, actions.clipboardLimit)
-        clips = ClipboardStore.list(context, actions.clipboardLimit)
-        rebuildClipSearchIndex()
+        // 乐观更新当前快照：保留筛选结果与分类索引，只平移被删除项之后的 sourceIndex，
+        // 避免重建整份索引时短暂回到“全部条目”造成分类列表闪刷。
+        clips = clips.toMutableList().also { it.removeAt(sourceIndex) }
+        fun shifted(index: Int) = when {
+            index < sourceIndex -> index
+            index > sourceIndex -> index - 1
+            else -> -1
+        }
+        clipSearchEntries = clipSearchEntries.mapNotNull { entry ->
+            val next = shifted(entry.sourceIndex)
+            if (next < 0) null else ClipSearchEntry(next, entry.text, entry.alternatives)
+        }
+        clipCategoryByIndex = clipCategoryByIndex.filterIndexed { index, _ -> index != sourceIndex }
+        visibleClipIndices = visibleClipIndices.mapNotNull { index ->
+            val next = shifted(index)
+            next.takeIf { it >= 0 }
+        }
+        lastCompletedSearchResults = lastCompletedSearchResults.mapNotNull { entry ->
+            val next = shifted(entry.sourceIndex)
+            if (next < 0) null else ClipSearchEntry(next, entry.text, entry.alternatives)
+        }
+        categoryLabelsCache = clipCategoryByIndex.asSequence().flatten().groupingBy { it }.eachCount()
+            .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key to it.key }
+        rebuildTimelineIndices()
+        layouts.clear()
+        arrange()
+        invalidate()
         app.qingjian.inputmethod.clipboard.sync.ClipboardSync.changed()
         collapse(resetScroll = false)
         springShiftAnimator?.cancel()
@@ -2608,8 +2687,8 @@ class ClipboardPanel(
                 lastGroup = visiblePhraseGroups[index]
                 collapse()
             }
-            !showingPhrases && categoryChipRects.firstOrNull { it.second.contains(x, y) } != null -> {
-                val id = categoryChipRects.first { it.second.contains(x, y) }.first
+            !showingPhrases && categoryHitAt(x, y) != null -> {
+                val id = categoryHitAt(x, y)!!
                 activeClipCategory = if (activeClipCategory == id) null else id
                 expanded = -1
                     expansionAnimator?.cancel()
