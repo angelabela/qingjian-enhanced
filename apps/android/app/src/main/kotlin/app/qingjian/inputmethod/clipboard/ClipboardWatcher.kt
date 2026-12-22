@@ -116,10 +116,9 @@ class ClipboardWatcher(
         if (Looper.myLooper() == Looper.getMainLooper()) onNewText(text)
         else main.post { onNewText(text) }
         if (settings.recordClipboard) {
-            // Android 13+ 能提供实际写入系统剪贴板的应用包名；旧系统/受限来源保持未知。
-            val sourcePackage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                runCatching { manager?.primaryClipSource }.getOrNull()
-            } else null
+            // Android SDK 未公开剪贴板来源包名读取接口；不调用隐藏 API，避免编译失败或不可靠反射。
+            // 后续若接入用户明确授权的前台应用识别能力，再写入真实来源包名。
+            val sourcePackage: String? = null
             ClipboardStore.add(context, text, settings.clipboardLimit, sourcePackage)
             AppLog.info("[CLIPBOARD_DIAG] text clip stored length=${text.length} timestamp=${clip.description.timestamp} source=${sourcePackage ?: "unknown"}")
             ClipboardSync.changed()
