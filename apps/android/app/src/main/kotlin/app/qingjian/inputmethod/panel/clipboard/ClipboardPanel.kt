@@ -2030,9 +2030,11 @@ class ClipboardPanel(
                 val shown = if (timestampPaint.measureText(sourceLabel) <= available) {
                     sourceLabel
                 } else {
-                    val chars = sourceLabel.toCharArray()
-                    val fit = timestampPaint.breakText(chars, 0, chars.size,
-                        (available - timestampPaint.measureText(suffix)).coerceAtLeast(0f))
+                    val fit = timestampPaint.breakText(
+                        sourceLabel, true,
+                        (available - timestampPaint.measureText(suffix)).coerceAtLeast(0f),
+                        null,
+                    )
                     if (fit > 0) sourceLabel.substring(0, fit) + suffix else ""
                 }
                 if (shown.isNotEmpty()) canvas.drawText(shown, left, baseline, timestampPaint)
