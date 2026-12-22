@@ -428,16 +428,37 @@ class ClipboardPanel(
 
     private fun availableClipCategories(): List<Pair<String, String>> = categoryLabelsCache
 
+    private var categoryRevealAnimator: ValueAnimator? = null
+
+    private fun restartCategoryRevealAnimation() {
+        categoryRevealAnimator?.cancel()
+        categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
+        val count = availableClipCategories().let { if (it.size > 6 && !categoryShowAll) 7 else it.size + if (it.size > 6) 1 else 0 }
+        val revealDuration = ((count - 1).coerceAtLeast(0) * CATEGORY_STAGGER_MS + CATEGORY_ITEM_REVEAL_MS).coerceAtLeast(260L)
+        categoryRevealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = revealDuration
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { invalidate() }
+            start()
+        }
+    }
+
     private fun animateCategoryExpansion(expanded: Boolean) {
         categoryExpandAnimator?.cancel()
+        categoryRevealAnimator?.cancel()
         // 分类胶囊不再启动持续循环的浮动动画；该动画每帧 invalidate 整个剪贴板面板，
         // 条目很多时会造成明显掉帧。分类展开/收起仍保留原有过渡动画。
         categoryFloatAnimator?.cancel()
         categoryFloatAnimator = null
         categoryFloatPhase = 0f
-        if (expanded) categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
+        if (expanded) {
+            categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
+        }
+        val visibleCount = availableClipCategories().size.let { if (it > 6) if (categoryShowAll) it + 1 else 7 else it }
+        val staggerDuration = ((visibleCount - 1).coerceAtLeast(0) * CATEGORY_STAGGER_MS + CATEGORY_ITEM_REVEAL_MS)
         categoryExpandAnimator = ValueAnimator.ofFloat(categoryExpandProgress, if (expanded) 1f else 0f).apply {
-            duration = 620L
+            // 展开动画覆盖最后一个标签的错开渐显时间，避免动画停止后还要靠触摸触发重绘。
+            duration = if (expanded) maxOf(620L, staggerDuration) else 360L
             interpolator = android.view.animation.DecelerateInterpolator(1.15f)
             addUpdateListener { categoryExpandProgress = it.animatedValue as Float; invalidate() }
             start()
@@ -1434,43 +1455,61 @@ class ClipboardPanel(
         p.style = Paint.Style.FILL
         categoryChipRects.clear()
         if (!categoryExpanded || categoryExpandProgress <= 0.01f) return
+
         val categories = availableClipCategories()
-        val showMore = categories.size > 6 && !categoryShowAll
-        val visibleCategories = if (showMore) categories.take(6) + ("__MORE__" to "更多") else {
-            if (categories.size > 6) categories + ("__LESS__" to "收起") else categories
-        }
+        val visibleCategories = if (categories.size > 6 && !categoryShowAll) {
+            categories.take(6) + ("__MORE__" to "更多")
+        } else if (categories.size > 6) {
+            categories + ("__LESS__" to "收起")
+        } else categories
         val signature = visibleCategories.map { it.first } + if (categoryShowAll) "__ALL__" else "__TOP__"
         if (signature != categoryAnimationSignature) {
             categoryAnimationSignature = signature
-            categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
+            restartCategoryRevealAnimation()
         }
-        val now = android.os.SystemClock.uptimeMillis()
-        var x = categoryRect.right + ink.dp(6f)
-        var row = 0
+
         val rightLimit = deleteBackwardBounds().left - ink.dp(6f)
+        val leftStart = categoryRect.right + ink.dp(6f)
         val rowHeight = ink.dp(36f)
-        visibleCategories.forEachIndexed { index, (id, label) ->
-            val chipWidth = ink.measure(label, 10.5f) + ink.dp(18f)
-            if (x + chipWidth > rightLimit && x > categoryRect.right + ink.dp(7f)) {
+        val chipHeight = ink.dp(28f)
+        val gap = ink.dp(5f)
+        val placements = ArrayList<Triple<Float, Int, Float>>(visibleCategories.size)
+        var x = leftStart
+        var row = 0
+        visibleCategories.forEach { (_, label) ->
+            val desiredWidth = ink.measure(label, 10.5f) + ink.dp(18f)
+            if (x + desiredWidth > rightLimit && x > leftStart + ink.dp(1f)) {
                 row++
-                x = categoryRect.right + ink.dp(6f)
+                x = leftStart
             }
-            // 即使单个标签很宽也保留触控区域并换到新行，不再静默丢弃分类。
-            val safeWidth = chipWidth.coerceAtMost((rightLimit - x).coerceAtLeast(ink.dp(24f)))
-            // 每个分类错开进入，保留原有上浮、缩放、渐显和对角翻页效果。
+            val safeWidth = desiredWidth.coerceAtMost((rightLimit - x).coerceAtLeast(ink.dp(24f)))
+            placements += Triple(x, row, safeWidth)
+            x += safeWidth + gap
+        }
+        val rowCount = (row + 1).coerceAtLeast(1)
+        val blockHeight = (rowCount - 1) * rowHeight + chipHeight + ink.dp(8f)
+        val topLimit = barBottom() + ink.dp(3f)
+        val bottomLimit = height - ink.dp(FLOATING_BOTTOM_SAFE_DP + 4f)
+        // 优先贴近分类按钮；下方空间不足时整体向上挪，确保“更多/收起”和末尾分类可见。
+        val maxTop = (bottomLimit - blockHeight).coerceAtLeast(topLimit)
+        val anchorTop = (categoryRect.top + ink.dp(3f)).coerceIn(topLimit, maxTop)
+
+        val now = android.os.SystemClock.uptimeMillis()
+        visibleCategories.forEachIndexed { index, (id, label) ->
+            val (chipX, chipRow, chipWidth) = placements[index]
             val elapsed = now - categoryAppearStartedAt - index * CATEGORY_STAGGER_MS
             val raw = (elapsed / CATEGORY_ITEM_REVEAL_MS.toFloat()).coerceIn(0f, 1f)
             val reveal = raw * raw * (3f - 2f * raw)
             val progress = minOf(categoryExpandProgress, reveal)
+            val rowTop = anchorTop + chipRow * rowHeight
             if (progress <= 0.001f) {
-                categoryChipRects += id to RectF(x, categoryRect.top + row * rowHeight, x, categoryRect.top + row * rowHeight)
-                x += safeWidth + ink.dp(5f)
+                categoryChipRects += id to RectF(chipX, rowTop, chipX, rowTop)
                 return@forEachIndexed
             }
             val floatY = kotlin.math.sin(categoryFloatPhase + index * 0.82f) * ink.dp(1.35f)
-            val chipTop = categoryRect.top + row * rowHeight + ink.dp(3f) + ink.dp(7f) * (1f - progress) + floatY
-            val animatedWidth = safeWidth * progress
-            val rect = RectF(x, chipTop, x + animatedWidth, chipTop + ink.dp(28f) * (0.92f + 0.08f * progress))
+            val chipTop = rowTop + ink.dp(3f) + ink.dp(7f) * (1f - progress) + floatY
+            val animatedWidth = chipWidth * progress
+            val rect = RectF(chipX, chipTop, chipX + animatedWidth, chipTop + chipHeight * (0.92f + 0.08f * progress))
             categoryChipRects += id to rect
             val chipLayerBounds = RectF(rect).apply { inset(-ink.dp(8f), -ink.dp(8f)) }
             val chipSave = canvas.saveLayerAlpha(chipLayerBounds, (255f * progress).toInt().coerceIn(0, 255))
@@ -1488,9 +1527,11 @@ class ClipboardPanel(
             if (progress < 0.999f) drawDiagonalFadeMask(canvas, rect, progress)
             canvas.restoreToCount(chipClip)
             canvas.restoreToCount(chipSave)
-            x += safeWidth + ink.dp(5f)
         }
-        if (categoryChipRects.isEmpty()) ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss, categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
+        if (categoryChipRects.isEmpty()) {
+            ink.textStart(canvas, "暂无可识别分类", 10.5f, palette.gloss,
+                categoryRect.right + ink.dp(10f), categoryRect.centerY() + ink.dp(1f), rightLimit)
+        }
     }
 
     /** 长按图片的大图：盖住整个面板，图按比例放到最大，底下 关闭 / 发送。 */
@@ -2539,8 +2580,8 @@ class ClipboardPanel(
                 val id = categoryChipRects.first { it.second.contains(x, y) }.first
                 if (id == "__MORE__" || id == "__LESS__") {
                     categoryShowAll = id == "__MORE__"
-                    categoryAppearStartedAt = android.os.SystemClock.uptimeMillis()
                     categoryAnimationSignature = emptyList()
+                    restartCategoryRevealAnimation()
                 } else {
                     activeClipCategory = if (activeClipCategory == id) null else id
                     expanded = -1
