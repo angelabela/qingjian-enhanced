@@ -320,6 +320,7 @@ class ClipboardPanel(
     private var categoryFloatPhase = 0f
     private var categoryFloatAnimator: ValueAnimator? = null
     private var activeClipCategory: String? = null
+    private val sourceAppLabelCache = HashMap<String, String>()
     private var categoryListTransitionProgress = 1f
     private var categoryListTransitionAnimator: ValueAnimator? = null
     private fun animateCategoryListTransition() {
@@ -1559,23 +1560,14 @@ class ClipboardPanel(
             categoryChipClipPath.reset()
             categoryChipClipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
             floatingControlPaint.style = Paint.Style.FILL
+            // 标签只保留极淡的玻璃色层，不描边、不加投影或白色顶边，
+            // 让外轮廓与输入法透明面板自然融合。
             floatingControlPaint.color = if (activeClipCategory == id) {
-                Color.argb(188, Color.red(palette.brand), Color.green(palette.brand), Color.blue(palette.brand))
+                Color.argb(92, Color.red(palette.brand), Color.green(palette.brand), Color.blue(palette.brand))
             } else {
-                Color.argb(142, Color.red(palette.surface), Color.green(palette.surface), Color.blue(palette.surface))
+                Color.argb(42, Color.red(palette.surface), Color.green(palette.surface), Color.blue(palette.surface))
             }
-            floatingControlPaint.setShadowLayer(ink.dp(5f), 0f, ink.dp(2.2f), 0x55000000)
             canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
-            floatingControlPaint.clearShadowLayer()
-            floatingControlPaint.style = Paint.Style.STROKE
-            floatingControlPaint.strokeWidth = ink.dp(0.8f)
-            floatingControlPaint.color = Color.argb(105, Color.red(palette.text), Color.green(palette.text), Color.blue(palette.text))
-            canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
-            floatingControlPaint.strokeWidth = ink.dp(0.65f)
-            floatingControlPaint.color = Color.argb(150, 255, 255, 255)
-            canvas.drawLine(rect.left + radius * 0.55f, rect.top + ink.dp(1f),
-                rect.right - radius * 0.55f, rect.top + ink.dp(1f), floatingControlPaint)
-            floatingControlPaint.style = Paint.Style.FILL
             canvas.clipPath(categoryChipClipPath)
             if (progress > 0.72f) ink.text(canvas, label, 10.5f,
                 if (activeClipCategory == id) palette.onBrand else palette.text,
@@ -1875,6 +1867,14 @@ class ClipboardPanel(
         }
     }
 
+    private fun sourceAppLabel(packageName: String): String =
+        sourceAppLabelCache.getOrPut(packageName) {
+            runCatching {
+                val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+                context.packageManager.getApplicationLabel(appInfo).toString()
+            }.getOrDefault(packageName)
+        }
+
     private fun timestampOf(i: Int): String? = if (showingPhrases) null else clipAt(i)?.copiedAtSeconds
         ?.takeIf { it > 0L }
         ?.let { clipTimestampFormat.format(Date(it * 1000L)) }
@@ -2017,7 +2017,7 @@ class ClipboardPanel(
 
             clip?.let {
                 val isVerify = "验证码" in clipCategoryByIndex.getOrNull(clipSourceIndex(i)).orEmpty()
-                val sourceLabel = if (isVerify) "来源：剪贴板 · 短信号码未提供" else "来源：剪贴板"
+                val sourceLabel = clip.sourcePackage?.let { "来源：${sourceAppLabel(it)}" } ?: "来源：未知"
                 timestampPaint.textSize = ink.sp(9.5f)
                 timestampPaint.textAlign = Paint.Align.LEFT
                 val sourceRight = when {
@@ -2627,6 +2627,15 @@ class ClipboardPanel(
         categoryLabelsCache = clipCategoryByIndex.asSequence().flatten().groupingBy { it }.eachCount()
             .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .map { it.key to it.key }
+        // 当前分类最后一条被删除后，自动退出空分类并恢复剩余剪贴板条目。
+        val selectedCategory = activeClipCategory
+        if (selectedCategory != null && clipCategoryByIndex.none { selectedCategory in it }) {
+            activeClipCategory = null
+            visibleClipIndices = clips.indices.toList()
+            lastCompletedSearchQuery = ""
+            lastCompletedSearchResults = clipSearchEntries
+            if (searchQuery.isNotBlank()) scheduleClipSearch(searchQuery)
+        }
         rebuildTimelineIndices()
         layouts.clear()
         arrange()
@@ -2743,7 +2752,7 @@ class ClipboardPanel(
                         scheduleClipSearch(searchQuery)
                     }
                 animateCategoryListTransition()
-                Haptics.tap(context); invalidate()
+                invalidate()
             }
             !showingPhrases && categoryRect.contains(x, y) -> {
                 val wasExpanded = categoryExpanded
@@ -2759,7 +2768,6 @@ class ClipboardPanel(
                     scheduleClipSearch(searchQuery)
                     animateCategoryListTransition()
                 }
-                Haptics.tap(context)
                 invalidate()
             }
             !showingPhrases && searchRect.contains(x, y) -> {
