@@ -1762,7 +1762,13 @@ class ClipboardPanel(
     /** 常用语的输入码（有才画一行）。 */
     private fun codeOf(i: Int): String? = if (showingPhrases) shownPhrases()[i].code.ifEmpty { null } else null
 
-    private fun textOf(i: Int) = if (showingPhrases) shownPhrases()[i].text else clipAt(i)?.text.orEmpty()
+    /** 列表展示敏感信息时打码；点击上屏、复制和编辑仍使用原始剪贴板内容。 */
+    private fun textOf(i: Int): String {
+        if (showingPhrases) return shownPhrases()[i].text
+        val raw = clipAt(i)?.text.orEmpty()
+        val kind = ClipClassifier.classify(raw)
+        return if (ClipClassifier.isSensitive(kind)) ClipClassifier.maskForDisplay(raw, kind) else raw
+    }
 
     /**
      * 卡片里的字：收着最多 3 行、展开最多 15 行；像代码的（Core 认，见 [CodeView]）等宽、不重排，开着「代码高亮」再按片段上色。
