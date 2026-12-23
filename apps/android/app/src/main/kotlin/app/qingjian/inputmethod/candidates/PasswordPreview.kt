@@ -30,7 +30,7 @@ internal class PasswordPreview {
      * 保留数字/字母/符号各自的蓝、棕、橙色相，只根据候选栏当前前景色推断背景明暗，
      * 调整亮度和适度饱和度，避免深色背景上发暗、浅色背景上发白。
      */
-    private fun semanticColor(base: Int, candidateTextColor: Int): Int {
+    private fun semanticColor(base: Int, candidateTextColor: Int, backgroundLuminance: Float? = null): Int {
         fun luminance(color: Int): Float {
             fun channel(value: Int): Float {
                 val c = value / 255f
@@ -41,7 +41,8 @@ internal class PasswordPreview {
                 0.7152f * channel(Color.green(color)) +
                 0.0722f * channel(Color.blue(color))
         }
-        val backgroundIsDark = luminance(candidateTextColor) > 0.55f
+        val backgroundIsDark = backgroundLuminance?.let { it.coerceIn(0f, 1f) < 0.50f }
+            ?: (luminance(candidateTextColor) > 0.55f)
         val hsv = FloatArray(3)
         Color.colorToHSV(base, hsv)
         hsv[1] = if (backgroundIsDark) maxOf(hsv[1] * 0.78f, 0.42f)
@@ -51,10 +52,10 @@ internal class PasswordPreview {
         return Color.HSVToColor(Color.alpha(base), hsv)
     }
 
-    private fun characterColor(ch: Char, candidateTextColor: Int): Int = when {
-        ch.isDigit() -> semanticColor(0xFF1565C0.toInt(), candidateTextColor)
-        ch.isLetter() -> semanticColor(0xFF5A3420.toInt(), candidateTextColor)
-        else -> semanticColor(0xFFD84315.toInt(), candidateTextColor)
+    private fun characterColor(ch: Char, candidateTextColor: Int, backgroundLuminance: Float? = null): Int = when {
+        ch.isDigit() -> semanticColor(0xFF1565C0.toInt(), candidateTextColor, backgroundLuminance)
+        ch.isLetter() -> semanticColor(0xFF5A3420.toInt(), candidateTextColor, backgroundLuminance)
+        else -> semanticColor(0xFFD84315.toInt(), candidateTextColor, backgroundLuminance)
     }
 
     // 仅保留用于下一次差异比较的 char[]，不创建明文 String；退出密码模式时立即清零。
@@ -159,6 +160,7 @@ internal class PasswordPreview {
         guard: PasswordGuard,
         density: Float,
         candidateTextColor: Int,
+        backgroundLuminance: Float? = null,
     ): Boolean {
         observe(guard)
         val now = SystemClock.uptimeMillis()
@@ -208,7 +210,7 @@ internal class PasswordPreview {
             }
             if (visible) {
                 val ch = guard.buffer.charAt(i)
-                text.color = characterColor(ch, candidateTextColor)
+                text.color = characterColor(ch, candidateTextColor, backgroundLuminance)
                 text.alpha = if (animating && transitionKind == 1 && i == transitionIndex)
                     (255f * progress).toInt().coerceIn(0, 255) else 255
                 val y = baseline - if (animating && transitionKind == 1 && i == transitionIndex)
@@ -221,11 +223,11 @@ internal class PasswordPreview {
                 canvas.restoreToCount(save)
                 text.alpha = 255
                 if (ch in confusing) {
-                    line.color = semanticColor(0xFF8A6A55.toInt(), candidateTextColor)
+                    line.color = semanticColor(0xFF8A6A55.toInt(), candidateTextColor, backgroundLuminance)
                     canvas.drawLine(x - cell * .32f, y + 3f * density, x + cell * .32f, y + 3f * density, line)
                 }
             } else {
-                text.color = semanticColor(0xFF5A3420.toInt(), candidateTextColor)
+                text.color = semanticColor(0xFF5A3420.toInt(), candidateTextColor, backgroundLuminance)
                 text.alpha = if (animating && transitionKind == 1 && i == transitionIndex)
                     (255f * progress).toInt().coerceIn(0, 255) else 255
                 canvas.drawCircle(x, height / 2f, 3.5f * density, text)
@@ -235,7 +237,7 @@ internal class PasswordPreview {
 
         if (animating && transitionKind == -1 && transitionIndex >= 0 && mode == Mode.SHOW) {
             val x = textStart + transitionIndex * cell + cell / 2f - shift
-            text.color = characterColor(transitionChar, candidateTextColor)
+            text.color = characterColor(transitionChar, candidateTextColor, backgroundLuminance)
             text.alpha = (255f * (1f - progress)).toInt().coerceIn(0, 255)
             canvas.drawText(charArrayOf(transitionChar), 0, 1, x, baseline - progress * 7f * density, text)
             text.alpha = 255
