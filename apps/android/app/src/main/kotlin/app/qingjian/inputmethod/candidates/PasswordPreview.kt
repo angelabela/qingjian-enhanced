@@ -1,6 +1,7 @@
 package app.qingjian.inputmethod.candidates
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -24,6 +25,37 @@ internal class PasswordPreview {
     }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1f }
     private val confusing = "lI1O0o|"
+
+    /**
+     * 保留数字/字母/符号各自的蓝、棕、橙色相，只根据候选栏当前前景色推断背景明暗，
+     * 调整亮度和适度饱和度，避免深色背景上发暗、浅色背景上发白。
+     */
+    private fun semanticColor(base: Int, candidateTextColor: Int): Int {
+        fun luminance(color: Int): Float {
+            fun channel(value: Int): Float {
+                val c = value / 255f
+                return if (c <= 0.04045f) c / 12.92f
+                else Math.pow(((c + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+            }
+            return 0.2126f * channel(Color.red(color)) +
+                0.7152f * channel(Color.green(color)) +
+                0.0722f * channel(Color.blue(color))
+        }
+        val backgroundIsDark = luminance(candidateTextColor) > 0.55f
+        val hsv = FloatArray(3)
+        Color.colorToHSV(base, hsv)
+        hsv[1] = if (backgroundIsDark) maxOf(hsv[1] * 0.78f, 0.42f)
+            else maxOf(hsv[1], 0.68f).coerceAtMost(0.96f)
+        hsv[2] = if (backgroundIsDark) maxOf(hsv[2], 0.90f)
+            else minOf(hsv[2], 0.58f)
+        return Color.HSVToColor(Color.alpha(base), hsv)
+    }
+
+    private fun characterColor(ch: Char, candidateTextColor: Int): Int = when {
+        ch.isDigit() -> semanticColor(0xFF1565C0.toInt(), candidateTextColor)
+        ch.isLetter() -> semanticColor(0xFF5A3420.toInt(), candidateTextColor)
+        else -> semanticColor(0xFFD84315.toInt(), candidateTextColor)
+    }
 
     // 仅保留用于下一次差异比较的 char[]，不创建明文 String；退出密码模式时立即清零。
     private var previous = CharArray(0)
@@ -176,11 +208,7 @@ internal class PasswordPreview {
             }
             if (visible) {
                 val ch = guard.buffer.charAt(i)
-                text.color = when {
-                    ch.isDigit() -> 0xFF1565C0.toInt()
-                    ch.isLetter() -> 0xFF5A3420.toInt()
-                    else -> 0xFFD84315.toInt()
-                }
+                text.color = characterColor(ch, candidateTextColor)
                 text.alpha = if (animating && transitionKind == 1 && i == transitionIndex)
                     (255f * progress).toInt().coerceIn(0, 255) else 255
                 val y = baseline - if (animating && transitionKind == 1 && i == transitionIndex)
@@ -193,11 +221,11 @@ internal class PasswordPreview {
                 canvas.restoreToCount(save)
                 text.alpha = 255
                 if (ch in confusing) {
-                    line.color = 0xFF8A6A55.toInt()
+                    line.color = semanticColor(0xFF8A6A55.toInt(), candidateTextColor)
                     canvas.drawLine(x - cell * .32f, y + 3f * density, x + cell * .32f, y + 3f * density, line)
                 }
             } else {
-                text.color = 0xFF5A3420.toInt()
+                text.color = semanticColor(0xFF5A3420.toInt(), candidateTextColor)
                 text.alpha = if (animating && transitionKind == 1 && i == transitionIndex)
                     (255f * progress).toInt().coerceIn(0, 255) else 255
                 canvas.drawCircle(x, height / 2f, 3.5f * density, text)
@@ -207,11 +235,7 @@ internal class PasswordPreview {
 
         if (animating && transitionKind == -1 && transitionIndex >= 0 && mode == Mode.SHOW) {
             val x = textStart + transitionIndex * cell + cell / 2f - shift
-            text.color = when {
-                transitionChar.isDigit() -> 0xFF1565C0.toInt()
-                transitionChar.isLetter() -> 0xFF5A3420.toInt()
-                else -> 0xFFD84315.toInt()
-            }
+            text.color = characterColor(transitionChar, candidateTextColor)
             text.alpha = (255f * (1f - progress)).toInt().coerceIn(0, 255)
             canvas.drawText(charArrayOf(transitionChar), 0, 1, x, baseline - progress * 7f * density, text)
             text.alpha = 255
