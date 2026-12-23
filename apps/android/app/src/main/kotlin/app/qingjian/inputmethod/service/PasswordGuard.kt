@@ -1,0 +1,103 @@
+package app.qingjian.inputmethod.service
+
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import java.util.Arrays
+import kotlin.math.max
+
+/** Password text held only in a zeroable char buffer; never persisted or logged. */
+internal class SecurePasswordBuffer {
+    private var chars = CharArray(64)
+    var length: Int = 0
+        private set
+
+    fun setFrom(value: CharSequence) {
+        clear()
+        ensure(value.length)
+        for (i in value.indices) chars[i] = value[i]
+        length = value.length
+    }
+
+    fun clear() {
+        Arrays.fill(chars, '\u0000')
+        length = 0
+    }
+
+    fun snapshot(): String = String(chars, 0, length)
+
+    private fun ensure(required: Int) {
+        if (required <= chars.size) return
+        val next = CharArray(max(required, chars.size * 2))
+        System.arraycopy(chars, 0, next, 0, length)
+        Arrays.fill(chars, '\u0000')
+        chars = next
+    }
+}
+
+/** Password field lifecycle and short-lived secure echo state. */
+internal class PasswordGuard {
+    companion object {
+        const val IDLE_CLEAR_MS = 90_000L
+
+        fun isPassword(info: EditorInfo?): Boolean {
+            val inputType = info?.inputType ?: return false
+            val variation = inputType and InputType.TYPE_MASK_VARIATION
+            return when (inputType and InputType.TYPE_MASK_CLASS) {
+                InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                else -> false
+            }
+        }
+    }
+
+    val buffer = SecurePasswordBuffer()
+    var active = false
+        private set
+    var lastChangeAt = System.currentTimeMillis()
+        private set
+
+    fun begin(password: Boolean) {
+        end()
+        active = password
+        touch()
+    }
+
+    fun end() {
+        buffer.clear()
+        active = false
+        touch()
+    }
+
+    fun refresh(connection: InputConnection?): String {
+        if (!active || connection == null) {
+            buffer.clear()
+            return ""
+        }
+        val snapshot = runCatching {
+            connection.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.text
+        }.getOrNull() ?: runCatching {
+            val before = connection.getTextBeforeCursor(32768, 0)
+            val selected = connection.getSelectedText(0)
+            val after = connection.getTextAfterCursor(32768, 0)
+            if (before == null && selected == null && after == null) null
+            else StringBuilder().append(before ?: "").append(selected ?: "").append(after ?: "")
+        }.getOrNull()
+        if (snapshot != null) buffer.setFrom(snapshot)
+        touch()
+        tickIdle()
+        return if (active) buffer.snapshot() else ""
+    }
+
+    fun tickIdle() {
+        if (active && buffer.length > 0 && System.currentTimeMillis() - lastChangeAt > IDLE_CLEAR_MS) {
+            buffer.clear()
+        }
+    }
+
+    private fun touch() {
+        lastChangeAt = System.currentTimeMillis()
+    }
+}
