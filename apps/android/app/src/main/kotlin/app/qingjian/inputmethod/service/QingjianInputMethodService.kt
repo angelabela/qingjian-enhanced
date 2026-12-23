@@ -95,6 +95,8 @@ import app.qingjian.inputmethod.scan.ScanOverlayService
 import androidx.core.content.ContextCompat
 import java.io.File
 import app.qingjian.inputmethod.sms.SmsCodeReceiver
+import app.qingjian.inputmethod.sms.CodeStore
+import app.qingjian.inputmethod.sms.VerifyCode
 
 /** 输入法服务：管生命周期、设置与视图，输入逻辑在 [Composer]。 */
 class QingjianInputMethodService :
@@ -308,6 +310,12 @@ class QingjianInputMethodService :
     }
 
     /** 短信验证码只通过本机广播送到候选条；短信正文不进入输入法服务。 */
+    /** 验证码仓库监听常驻输入法服务生命周期；键盘隐藏时仍接收，显示时才刷新候选提示。 */
+    private val verifyCodeStoreListener: (VerifyCode) -> Unit = { code ->
+        if (isInputViewShown && shownPreedit.isEmpty()) showLatestClipboardNotice(preferredCode = code.code, preferredVerifyCode = code)
+        else if (isInputViewShown) { pendingClipboardNoticeCode = code.code; clipboardNoticePending = true }
+    }
+
     private val smsCodeListener = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
             val rawCode = intent.getStringExtra(SmsCodeReceiver.EXTRA_CODE)
@@ -332,7 +340,7 @@ class QingjianInputMethodService :
      * 键盘每次打开都直接读取系统剪贴板最新文本，不依赖面板打开时才开始监听。
      * 短信验证码优先按验证码样式展示；普通文本作为剪贴板快捷上屏入口。
      */
-    private fun showLatestClipboardNotice(preferredCode: String? = null) {
+    private fun showLatestClipboardNotice(preferredCode: String? = null, preferredVerifyCode: VerifyCode? = null) {
         val bar = panel?.bar
         if (bar == null) {
             AppLog.debug("[CLIPBOARD_NOTICE] skip: candidate bar missing panel=${panel != null} panelKind=${activePanelState}")
@@ -391,7 +399,7 @@ class QingjianInputMethodService :
             AppLog.info("[SMS_CODE_DIAG] discarded expired stored code")
         }
         // 动态广播只在输入法服务存活时可达；接收器持久化的短期验证码在下次显示时补取。
-        val codeForNotice = preferredCode ?: storedCode.takeIf { storedCodeFresh }
+        val codeForNotice = preferredVerifyCode?.code ?: preferredCode ?: storedCode.takeIf { storedCodeFresh }
 
         // 敏感剪贴板不能回退显示历史中的旧内容；可信的短信验证码允许直接显示。
         if (codeForNotice == null && clip != null && (sensitive || clip.itemCount <= 0)) {
@@ -477,7 +485,7 @@ class QingjianInputMethodService :
                 }.onFailure {
                     Toast.makeText(this, "无法打开此网址", Toast.LENGTH_SHORT).show()
                 }
-                is ScanContent.ClipboardAction.SmsCode -> commitText(action.code)
+                is ScanContent.ClipboardAction.SmsCode -> { commitText(action.code); CodeStore.markUsed(this, action.code) }
                 is ScanContent.ClipboardAction.Phone -> openPhoneActions(listOf(action.number))
                 is ScanContent.ClipboardAction.Phones -> openPhoneActions(action.numbers)
                 null -> commitText(text)
@@ -739,6 +747,7 @@ class QingjianInputMethodService :
     override fun onCreate() {
         super.onCreate()
         AppLog.info("ime create")
+        CodeStore.addListener(verifyCodeStoreListener)
         KeySounds.preload(this)
         engine = Engine(this) {
             composer.onEngineReady()
@@ -794,6 +803,7 @@ class QingjianInputMethodService :
 
     override fun onDestroy() {
         AppLog.info("ime destroy")
+        CodeStore.removeListener(verifyCodeStoreListener)
         panel?.destroyFloatingCandidateWindow()
         ngramPredictionSequence++
         clipboardWatcher.stop()
@@ -1151,6 +1161,8 @@ class QingjianInputMethodService :
         contacts.retryIfEmpty()
         // 键盘弹出时补录历史，并读取系统剪贴板最新文本；无内容则不显示提示。
         clipboardWatcher.capture()
+        // 键盘弹出时从独立验证码仓库取未使用、未过期的最近记录；接收不依赖键盘界面。
+        CodeStore.latest(this)?.let { showLatestClipboardNotice(preferredCode = it.code, preferredVerifyCode = it) }
         showLatestClipboardNotice()
         // 部分系统在输入法窗口启动的首帧仍返回旧剪贴板；稍后重读一次，避免捕获时序竞态。
         listOf(180L, 420L, 800L).forEach { delay ->
