@@ -5,6 +5,7 @@ import android.view.View
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.core.store.SettingChoices
 import app.qingjian.inputmethod.settings.Settings
+import app.qingjian.inputmethod.clipboard.UsageAccess
 
 /** 剪贴板二级页：记不记录、最多存多少条、代码高亮，底下是局域网同步的入口。 */
 class ClipboardSettingsActivity : PageActivity() {
@@ -22,6 +23,18 @@ class ClipboardSettingsActivity : PageActivity() {
             rows += limitPicker(settings)
             rows += ui.toggle(R.string.code_highlight_title, R.string.code_highlight_note, settings.codeHighlight) {
                 prefs.edit().putBoolean(Settings.KEY_CODE_HIGHLIGHT, it).apply()
+            }
+            val sourcePrefs = getSharedPreferences("clipboard_source_metadata", MODE_PRIVATE)
+            val sourceTracking = sourcePrefs.getBoolean("source_tracking_enabled", true)
+            rows += ui.toggle("记录剪贴板来源", "仅本机推断复制来源，保存来源名称与把握度；关闭后不读取使用情况统计。", sourceTracking) {
+                sourcePrefs.edit().putBoolean("source_tracking_enabled", it).apply()
+                rebuild()
+            }
+            if (sourceTracking) {
+                rows += ui.link(
+                    "开启「使用情况访问」",
+                    if (UsageAccess.granted(this)) "已授权；可尝试识别复制时的前台 App" else "未授权时仅用内容特征和当前输入框做低把握度推断",
+                ) { UsageAccess.openSettings(this) }
             }
         }
         val pasteEnter = prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_ENTER, false)
