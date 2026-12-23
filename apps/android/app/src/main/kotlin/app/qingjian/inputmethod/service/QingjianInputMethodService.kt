@@ -1728,7 +1728,7 @@ class QingjianInputMethodService :
                 val ctx = pairContext(connection, beforeCount = 1, afterCount = 1)
                 val action = pairEngine.onBackspace(ctx)
                 if (action != null) {
-                    PairApplier.apply(connection, action, selStart = if (preferAbsoluteSelection) pairApplierSelectionStart() else -1, selected = ctx.selected)
+                    PairApplier.apply(connection, action, selStart = pairApplierSelectionStart(), selected = ctx.selected)
                     composer.invalidateEditHistory()
                     composer.refreshCompletions()
                     return
@@ -1811,7 +1811,7 @@ class QingjianInputMethodService :
         val ctx = pairContext(connection)
         val action = pairEngine.onTyped(ch, ctx) ?: return false
         composer.finishStructuredToken()
-        PairApplier.apply(connection, action, selStart = pairSelectionStart, selected = ctx.selected)
+        PairApplier.apply(connection, action, selStart = if (preferAbsoluteSelection) pairApplierSelectionStart() else -1, selected = ctx.selected)
         // PairApplier 直接编辑宿主 InputConnection；清除可能失配的 Composer 编辑历史，避免撤销误覆盖。
         composer.invalidateEditHistory()
         composer.refreshCompletions()
