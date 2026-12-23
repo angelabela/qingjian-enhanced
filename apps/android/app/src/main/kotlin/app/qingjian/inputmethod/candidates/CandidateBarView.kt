@@ -1250,13 +1250,13 @@ class CandidateBarView(
 
     override fun onDraw(canvas: Canvas) = when {
         resizing -> resizeHandle.draw(canvas, width)
-        aiGeneratingStartedAt != 0L -> drawAiGenerating(canvas)
         passwordModeGuard != null -> {
             passwordModeGuard?.tickIdle()
             passwordPreview.draw(canvas, width.toFloat(), height.toFloat(), passwordModeGuard!!, density)
             postInvalidateDelayed(1000L)
             Unit
         }
+        aiGeneratingStartedAt != 0L -> drawAiGenerating(canvas)
         notice != null && (noticeOverridesCandidates || strip.isEmpty) -> {
             val elapsed = if (noticeFadeStartedAt == 0L) 0L else
                 android.os.SystemClock.uptimeMillis() - noticeFadeStartedAt
