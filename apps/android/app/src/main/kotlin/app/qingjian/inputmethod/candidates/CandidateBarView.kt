@@ -691,6 +691,9 @@ class CandidateBarView(
     fun setAdaptiveTextColor(color: Int?) {
         if (adaptiveVideoTextColor == color) return
         adaptiveVideoTextColor = color
+        passwordPreviewTextColor = color
+            ?: Settings.load(context).candidateTextColor.takeIf { it != 0 }
+            ?: palette.text
         strip.setAdaptiveTextColor(color)
         invalidate()
     }
