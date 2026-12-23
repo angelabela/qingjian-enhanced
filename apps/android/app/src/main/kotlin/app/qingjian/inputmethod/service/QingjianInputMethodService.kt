@@ -1254,7 +1254,7 @@ class QingjianInputMethodService :
 
     override fun onWindowHidden() {
         passwordGuard.end()
-        if (passwordEchoEnabled) panel?.bar?.showPasswordEcho("")
+        if (passwordEchoEnabled) panel?.bar?.setPasswordMode(null)
         super.onWindowHidden()
         AppLog.info("[NUMERIC_LIFECYCLE] windowHidden page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         panel?.cancelVisibilityAnimation()
