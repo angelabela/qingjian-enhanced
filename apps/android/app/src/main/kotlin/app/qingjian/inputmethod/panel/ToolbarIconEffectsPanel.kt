@@ -59,7 +59,7 @@ class ToolbarIconEffectsPanel(
         if (next == value(index)) return
         Settings.preferences(context).edit().putInt(keys[index], next).apply()
         previewValues[index] = Int.MIN_VALUE
-        if (refreshNow) actions.refreshTextEffects()
+        if (refreshNow) actions.refreshToolbarIconEffects()
         invalidate()
     }
 
@@ -79,7 +79,7 @@ class ToolbarIconEffectsPanel(
         previewValues[index] = Int.MIN_VALUE
         if (commit && preview != Int.MIN_VALUE && preview != value(index)) {
             Settings.preferences(context).edit().putInt(keys[index], preview).apply()
-            actions.refreshTextEffects()
+            actions.refreshToolbarIconEffects()
         }
         invalidate()
     }
@@ -337,7 +337,7 @@ class ToolbarIconEffectsPanel(
         if (capsuleToggleBounds().contains(x, y)) {
             Settings.preferences(context).edit()
                 .putBoolean(Settings.KEY_TOOLBAR_SELECTED_SPRING_GLASS, !capsuleEnabled()).apply()
-            actions.refreshTextEffects()
+            actions.refreshToolbarIconEffects()
             invalidate()
         }
     }
