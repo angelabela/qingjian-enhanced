@@ -119,6 +119,9 @@ class QingjianInputMethodService :
     private var passwordEchoEnabled = false
     /** Password echo source is kept in a zeroable buffer and wiped at input lifecycle boundaries. */
     private val passwordGuard = PasswordGuard()
+    /** Password fields temporarily use English keys; restore the user's prior language on exit. */
+    private var passwordPreviousLanguage: Language? = null
+    private var passwordLastShiftTapAt = 0L
     /** 候选栏紧凑语音动效占用候选区时，暂停所有文字联想与候选重排。 */
     private var compactVoiceEffectActive = false
     private var lastInputEditorPackage: String? = null
@@ -1071,6 +1074,16 @@ class QingjianInputMethodService :
             previousEditorPackage == nextEditorPackage &&
             composer.page == Composer.Page.NUMBERS
         if (!(restarting && composer.resume())) composer.abandon(preservePage = preserveNumberPage)
+        if (passwordEchoEnabled) {
+            if (passwordPreviousLanguage == null) passwordPreviousLanguage = composer.language
+            composer.chooseLanguage(Language.ENGLISH)
+            panel?.keyboard?.shift = ShiftState.OFF
+        } else {
+            passwordPreviousLanguage?.let { previous ->
+                passwordPreviousLanguage = null
+                composer.chooseLanguage(previous)
+            }
+        }
         if (attribute.wantsNumbers()) {
             // 数字/电话输入框不显示任何下一词或 AI 联想，并使旧输入框的迟到结果失效。
             localAiSuggestionSequence++
@@ -1095,11 +1108,8 @@ class QingjianInputMethodService :
                 "imeOptions 0x${Integer.toHexString(info.imeOptions)}, restarting $restarting",
         )
         game.rememberLandscapeApp(info.packageName)
-        panel?.bar?.setPasswordMode(if (passwordEchoEnabled) passwordGuard else null)
-        if (passwordEchoEnabled) {
-            // 密码模式由候选栏直接绘制 Guard 字符缓冲；不走普通 preedit/候选数据结构。
-            Handler(mainLooper).post { refreshPasswordEcho() }
-        }
+        // Password fields no longer render plaintext/reveal capsule in the candidate bar.
+        panel?.bar?.setPasswordMode(null)
         val keepActivePanel = shouldKeepActivePanel(info)
         val customPickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
             .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.CUSTOM_ANIMATIONS
@@ -1767,6 +1777,47 @@ class QingjianInputMethodService :
         }
         KeySounds.play(this, key)
         if (panel?.dispatchInternalKey(key) == true) return
+        // Password input is literal English/direct text. Never route letters through Chinese pinyin.
+        if (passwordEchoEnabled) {
+            when (key) {
+                is Key.Letter -> {
+                    val ch = if (shift.on) key.char.uppercaseChar() else key.char.lowercaseChar()
+                    currentInputConnection?.commitText(ch.toString(), 1)
+                    if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
+                    refreshPasswordEcho()
+                    return
+                }
+                is Key.Digit -> {
+                    currentInputConnection?.commitText(key.digit.toString(), 1)
+                    if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
+                    refreshPasswordEcho()
+                    return
+                }
+                is Key.Text -> {
+                    currentInputConnection?.commitText(key.text, 1)
+                    if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
+                    refreshPasswordEcho()
+                    return
+                }
+                is Key.Space -> {
+                    currentInputConnection?.commitText(" ", 1)
+                    if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
+                    refreshPasswordEcho()
+                    return
+                }
+                Key.Shift -> {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    panel?.keyboard?.shift = when (shift) {
+                        ShiftState.OFF -> ShiftState.ONCE
+                        ShiftState.ONCE -> if (now - passwordLastShiftTapAt < 350L) ShiftState.LOCKED else ShiftState.OFF
+                        ShiftState.LOCKED -> ShiftState.OFF
+                    }
+                    passwordLastShiftTapAt = now
+                    return
+                }
+                else -> Unit
+            }
+        }
         if (ClipboardPanel.handleSearchKey(key)) return
         // 无组句时优先检查空的一对；普通退格和组句退格仍由 Composer 原逻辑处理。
         if (key == Key.Backspace && !composer.isComposing && pairFeatureEnabled()) {
