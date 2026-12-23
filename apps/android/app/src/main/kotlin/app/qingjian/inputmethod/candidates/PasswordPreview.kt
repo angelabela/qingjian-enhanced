@@ -196,6 +196,8 @@ internal class PasswordPreview {
         backgroundLuminance: Float? = null,
     ): Boolean {
         observe(guard)
+        // 每帧先推进颜色过渡，即使当前没有明文字符也能在动画结束时停止刷新。
+        animatedBackgroundLuminance(candidateTextColor, backgroundLuminance)
         val now = SystemClock.uptimeMillis()
         val progress = if (transitionStartedAt == 0L || transitionKind == 0) 1f
             else ((now - transitionStartedAt).toFloat() / transitionDuration).coerceIn(0f, 1f)
