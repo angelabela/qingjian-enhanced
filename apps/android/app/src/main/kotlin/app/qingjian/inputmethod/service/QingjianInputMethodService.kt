@@ -1095,8 +1095,9 @@ class QingjianInputMethodService :
                 "imeOptions 0x${Integer.toHexString(info.imeOptions)}, restarting $restarting",
         )
         game.rememberLandscapeApp(info.packageName)
+        panel?.bar?.setPasswordMode(if (passwordEchoEnabled) passwordGuard else null)
         if (passwordEchoEnabled) {
-            // 密码输入始终以输入框回显作为候选栏内容，避免候选/工具栏交替闪现。
+            // 密码模式由候选栏直接绘制 Guard 字符缓冲；不走普通 preedit/候选数据结构。
             Handler(mainLooper).post { refreshPasswordEcho() }
         }
         val keepActivePanel = shouldKeepActivePanel(info)
@@ -1366,8 +1367,9 @@ class QingjianInputMethodService :
         if (!passwordEchoEnabled || !::composer.isInitialized) return
         val bar = panel?.bar ?: return
         val connection = currentInputConnection
-        val visibleText = passwordGuard.refresh(connection)
-        panel?.showPasswordEcho(visibleText) ?: bar.showPasswordEcho(visibleText)
+        passwordGuard.refresh(connection)
+        bar.setPasswordMode(passwordGuard)
+        bar.refreshPassword()
     }
 
     override fun onUpdateSelection(
