@@ -64,6 +64,10 @@ import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
 import app.qingjian.inputmethod.panel.editor.FloatingEditor
 import app.qingjian.inputmethod.panel.editor.PhraseEditor
 import app.qingjian.inputmethod.service.input.Composer
+import app.qingjian.inputmethod.service.input.PairAction
+import app.qingjian.inputmethod.service.input.PairContext
+import app.qingjian.inputmethod.service.input.PairApplier
+import app.qingjian.inputmethod.service.input.PairEngine
 import app.qingjian.inputmethod.service.input.Language
 import app.qingjian.inputmethod.service.input.enterLabel
 import app.qingjian.inputmethod.service.input.wantsDirectInput
@@ -103,6 +107,10 @@ class QingjianInputMethodService :
     private var panelGlowFrame: PanelEdgeHighlightView? = null
     private val phraseTransliterator by lazy { Transliterator.getInstance("Han-Latin; Latin-ASCII") }
     private lateinit var composer: Composer
+    /** 直接输入符号时统一由移植的 PairEngine 处理；不与 Core 的旧配对动作叠加。 */
+    private val pairEngine = PairEngine()
+    /** InputMethodService.onUpdateSelection 提供的编辑器绝对光标位置；不可用时 PairApplier 会方向键兜底。 */
+    private var pairSelectionStart: Int = -1
     private var panel: InputPanel? = null
     private var hasActiveSelection = false
     /** 密码框仅把当前输入内容临时显示在候选栏，不进入 Composer 候选、学习或日志。 */
@@ -1335,6 +1343,7 @@ class QingjianInputMethodService :
         super.onUpdateSelection(
             oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd,
         )
+        pairSelectionStart = newSelStart.takeIf { it >= 0 } ?: -1
         hasActiveSelection = newSelStart >= 0 && newSelEnd >= 0 && newSelStart != newSelEnd
         AppLog.debug(
             "[IME_DIAG] selection old=$oldSelStart/$oldSelEnd new=$newSelStart/$newSelEnd " +
@@ -1712,7 +1721,22 @@ class QingjianInputMethodService :
         KeySounds.play(this, key)
         if (panel?.dispatchInternalKey(key) == true) return
         if (ClipboardPanel.handleSearchKey(key)) return
-        // 输入标点时先提交候选栏当前高亮项，而不是固定提交首选；随后再由 Composer 上屏标点。
+        // 无组句时优先检查空的一对；普通退格和组句退格仍由 Composer 原逻辑处理。
+        if (key == Key.Backspace && !composer.isComposing && pairFeatureEnabled()) {
+            val connection = currentInputConnection
+            if (connection != null) {
+                val ctx = pairContext(connection, beforeCount = 1, afterCount = 1)
+                val action = pairEngine.onBackspace(ctx)
+                if (action != null) {
+                    PairApplier.apply(connection, action, selStart = pairSelectionStart, selected = ctx.selected)
+                    composer.invalidateEditHistory()
+                    composer.refreshCompletions()
+                    return
+                }
+            }
+        }
+        // 成对符号引擎先在光标上下文中判断；返回 null 就保留原来的 Composer/Core 标点流程。
+        // 组句状态先按当前候选栏高亮项上屏，随后再读取编辑器真实光标上下文。
         val isPunctuation = key is Key.Text && key.text.isNotEmpty() &&
             key.text.all { !it.isLetterOrDigit() && !it.isWhitespace() }
         if (isPunctuation && shownPreedit.isNotEmpty() && shownCandidates.isNotEmpty()) {
@@ -1726,7 +1750,7 @@ class QingjianInputMethodService :
             target?.beginBatchEdit()
             try {
                 composer.select(originalCandidateIndex(selectedIndex))
-                processComposerKey(key)
+                if (!tryPairSymbol(key)) processComposerKey(key)
             } finally {
                 target?.endBatchEdit()
             }
@@ -1738,7 +1762,51 @@ class QingjianInputMethodService :
             pendingCandidateCommitIndex = structuredIndex.takeIf { it >= 0 } ?: 0
             panel?.bar?.animateCandidateCommit(pendingCandidateCommitIndex)
         }
+        if (tryPairSymbol(key)) return
         processComposerKey(key)
+    }
+
+    /** 只对真实可上屏的单字符符号启用；密码、网址、数字、私密字段与内部编辑条不接管。 */
+    private fun pairFeatureEnabled(): Boolean {
+        if (!::composer.isInitialized || composer.privateInput || composer.directInput ||
+            composer.page == Composer.Page.NUMBERS || editor != null || isPasswordField(currentInputEditorInfo)
+        ) return false
+        val info = currentInputEditorInfo ?: return false
+        val variation = info.inputType and android.text.InputType.TYPE_MASK_VARIATION
+        val uriField = variation == android.text.InputType.TYPE_TEXT_VARIATION_URI ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+        if (uriField || info.wantsPlainPunctuation()) return false
+        return if (composer.chinese) composer.options.pairPunctuation
+        else composer.options.englishPairPunctuation
+    }
+
+    private fun pairContext(
+        connection: InputConnection,
+        beforeCount: Int = 400,
+        afterCount: Int = 20,
+    ): PairContext = PairContext(
+        before = runCatching { connection.getTextBeforeCursor(beforeCount, 0)?.toString().orEmpty() }.getOrDefault(""),
+        after = runCatching { connection.getTextAfterCursor(afterCount, 0)?.toString().orEmpty() }.getOrDefault(""),
+        selected = runCatching { connection.getSelectedText(0)?.toString().orEmpty() }.getOrDefault(""),
+        chinese = composer.chinese,
+        enabled = pairFeatureEnabled(),
+    )
+
+    /** Key.Text 的 punct 是键位原始符号，优先用它以便 PairEngine 按中文模式转换全角。 */
+    private fun tryPairSymbol(key: Key): Boolean {
+        val textKey = key as? Key.Text ?: return false
+        if (!pairFeatureEnabled()) return false
+        val ch = textKey.punct ?: textKey.text.singleOrNull() ?: return false
+        val connection = currentInputConnection ?: return false
+        val ctx = pairContext(connection)
+        val action = pairEngine.onTyped(ch, ctx) ?: return false
+        composer.finishStructuredToken()
+        PairApplier.apply(connection, action, selStart = pairSelectionStart, selected = ctx.selected)
+        // PairApplier 直接编辑宿主 InputConnection；清除可能失配的 Composer 编辑历史，避免撤销误覆盖。
+        composer.invalidateEditHistory()
+        composer.refreshCompletions()
+        return true
     }
 
     private fun processComposerKey(key: Key) {
