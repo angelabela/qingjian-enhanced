@@ -64,7 +64,6 @@ import app.qingjian.inputmethod.panel.clipboard.ClipboardPanel
 import app.qingjian.inputmethod.panel.editor.FloatingEditor
 import app.qingjian.inputmethod.panel.editor.PhraseEditor
 import app.qingjian.inputmethod.service.input.Composer
-import app.qingjian.inputmethod.service.input.PairAction
 import app.qingjian.inputmethod.service.input.PairContext
 import app.qingjian.inputmethod.service.input.PairApplier
 import app.qingjian.inputmethod.service.input.PairEngine
@@ -949,6 +948,7 @@ class QingjianInputMethodService :
         // 在系统切换 InputConnection 前取消语音会话，防止迟到 AI 回复写入新输入框。
         voice.cancel()
         super.onStartInput(attribute, restarting)
+        pairSelectionStart = -1 // 不把上一个编辑器的绝对光标位置带入新输入框
         ngramPredictionSequence++
         lastNgramContext = null
         lastNgramSuggestionCount = 0
@@ -1775,7 +1775,6 @@ class QingjianInputMethodService :
         val variation = info.inputType and android.text.InputType.TYPE_MASK_VARIATION
         val uriField = variation == android.text.InputType.TYPE_TEXT_VARIATION_URI ||
             variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
-            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
         if (uriField || info.wantsPlainPunctuation()) return false
         return if (composer.chinese) composer.options.pairPunctuation
         else composer.options.englishPairPunctuation
