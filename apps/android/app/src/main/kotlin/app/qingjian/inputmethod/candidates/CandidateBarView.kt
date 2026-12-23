@@ -21,6 +21,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import app.qingjian.inputmethod.service.PasswordGuard
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
@@ -435,6 +436,8 @@ class CandidateBarView(
     /** Password preview display state: clear text, reveal last char briefly, or mask all. */
     private var passwordRevealMode = 0
     private var passwordEchoText = ""
+    private var passwordModeGuard: PasswordGuard? = null
+    private val passwordPreview = PasswordPreview()
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleFadeStartedAt = 0L
@@ -878,12 +881,36 @@ class CandidateBarView(
         showNow(preedit, candidates, animateCandidates)
     }
 
-    /** 密码输入框只在候选栏回显文本，不进入普通候选延迟/动画流程。 */
-    fun showPasswordEcho(text: String) {
+    /** Password mode renders directly from PasswordGuard's zeroable char buffer, never via strip/preedit data. */
+    fun setPasswordMode(guard: PasswordGuard?) {
         pendingEmptyCandidateShow?.let(::removeCallbacks)
         pendingEmptyCandidateShow = null
-        passwordEchoText = text
-        showNow(passwordDisplayText(), emptyList(), false, passwordEcho = true)
+        passwordModeGuard = guard
+        passwordEchoText = ""
+        lastPasswordEcho = false
+        if (guard != null) {
+            closePopup()
+            idleHandler.removeCallbacks(hideIdleCandidates)
+            lastShownPreedit = ""
+            lastShownCandidates = emptyList()
+            selectedCandidateIndex = 0
+            gestureSelectionIndex = -1
+            strip.show("", emptyList())
+            strip.onCandidatesChanged()
+            scrollTo(0, 0)
+        }
+        invalidate()
+    }
+
+    fun refreshPassword() {
+        passwordModeGuard?.tickIdle()
+        invalidate()
+    }
+
+    /** Compatibility entry point: no longer feeds password text into ordinary candidate storage. */
+    fun showPasswordEcho(text: String) {
+        if (text.isEmpty()) refreshPassword()
+        else refreshPassword()
     }
 
     private fun passwordDisplayText(): String = when (passwordRevealMode) {
@@ -1224,6 +1251,12 @@ class CandidateBarView(
     override fun onDraw(canvas: Canvas) = when {
         resizing -> resizeHandle.draw(canvas, width)
         aiGeneratingStartedAt != 0L -> drawAiGenerating(canvas)
+        passwordModeGuard != null -> {
+            passwordModeGuard?.tickIdle()
+            passwordPreview.draw(canvas, width.toFloat(), height.toFloat(), passwordModeGuard!!, density)
+            postInvalidateDelayed(1000L)
+            Unit
+        }
         notice != null && (noticeOverridesCandidates || strip.isEmpty) -> {
             val elapsed = if (noticeFadeStartedAt == 0L) 0L else
                 android.os.SystemClock.uptimeMillis() - noticeFadeStartedAt
@@ -1324,8 +1357,11 @@ class CandidateBarView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (lastPasswordEcho && event.actionMasked == MotionEvent.ACTION_UP && event.x >= width - 58f * density) {
-            cyclePasswordRevealMode()
+        if (passwordModeGuard != null) {
+            if (event.actionMasked == MotionEvent.ACTION_UP && event.x >= width - 62f * density) {
+                passwordPreview.cycle()
+                invalidate()
+            }
             return true
         }
         if (!keepFloatingVisible && !strip.isEmpty && lastShownPreedit.isNullOrEmpty() &&
