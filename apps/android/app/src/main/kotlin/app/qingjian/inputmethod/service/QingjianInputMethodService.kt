@@ -34,6 +34,7 @@ import app.qingjian.inputmethod.cloud.AiExpressionGenerator
 import app.qingjian.inputmethod.clipboard.ClipboardImageProvider
 import app.qingjian.inputmethod.clipboard.sync.ClipboardSync
 import app.qingjian.inputmethod.clipboard.ClipboardWatcher
+import app.qingjian.inputmethod.clipboard.ClipSourceResolver
 import app.qingjian.inputmethod.clipboard.sync.NeonEdgeView
 import org.json.JSONObject
 import android.icu.text.Transliterator
