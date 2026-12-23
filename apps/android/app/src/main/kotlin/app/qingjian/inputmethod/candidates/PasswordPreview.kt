@@ -152,7 +152,7 @@ internal class PasswordPreview {
             transitionChar = '\u0000'
             transitionStartedAt = 0L
         }
-        val animating = (transitionKind != 0 && progress < 1f) || colorTransitionStartedAt != 0L
+        val animating = transitionKind != 0 && progress < 1f
 
         val top = 2f * density
         val bottom = height - 2f * density
@@ -195,12 +195,12 @@ internal class PasswordPreview {
                 Color.colorToHSV(baseColor, hsv)
                 val topColor = Color.HSVToColor(255, floatArrayOf(hsv[0], (hsv[1] * 0.78f).coerceIn(0f, 1f), (hsv[2] * 1.22f).coerceIn(0f, 1f)))
                 val bottomColor = Color.HSVToColor(255, floatArrayOf(hsv[0], (hsv[1] * 1.08f).coerceIn(0f, 1f), (hsv[2] * 0.72f).coerceIn(0f, 1f)))
-                text.shader = android.graphics.LinearGradient(x - cell * 0.35f, y - 10f * density, x + cell * 0.35f, y + 10f * density,
+                val y = baseline - if (animating && transitionKind == 1 && i == transitionIndex)
+                    (1f - progress) * 7f * density else 0f
+                text.shader = android.graphics.LinearGradient(x, y - 10f * density, x, y + 10f * density,
                     topColor, bottomColor, android.graphics.Shader.TileMode.CLAMP)
                 text.alpha = if (animating && transitionKind == 1 && i == transitionIndex)
                     (255f * progress).toInt().coerceIn(0, 255) else 255
-                val y = baseline - if (animating && transitionKind == 1 && i == transitionIndex)
-                    (1f - progress) * 7f * density else 0f
                 val scale = if (animating && transitionKind == 1 && i == transitionIndex)
                     0.88f + 0.12f * progress else 1f
                 val save = canvas.save()
