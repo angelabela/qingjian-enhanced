@@ -1108,8 +1108,11 @@ class QingjianInputMethodService :
                 "imeOptions 0x${Integer.toHexString(info.imeOptions)}, restarting $restarting",
         )
         game.rememberLandscapeApp(info.packageName)
-        // Password fields no longer render plaintext/reveal capsule in the candidate bar.
-        panel?.bar?.setPasswordMode(null)
+        // Keep plaintext echo active; CandidateBarView draws it directly without the capsule background.
+        panel?.bar?.setPasswordMode(if (passwordEchoEnabled) passwordGuard else null)
+        if (passwordEchoEnabled) {
+            Handler(mainLooper).post { refreshPasswordEcho() }
+        }
         val keepActivePanel = shouldKeepActivePanel(info)
         val customPickerHoldingPanel = getSharedPreferences("custom_animations", MODE_PRIVATE)
             .getBoolean("picker_in_progress", false) && activePanelState == PanelKind.CUSTOM_ANIMATIONS
