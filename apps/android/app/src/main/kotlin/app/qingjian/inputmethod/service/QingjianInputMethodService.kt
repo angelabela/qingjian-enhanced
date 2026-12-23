@@ -246,7 +246,7 @@ class QingjianInputMethodService :
         return activePanelEditorPackage == info.packageName
     }
 
-    private val clipboardWatcher by lazy { ClipboardWatcher(this) }
+    private val clipboardWatcher by lazy { ClipboardWatcher(this, editorPackageProvider = { currentInputEditorInfo?.packageName }) }
     /** 最近一次由键盘快捷手势复制的选区；短时间内防止后续误触 CUT 把原文删除。 */
     private var lastCopiedSelection: String? = null
     private var lastCopiedSelectionAt = 0L
@@ -3081,7 +3081,7 @@ class QingjianInputMethodService :
             return
         }
         runCatching {
-            manager.setPrimaryClip(ClipData.newPlainText("青简", clipboardText))
+            manager.setPrimaryClip(ClipData.newPlainText(ClipSourceResolver.OWN_LABEL, clipboardText))
             val readBack = manager.primaryClip?.takeIf { it.itemCount > 0 }
                 ?.getItemAt(0)?.coerceToText(this)?.toString()
             AppLog.info("[EDIT_SHORTCUT] clip_write length=${clipboardText.length} verified=${readBack == clipboardText}")
