@@ -247,7 +247,7 @@ class QingjianInputMethodService :
         return activePanelEditorPackage == info.packageName
     }
 
-    private val clipboardWatcher by lazy { ClipboardWatcher(this, editorPackageProvider = { currentInputEditorInfo?.packageName }) }
+    private val clipboardWatcher by lazy { ClipboardWatcher(this, onSourceUpdated = { panel?.refreshClipboard() }, editorPackageProvider = { currentInputEditorInfo?.packageName }) }
     /** 最近一次由键盘快捷手势复制的选区；短时间内防止后续误触 CUT 把原文删除。 */
     private var lastCopiedSelection: String? = null
     private var lastCopiedSelectionAt = 0L
