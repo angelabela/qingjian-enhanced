@@ -197,6 +197,10 @@ class Toolbar(
     private var lastAdaptiveDiagnostic: String? = null
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val iconEffectLayerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    // 在图标原有笔画 alpha 内叠加极轻的纵向明暗渐变，不改变图标主色相。
+    private val iconVerticalGradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+    }
     private var cachedIconSaturation = -1
     private var cachedIconBrightness = -1
     private var cachedIconSize = -1
@@ -714,6 +718,15 @@ class Toolbar(
                 PanelIcons.draw(canvas, icon, cx, cy, size, stroke)
             }
         }
+        val gradientTop = blendColor(color, Color.WHITE, 0.105f)
+        val gradientBottom = blendColor(color, Color.BLACK, 0.075f)
+        iconVerticalGradientPaint.shader = LinearGradient(
+            cx, cy - size * 0.58f, cx, cy + size * 0.58f,
+            gradientTop, gradientBottom, Shader.TileMode.CLAMP,
+        )
+        // SRC_IN 只覆盖刚绘制出的图标笔画，图标外部仍完全透明。
+        canvas.drawRect(cx - pad, cy - pad, cx + pad, cy + pad, iconVerticalGradientPaint)
+        iconVerticalGradientPaint.shader = null
         canvas.restoreToCount(layer)
     }
 
