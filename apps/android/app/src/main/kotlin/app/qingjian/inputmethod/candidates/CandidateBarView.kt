@@ -886,7 +886,6 @@ class CandidateBarView(
             idleHandler.removeCallbacks(hideIdleCandidates)
             lastShownPreedit = ""
             lastShownCandidates = emptyList()
-            selectedCandidateIndex = 0
             gestureSelectionIndex = -1
             strip.show("", emptyList())
             strip.onCandidatesChanged()
