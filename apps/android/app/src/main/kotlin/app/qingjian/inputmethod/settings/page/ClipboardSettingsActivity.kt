@@ -26,7 +26,7 @@ class ClipboardSettingsActivity : PageActivity() {
             }
             val sourcePrefs = getSharedPreferences("clipboard_source_metadata", MODE_PRIVATE)
             val sourceTracking = sourcePrefs.getBoolean("source_tracking_enabled", true)
-            rows += ui.toggle("记录剪贴板来源", "仅本机推断复制来源，保存来源名称与把握度；关闭后不读取使用情况统计。", sourceTracking) {
+            rows += ui.toggle("记录剪贴板来源", "仅本机推断复制来源，保存来源名称与把握度；关闭后不读取使用情况统计。", sourceTracking, null) {
                 sourcePrefs.edit().putBoolean("source_tracking_enabled", it).apply()
                 rebuild()
             }
