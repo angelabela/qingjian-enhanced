@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 仅查询当前编辑应用是否声明了 GIF 分享接收器，用于动画表情的发送能力探测。 -->
     <queries>
@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- 剪贴板来源推断：用户需在系统「使用情况访问」手动授权；不用于上传或行为分析。 -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 悬浮扫码窗：显示在其他应用上方且不获取输入焦点 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
