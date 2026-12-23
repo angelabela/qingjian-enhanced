@@ -2046,7 +2046,7 @@ class ClipboardPanel(
                         val labelBaseline = baseline + ink.dp(1.5f)
                         val labelCenterY = labelBaseline +
                             (timestampPaint.ascent() + timestampPaint.descent()) / 2f
-                        val iconCenterY = labelCenterY + sourceAppIconBaselineOffset
+                        val iconCenterY = labelCenterY + sourceIconBaselineOffset
                         drawable.setBounds(
                             left.toInt(), (iconCenterY - iconSize / 2f).toInt(),
                             (left + iconSize).toInt(), (iconCenterY + iconSize / 2f).toInt(),
