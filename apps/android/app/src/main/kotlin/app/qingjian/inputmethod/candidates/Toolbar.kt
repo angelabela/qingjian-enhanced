@@ -720,8 +720,8 @@ class Toolbar(
         }
         // 加强上下色差：顶部高光明显偏亮、底部有较深的同色阴影，保持原图标色相。
         // 使用 SRC_IN 限制在图标笔画内，彩色/动态工具图标同样适用。
-        val gradientTop = blendColor(color, Color.WHITE, 0.30f)
-        val gradientBottom = blendColor(color, Color.BLACK, 0.24f)
+        val gradientTop = blendColor(color, Color.WHITE, 0.42f)
+        val gradientBottom = blendColor(color, Color.BLACK, 0.34f)
         iconVerticalGradientPaint.shader = LinearGradient(
             cx, cy - size * 0.62f, cx, cy + size * 0.62f,
             intArrayOf(gradientTop, color, gradientBottom),
@@ -1101,7 +1101,7 @@ class Toolbar(
         canvas.restoreToCount(contentLayer)
         canvas.restore()
         val hideColor = iconColors.getOrElse(tools.size) { fixedIconColor(null) }
-        drawStyledIcon(canvas, Icon.HIDE, null, viewWidth - hideSlot / 2, cy, 24 * density,
+        drawStyledIcon(canvas, Icon.CHEVRON, null, viewWidth - hideSlot / 2, cy, 24 * density,
             hideColor, backdrop, viewWidth, liquidGlassEnabled)
     }
 
