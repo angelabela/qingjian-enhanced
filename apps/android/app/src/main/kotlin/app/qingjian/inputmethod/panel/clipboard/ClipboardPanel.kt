@@ -2041,7 +2041,16 @@ class ClipboardPanel(
                 val textLeft = left + iconSize + iconGap
                 if (clip.sourcePackage != null) {
                     sourceAppIcon(clip.sourcePackage)?.let { drawable ->
-                        drawable.setBounds(left.toInt(), (baseline - iconSize / 2f + sourceIconBaselineOffset).toInt(), (left + iconSize).toInt(), (baseline + iconSize / 2f + sourceIconBaselineOffset).toInt())
+                        // 图标中心按文字真实字体中线计算，不再用 baseline 直接居中；
+                        // 字体 ascent/descent 与 Canvas drawText 的视觉中线有偏差。
+                        val labelBaseline = baseline + ink.dp(1.5f)
+                        val labelCenterY = labelBaseline +
+                            (timestampPaint.ascent() + timestampPaint.descent()) / 2f
+                        val iconCenterY = labelCenterY + sourceAppIconBaselineOffset
+                        drawable.setBounds(
+                            left.toInt(), (iconCenterY - iconSize / 2f).toInt(),
+                            (left + iconSize).toInt(), (iconCenterY + iconSize / 2f).toInt(),
+                        )
                         drawable.draw(canvas)
                     }
                 }
