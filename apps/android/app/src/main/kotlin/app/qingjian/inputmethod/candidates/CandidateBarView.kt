@@ -1378,6 +1378,16 @@ class CandidateBarView(
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
+        // Keep a live character count visible beside the eye without exposing the value.
+        val count = passwordEchoText.codePointCount(0, passwordEchoText.length).toString()
+        val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.text
+            alpha = 190
+            textSize = 11f * density
+            textAlign = Paint.Align.RIGHT
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText(count, width - 43f * density, cy + 4f * density, countPaint)
         val halfW = 10f * density
         val halfH = if (passwordRevealMode == 2) 0f else 5f * density
         canvas.drawLine(cx - halfW, cy, cx - halfW / 2f, cy - halfH, eye)
