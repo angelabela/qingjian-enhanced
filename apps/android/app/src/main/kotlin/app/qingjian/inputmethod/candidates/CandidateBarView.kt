@@ -1234,6 +1234,9 @@ class CandidateBarView(
         resizing -> resizeHandle.draw(canvas, width)
         passwordModeGuard != null -> {
             passwordModeGuard?.tickIdle()
+            // 直接读取候选文字样式引擎当前生效的颜色（含视频/动态背景自适应覆盖），
+            // 不再使用进入密码模式时缓存的设置值，确保字符数与眼睛图标实时同步。
+            passwordPreviewTextColor = strip.textStyles.paint(CandidateTextStyleEngine.Role.FIRST_CANDIDATE).color
             val animating = passwordPreview.draw(
                 canvas, width.toFloat(), height.toFloat(), passwordModeGuard!!, density, passwordPreviewTextColor,
             )
