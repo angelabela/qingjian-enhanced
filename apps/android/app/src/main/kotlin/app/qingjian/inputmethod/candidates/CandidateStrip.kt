@@ -1326,7 +1326,8 @@ class CandidateStrip(
             // 也不调用 drawReplacing 的整串 fitScale，避免字符越多字号越小或被格宽裁断。
             val paint = textStyles.paint(CandidateTextStyleEngine.Role.PREEDIT)
             val left = 8f * density
-            val right = (contentViewWidth - 8f * density).coerceAtLeast(left + 1f)
+            // Reserve a stable right-side lane for the reveal control and character counter.
+            val right = (contentViewWidth - 64f * density).coerceAtLeast(left + 1f)
             val textWidth = paint.measureText(preedit)
             val drawX = if (textWidth > right - left) right - textWidth else left
             val baseline = image.preeditTop + (image.preeditBottom - image.preeditTop) / 2f -
@@ -1334,7 +1335,33 @@ class CandidateStrip(
             canvas.save()
             canvas.clipRect(left, image.preeditTop - 2f * density, right, image.preeditBottom + 2f * density)
             paint.alpha = 255
-            canvas.drawText(preedit, drawX, baseline, paint)
+            val originalColor = paint.color
+            val originalShader = paint.shader
+            paint.shader = null
+            var cursorX = drawX
+            preedit.codePoints().toArray().forEach { codePoint ->
+                val character = String(Character.toChars(codePoint))
+                val color = when {
+                    codePoint in '0'.code..'9'.code -> android.graphics.Color.rgb(76, 166, 255)
+                    codePoint == '•'.code -> originalColor
+                    Character.isLetter(codePoint) -> originalColor
+                    else -> android.graphics.Color.rgb(226, 166, 104)
+                }
+                paint.color = color
+                canvas.drawText(character, cursorX, baseline, paint)
+                val charWidth = paint.measureText(character)
+                if (codePoint in intArrayOf('0'.code, 'O'.code, 'o'.code, '1'.code, 'l'.code, 'I'.code, '|'.code, '5'.code, 'S'.code, 's'.code, '8'.code, 'B'.code)) {
+                    val underline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.color = android.graphics.Color.rgb(255, 176, 92)
+                        strokeWidth = maxOf(1f, density)
+                        strokeCap = Paint.Cap.ROUND
+                    }
+                    canvas.drawLine(cursorX, baseline + 2.5f * density, cursorX + charWidth, baseline + 2.5f * density, underline)
+                }
+                cursorX += charWidth
+            }
+            paint.color = originalColor
+            paint.shader = originalShader
             canvas.restore()
             pinyinLastX = left
             pinyinLastBaseline = baseline
