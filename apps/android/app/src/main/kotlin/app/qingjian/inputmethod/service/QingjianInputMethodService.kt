@@ -1275,7 +1275,7 @@ class QingjianInputMethodService :
         passwordGuard.end()
         passwordEchoEnabled = false
         updatePasswordWindowSecurity(false)
-        panel?.bar?.showPasswordEcho("")
+        panel?.bar?.setPasswordMode(null)
         AppLog.info("[NUMERIC_LIFECYCLE] finishInputView page=${composer.page} owner=$numberPageOwnerPackage finishing=$finishingInput editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         AppLog.info("finish input view: finishingInput=$finishingInput, editor=${currentInputEditorInfo?.packageName}, panel=${panel?.openPanel}, clipboardOwner=$clipboardPanelEditorPackage")
         android.util.Log.w("QingjianScanDiag", "finishInputView finishing=$finishingInput editor=${currentInputEditorInfo?.packageName} field=${currentInputEditorInfo?.fieldId}")
