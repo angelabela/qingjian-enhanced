@@ -1253,7 +1253,6 @@ class CandidateBarView(
             postInvalidateOnAnimation()
         }
         else -> {
-            if (lastPasswordEcho) drawPasswordEye(canvas)
             val activeHighlightIndex = when {
                 gestureSelectionIndex in strip.candidates.indices -> gestureSelectionIndex
                 popupIndex in strip.candidates.indices -> popupIndex
@@ -1300,6 +1299,7 @@ class CandidateBarView(
             if (animationWasActive || strip.isEntryTransitionActive) postInvalidateOnAnimation()
             canvas.restoreToCount(idleLayer)
             drawNetworkEmojiAction(canvas, idleAlpha)
+            if (lastPasswordEcho) drawPasswordEye(canvas)
             if (idleFadeStartedAt != 0L) {
                 if (idleElapsed >= idleFadeDurationMs) {
                     idleFadeStartedAt = 0L
