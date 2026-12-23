@@ -3125,7 +3125,11 @@ class ClipboardPanel(
             val fresh = latest[index]
             val current = clips[index]
             fresh.text == current.text && fresh.image == current.image &&
-                fresh.copiedAtSeconds == current.copiedAtSeconds
+                fresh.copiedAtSeconds == current.copiedAtSeconds &&
+                fresh.sourcePackage == current.sourcePackage &&
+                fresh.sourceLabel == current.sourceLabel &&
+                fresh.sourceConfidence == current.sourceConfidence &&
+                fresh.sourceSite == current.sourceSite
         }
         if (sameSnapshot && !force) return
         clearAccessibilityElementFocusForContentReplacement()
