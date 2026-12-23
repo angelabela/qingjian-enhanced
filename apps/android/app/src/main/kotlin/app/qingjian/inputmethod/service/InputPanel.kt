@@ -1867,6 +1867,11 @@ class InputPanel(
     }
 
     /** 文字效果面板实时改色/字号/字重：更新现有绘制器，不重建面板或候选栏。 */
+    /** 图标滑块松手后只重绘候选栏工具栏；不重建当前设置面板。 */
+    fun refreshToolbarIconEffects() {
+        bar.refreshToolbarIconEffects()
+    }
+
     fun refreshTextEffects(next: Settings) {
         // 每次选择预设都从最新 Preferences 快照重配键盘与候选栏的绘制引擎，
         // 并主动请求下一帧重绘，确保效果不只更新设置页预览。
