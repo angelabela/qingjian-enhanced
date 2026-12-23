@@ -117,6 +117,8 @@ class QingjianInputMethodService :
     private var hasActiveSelection = false
     /** 密码框仅把当前输入内容临时显示在候选栏，不进入 Composer 候选、学习或日志。 */
     private var passwordEchoEnabled = false
+    /** Password echo source is kept in a zeroable buffer and wiped at input lifecycle boundaries. */
+    private val passwordGuard = PasswordGuard()
     /** 候选栏紧凑语音动效占用候选区时，暂停所有文字联想与候选重排。 */
     private var compactVoiceEffectActive = false
     private var lastInputEditorPackage: String? = null
@@ -1041,7 +1043,8 @@ class QingjianInputMethodService :
         }
         hasActiveSelection = false
         val wasPasswordEchoEnabled = passwordEchoEnabled
-        passwordEchoEnabled = isPasswordField(attribute)
+        passwordEchoEnabled = PasswordGuard.isPassword(attribute)
+        passwordGuard.begin(passwordEchoEnabled)
         if (wasPasswordEchoEnabled && !passwordEchoEnabled) {
             panel?.bar?.show("", emptyList(), animateCandidates = false)
         }
@@ -1244,6 +1247,8 @@ class QingjianInputMethodService :
     }
 
     override fun onWindowHidden() {
+        passwordGuard.end()
+        if (passwordEchoEnabled) panel?.bar?.showPasswordEcho("")
         super.onWindowHidden()
         AppLog.info("[NUMERIC_LIFECYCLE] windowHidden page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         panel?.cancelVisibilityAnimation()
@@ -1261,6 +1266,9 @@ class QingjianInputMethodService :
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        passwordGuard.end()
+        passwordEchoEnabled = false
+        panel?.bar?.showPasswordEcho("")
         AppLog.info("[NUMERIC_LIFECYCLE] finishInputView page=${composer.page} owner=$numberPageOwnerPackage finishing=$finishingInput editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         AppLog.info("finish input view: finishingInput=$finishingInput, editor=${currentInputEditorInfo?.packageName}, panel=${panel?.openPanel}, clipboardOwner=$clipboardPanelEditorPackage")
         android.util.Log.w("QingjianScanDiag", "finishInputView finishing=$finishingInput editor=${currentInputEditorInfo?.packageName} field=${currentInputEditorInfo?.fieldId}")
@@ -1334,35 +1342,18 @@ class QingjianInputMethodService :
         }
     }
 
-    private fun isPasswordField(info: EditorInfo?): Boolean {
-        if (info == null) return false
-        val variation = info.inputType and android.text.InputType.TYPE_MASK_VARIATION
-        return variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-            variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
-            variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-            variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-    }
+    private fun isPasswordField(info: EditorInfo?): Boolean = PasswordGuard.isPassword(info)
 
     /**
-     * 密码回显只存在于候选栏视图内存中。优先读取编辑器提供的完整快照；
-     * 若宿主不支持快照，则按光标前、选区、光标后的顺序拼接。绝不记录或持久化文本。
+     * Password echo is sourced through PasswordGuard's zeroable buffer. It stays on
+     * the candidate strip only; no candidate generation, persistence or input logging.
      */
     private fun refreshPasswordEcho() {
         if (!passwordEchoEnabled || !::composer.isInitialized) return
         val bar = panel?.bar ?: return
-        val connection = currentInputConnection ?: run {
-            bar.show("", emptyList(), animateCandidates = false)
-            return
-        }
-        val extracted = runCatching {
-            connection.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString()
-        }.getOrNull()
-        val visibleText = extracted ?: runCatching {
-            connection.getTextBeforeCursor(32768, 0)?.toString().orEmpty() +
-                connection.getSelectedText(0)?.toString().orEmpty() +
-                connection.getTextAfterCursor(32768, 0)?.toString().orEmpty()
-        }.getOrDefault("")
-        panel?.showPasswordEcho(visibleText) ?: bar.show(visibleText, emptyList(), animateCandidates = false)
+        val connection = currentInputConnection
+        val visibleText = passwordGuard.refresh(connection)
+        panel?.showPasswordEcho(visibleText) ?: bar.showPasswordEcho(visibleText)
     }
 
     override fun onUpdateSelection(
