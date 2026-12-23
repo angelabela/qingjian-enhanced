@@ -23,6 +23,7 @@ import app.qingjian.inputmethod.settings.Settings
 class ClipboardWatcher(
     private val context: Context,
     private val onNewText: (String) -> Unit = {},
+    private val onSourceUpdated: () -> Unit = {},
     private val editorPackageProvider: () -> String? = { null },
 ) {
     private val manager = context.getSystemService(ClipboardManager::class.java)
@@ -138,7 +139,10 @@ class ClipboardWatcher(
                     }
                     runCatching { ClipboardStore.setSource(context, text, source, settings.clipboardLimit) }
                     AppLog.info("[CLIP_SOURCE] source=${source.label.ifEmpty { "unknown" }} confidence=${source.confidence} how=${source.how} site=${source.site}")
-                    main.post { onNewText(text) }
+                    main.post {
+                        onSourceUpdated()
+                        onNewText(text)
+                    }
                 }
             }
             ClipboardSync.changed()
