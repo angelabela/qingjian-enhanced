@@ -1774,7 +1774,7 @@ class QingjianInputMethodService :
         val info = currentInputEditorInfo ?: return false
         val variation = info.inputType and android.text.InputType.TYPE_MASK_VARIATION
         val uriField = variation == android.text.InputType.TYPE_TEXT_VARIATION_URI ||
-            variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         if (uriField || info.wantsPlainPunctuation()) return false
         return if (composer.chinese) composer.options.pairPunctuation
         else composer.options.englishPairPunctuation
