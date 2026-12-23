@@ -1896,7 +1896,17 @@ class CandidateBarView(
             canvas.drawLine(cx + half, cy - half, cx - half, cy + half, expandIcon)
             expandIcon.style = Paint.Style.FILL
         } else {
-            PanelIcons.draw(canvas, PanelIcons.Icon.HIDE, width - expandSlot / 2f, cy, 24 * density, expandIcon)
+            // 统一为简洁的下折角“∨”，采用图标栏圆头/圆角笔画风格。
+            val cx = width - expandSlot / 2f
+            val halfW = 6.5f * density
+            val halfH = 4.5f * density
+            expandIcon.style = Paint.Style.STROKE
+            expandIcon.strokeWidth = 2.25f * density
+            expandIcon.strokeCap = Paint.Cap.ROUND
+            expandIcon.strokeJoin = Paint.Join.ROUND
+            canvas.drawLine(cx - halfW, cy - halfH, cx, cy + halfH, expandIcon)
+            canvas.drawLine(cx, cy + halfH, cx + halfW, cy - halfH, expandIcon)
+            expandIcon.style = Paint.Style.FILL
         }
     }
 
