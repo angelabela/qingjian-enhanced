@@ -430,6 +430,8 @@ class CandidateBarView(
     // 防止同一候选快照被上游重复回调时再次关闭弹层、重置滚动并触发重复布局。
     private var lastShownPreedit: String? = null
     private var lastShownCandidates: List<Candidate>? = null
+    /** Distinguishes identical text rendered as ordinary preedit vs secure password echo. */
+    private var lastPasswordEcho = false
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleFadeStartedAt = 0L
@@ -882,7 +884,8 @@ class CandidateBarView(
 
     private fun showNow(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean, passwordEcho: Boolean = false) {
         // 空候选快照立即生效：退格清除最后一个拼音字母/汉字时不做 320ms 延迟。
-        if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
+        if (lastShownPreedit == preedit && lastShownCandidates == candidates && lastPasswordEcho == passwordEcho) return
+        lastPasswordEcho = passwordEcho
 
         if (lastShownPreedit != preedit || lastShownCandidates != candidates) {
             // 新的候选组才重新进入闲置计时；仅浏览/滚动同一组候选不会触发自动消失。
