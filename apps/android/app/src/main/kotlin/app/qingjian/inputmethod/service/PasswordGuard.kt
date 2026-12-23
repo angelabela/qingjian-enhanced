@@ -56,6 +56,8 @@ internal class PasswordGuard {
     }
 
     val buffer = SecurePasswordBuffer()
+    var cursor: Int = 0
+        private set
     var active = false
         private set
     var lastChangeAt = System.currentTimeMillis()
@@ -69,6 +71,7 @@ internal class PasswordGuard {
 
     fun end() {
         buffer.clear()
+        cursor = 0
         active = false
         touch()
     }
@@ -78,9 +81,10 @@ internal class PasswordGuard {
             buffer.clear()
             return ""
         }
-        val snapshot = runCatching {
-            connection.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)?.text
-        }.getOrNull() ?: runCatching {
+        val extracted = runCatching {
+            connection.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
+        }.getOrNull()
+        val snapshot = extracted?.text ?: runCatching {
             val before = connection.getTextBeforeCursor(32768, 0)
             val selected = connection.getSelectedText(0)
             val after = connection.getTextAfterCursor(32768, 0)
@@ -90,6 +94,9 @@ internal class PasswordGuard {
         // Cursor/selection callbacks may fire repeatedly without any text change.
         // Only real content changes should extend the short-lived secure-buffer lifetime.
         if (snapshot != null && buffer.setFrom(snapshot)) touch()
+        cursor = extracted?.let { it.selectionStart.coerceIn(0, buffer.length) } ?: runCatching {
+            connection.getTextBeforeCursor(32768, 0)?.length?.coerceIn(0, buffer.length)
+        }.getOrNull() ?: buffer.length
         tickIdle()
         return if (active) buffer.snapshot() else ""
     }
