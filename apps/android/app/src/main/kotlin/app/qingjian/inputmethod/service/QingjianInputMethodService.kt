@@ -2976,6 +2976,10 @@ class QingjianInputMethodService :
         setInputView(createInputViewForRebuild())
     }
 
+    override fun refreshToolbarIconEffects() {
+        panel?.refreshToolbarIconEffects()
+    }
+
     override fun refreshTextEffects() {
         panel?.refreshTextEffects(Settings.load(this))
     }
