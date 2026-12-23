@@ -431,11 +431,6 @@ class CandidateBarView(
     // 防止同一候选快照被上游重复回调时再次关闭弹层、重置滚动并触发重复布局。
     private var lastShownPreedit: String? = null
     private var lastShownCandidates: List<Candidate>? = null
-    /** Distinguishes identical text rendered as ordinary preedit vs secure password echo. */
-    private var lastPasswordEcho = false
-    /** Password preview display state: clear text, reveal last char briefly, or mask all. */
-    private var passwordRevealMode = 0
-    private var passwordEchoText = ""
     private var passwordModeGuard: PasswordGuard? = null
     private val passwordPreview = PasswordPreview()
     private val popup = ChoicePopup(this, palette)
@@ -886,8 +881,6 @@ class CandidateBarView(
         pendingEmptyCandidateShow?.let(::removeCallbacks)
         pendingEmptyCandidateShow = null
         passwordModeGuard = guard
-        passwordEchoText = ""
-        lastPasswordEcho = false
         if (guard != null) {
             closePopup()
             idleHandler.removeCallbacks(hideIdleCandidates)
@@ -907,30 +900,9 @@ class CandidateBarView(
         invalidate()
     }
 
-    /** Compatibility entry point: no longer feeds password text into ordinary candidate storage. */
-    fun showPasswordEcho(text: String) {
-        if (text.isEmpty()) refreshPassword()
-        else refreshPassword()
-    }
-
-    private fun passwordDisplayText(): String = when (passwordRevealMode) {
-        1 -> passwordEchoText.mapIndexed { index, ch ->
-            if (index == passwordEchoText.lastIndex) ch else '•'
-        }.joinToString("")
-        2 -> passwordEchoText.map { '•' }.joinToString("")
-        else -> passwordEchoText
-    }
-
-    private fun cyclePasswordRevealMode() {
-        passwordRevealMode = (passwordRevealMode + 1) % 3
-        showNow(passwordDisplayText(), emptyList(), false, passwordEcho = true)
-        invalidate()
-    }
-
-    private fun showNow(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean, passwordEcho: Boolean = false) {
+    private fun showNow(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean) {
         // 空候选快照立即生效：退格清除最后一个拼音字母/汉字时不做 320ms 延迟。
-        if (lastShownPreedit == preedit && lastShownCandidates == candidates && lastPasswordEcho == passwordEcho) return
-        lastPasswordEcho = passwordEcho
+        if (lastShownPreedit == preedit && lastShownCandidates == candidates) return
 
         if (lastShownPreedit != preedit || lastShownCandidates != candidates) {
             // 新的候选组才重新进入闲置计时；仅浏览/滚动同一组候选不会触发自动消失。
@@ -981,7 +953,6 @@ class CandidateBarView(
             preedit,
             candidates,
             animateCandidates || animatePinyinFallback || animateDeleteTransition || animateUncomposedPrediction,
-            passwordEcho = passwordEcho,
         )
         strip.onCandidatesChanged()
         idleFadeStartedAt = 0L
@@ -1332,7 +1303,6 @@ class CandidateBarView(
             if (animationWasActive || strip.isEntryTransitionActive) postInvalidateOnAnimation()
             canvas.restoreToCount(idleLayer)
             drawNetworkEmojiAction(canvas, idleAlpha)
-            if (lastPasswordEcho) drawPasswordEye(canvas)
             if (idleFadeStartedAt != 0L) {
                 if (idleElapsed >= idleFadeDurationMs) {
                     idleFadeStartedAt = 0L
@@ -1401,46 +1371,6 @@ class CandidateBarView(
             }
             handled || onPreedit
         }
-        }
-    }
-
-    /** Compact eye affordance for password echo; tapping cycles reveal modes. */
-    private fun drawPasswordEye(canvas: Canvas) {
-        val cx = width - 28f * density
-        val cy = height / 2f
-        val eye = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.text
-            strokeWidth = 1.6f * density
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-        }
-        // Keep a live character count visible beside the eye without exposing the value.
-        val count = passwordEchoText.codePointCount(0, passwordEchoText.length).toString()
-        val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.text
-            alpha = 190
-            textSize = 11f * density
-            textAlign = Paint.Align.RIGHT
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        canvas.drawText(count, width - 43f * density, cy + 4f * density, countPaint)
-        val halfW = 10f * density
-        val halfH = if (passwordRevealMode == 2) 0f else 5f * density
-        canvas.drawLine(cx - halfW, cy, cx - halfW / 2f, cy - halfH, eye)
-        canvas.drawLine(cx - halfW / 2f, cy - halfH, cx + halfW / 2f, cy - halfH, eye)
-        canvas.drawLine(cx + halfW / 2f, cy - halfH, cx + halfW, cy, eye)
-        canvas.drawLine(cx - halfW, cy, cx - halfW / 2f, cy + halfH, eye)
-        canvas.drawLine(cx - halfW / 2f, cy + halfH, cx + halfW / 2f, cy + halfH, eye)
-        canvas.drawLine(cx + halfW / 2f, cy + halfH, cx + halfW, cy, eye)
-        if (passwordRevealMode != 2) {
-            eye.style = Paint.Style.FILL
-            canvas.drawCircle(cx, cy, 2.4f * density, eye)
-        }
-        if (passwordRevealMode == 1) {
-            eye.style = Paint.Style.FILL
-            eye.textSize = 10f * density
-            eye.textAlign = Paint.Align.CENTER
-            canvas.drawText("1", cx, cy + 17f * density, eye)
         }
     }
 
