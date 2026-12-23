@@ -75,6 +75,9 @@ interface PanelActions {
     /** 设置面板里的实时滑块结束后，按新设置重建键盘并恢复当前面板。 */
     fun refreshKeyboardSettings()
 
+    /** 只刷新候选栏工具图标外观，不更新键盘文字样式或当前设置面板。 */
+    fun refreshToolbarIconEffects()
+
     /** 就地更新文字效果，不重建输入视图或当前面板。 */
     fun refreshTextEffects()
 
