@@ -1318,6 +1318,13 @@ class QingjianInputMethodService :
         val enabled = getSharedPreferences(app.qingjian.inputmethod.mascot.MascotAssistActivity.PREFS, MODE_PRIVATE)
             .getBoolean("cursor_glow_enabled", false)
         val privateField = !::composer.isInitialized || composer.privateInput || currentInputEditorInfo?.wantsPrivacy() == true
+        // 密码框的回显独占候选栏。浮动候选锚点更新在私密字段会调用 bar.show("", …)，
+        // 会把刚显示的密码文字清空，造成输入时候选栏闪一下又消失。
+        if (passwordEchoEnabled) {
+            panel?.hideFloatingCandidateWindow()
+            cursorGlowOverlay?.hide()
+            return
+        }
         panel?.updateFloatingCandidateAnchor(cursorAnchorInfo, allowed = !privateField && isInputViewShown)
         if (enabled && !privateField && android.provider.Settings.canDrawOverlays(this)) {
             if (cursorGlowOverlay == null) cursorGlowOverlay = CursorGlowOverlay(this)
