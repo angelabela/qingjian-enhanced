@@ -76,10 +76,11 @@ internal class PasswordGuard {
         touch()
     }
 
-    fun refresh(connection: InputConnection?): String {
+    fun refresh(connection: InputConnection?) {
         if (!active || connection == null) {
             buffer.clear()
-            return ""
+            cursor = 0
+            return
         }
         val extracted = runCatching {
             connection.getExtractedText(android.view.inputmethod.ExtractedTextRequest(), 0)
@@ -98,7 +99,7 @@ internal class PasswordGuard {
             connection.getTextBeforeCursor(32768, 0)?.length?.coerceIn(0, buffer.length)
         }.getOrNull() ?: buffer.length
         tickIdle()
-        return if (active) buffer.snapshot() else ""
+
     }
 
     fun tickIdle() {
