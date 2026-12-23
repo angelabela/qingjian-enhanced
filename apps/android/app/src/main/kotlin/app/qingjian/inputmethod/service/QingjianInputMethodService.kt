@@ -463,7 +463,7 @@ class QingjianInputMethodService :
         val notice = when (smartAction) {
             is ScanContent.ClipboardAction.Wifi -> "发现 Wi-Fi「" + smartAction.credentials.ssid + "」，点击连接"
             is ScanContent.ClipboardAction.Url -> "发现网址，点击打开"
-            is ScanContent.ClipboardAction.SmsCode -> "发现短信验证码：" + smartAction.code + "，点击填入"
+            is ScanContent.ClipboardAction.SmsCode -> "发现短信验证码：" + smartAction.code + (preferredVerifyCode?.sender?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") + "，点击填入"
             is ScanContent.ClipboardAction.Phone -> "发现电话号码：" + smartAction.number + "，点击选择拨号或短信"
             is ScanContent.ClipboardAction.Phones -> "发现 " + smartAction.numbers.size + " 个电话号码，点击选择号码"
             null -> text
@@ -1162,8 +1162,9 @@ class QingjianInputMethodService :
         // 键盘弹出时补录历史，并读取系统剪贴板最新文本；无内容则不显示提示。
         clipboardWatcher.capture()
         // 键盘弹出时从独立验证码仓库取未使用、未过期的最近记录；接收不依赖键盘界面。
-        CodeStore.latest(this)?.let { showLatestClipboardNotice(preferredCode = it.code, preferredVerifyCode = it) }
-        showLatestClipboardNotice()
+        val latestVerifyCode = CodeStore.latest(this)
+        if (latestVerifyCode != null) showLatestClipboardNotice(preferredCode = latestVerifyCode.code, preferredVerifyCode = latestVerifyCode)
+        else showLatestClipboardNotice()
         // 部分系统在输入法窗口启动的首帧仍返回旧剪贴板；稍后重读一次，避免捕获时序竞态。
         listOf(180L, 420L, 800L).forEach { delay ->
             Handler(mainLooper).postDelayed({
