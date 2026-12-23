@@ -1368,7 +1368,6 @@ class QingjianInputMethodService :
         val bar = panel?.bar ?: return
         val connection = currentInputConnection
         passwordGuard.refresh(connection)
-        bar.setPasswordMode(passwordGuard)
         bar.refreshPassword()
     }
 
