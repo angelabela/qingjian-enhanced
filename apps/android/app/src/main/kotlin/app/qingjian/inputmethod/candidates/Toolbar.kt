@@ -643,17 +643,38 @@ class Toolbar(
         if (saturation == 100 && brightness == 100 && hue == 0) {
             iconEffectLayerPaint.colorFilter = null
         } else {
-            val sat = saturation / 100f
-            val inv = 1f - sat
             val bright = brightness / 100f
-            val matrix = ColorMatrix(floatArrayOf(
-                (0.213f + 0.787f * sat) * bright, 0.715f * inv * bright, 0.072f * inv * bright, 0f, 0f,
-                0.213f * inv * bright, (0.715f + 0.285f * sat) * bright, 0.072f * inv * bright, 0f, 0f,
-                0.213f * inv * bright, 0.715f * inv * bright, (0.072f + 0.928f * sat) * bright, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f,
-            ))
-            val hueMatrix = ColorMatrix().apply { setRotate(0, hue.toFloat()) }
-            matrix.postConcat(hueMatrix)
+            val baseHsv = FloatArray(3)
+            Color.colorToHSV(adaptiveKeyTextColor, baseHsv)
+            val matrix = if (hue != 0 || saturation != 100) {
+                // 键帽文字常见黑/白/灰色，单纯旋转 RGB 色相或提高饱和度对灰色完全无效。
+                // 用户主动调整色相/饱和度时，以按键文字色的明度为底，生成可见的着色结果；
+                // 原文字色本身无色相时，沿用主题品牌色作为饱和度变化的基准色相。
+                val brandHsv = FloatArray(3)
+                Color.colorToHSV(palette.brand, brandHsv)
+                val targetHue = if (hue != 0) hue.toFloat() else
+                    if (baseHsv[1] > 0.06f) baseHsv[0] else brandHsv[0]
+                val baseSaturation = if (baseHsv[1] > 0.06f) baseHsv[1] else brandHsv[1].coerceAtLeast(0.72f)
+                val targetColor = Color.HSVToColor(
+                    floatArrayOf(targetHue, (baseSaturation * saturation / 100f).coerceIn(0f, 1f), 1f),
+                )
+                val red = Color.red(targetColor) / 255f * bright
+                val green = Color.green(targetColor) / 255f * bright
+                val blue = Color.blue(targetColor) / 255f * bright
+                ColorMatrix(floatArrayOf(
+                    0.213f * red, 0.715f * red, 0.072f * red, 0f, 0f,
+                    0.213f * green, 0.715f * green, 0.072f * green, 0f, 0f,
+                    0.213f * blue, 0.715f * blue, 0.072f * blue, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f,
+                ))
+            } else {
+                ColorMatrix(floatArrayOf(
+                    bright, 0f, 0f, 0f, 0f,
+                    0f, bright, 0f, 0f, 0f,
+                    0f, 0f, bright, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f,
+                ))
+            }
             iconEffectLayerPaint.colorFilter = ColorMatrixColorFilter(matrix)
         }
     }
