@@ -21,6 +21,8 @@ internal class SecurePasswordBuffer {
         return true
     }
 
+    fun charAt(index: Int): Char = chars[index]
+
     fun clear() {
         Arrays.fill(chars, '\u0000')
         length = 0
