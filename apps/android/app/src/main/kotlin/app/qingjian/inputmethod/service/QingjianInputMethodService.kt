@@ -1728,7 +1728,7 @@ class QingjianInputMethodService :
                 val ctx = pairContext(connection, beforeCount = 1, afterCount = 1)
                 val action = pairEngine.onBackspace(ctx)
                 if (action != null) {
-                    PairApplier.apply(connection, action, selStart = pairApplierSelectionStart(), selected = ctx.selected)
+                    PairApplier.apply(connection, action, selStart = if (preferAbsoluteSelection) pairApplierSelectionStart() else -1, selected = ctx.selected)
                     composer.invalidateEditHistory()
                     composer.refreshCompletions()
                     return
@@ -1750,7 +1750,7 @@ class QingjianInputMethodService :
             target?.beginBatchEdit()
             try {
                 composer.select(originalCandidateIndex(selectedIndex))
-                if (!tryPairSymbol(key)) processComposerKey(key)
+                if (!tryPairSymbol(key, preferAbsoluteSelection = false)) processComposerKey(key)
             } finally {
                 target?.endBatchEdit()
             }
@@ -1803,7 +1803,7 @@ class QingjianInputMethodService :
     )
 
     /** Key.Text 的 punct 是键位原始符号，优先用它以便 PairEngine 按中文模式转换全角。 */
-    private fun tryPairSymbol(key: Key): Boolean {
+    private fun tryPairSymbol(key: Key, preferAbsoluteSelection: Boolean = true): Boolean {
         val textKey = key as? Key.Text ?: return false
         if (!pairFeatureEnabled()) return false
         val ch = textKey.punct ?: textKey.text.singleOrNull() ?: return false
