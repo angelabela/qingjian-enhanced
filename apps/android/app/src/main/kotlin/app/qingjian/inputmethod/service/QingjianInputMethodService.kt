@@ -1332,7 +1332,7 @@ class QingjianInputMethodService :
      * 若宿主不支持快照，则按光标前、选区、光标后的顺序拼接。绝不记录或持久化文本。
      */
     private fun refreshPasswordEcho() {
-        if (!passwordEchoEnabled || !::composer.isInitialized || composer.isComposing) return
+        if (!passwordEchoEnabled || !::composer.isInitialized) return
         val bar = panel?.bar ?: return
         val connection = currentInputConnection ?: run {
             bar.show("", emptyList(), animateCandidates = false)
@@ -1365,6 +1365,7 @@ class QingjianInputMethodService :
         )
         // 密码框只回显当前字段内容；不进入普通联想、补全或 AI 建议流程。
         if (passwordEchoEnabled) {
+            // 密码框回显只展示当前编辑内容；不触发普通候选栏与工具栏的切换。
             refreshPasswordEcho()
             return
         }
