@@ -33,7 +33,19 @@ class PermissionSettingsActivity : PageActivity() {
             ui.entry(
                 Icon.LOCK,
                 "验证码通知使用权",
-
+                if (CodeAccess.notificationListenerEnabled(this)) "已开启；通知接收可在键盘隐藏时运行" else "未开启；可读取短信 App 的验证码通知",
+            ) {
+                CodeAccess.openNotificationAccessSettings(this)
+                Toast.makeText(
+                    this,
+                    "请在系统页面开启青简「通知使用权」；Android 13+ 若提示受限制设置，请先到应用信息右上角 ⋮ 允许受限制的设置。",
+                    Toast.LENGTH_LONG,
+                ).show()
+            },
+            ui.entry(Icon.LOCK, "应用权限详情", "打开系统应用信息页") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            },
+        )
 
         return listOf(
             ui.group("需要手动授权", runtime, "点击未开启的项目申请权限；部分权限也可在系统设置中随时关闭。"),
