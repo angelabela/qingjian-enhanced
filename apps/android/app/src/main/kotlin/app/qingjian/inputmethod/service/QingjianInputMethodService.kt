@@ -1728,7 +1728,7 @@ class QingjianInputMethodService :
                 val ctx = pairContext(connection, beforeCount = 1, afterCount = 1)
                 val action = pairEngine.onBackspace(ctx)
                 if (action != null) {
-                    PairApplier.apply(connection, action, selStart = pairSelectionStart, selected = ctx.selected)
+                    PairApplier.apply(connection, action, selStart = pairApplierSelectionStart(), selected = ctx.selected)
                     composer.invalidateEditHistory()
                     composer.refreshCompletions()
                     return
@@ -1778,6 +1778,16 @@ class QingjianInputMethodService :
         if (uriField || info.wantsPlainPunctuation()) return false
         return if (composer.chinese) composer.options.pairPunctuation
         else composer.options.englishPairPunctuation
+    }
+
+    /** WebView/网页编辑器常对绝对 setSelection 支持不完整；这些场景交给 PairApplier 用方向键定位。 */
+    private fun pairApplierSelectionStart(): Int {
+        val info = currentInputEditorInfo ?: return -1
+        val variation = info.inputType and android.text.InputType.TYPE_MASK_VARIATION
+        return if (variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_URI ||
+            variation == android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        ) -1 else pairSelectionStart
     }
 
     private fun pairContext(
