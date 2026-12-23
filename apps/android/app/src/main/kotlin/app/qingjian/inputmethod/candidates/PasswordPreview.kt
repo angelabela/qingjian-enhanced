@@ -30,65 +30,11 @@ internal class PasswordPreview {
         (Color.green(from) + (Color.green(to) - Color.green(from)) * amount).toInt().coerceIn(0, 255),
         (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * amount).toInt().coerceIn(0, 255))
 
-    // 视频/动态背景变化时，用背景亮度驱动颜色相位和明度一起变化；不只做亮暗翻转。
-    // 颜色过渡以 260ms 平滑插值，避免背景视频帧变化时字符颜色突然跳变。
-    private var lastBackgroundLuminance = Float.NaN
-    private var colorTransitionFrom = 0.5f
-    private var colorTransitionTo = 0.5f
-    private var colorTransitionStartedAt = 0L
-    private val colorTransitionDuration = 260L
-
-    private fun animatedBackgroundLuminance(candidateTextColor: Int, backgroundLuminance: Float?): Float {
-        val target = backgroundLuminance?.coerceIn(0f, 1f) ?: run {
-            val c = candidateTextColor
-            (0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)) / 255f
-        }
-        if (lastBackgroundLuminance.isNaN()) {
-            lastBackgroundLuminance = target
-            colorTransitionFrom = target
-            colorTransitionTo = target
-        } else if (kotlin.math.abs(target - lastBackgroundLuminance) > 0.025f) {
-            val current = currentTransitionLuminance()
-            colorTransitionFrom = current
-            colorTransitionTo = target
-            colorTransitionStartedAt = SystemClock.uptimeMillis()
-            lastBackgroundLuminance = target
-        }
-        return currentTransitionLuminance()
-    }
-
-    private fun currentTransitionLuminance(): Float {
-        if (colorTransitionStartedAt == 0L) return colorTransitionTo
-        val progress = ((SystemClock.uptimeMillis() - colorTransitionStartedAt).toFloat() /
-            colorTransitionDuration).coerceIn(0f, 1f)
-        if (progress >= 1f) {
-            colorTransitionStartedAt = 0L
-            return colorTransitionTo
-        }
-        val eased = progress * progress * (3f - 2f * progress)
-        return colorTransitionFrom + (colorTransitionTo - colorTransitionFrom) * eased
-    }
-
-    private fun semanticColor(base: Int, candidateTextColor: Int, backgroundLuminance: Float? = null): Int {
-        val bg = animatedBackgroundLuminance(candidateTextColor, backgroundLuminance)
-        val dark = bg < 0.48f
-        val hsv = FloatArray(3)
-        Color.colorToHSV(base, hsv)
-        // 背景偏暗时各语义色往明亮冷/暖色方向偏移，浅背景时往深色方向偏移；
-        // 保留数字蓝、字母棕、符号橙的语义，但让颜色主动避开背景的主亮度区间。
-        val hueShift = if (dark) 24f + (0.48f - bg) * 28f else -18f - (bg - 0.48f) * 26f
-        hsv[0] = (hsv[0] + hueShift).mod(360f)
-        hsv[1] = if (dark) (hsv[1] * 0.88f + 0.16f).coerceIn(0.62f, 1f)
-            else (hsv[1] * 0.90f + 0.12f).coerceIn(0.70f, 1f)
-        hsv[2] = if (dark) (0.88f + (0.48f - bg) * 0.24f).coerceIn(0.88f, 1f)
-            else (0.42f - (bg - 0.48f) * 0.22f).coerceIn(0.26f, 0.48f)
-        return Color.HSVToColor(Color.alpha(base), hsv)
-    }
-
-    private fun characterColor(ch: Char, candidateTextColor: Int, backgroundLuminance: Float? = null): Int = when {
-        ch.isDigit() -> semanticColor(0xFF1565C0.toInt(), candidateTextColor, backgroundLuminance)
-        ch.isLetter() -> semanticColor(0xFF5A3420.toInt(), candidateTextColor, backgroundLuminance)
-        else -> semanticColor(0xFFD84315.toInt(), candidateTextColor, backgroundLuminance)
+    // 固定语义色：数字蓝、字母棕、符号橙，不随背景动态变色。
+    private fun characterColor(ch: Char): Int = when {
+        ch.isDigit() -> 0xFF1565C0.toInt()
+        ch.isLetter() -> 0xFF5A3420.toInt()
+        else -> 0xFFD84315.toInt()
     }
 
     // 仅保留用于下一次差异比较的 char[]，不创建明文 String；退出密码模式时立即清零。
@@ -197,7 +143,6 @@ internal class PasswordPreview {
     ): Boolean {
         observe(guard)
         // 每帧先推进颜色过渡，即使当前没有明文字符也能在动画结束时停止刷新。
-        animatedBackgroundLuminance(candidateTextColor, backgroundLuminance)
         val now = SystemClock.uptimeMillis()
         val progress = if (transitionStartedAt == 0L || transitionKind == 0) 1f
             else ((now - transitionStartedAt).toFloat() / transitionDuration).coerceIn(0f, 1f)
@@ -245,7 +190,13 @@ internal class PasswordPreview {
             }
             if (visible) {
                 val ch = guard.buffer.charAt(i)
-                text.color = characterColor(ch, candidateTextColor, backgroundLuminance)
+                val baseColor = characterColor(ch)
+                val hsv = FloatArray(3)
+                Color.colorToHSV(baseColor, hsv)
+                val topColor = Color.HSVToColor(255, floatArrayOf(hsv[0], (hsv[1] * 0.78f).coerceIn(0f, 1f), (hsv[2] * 1.22f).coerceIn(0f, 1f)))
+                val bottomColor = Color.HSVToColor(255, floatArrayOf(hsv[0], (hsv[1] * 1.08f).coerceIn(0f, 1f), (hsv[2] * 0.72f).coerceIn(0f, 1f)))
+                text.shader = android.graphics.LinearGradient(x - cell * 0.35f, y - 10f * density, x + cell * 0.35f, y + 10f * density,
+                    topColor, bottomColor, android.graphics.Shader.TileMode.CLAMP)
                 text.alpha = if (animating && transitionKind == 1 && i == transitionIndex)
                     (255f * progress).toInt().coerceIn(0, 255) else 255
                 val y = baseline - if (animating && transitionKind == 1 && i == transitionIndex)
@@ -257,6 +208,7 @@ internal class PasswordPreview {
                 canvas.drawText(charArrayOf(ch), 0, 1, x, y, text)
                 canvas.restoreToCount(save)
                 text.alpha = 255
+                text.shader = null
                 if (ch in confusing) {
                     line.color = semanticColor(0xFF8A6A55.toInt(), candidateTextColor, backgroundLuminance)
                     canvas.drawLine(x - cell * .32f, y + 3f * density, x + cell * .32f, y + 3f * density, line)
@@ -272,7 +224,7 @@ internal class PasswordPreview {
 
         if (animating && transitionKind == -1 && transitionIndex >= 0 && mode == Mode.SHOW) {
             val x = textStart + transitionIndex * cell + cell / 2f - shift
-            text.color = characterColor(transitionChar, candidateTextColor, backgroundLuminance)
+            text.color = characterColor(transitionChar)
             text.alpha = (255f * (1f - progress)).toInt().coerceIn(0, 255)
             canvas.drawText(charArrayOf(transitionChar), 0, 1, x, baseline - progress * 7f * density, text)
             text.alpha = 255
@@ -298,6 +250,11 @@ internal class PasswordPreview {
         val cy = height / 2f
         val eyeSize = 22f * density
         val eyeLayerPad = eyeSize * 0.72f
+        val blinkCycle = (SystemClock.uptimeMillis() % 3600L).toFloat() / 3600f
+        val blink = if (blinkCycle in 0.78f..0.84f) {
+            val t = (blinkCycle - 0.78f) / 0.06f
+            if (t < 0.5f) 1f - t * 1.9f else (t - 0.5f) * 1.9f
+        } else 1f
         val eyeLayer = canvas.saveLayer(cx - eyeLayerPad, cy - eyeLayerPad, cx + eyeLayerPad, cy + eyeLayerPad, null)
         val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = candidateTextColor
@@ -312,6 +269,8 @@ internal class PasswordPreview {
             cubicTo(cx + 5.5f * density, cy + 7f * density, cx - 5.5f * density, cy + 7f * density, cx - 10f * density, cy)
             close()
         }
+        val eyeSave = canvas.save()
+        canvas.scale(1f, blink.coerceIn(0.08f, 1f), cx, cy)
         canvas.drawPath(eyePath, eyePaint)
         if (mode != Mode.HIDE) {
             eyePaint.style = Paint.Style.FILL
@@ -321,6 +280,7 @@ internal class PasswordPreview {
             eyePaint.style = Paint.Style.STROKE
             canvas.drawLine(cx - 8f * density, cy + 8f * density, cx + 8f * density, cy - 8f * density, eyePaint)
         }
+        canvas.restoreToCount(eyeSave)
         val eyeTop = ColorUtilsBlend(candidateTextColor, Color.WHITE, 0.30f)
         val eyeBottom = ColorUtilsBlend(candidateTextColor, Color.BLACK, 0.24f)
         val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -340,6 +300,6 @@ internal class PasswordPreview {
             canvas.drawText("1", cx, cy + 17f * density, small)
             small.textAlign = Paint.Align.LEFT
         }
-        return animating
+        return animating || blink < 0.99f
     }
 }
