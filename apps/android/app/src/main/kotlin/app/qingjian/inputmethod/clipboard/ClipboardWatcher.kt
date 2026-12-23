@@ -1,6 +1,7 @@
 package app.qingjian.inputmethod.clipboard
 
 import app.qingjian.inputmethod.clipboard.sync.ClipboardSync
+import java.util.concurrent.Executors
 import app.qingjian.inputmethod.scan.ScanContent
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -22,9 +23,12 @@ import app.qingjian.inputmethod.settings.Settings
 class ClipboardWatcher(
     private val context: Context,
     private val onNewText: (String) -> Unit = {},
+    private val editorPackageProvider: () -> String? = { null },
 ) {
     private val manager = context.getSystemService(ClipboardManager::class.java)
     private val main = Handler(Looper.getMainLooper())
+    private val sourceResolver = ClipSourceResolver(context)
+    private val sourceExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var started = false
     // 只抑制同一次 setPrimaryClip 引发的短时间重复回调；不能永久按正文去重，
     // 否则用户删除历史后再次复制相同文字，历史记录会永远无法重新加入。
@@ -44,6 +48,7 @@ class ClipboardWatcher(
 
     fun stop() {
         manager?.removePrimaryClipChangedListener(listener)
+        sourceExecutor.shutdownNow()
         started = false
         AppLog.info("[CLIPBOARD_DIAG] watcher stopped")
     }
@@ -116,11 +121,26 @@ class ClipboardWatcher(
         if (Looper.myLooper() == Looper.getMainLooper()) onNewText(text)
         else main.post { onNewText(text) }
         if (settings.recordClipboard) {
-            // Android SDK 未公开剪贴板来源包名读取接口；不调用隐藏 API，避免编译失败或不可靠反射。
-            // 后续若接入用户明确授权的前台应用识别能力，再写入真实来源包名。
-            val sourcePackage: String? = null
-            ClipboardStore.add(context, text, settings.clipboardLimit, sourcePackage)
-            AppLog.info("[CLIPBOARD_DIAG] text clip stored length=${text.length} timestamp=${clip.description.timestamp} source=${sourcePackage ?: "unknown"}")
+            ClipboardStore.add(context, text, settings.clipboardLimit)
+            AppLog.info("[CLIPBOARD_DIAG] text clip stored length=${text.length} timestamp=${clip.description.timestamp} source=pending-inference")
+            // 来源访问统计是敏感使用习惯信息；用户关闭记录来源时，不查询 UsageStats。
+            if (context.getSharedPreferences("clipboard_source_metadata", Context.MODE_PRIVATE)
+                    .getBoolean("source_tracking_enabled", true)) {
+                val now = System.currentTimeMillis()
+                val editorPkg = editorPackageProvider()
+                sourceExecutor.execute {
+                    var source = runCatching { sourceResolver.resolve(clip, now, editorPkg) }
+                        .getOrElse { ClipSourceInfo(null, "", 0, "unknown") }
+                    if (source.how == "editor" || source.how == "unknown") {
+                        try { Thread.sleep(1500L) } catch (_: InterruptedException) { return@execute }
+                        val retry = runCatching { sourceResolver.resolve(clip, now, editorPkg) }.getOrNull()
+                        if (retry != null && retry.confidence > source.confidence) source = retry
+                    }
+                    runCatching { ClipboardStore.setSource(context, text, source, settings.clipboardLimit) }
+                    AppLog.info("[CLIP_SOURCE] source=${source.label.ifEmpty { "unknown" }} confidence=${source.confidence} how=${source.how} site=${source.site}")
+                    main.post { onNewText(text) }
+                }
+            }
             ClipboardSync.changed()
         } else {
             AppLog.info("[CLIPBOARD_DIAG] text clip previewed only length=${text.length}")
