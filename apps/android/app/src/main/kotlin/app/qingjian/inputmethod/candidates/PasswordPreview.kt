@@ -56,7 +56,7 @@ internal class PasswordPreview {
         for (i in 0 until count) {
             val x = textStart + i * cell + cell / 2f - shift
             if (x < textStart - cell || x > textEnd + cell) continue
-            val ch = guard.buffer[i]
+            val ch = guard.buffer.charAt(i)
             val visible = when (mode) {
                 Mode.SHOW -> true
                 Mode.LAST_ONLY -> i == count - 1
