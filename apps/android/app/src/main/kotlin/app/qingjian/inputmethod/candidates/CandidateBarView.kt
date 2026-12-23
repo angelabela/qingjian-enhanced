@@ -432,6 +432,9 @@ class CandidateBarView(
     private var lastShownCandidates: List<Candidate>? = null
     /** Distinguishes identical text rendered as ordinary preedit vs secure password echo. */
     private var lastPasswordEcho = false
+    /** Password preview display state: clear text, reveal last char briefly, or mask all. */
+    private var passwordRevealMode = 0
+    private var passwordEchoText = ""
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleFadeStartedAt = 0L
@@ -879,7 +882,22 @@ class CandidateBarView(
     fun showPasswordEcho(text: String) {
         pendingEmptyCandidateShow?.let(::removeCallbacks)
         pendingEmptyCandidateShow = null
-        showNow(text, emptyList(), false, passwordEcho = true)
+        passwordEchoText = text
+        showNow(passwordDisplayText(), emptyList(), false, passwordEcho = true)
+    }
+
+    private fun passwordDisplayText(): String = when (passwordRevealMode) {
+        1 -> passwordEchoText.mapIndexed { index, ch ->
+            if (index == passwordEchoText.lastIndex) ch else '•'
+        }.joinToString("")
+        2 -> passwordEchoText.map { '•' }.joinToString("")
+        else -> passwordEchoText
+    }
+
+    private fun cyclePasswordRevealMode() {
+        passwordRevealMode = (passwordRevealMode + 1) % 3
+        showNow(passwordDisplayText(), emptyList(), false, passwordEcho = true)
+        invalidate()
     }
 
     private fun showNow(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean, passwordEcho: Boolean = false) {
@@ -1235,6 +1253,7 @@ class CandidateBarView(
             postInvalidateOnAnimation()
         }
         else -> {
+            if (lastPasswordEcho) drawPasswordEye(canvas)
             val activeHighlightIndex = when {
                 gestureSelectionIndex in strip.candidates.indices -> gestureSelectionIndex
                 popupIndex in strip.candidates.indices -> popupIndex
@@ -1305,6 +1324,10 @@ class CandidateBarView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (lastPasswordEcho && event.actionMasked == MotionEvent.ACTION_UP && event.x >= width - 58f * density) {
+            cyclePasswordRevealMode()
+            return true
+        }
         if (!keepFloatingVisible && !strip.isEmpty && lastShownPreedit.isNullOrEmpty() &&
             event.actionMasked in setOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)
         ) {
@@ -1342,6 +1365,36 @@ class CandidateBarView(
             }
             handled || onPreedit
         }
+        }
+    }
+
+    /** Compact eye affordance for password echo; tapping cycles reveal modes. */
+    private fun drawPasswordEye(canvas: Canvas) {
+        val cx = width - 28f * density
+        val cy = height / 2f
+        val eye = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.text
+            strokeWidth = 1.6f * density
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        val halfW = 10f * density
+        val halfH = if (passwordRevealMode == 2) 0f else 5f * density
+        canvas.drawLine(cx - halfW, cy, cx - halfW / 2f, cy - halfH, eye)
+        canvas.drawLine(cx - halfW / 2f, cy - halfH, cx + halfW / 2f, cy - halfH, eye)
+        canvas.drawLine(cx + halfW / 2f, cy - halfH, cx + halfW, cy, eye)
+        canvas.drawLine(cx - halfW, cy, cx - halfW / 2f, cy + halfH, eye)
+        canvas.drawLine(cx - halfW / 2f, cy + halfH, cx + halfW / 2f, cy + halfH, eye)
+        canvas.drawLine(cx + halfW / 2f, cy + halfH, cx + halfW, cy, eye)
+        if (passwordRevealMode != 2) {
+            eye.style = Paint.Style.FILL
+            canvas.drawCircle(cx, cy, 2.4f * density, eye)
+        }
+        if (passwordRevealMode == 1) {
+            eye.style = Paint.Style.FILL
+            eye.textSize = 10f * density
+            eye.textAlign = Paint.Align.CENTER
+            canvas.drawText("1", cx, cy + 17f * density, eye)
         }
     }
 
