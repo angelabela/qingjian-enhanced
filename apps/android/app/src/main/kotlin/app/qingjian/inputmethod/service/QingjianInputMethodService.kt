@@ -1085,6 +1085,9 @@ class QingjianInputMethodService :
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // Re-arm after the IME window is hidden/recreated without a new onStartInput callback.
+        passwordGuard.begin(PasswordGuard.isPassword(info))
+        passwordEchoEnabled = PasswordGuard.isPassword(info)
         AppLog.info(
             "start input view: ${info.packageName}, inputType 0x${Integer.toHexString(info.inputType)}, " +
                 "imeOptions 0x${Integer.toHexString(info.imeOptions)}, restarting $restarting",
