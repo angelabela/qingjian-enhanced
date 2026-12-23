@@ -33,9 +33,8 @@ internal class PasswordPreview {
         val top = 2f * density
         val bottom = height - 2f * density
         val rect = RectF(left, top, right, bottom)
-        bg.color = 0xFFFFF4E4.toInt()
-        canvas.drawRoundRect(rect, height * .48f, height * .48f, bg)
-        canvas.drawRoundRect(rect, height * .48f, height * .48f, border)
+        // Plaintext remains visible in the candidate-bar area; remove only the capsule fill and outline.
+        // Keep the existing text, count, cursor, visibility toggle and eye interaction unchanged.
 
         small.textSize = 11f * density
         small.color = 0xFF8A6A55.toInt()
