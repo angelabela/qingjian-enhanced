@@ -25,30 +25,63 @@ internal class PasswordPreview {
     }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1f }
     private val confusing = "lI1O0o|"
+    private fun ColorUtilsBlend(from: Int, to: Int, amount: Float): Int = Color.argb(Color.alpha(from),
+        (Color.red(from) + (Color.red(to) - Color.red(from)) * amount).toInt().coerceIn(0, 255),
+        (Color.green(from) + (Color.green(to) - Color.green(from)) * amount).toInt().coerceIn(0, 255),
+        (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * amount).toInt().coerceIn(0, 255))
 
-    /**
-     * 保留数字/字母/符号各自的蓝、棕、橙色相，只根据候选栏当前前景色推断背景明暗，
-     * 调整亮度和适度饱和度，避免深色背景上发暗、浅色背景上发白。
-     */
-    private fun semanticColor(base: Int, candidateTextColor: Int, backgroundLuminance: Float? = null): Int {
-        fun luminance(color: Int): Float {
-            fun channel(value: Int): Float {
-                val c = value / 255f
-                return if (c <= 0.04045f) c / 12.92f
-                else Math.pow(((c + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
-            }
-            return 0.2126f * channel(Color.red(color)) +
-                0.7152f * channel(Color.green(color)) +
-                0.0722f * channel(Color.blue(color))
+    // 视频/动态背景变化时，用背景亮度驱动颜色相位和明度一起变化；不只做亮暗翻转。
+    // 颜色过渡以 260ms 平滑插值，避免背景视频帧变化时字符颜色突然跳变。
+    private var lastBackgroundLuminance = Float.NaN
+    private var colorTransitionFrom = 0.5f
+    private var colorTransitionTo = 0.5f
+    private var colorTransitionStartedAt = 0L
+    private val colorTransitionDuration = 260L
+
+    private fun animatedBackgroundLuminance(candidateTextColor: Int, backgroundLuminance: Float?): Float {
+        val target = backgroundLuminance?.coerceIn(0f, 1f) ?: run {
+            val c = candidateTextColor
+            (0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)) / 255f
         }
-        val backgroundIsDark = backgroundLuminance?.let { it.coerceIn(0f, 1f) < 0.50f }
-            ?: (luminance(candidateTextColor) > 0.55f)
+        if (lastBackgroundLuminance.isNaN()) {
+            lastBackgroundLuminance = target
+            colorTransitionFrom = target
+            colorTransitionTo = target
+        } else if (kotlin.math.abs(target - lastBackgroundLuminance) > 0.025f) {
+            val current = currentTransitionLuminance()
+            colorTransitionFrom = current
+            colorTransitionTo = target
+            colorTransitionStartedAt = SystemClock.uptimeMillis()
+            lastBackgroundLuminance = target
+        }
+        return currentTransitionLuminance()
+    }
+
+    private fun currentTransitionLuminance(): Float {
+        if (colorTransitionStartedAt == 0L) return colorTransitionTo
+        val progress = ((SystemClock.uptimeMillis() - colorTransitionStartedAt).toFloat() /
+            colorTransitionDuration).coerceIn(0f, 1f)
+        if (progress >= 1f) {
+            colorTransitionStartedAt = 0L
+            return colorTransitionTo
+        }
+        val eased = progress * progress * (3f - 2f * progress)
+        return colorTransitionFrom + (colorTransitionTo - colorTransitionFrom) * eased
+    }
+
+    private fun semanticColor(base: Int, candidateTextColor: Int, backgroundLuminance: Float? = null): Int {
+        val bg = animatedBackgroundLuminance(candidateTextColor, backgroundLuminance)
+        val dark = bg < 0.48f
         val hsv = FloatArray(3)
         Color.colorToHSV(base, hsv)
-        hsv[1] = if (backgroundIsDark) maxOf(hsv[1] * 0.78f, 0.42f)
-            else maxOf(hsv[1], 0.68f).coerceAtMost(0.96f)
-        hsv[2] = if (backgroundIsDark) maxOf(hsv[2], 0.90f)
-            else minOf(hsv[2], 0.58f)
+        // 背景偏暗时各语义色往明亮冷/暖色方向偏移，浅背景时往深色方向偏移；
+        // 保留数字蓝、字母棕、符号橙的语义，但让颜色主动避开背景的主亮度区间。
+        val hueShift = if (dark) 24f + (0.48f - bg) * 28f else -18f - (bg - 0.48f) * 26f
+        hsv[0] = (hsv[0] + hueShift).mod(360f)
+        hsv[1] = if (dark) (hsv[1] * 0.88f + 0.16f).coerceIn(0.62f, 1f)
+            else (hsv[1] * 0.90f + 0.12f).coerceIn(0.70f, 1f)
+        hsv[2] = if (dark) (0.88f + (0.48f - bg) * 0.24f).coerceIn(0.88f, 1f)
+            else (0.42f - (bg - 0.48f) * 0.22f).coerceIn(0.26f, 0.48f)
         return Color.HSVToColor(Color.alpha(base), hsv)
     }
 
@@ -172,7 +205,7 @@ internal class PasswordPreview {
             transitionChar = '\u0000'
             transitionStartedAt = 0L
         }
-        val animating = transitionKind != 0 && progress < 1f
+        val animating = (transitionKind != 0 && progress < 1f) || colorTransitionStartedAt != 0L
 
         val top = 2f * density
         val bottom = height - 2f * density
@@ -261,19 +294,44 @@ internal class PasswordPreview {
 
         val cx = width - 29f * density
         val cy = height / 2f
-        line.color = candidateTextColor
-        line.strokeWidth = 1.5f * density
-        val ew = 9f * density
-        val eh = if (mode == Mode.HIDE) 0f else 5f * density
-        canvas.drawLine(cx - ew, cy, cx - ew / 2, cy - eh, line)
-        canvas.drawLine(cx - ew / 2, cy - eh, cx + ew / 2, cy - eh, line)
-        canvas.drawLine(cx + ew / 2, cy - eh, cx + ew, cy, line)
-        canvas.drawLine(cx - ew, cy, cx - ew / 2, cy + eh, line)
-        canvas.drawLine(cx - ew / 2, cy + eh, cx + ew / 2, cy + eh, line)
-        canvas.drawLine(cx + ew / 2, cy + eh, cx + ew, cy, line)
+        val eyeSize = 22f * density
+        val eyeLayerPad = eyeSize * 0.72f
+        val eyeLayer = canvas.saveLayer(cx - eyeLayerPad, cy - eyeLayerPad, cx + eyeLayerPad, cy + eyeLayerPad, null)
+        val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = candidateTextColor
+            style = Paint.Style.STROKE
+            strokeWidth = 1.9f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val eyePath = android.graphics.Path().apply {
+            moveTo(cx - 10f * density, cy)
+            cubicTo(cx - 5.5f * density, cy - 7f * density, cx + 5.5f * density, cy - 7f * density, cx + 10f * density, cy)
+            cubicTo(cx + 5.5f * density, cy + 7f * density, cx - 5.5f * density, cy + 7f * density, cx - 10f * density, cy)
+            close()
+        }
+        canvas.drawPath(eyePath, eyePaint)
         if (mode != Mode.HIDE) {
-            text.color = candidateTextColor
-            canvas.drawCircle(cx, cy, 2.2f * density, text)
+            eyePaint.style = Paint.Style.FILL
+            canvas.drawCircle(cx, cy, 3f * density, eyePaint)
+            canvas.drawCircle(cx, cy, 1.15f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        } else {
+            eyePaint.style = Paint.Style.STROKE
+            canvas.drawLine(cx - 8f * density, cy + 8f * density, cx + 8f * density, cy - 8f * density, eyePaint)
+        }
+        val eyeTop = ColorUtilsBlend(candidateTextColor, Color.WHITE, 0.30f)
+        val eyeBottom = ColorUtilsBlend(candidateTextColor, Color.BLACK, 0.24f)
+        val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
+            shader = android.graphics.LinearGradient(cx, cy - 11f * density, cx, cy + 11f * density,
+                intArrayOf(eyeTop, candidateTextColor, eyeBottom), floatArrayOf(0f, 0.48f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(cx - eyeLayerPad, cy - eyeLayerPad, cx + eyeLayerPad, cy + eyeLayerPad, gradientPaint)
+        canvas.restoreToCount(eyeLayer)
+        if (mode == Mode.LAST_ONLY) {
+            small.textAlign = Paint.Align.CENTER
+            canvas.drawText("1", cx, cy + 17f * density, small)
+            small.textAlign = Paint.Align.LEFT
         }
         if (mode == Mode.LAST_ONLY) {
             small.textAlign = Paint.Align.CENTER
