@@ -1349,7 +1349,8 @@ class CandidateStrip(
             val preeditPaint = textStyles.paint(CandidateTextStyleEngine.Role.PREEDIT)
             // Password echo uses the entire editor text as a plain preedit line.
             // Fit it to the visible candidate-bar width so long strings remain fully readable.
-            val availableWidth = (contentViewWidth - 16f * density).coerceAtLeast(1f)
+            val passwordEyeReserve = if (passwordEcho) 52f * density else 0f
+            val availableWidth = (contentViewWidth - 16f * density - passwordEyeReserve).coerceAtLeast(1f)
             val requiredWidth = (preeditPaint.measureText(preedit) + 8f * density).coerceAtMost(availableWidth)
             val displayWidth = maxOf(right - left, requiredWidth).coerceAtMost(availableWidth)
             val displayLeft = 8f * density
