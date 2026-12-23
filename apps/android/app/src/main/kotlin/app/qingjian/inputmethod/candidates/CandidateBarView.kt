@@ -882,7 +882,7 @@ class CandidateBarView(
     }
 
     /** Password mode renders directly from PasswordGuard's zeroable char buffer, never via strip/preedit data. */
-    fun setPasswordMode(guard: PasswordGuard?) {
+    internal fun setPasswordMode(guard: PasswordGuard?) {
         pendingEmptyCandidateShow?.let(::removeCallbacks)
         pendingEmptyCandidateShow = null
         passwordModeGuard = guard
