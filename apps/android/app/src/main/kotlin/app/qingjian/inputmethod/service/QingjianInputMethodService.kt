@@ -1045,6 +1045,7 @@ class QingjianInputMethodService :
         val wasPasswordEchoEnabled = passwordEchoEnabled
         passwordEchoEnabled = PasswordGuard.isPassword(attribute)
         passwordGuard.begin(passwordEchoEnabled)
+        updatePasswordWindowSecurity(passwordEchoEnabled)
         if (wasPasswordEchoEnabled && !passwordEchoEnabled) {
             panel?.bar?.show("", emptyList(), animateCandidates = false)
         }
@@ -1088,6 +1089,7 @@ class QingjianInputMethodService :
         // Re-arm after the IME window is hidden/recreated without a new onStartInput callback.
         passwordGuard.begin(PasswordGuard.isPassword(info))
         passwordEchoEnabled = PasswordGuard.isPassword(info)
+        updatePasswordWindowSecurity(passwordEchoEnabled)
         AppLog.info(
             "start input view: ${info.packageName}, inputType 0x${Integer.toHexString(info.inputType)}, " +
                 "imeOptions 0x${Integer.toHexString(info.imeOptions)}, restarting $restarting",
@@ -1271,6 +1273,7 @@ class QingjianInputMethodService :
     override fun onFinishInputView(finishingInput: Boolean) {
         passwordGuard.end()
         passwordEchoEnabled = false
+        updatePasswordWindowSecurity(false)
         panel?.bar?.showPasswordEcho("")
         AppLog.info("[NUMERIC_LIFECYCLE] finishInputView page=${composer.page} owner=$numberPageOwnerPackage finishing=$finishingInput editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         AppLog.info("finish input view: finishingInput=$finishingInput, editor=${currentInputEditorInfo?.packageName}, panel=${panel?.openPanel}, clipboardOwner=$clipboardPanelEditorPackage")
@@ -1346,6 +1349,14 @@ class QingjianInputMethodService :
     }
 
     private fun isPasswordField(info: EditorInfo?): Boolean = PasswordGuard.isPassword(info)
+
+    /** Prevent screenshots/recents previews while a password editor owns the IME window. */
+    private fun updatePasswordWindowSecurity(enabled: Boolean) {
+        val imeWindow = window.window ?: return
+        val secureFlag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        if (enabled) imeWindow.setFlags(secureFlag, secureFlag)
+        else imeWindow.clearFlags(secureFlag)
+    }
 
     /**
      * Password echo is sourced through PasswordGuard's zeroable buffer. It stays on
