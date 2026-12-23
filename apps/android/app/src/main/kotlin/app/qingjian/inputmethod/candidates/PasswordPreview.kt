@@ -210,11 +210,11 @@ internal class PasswordPreview {
                 text.alpha = 255
                 text.shader = null
                 if (ch in confusing) {
-                    line.color = semanticColor(0xFF8A6A55.toInt(), candidateTextColor, backgroundLuminance)
+                    line.color = 0xFF8A6A55.toInt()
                     canvas.drawLine(x - cell * .32f, y + 3f * density, x + cell * .32f, y + 3f * density, line)
                 }
             } else {
-                text.color = semanticColor(0xFF5A3420.toInt(), candidateTextColor, backgroundLuminance)
+                text.color = 0xFF5A3420.toInt()
                 text.alpha = if (animating && transitionKind == 1 && i == transitionIndex)
                     (255f * progress).toInt().coerceIn(0, 255) else 255
                 canvas.drawCircle(x, height / 2f, 3.5f * density, text)
