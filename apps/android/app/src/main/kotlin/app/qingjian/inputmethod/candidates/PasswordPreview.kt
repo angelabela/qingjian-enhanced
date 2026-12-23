@@ -1,12 +1,10 @@
 package app.qingjian.inputmethod.candidates
 
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import app.qingjian.inputmethod.service.PasswordGuard
-import app.qingjian.inputmethod.service.SecurePasswordBuffer
 import kotlin.math.max
 
 /** Password preview painter reads the zeroable buffer directly; it never builds a plaintext String. */
