@@ -1374,6 +1374,10 @@ class QingjianInputMethodService :
         )
         // 密码框只回显当前字段内容；不进入普通联想、补全或 AI 建议流程。
         if (passwordEchoEnabled) {
+            refreshPasswordEcho()
+            return
+        }
+        if (passwordEchoEnabled) {
             // 密码框回显只展示当前编辑内容；不触发普通候选栏与工具栏的切换。
             refreshPasswordEcho()
             return
