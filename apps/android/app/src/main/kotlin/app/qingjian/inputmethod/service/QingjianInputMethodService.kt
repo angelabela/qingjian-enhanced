@@ -1045,6 +1045,14 @@ class QingjianInputMethodService :
         if (wasPasswordEchoEnabled && !passwordEchoEnabled) {
             panel?.bar?.show("", emptyList(), animateCandidates = false)
         }
+        if (passwordEchoEnabled) {
+            shownPreedit = ""
+            shownCandidates = emptyList()
+            candidateIndexMap = emptyList()
+            candidateRerankSequence++
+            candidateRerankRunnable?.let(candidateRerankHandler::removeCallbacks)
+            candidateRerankRunnable = null
+        }
         val passwordSuggestions = attribute.wantsPasswordSuggestions()
         // 密码框保留本地拼音组句/候选，但绝不学习或上传；邮箱等其他直输框行为不变。
         composer.directInput = attribute.wantsDirectInput() && !passwordSuggestions
@@ -1080,6 +1088,7 @@ class QingjianInputMethodService :
         )
         game.rememberLandscapeApp(info.packageName)
         if (passwordEchoEnabled) {
+            // 密码输入始终以输入框回显作为候选栏内容，避免候选/工具栏交替闪现。
             Handler(mainLooper).post { refreshPasswordEcho() }
         }
         val keepActivePanel = shouldKeepActivePanel(info)
@@ -1550,6 +1559,11 @@ class QingjianInputMethodService :
         candidateIndexMap = visibleCandidates.indices.toList()
         renderShownComposition(preedit, visibleCandidates, animateCandidates || animateDeletedCompletionGroup)
         // 组合输入期间若收到复制/验证码事件，等输入结束后再显示系统当前剪贴板。
+        if (passwordEchoEnabled) {
+            // 密码框只回显当前内容，跳过剪贴板提示、普通候选及其重排更新。
+            refreshPasswordEcho()
+            return
+        }
         if (preedit.isEmpty() && clipboardNoticePending) {
             clipboardNoticePending = false
             val preferredCode = pendingClipboardNoticeCode
