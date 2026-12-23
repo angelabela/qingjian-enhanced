@@ -378,6 +378,7 @@ class CandidateBarView(
     /** 更新候选区角色样式，保留候选栏与其手势状态。 */
     fun refreshTextEffects(next: Settings) {
         val color = next.candidateTextColor.takeIf { it != 0 } ?: palette.text
+        passwordPreviewTextColor = color
         strip.updateTextStyle(
             next.candidateFontSize / 20f,
             next.candidateFontWeight,
@@ -433,6 +434,7 @@ class CandidateBarView(
     private var lastShownCandidates: List<Candidate>? = null
     private var passwordModeGuard: PasswordGuard? = null
     private val passwordPreview = PasswordPreview()
+    private var passwordPreviewTextColor: Int = Settings.load(context).candidateTextColor.takeIf { it != 0 } ?: palette.text
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
     private var idleFadeStartedAt = 0L
@@ -881,6 +883,7 @@ class CandidateBarView(
         pendingEmptyCandidateShow?.let(::removeCallbacks)
         pendingEmptyCandidateShow = null
         passwordModeGuard = guard
+        if (guard == null) passwordPreview.clear()
         if (guard != null) {
             closePopup()
             idleHandler.removeCallbacks(hideIdleCandidates)
@@ -897,6 +900,12 @@ class CandidateBarView(
     fun refreshPassword() {
         passwordModeGuard?.tickIdle()
         invalidate()
+    }
+
+    /** 图标外观设置独立刷新工具栏，不触发键盘文字样式或设置面板状态刷新。 */
+    fun refreshToolbarIconEffects() {
+        invalidate()
+        postInvalidateOnAnimation()
     }
 
     private fun showNow(preedit: String, candidates: List<Candidate>, animateCandidates: Boolean) {
@@ -1222,8 +1231,10 @@ class CandidateBarView(
         resizing -> resizeHandle.draw(canvas, width)
         passwordModeGuard != null -> {
             passwordModeGuard?.tickIdle()
-            passwordPreview.draw(canvas, width.toFloat(), height.toFloat(), passwordModeGuard!!, density)
-            postInvalidateDelayed(1000L)
+            val animating = passwordPreview.draw(
+                canvas, width.toFloat(), height.toFloat(), passwordModeGuard!!, density, passwordPreviewTextColor,
+            )
+            if (animating) postInvalidateOnAnimation() else postInvalidateDelayed(1000L)
             Unit
         }
         aiGeneratingStartedAt != 0L -> drawAiGenerating(canvas)
