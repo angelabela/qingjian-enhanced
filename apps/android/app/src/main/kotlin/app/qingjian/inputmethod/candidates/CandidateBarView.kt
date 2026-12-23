@@ -363,6 +363,7 @@ class CandidateBarView(
         }
     }
     private var adaptiveVideoTextColor: Int? = null
+    private var passwordPreviewBackgroundLuminance: Float? = null
     // 给候选字、拼音与译文留出更充足的垂直空间；大字档按比例继续增高，避免内容被候选栏裁切。
     val barHeight = (if (compactFloating) 48f else 66f) * density * maxOf(1f, textScale * fontScale)
     private val strip = CandidateStrip(
@@ -694,12 +695,14 @@ class CandidateBarView(
         passwordPreviewTextColor = color
             ?: Settings.load(context).candidateTextColor.takeIf { it != 0 }
             ?: palette.text
+        if (color == null) passwordPreviewBackgroundLuminance = null
         strip.setAdaptiveTextColor(color)
         invalidate()
     }
 
     /** 视频背景帧亮度变化时，自动切换候选文字的高对比颜色。 */
     fun setVideoBackgroundLuminance(luminance: Float) {
+        passwordPreviewBackgroundLuminance = luminance.coerceIn(0f, 1f)
         val current = adaptiveVideoTextColor
         val next = when (current) {
             android.graphics.Color.BLACK -> if (luminance < 0.44f) android.graphics.Color.WHITE else android.graphics.Color.BLACK
@@ -1239,6 +1242,7 @@ class CandidateBarView(
             passwordPreviewTextColor = strip.textStyles.paint(CandidateTextStyleEngine.Role.FIRST_CANDIDATE).color
             val animating = passwordPreview.draw(
                 canvas, width.toFloat(), height.toFloat(), passwordModeGuard!!, density, passwordPreviewTextColor,
+                passwordPreviewBackgroundLuminance,
             )
             if (animating) postInvalidateOnAnimation() else postInvalidateDelayed(1000L)
             Unit
