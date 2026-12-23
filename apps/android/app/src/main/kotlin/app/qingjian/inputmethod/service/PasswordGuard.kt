@@ -26,7 +26,6 @@ internal class SecurePasswordBuffer {
         length = 0
     }
 
-    fun snapshot(): String = String(chars, 0, length)
 
     private fun ensure(required: Int) {
         if (required <= chars.size) return
