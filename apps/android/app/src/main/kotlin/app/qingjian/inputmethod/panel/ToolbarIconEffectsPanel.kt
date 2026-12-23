@@ -197,19 +197,36 @@ class ToolbarIconEffectsPanel(
         val saturation = displayValue(1)
         val brightness = displayValue(2)
         val hue = displayValue(0)
-        val sat = saturation / 100f
-        val inv = 1f - sat
         val bright = brightness / 100f
-        val colorMatrix = android.graphics.ColorMatrix(floatArrayOf(
-            (0.213f + 0.787f * sat) * bright, 0.715f * inv * bright, 0.072f * inv * bright, 0f, 0f,
-            0.213f * inv * bright, (0.715f + 0.285f * sat) * bright, 0.072f * inv * bright, 0f, 0f,
-            0.213f * inv * bright, 0.715f * inv * bright, (0.072f + 0.928f * sat) * bright, 0f, 0f,
-            0f, 0f, 0f, 1f, 0f,
-        ))
-        val hueMatrix = android.graphics.ColorMatrix().apply {
-            setRotate(0, hue.toFloat().coerceIn(0f, 360f))
+        val baseHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(palette.text, baseHsv)
+        val colorMatrix = if (hue != 0 || saturation != 100) {
+            // 预览图标通常是灰阶文字色，RGB 色相旋转无法让灰色产生色彩；改用亮度映射到目标色相。
+            val brandHsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(palette.brand, brandHsv)
+            val targetHue = if (hue != 0) hue.toFloat().coerceIn(0f, 360f) else
+                if (baseHsv[1] > 0.06f) baseHsv[0] else brandHsv[0]
+            val baseSaturation = if (baseHsv[1] > 0.06f) baseHsv[1] else brandHsv[1].coerceAtLeast(0.72f)
+            val tint = android.graphics.Color.HSVToColor(
+                floatArrayOf(targetHue, (baseSaturation * saturation / 100f).coerceIn(0f, 1f), 1f),
+            )
+            val red = android.graphics.Color.red(tint) / 255f * bright
+            val green = android.graphics.Color.green(tint) / 255f * bright
+            val blue = android.graphics.Color.blue(tint) / 255f * bright
+            android.graphics.ColorMatrix(floatArrayOf(
+                0.213f * red, 0.715f * red, 0.072f * red, 0f, 0f,
+                0.213f * green, 0.715f * green, 0.072f * green, 0f, 0f,
+                0.213f * blue, 0.715f * blue, 0.072f * blue, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f,
+            ))
+        } else {
+            android.graphics.ColorMatrix(floatArrayOf(
+                bright, 0f, 0f, 0f, 0f,
+                0f, bright, 0f, 0f, 0f,
+                0f, 0f, bright, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f,
+            ))
         }
-        colorMatrix.postConcat(hueMatrix)
         val previewLayerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             colorFilter = android.graphics.ColorMatrixColorFilter(colorMatrix)
         }
