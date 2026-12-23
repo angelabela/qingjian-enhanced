@@ -1864,6 +1864,7 @@ class ClipboardPanel(
     }
 
     private val sourceIconCache = LruCache<String, Drawable>(48)
+    private val sourceIconBaselineOffset = ink.dp(1.5f)
 
     private fun sourceAppIcon(packageName: String): Drawable? {
         sourceIconCache.get(packageName)?.let { return it }
@@ -2040,7 +2041,7 @@ class ClipboardPanel(
                 val textLeft = left + iconSize + iconGap
                 if (clip.sourcePackage != null) {
                     sourceAppIcon(clip.sourcePackage)?.let { drawable ->
-                        drawable.setBounds(left.toInt(), (baseline - iconSize / 2f).toInt(), (left + iconSize).toInt(), (baseline + iconSize / 2f).toInt())
+                        drawable.setBounds(left.toInt(), (baseline - iconSize / 2f + sourceIconBaselineOffset).toInt(), (left + iconSize).toInt(), (baseline + iconSize / 2f + sourceIconBaselineOffset).toInt())
                         drawable.draw(canvas)
                     }
                 }
@@ -2056,7 +2057,7 @@ class ClipboardPanel(
                     )
                     if (fit > 0) sourceLabel.substring(0, fit) + suffix else ""
                 }
-                if (shown.isNotEmpty()) canvas.drawText(shown, textLeft, baseline, timestampPaint)
+                if (shown.isNotEmpty()) canvas.drawText(shown, textLeft, baseline + ink.dp(1.5f), timestampPaint)
             }
             timestampPaint.textAlign = Paint.Align.LEFT
             timestampPaint.textSize = ink.sp(11f)
