@@ -1,6 +1,7 @@
 package app.qingjian.inputmethod.core.store
 
 import android.content.Context
+import app.qingjian.inputmethod.clipboard.ClipSourceInfo
 import app.qingjian.inputmethod.core.Native
 import java.io.File
 import org.json.JSONArray
@@ -41,8 +42,23 @@ object ClipboardStore {
         val items = clipboard(context, JSONObject().put("op", "add").put("text", text), limit)
         val packageName = sourcePackage?.takeIf { it.isNotBlank() } ?: return items
         val target = items.firstOrNull { it.text == text } ?: return items
-        sourcePreferences(context).edit().putString(sourceKey(target), packageName).apply()
+        val metadata = JSONObject().put("pkg", packageName).put("label", packageName)
+            .put("confidence", 100).put("how", "legacy").put("site", "")
+        sourcePreferences(context).edit().putString(sourceKey(target), metadata.toString()).apply()
         return attachSources(context, items)
+    }
+
+    /** 异步来源推断完成后补写本地元数据，条目正文与 Rust 历史存储保持原样。 */
+    fun setSource(context: Context, text: String, source: ClipSourceInfo, limit: Int): List<ClipItem> {
+        val target = list(context, limit).firstOrNull { it.text == text } ?: return list(context, limit)
+        val metadata = JSONObject()
+            .put("pkg", source.pkg ?: JSONObject.NULL)
+            .put("label", source.label)
+            .put("confidence", source.confidence)
+            .put("how", source.how)
+            .put("site", source.site)
+        sourcePreferences(context).edit().putString(sourceKey(target), metadata.toString()).apply()
+        return attachSources(context, list(context, limit))
     }
 
     fun addImage(context: Context, bytes: ByteArray, extension: String, limit: Int): List<ClipItem> =
@@ -88,7 +104,16 @@ object ClipboardStore {
         val validKeys = items.asSequence().filter { it.text.isNotEmpty() }.map(::sourceKey).toSet()
         return items.map { item ->
             if (item.text.isEmpty()) item
-            else item.copy(sourcePackage = preferences.getString(sourceKey(item), null))
+            else {
+                val json = runCatching { JSONObject(preferences.getString(sourceKey(item), null).orEmpty()) }.getOrNull()
+                item.copy(
+                    sourcePackage = json?.optString("pkg")?.takeIf { it.isNotBlank() && it != "null" },
+                    sourceLabel = json?.optString("label")?.takeIf { it.isNotBlank() },
+                    sourceConfidence = json?.optInt("confidence", 0) ?: 0,
+                    sourceHow = json?.optString("how")?.takeIf { it.isNotBlank() },
+                    sourceSite = json?.optString("site")?.takeIf { it.isNotBlank() },
+                )
+            }
         }.also {
             // 清理已删除或已被新时间戳替代的旧来源记录。
             val stale = preferences.all.keys.filter { it.startsWith("source_") && it !in validKeys }
