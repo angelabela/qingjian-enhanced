@@ -20,6 +20,8 @@ import android.os.SystemClock
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Drawable
+import android.util.LruCache
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -1861,6 +1863,15 @@ class ClipboardPanel(
         }
     }
 
+    private val sourceIconCache = LruCache<String, Drawable>(48)
+
+    private fun sourceAppIcon(packageName: String): Drawable? {
+        sourceIconCache.get(packageName)?.let { return it }
+        val icon = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull() ?: return null
+        sourceIconCache.put(packageName, icon)
+        return icon
+    }
+
     private fun sourceAppLabel(packageName: String): String =
         sourceAppLabelCache.getOrPut(packageName) {
             runCatching {
@@ -2011,7 +2022,12 @@ class ClipboardPanel(
 
             clip?.let {
                 val isVerify = "验证码" in clipCategoryByIndex.getOrNull(clipSourceIndex(i)).orEmpty()
-                val sourceLabel = clip.sourcePackage?.let { "来源：${sourceAppLabel(it)}" } ?: "来源：未知"
+                val sourceName = clip.sourceLabel ?: clip.sourcePackage?.let(::sourceAppLabel).orEmpty()
+                val sourceLabel = when {
+                    sourceName.isBlank() -> "来源：未知"
+                    clip.sourceConfidence >= 80 -> "来源：$sourceName"
+                    else -> "可能来自：$sourceName"
+                } + (clip.sourceSite?.takeIf { it.isNotBlank() }?.let { "  链接：$it" } ?: "")
                 timestampPaint.textSize = ink.sp(9.5f)
                 timestampPaint.textAlign = Paint.Align.LEFT
                 val sourceRight = when {
@@ -2019,7 +2035,16 @@ class ClipboardPanel(
                     timestamp != null -> timeLeft - timeGap
                     else -> right
                 }.coerceAtLeast(left)
-                val available = (sourceRight - left).coerceAtLeast(0f)
+                val iconSize = ink.dp(12f)
+                val iconGap = if (clip.sourcePackage != null) ink.dp(4f) else 0f
+                val textLeft = left + iconSize + iconGap
+                if (clip.sourcePackage != null) {
+                    sourceAppIcon(clip.sourcePackage)?.let { drawable ->
+                        drawable.setBounds(left.toInt(), (baseline - iconSize / 2f).toInt(), (left + iconSize).toInt(), (baseline + iconSize / 2f).toInt())
+                        drawable.draw(canvas)
+                    }
+                }
+                val available = (sourceRight - textLeft).coerceAtLeast(0f)
                 val suffix = "…"
                 val shown = if (timestampPaint.measureText(sourceLabel) <= available) {
                     sourceLabel
@@ -2031,7 +2056,7 @@ class ClipboardPanel(
                     )
                     if (fit > 0) sourceLabel.substring(0, fit) + suffix else ""
                 }
-                if (shown.isNotEmpty()) canvas.drawText(shown, left, baseline, timestampPaint)
+                if (shown.isNotEmpty()) canvas.drawText(shown, textLeft, baseline, timestampPaint)
             }
             timestampPaint.textAlign = Paint.Align.LEFT
             timestampPaint.textSize = ink.sp(11f)
