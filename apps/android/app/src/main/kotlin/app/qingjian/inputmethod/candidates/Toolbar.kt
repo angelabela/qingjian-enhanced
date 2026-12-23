@@ -718,11 +718,14 @@ class Toolbar(
                 PanelIcons.draw(canvas, icon, cx, cy, size, stroke)
             }
         }
-        val gradientTop = blendColor(color, Color.WHITE, 0.105f)
-        val gradientBottom = blendColor(color, Color.BLACK, 0.075f)
+        // 加强上下色差：顶部高光明显偏亮、底部有较深的同色阴影，保持原图标色相。
+        // 使用 SRC_IN 限制在图标笔画内，彩色/动态工具图标同样适用。
+        val gradientTop = blendColor(color, Color.WHITE, 0.30f)
+        val gradientBottom = blendColor(color, Color.BLACK, 0.24f)
         iconVerticalGradientPaint.shader = LinearGradient(
-            cx, cy - size * 0.58f, cx, cy + size * 0.58f,
-            gradientTop, gradientBottom, Shader.TileMode.CLAMP,
+            cx, cy - size * 0.62f, cx, cy + size * 0.62f,
+            intArrayOf(gradientTop, color, gradientBottom),
+            floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP,
         )
         // SRC_IN 只覆盖刚绘制出的图标笔画，图标外部仍完全透明。
         canvas.drawRect(cx - pad, cy - pad, cx + pad, cy + pad, iconVerticalGradientPaint)
