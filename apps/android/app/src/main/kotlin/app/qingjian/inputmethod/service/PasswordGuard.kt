@@ -12,11 +12,13 @@ internal class SecurePasswordBuffer {
     var length: Int = 0
         private set
 
-    fun setFrom(value: CharSequence) {
+    fun setFrom(value: CharSequence): Boolean {
+        if (length == value.length && value.indices.all { chars[it] == value[it] }) return false
         clear()
         ensure(value.length)
         for (i in value.indices) chars[i] = value[i]
         length = value.length
+        return true
     }
 
     fun clear() {
@@ -85,8 +87,9 @@ internal class PasswordGuard {
             if (before == null && selected == null && after == null) null
             else StringBuilder().append(before ?: "").append(selected ?: "").append(after ?: "")
         }.getOrNull()
-        if (snapshot != null) buffer.setFrom(snapshot)
-        touch()
+        // Cursor/selection callbacks may fire repeatedly without any text change.
+        // Only real content changes should extend the short-lived secure-buffer lifetime.
+        if (snapshot != null && buffer.setFrom(snapshot)) touch()
         tickIdle()
         return if (active) buffer.snapshot() else ""
     }
