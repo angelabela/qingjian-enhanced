@@ -157,12 +157,14 @@ internal class PasswordPreview {
         val top = 2f * density
         val bottom = height - 2f * density
         val count = guard.buffer.length
-        small.textSize = 11f * density
+        // 字符数标签略微放大，保持与密码字符和右侧图标的视觉层级协调。
+        small.textSize = 13f * density
         small.color = candidateTextColor
         small.textAlign = Paint.Align.LEFT
         canvas.drawText(if (count == 0) "密码" else "$count 位", 14f * density, height / 2f + 4f * density, small)
 
-        val eyeLane = 58f * density
+        // 右侧依次预留复制与显隐图标；密码文字不会滑入两个按钮的触摸区域。
+        val eyeLane = 100f * density
         val textStart = 64f * density
         val textEnd = width - eyeLane
         val available = max(0f, textEnd - textStart)
@@ -193,8 +195,16 @@ internal class PasswordPreview {
                 val baseColor = characterColor(ch)
                 val hsv = FloatArray(3)
                 Color.colorToHSV(baseColor, hsv)
-                val topColor = Color.HSVToColor(255, floatArrayOf(hsv[0], (hsv[1] * 0.78f).coerceIn(0f, 1f), (hsv[2] * 1.22f).coerceIn(0f, 1f)))
-                val bottomColor = Color.HSVToColor(255, floatArrayOf(hsv[0], (hsv[1] * 1.08f).coerceIn(0f, 1f), (hsv[2] * 0.72f).coerceIn(0f, 1f)))
+                val topColor: Int
+                val bottomColor: Int
+                if (ch.isLetter()) {
+                    // 字母使用黑灰到纯黑的纵向渐变；数字蓝色、符号橙色保持原方案。
+                    topColor = 0xFF555555.toInt()
+                    bottomColor = 0xFF000000.toInt()
+                } else {
+                    topColor = Color.HSVToColor(255, floatArrayOf(hsv[0], (hsv[1] * 0.78f).coerceIn(0f, 1f), (hsv[2] * 1.22f).coerceIn(0f, 1f)))
+                    bottomColor = Color.HSVToColor(255, floatArrayOf(hsv[0], (hsv[1] * 1.08f).coerceIn(0f, 1f), (hsv[2] * 0.72f).coerceIn(0f, 1f)))
+                }
                 val y = baseline - if (animating && transitionKind == 1 && i == transitionIndex)
                     (1f - progress) * 7f * density else 0f
                 text.shader = android.graphics.LinearGradient(x, y - 10f * density, x, y + 10f * density,
@@ -290,6 +300,32 @@ internal class PasswordPreview {
         }
         canvas.drawRect(cx - eyeLayerPad, cy - eyeLayerPad, cx + eyeLayerPad, cy + eyeLayerPad, gradientPaint)
         canvas.restoreToCount(eyeLayer)
+
+        // 复制图标与眼睛使用相同线宽、圆角和纵向渐变，位置在显隐图标左侧。
+        val copyCx = width - 72f * density
+        val copyWidth = 10f * density
+        val copyHeight = 12f * density
+        val copyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.9f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            shader = android.graphics.LinearGradient(
+                copyCx, cy - 13f * density, copyCx, cy + 13f * density,
+                intArrayOf(eyeTop, candidateTextColor, eyeBottom),
+                floatArrayOf(0f, 0.48f, 1f), android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        val rear = RectF(
+            copyCx - copyWidth * 0.30f, cy - copyHeight * 0.62f,
+            copyCx + copyWidth * 0.70f, cy + copyHeight * 0.38f,
+        )
+        val front = RectF(
+            copyCx - copyWidth * 0.70f, cy - copyHeight * 0.38f,
+            copyCx + copyWidth * 0.30f, cy + copyHeight * 0.62f,
+        )
+        canvas.drawRoundRect(rear, 2f * density, 2f * density, copyPaint)
+        canvas.drawRoundRect(front, 2f * density, 2f * density, copyPaint)
         if (mode == Mode.LAST_ONLY) {
             small.textAlign = Paint.Align.CENTER
             canvas.drawText("1", cx, cy + 17f * density, small)
