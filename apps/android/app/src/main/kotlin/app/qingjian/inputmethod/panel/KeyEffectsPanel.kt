@@ -745,8 +745,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         } else if (contentY >= gravityDropTop() && contentY < waterRippleTop()) {
             prefs.edit().putBoolean(KEY_GRAVITY_DROP, !gravityDrop).apply()
             notifyChanged()
-        } else if (contentY >= waterRippleTop() && contentY < fireflyTop()) {
+        } else if (contentY >= waterRippleTop() && contentY < snowfallTop()) {
             prefs.edit().putBoolean(KEY_WATER_RIPPLE, !waterRipple).apply()
+            notifyChanged()
+        } else if (contentY >= snowfallTop() && contentY < fireflyTop()) {
+            prefs.edit().putBoolean(KEY_SNOWFALL, !snowfall).apply()
             notifyChanged()
         } else if (contentY >= fireflyTop() && contentY < fireflySkinModeTop()) {
             prefs.edit().putBoolean(KEY_FIREFLY, !firefly).apply()
