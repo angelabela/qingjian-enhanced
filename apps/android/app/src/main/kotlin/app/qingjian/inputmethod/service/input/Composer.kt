@@ -721,10 +721,15 @@ class Composer(private val engine: Engine, private val host: Host) {
     }
 
     fun select(index: Int) {
+        // 视觉候选可能经过上下文重排；优先依据候选自身的 structured 标记识别，
+        // 不只依赖原始列表中的起始下标，避免点击后误送入 Rust 原生候选选择。
+        val selectedStructured = candidates.getOrNull(index)
+            ?.takeIf { it.structured }
+            ?.text
         val structuredIndex = index - structuredCompletionStart
-        val structured = structuredCompletions.getOrNull(structuredIndex)
+        val structured = selectedStructured ?: structuredCompletions.getOrNull(structuredIndex)
         if (structured != null) {
-            val typedPrefix = structuredTokenBuffer.toString()
+            val bufferedPrefix = structuredTokenBuffer.toString()
             val connection = host.connection
             val beforeState = connection?.let(editHistory::capture)
             structuredCompletions = emptyList()
@@ -733,32 +738,48 @@ class Composer(private val engine: Engine, private val host: Host) {
                 structuredTokenBuffer.clear()
                 return
             }
-            // 不能先 apply(engine.clear())：clear 帧会先清掉字母 composing，
-            // 混合串里已提交的数字/符号（例如 aDm8H%MdA 的 8）就会留在编辑框，
-            // 接着完整 typedPrefix 校验失败，导致整词无法替换。
-            // composing 仍完整时先核验并替换整个原串，再清空引擎内部状态。
-            val deleted = if (typedPrefix.isNotEmpty()) {
-                connection.getTextBeforeCursor(typedPrefix.length, 0)?.toString().orEmpty()
-            } else ""
-            val normalizedDeleted = normalizeStructuredTokenText(deleted)
-            val normalizedExpected = normalizeStructuredTokenText(typedPrefix)
-            if (normalizedDeleted != normalizedExpected) {
-                host.showNotice("无法替换当前编码")
-                structuredTokenBuffer.clear()
-                return
-            }
+            // 先结束 composing span，但保留输入框里的所有字符；随后重新读取真实尾串，
+            // 再一次性删除整个编码。这样数字/符号已单独提交、拼写部分仍处于 composing
+            // 的混合输入，也能按编辑框的实际内容完成整词替换。
             connection.beginBatchEdit()
-            val replaced = try {
+            val replacedPrefix = try {
                 connection.finishComposingText()
-                val removed = typedPrefix.isEmpty() ||
-                    connection.deleteSurroundingText(typedPrefix.length, 0)
-                if (!removed) {
-                    false
-                } else if (connection.commitText(structured, 1)) {
-                    true
+                val before = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+                val actualAsciiSuffix = before.takeLastWhile { it.code in 33..126 }
+                val normalizedCandidate = normalizeStructuredTokenText(structured)
+                val actualPrefix = actualAsciiSuffix.takeIf {
+                    it.isNotEmpty() && normalizedCandidate.startsWith(
+                        normalizeStructuredTokenText(it), ignoreCase = true,
+                    )
+                }
+                val typedPrefix = actualPrefix ?: bufferedPrefix
+                val deleted = if (typedPrefix.isNotEmpty()) {
+                    connection.getTextBeforeCursor(typedPrefix.length, 0)?.toString().orEmpty()
+                } else ""
+                val normalizedDeleted = normalizeStructuredTokenText(deleted)
+                val normalizedExpected = normalizeStructuredTokenText(typedPrefix)
+                if (normalizedDeleted != normalizedExpected) {
+                    null
                 } else {
-                    connection.commitText(typedPrefix, 1)
+                    typedPrefix
+                }
+            } finally {
+                // Batch edit remains open for the atomic delete + insert below.
+            }
+            val replaced = try {
+                if (replacedPrefix == null) {
                     false
+                } else {
+                    val removed = replacedPrefix.isEmpty() ||
+                        connection.deleteSurroundingText(replacedPrefix.length, 0)
+                    if (!removed) {
+                        false
+                    } else if (connection.commitText(structured, 1)) {
+                        true
+                    } else {
+                        connection.commitText(replacedPrefix, 1)
+                        false
+                    }
                 }
             } finally {
                 connection.endBatchEdit()
@@ -768,13 +789,14 @@ class Composer(private val engine: Engine, private val host: Host) {
                 editHistory.record(
                     beforeState,
                     editHistory.capture(connection),
-                    deletedBefore = typedPrefix,
+                    deletedBefore = replacedPrefix.orEmpty(),
                     insertedBefore = structured,
                 )
             } else {
                 host.showNotice("无法替换当前编码")
             }
             structuredTokenBuffer.clear()
+            if (replacedPrefix == null) host.showNotice("无法替换当前编码")
             refreshCompletions()
             return
         }
