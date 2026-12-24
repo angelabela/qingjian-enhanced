@@ -742,7 +742,8 @@ class Composer(private val engine: Engine, private val host: Host) {
             // 再一次性删除整个编码。这样数字/符号已单独提交、拼写部分仍处于 composing
             // 的混合输入，也能按编辑框的实际内容完成整词替换。
             connection.beginBatchEdit()
-            val replacedPrefix = try {
+            var replacedPrefix: String? = null
+            val replaced = try {
                 connection.finishComposingText()
                 val before = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
                 val actualAsciiSuffix = before.takeLastWhile { it.code in 33..126 }
@@ -759,25 +760,17 @@ class Composer(private val engine: Engine, private val host: Host) {
                 val normalizedDeleted = normalizeStructuredTokenText(deleted)
                 val normalizedExpected = normalizeStructuredTokenText(typedPrefix)
                 if (normalizedDeleted != normalizedExpected) {
-                    null
-                } else {
-                    typedPrefix
-                }
-            } finally {
-                // Batch edit remains open for the atomic delete + insert below.
-            }
-            val replaced = try {
-                if (replacedPrefix == null) {
                     false
                 } else {
-                    val removed = replacedPrefix.isEmpty() ||
-                        connection.deleteSurroundingText(replacedPrefix.length, 0)
+                    replacedPrefix = typedPrefix
+                    val removed = typedPrefix.isEmpty() ||
+                        connection.deleteSurroundingText(typedPrefix.length, 0)
                     if (!removed) {
                         false
                     } else if (connection.commitText(structured, 1)) {
                         true
                     } else {
-                        connection.commitText(replacedPrefix, 1)
+                        connection.commitText(typedPrefix, 1)
                         false
                     }
                 }
@@ -796,7 +789,6 @@ class Composer(private val engine: Engine, private val host: Host) {
                 host.showNotice("无法替换当前编码")
             }
             structuredTokenBuffer.clear()
-            if (replacedPrefix == null) host.showNotice("无法替换当前编码")
             refreshCompletions()
             return
         }
