@@ -457,6 +457,17 @@ class QingjianInputMethodService :
         val lastTimestamp = noticePrefs.getLong("clipboard_notice_last_timestamp", 0L)
         // 提示是否已显示由持久化指纹判断，不再依赖提示 View 是否仍在屏幕上。
         // 新的系统剪贴板事件可放行相同文本（例如再次复制同一个验证码）；普通重开/延迟重试则跳过。
+        // SMS receiver 与通知监听可能在短时间内重复触发同一码；单独按验证码内容去重，保留当前 UI。
+        if (codeForNotice != null) {
+            val previousCode = noticePrefs.getString("sms_notice_last_code", null)
+            val previousAt = noticePrefs.getLong("sms_notice_last_at", 0L)
+            val now = System.currentTimeMillis()
+            if (previousCode == codeForNotice && now - previousAt in 0L..8_000L) {
+                AppLog.info("[SMS_CODE_DIAG] duplicate notice suppressed length=${codeForNotice.length}")
+                return
+            }
+            noticePrefs.edit().putString("sms_notice_last_code", codeForNotice).putLong("sms_notice_last_at", now).apply()
+        }
         val sameClipboardContent = lastHash == contentHash &&
             (clipTimestamp <= 0L || clipTimestamp == lastTimestamp)
         if (codeForNotice == null && sameClipboardContent && !clipboardNoticeEventPending) {
