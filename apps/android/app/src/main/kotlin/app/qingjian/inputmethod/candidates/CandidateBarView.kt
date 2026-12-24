@@ -894,7 +894,7 @@ class CandidateBarView(
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
             clipboard.setPrimaryClip(ClipData.newPlainText("Password", String(chars)))
         } finally {
-            chars.fill('\\u0000')
+            chars.fill(0.toChar())
         }
     }
 
