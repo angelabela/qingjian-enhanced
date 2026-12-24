@@ -771,18 +771,16 @@ class Composer(private val engine: Engine, private val host: Host) {
                     // 以删除后的真实光标文本为准，避免第一次点击只删除了前缀却没有提交记忆词。
                     val expectedAfterDelete = if (deleted.isEmpty()) before else before.dropLast(deleted.length)
                     val afterDelete = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
-                    if (!removed && afterDelete != expectedAfterDelete || afterDelete != expectedAfterDelete) {
+                    // 删除返回 true 时即视为编辑器已接受删除；部分英文输入框的光标文本快照
+                    // 会滞后一帧，不能因读回暂时未更新而中止本次点击。
+                    if (!removed && afterDelete != expectedAfterDelete) {
                         false
                     } else {
-                        connection.commitText(structured, 1)
-                        var afterCommit = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
-                        var committed = afterCommit.endsWith(structured) && afterCommit != before
-                        // 部分编辑器首次 commitText 会吞掉提交请求；确认没有落字后在同一次点击内重试一次。
-                        if (!committed) {
-                            connection.commitText(structured, 1)
-                            afterCommit = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
-                            committed = afterCommit.endsWith(structured) && afterCommit != before
-                        }
+                        // 一次候选点击只允许一次 commitText。不能因读回延迟而重试，
+                        // 否则编辑器稍后刷新时会把同一个记忆词再提交一次。
+                        val accepted = connection.commitText(structured, 1)
+                        val afterCommit = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+                        val committed = accepted || (afterCommit.endsWith(structured) && afterCommit != before)
                         if (committed) {
                             true
                         } else {
