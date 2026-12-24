@@ -44,6 +44,7 @@ import app.qingjian.inputmethod.core.store.ClipboardStore
 import app.qingjian.inputmethod.keyboard.BottomActionsView
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.KeyboardView
+import app.qingjian.inputmethod.keyboard.SnowfallView
 import app.qingjian.inputmethod.panel.AiChatPanel
 import app.qingjian.inputmethod.panel.AiExpressionPanel
 import app.qingjian.inputmethod.panel.CatalogPanel
@@ -2333,7 +2334,8 @@ private val spiderOverlay = object : View(context) {
             ) { spiderOverlay.invalidate() }
  
             snowfallView.layout(keyboard.left, keyboard.top, keyboard.right, keyboard.bottom)
-            refreshSnowfall()       }
+            refreshSnowfall()
+        }
 
         private var currentVideoUri: String? = videoUri?.takeIf { it.isNotBlank() }
         private var videoBackground: DynamicVideoBackgroundView? = currentVideoUri?.let {
