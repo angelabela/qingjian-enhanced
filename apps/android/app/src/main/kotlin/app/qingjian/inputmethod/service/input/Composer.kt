@@ -729,19 +729,17 @@ class Composer(private val engine: Engine, private val host: Host) {
             val beforeState = connection?.let(editHistory::capture)
             structuredCompletions = emptyList()
             structuredCompletionStart = Int.MAX_VALUE
-            // 先结束当前 composing；混合串可能由字母 composing + 已提交数字/符号组成，
-            // 仅按 preedit 长度删除会漏掉中间已提交字符（例如 aDm8H%MdA 中的 8），
-            // 造成选中整词后原始数字残留。此处统一按完整 typedPrefix 做精确后缀替换。
-            if (composing) apply(engine.clear())
             if (connection == null) {
                 structuredTokenBuffer.clear()
                 return
             }
+            // 不能先 apply(engine.clear())：clear 帧会先清掉字母 composing，
+            // 混合串里已提交的数字/符号（例如 aDm8H%MdA 的 8）就会留在编辑框，
+            // 接着完整 typedPrefix 校验失败，导致整词无法替换。
+            // composing 仍完整时先核验并替换整个原串，再清空引擎内部状态。
             val deleted = if (typedPrefix.isNotEmpty()) {
                 connection.getTextBeforeCursor(typedPrefix.length, 0)?.toString().orEmpty()
             } else ""
-            // 中文标点可能把半角编码中的冒号转换成全角冒号后上屏。
-            // 统一规范化后校验，确保只删除本次输入的完整编码，不碰前文。
             val normalizedDeleted = normalizeStructuredTokenText(deleted)
             val normalizedExpected = normalizeStructuredTokenText(typedPrefix)
             if (normalizedDeleted != normalizedExpected) {
@@ -751,6 +749,7 @@ class Composer(private val engine: Engine, private val host: Host) {
             }
             connection.beginBatchEdit()
             val replaced = try {
+                connection.finishComposingText()
                 val removed = typedPrefix.isEmpty() ||
                     connection.deleteSurroundingText(typedPrefix.length, 0)
                 if (!removed) {
@@ -758,13 +757,13 @@ class Composer(private val engine: Engine, private val host: Host) {
                 } else if (connection.commitText(structured, 1)) {
                     true
                 } else {
-                    // 替换失败时恢复刚才清掉的原始编码，避免只剩半截输入。
                     connection.commitText(typedPrefix, 1)
                     false
                 }
             } finally {
                 connection.endBatchEdit()
             }
+            if (replaced && composing) apply(engine.clear())
             if (replaced) {
                 editHistory.record(
                     beforeState,
