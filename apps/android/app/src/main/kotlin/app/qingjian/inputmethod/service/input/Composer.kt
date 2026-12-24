@@ -725,25 +725,25 @@ class Composer(private val engine: Engine, private val host: Host) {
         val structured = structuredCompletions.getOrNull(structuredIndex)
         if (structured != null) {
             val typedPrefix = structuredTokenBuffer.toString()
-            val activePreeditLength = preedit.length
             val connection = host.connection
             val beforeState = connection?.let(editHistory::capture)
             structuredCompletions = emptyList()
             structuredCompletionStart = Int.MAX_VALUE
+            // 先结束当前 composing；混合串可能由字母 composing + 已提交数字/符号组成，
+            // 仅按 preedit 长度删除会漏掉中间已提交字符（例如 aDm8H%MdA 中的 8），
+            // 造成选中整词后原始数字残留。此处统一按完整 typedPrefix 做精确后缀替换。
             if (composing) apply(engine.clear())
-            val committedPrefixLength = (typedPrefix.length - activePreeditLength).coerceAtLeast(0)
             if (connection == null) {
                 structuredTokenBuffer.clear()
                 return
             }
-            val deleted = if (committedPrefixLength > 0) {
-                connection.getTextBeforeCursor(committedPrefixLength, 0)?.toString().orEmpty()
+            val deleted = if (typedPrefix.isNotEmpty()) {
+                connection.getTextBeforeCursor(typedPrefix.length, 0)?.toString().orEmpty()
             } else ""
-            val expectedCommittedPrefix = typedPrefix.dropLast(activePreeditLength.coerceIn(0, typedPrefix.length))
             // 中文标点可能把半角编码中的冒号转换成全角冒号后上屏。
-            // 校验时统一成半角比较，避免 5: / 5：这类编码被误判为宿主文本不匹配。
+            // 统一规范化后校验，确保只删除本次输入的完整编码，不碰前文。
             val normalizedDeleted = normalizeStructuredTokenText(deleted)
-            val normalizedExpected = normalizeStructuredTokenText(expectedCommittedPrefix)
+            val normalizedExpected = normalizeStructuredTokenText(typedPrefix)
             if (normalizedDeleted != normalizedExpected) {
                 host.showNotice("无法替换当前编码")
                 structuredTokenBuffer.clear()
@@ -751,8 +751,8 @@ class Composer(private val engine: Engine, private val host: Host) {
             }
             connection.beginBatchEdit()
             val replaced = try {
-                val removed = committedPrefixLength == 0 ||
-                    connection.deleteSurroundingText(committedPrefixLength, 0)
+                val removed = typedPrefix.isEmpty() ||
+                    connection.deleteSurroundingText(typedPrefix.length, 0)
                 if (!removed) {
                     false
                 } else if (connection.commitText(structured, 1)) {
