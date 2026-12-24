@@ -133,18 +133,20 @@ class ToolbarIconEffectsPanel(
             val hsvColor = android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f))
             val trackColors = when (index) {
                 1 -> intArrayOf(
-                    hsvColor,
-                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.75f, 1f)),
-                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.5f, 1f)),
-                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.25f, 1f)),
+                    // 左侧低饱和（接近灰白），右侧逐渐增强到纯色；色带方向与滑块数值一致。
                     android.graphics.Color.WHITE,
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.25f, 1f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.5f, 1f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.75f, 1f)),
+                    hsvColor,
                 )
                 2 -> intArrayOf(
-                    hsvColor,
-                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.75f)),
-                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.5f)),
-                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.25f)),
+                    // 左侧低亮度（暗），右侧逐渐变亮；滑块右移时图标不再反向变黑。
                     android.graphics.Color.BLACK,
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.25f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.5f)),
+                    android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 0.75f)),
+                    hsvColor,
                 )
                 0 -> intArrayOf(
                     0xFFFF0000.toInt(), 0xFFFFD400.toInt(), 0xFF00FF00.toInt(),
