@@ -39,10 +39,10 @@ class SnowfallView @JvmOverloads constructor(context: Context, attrs: AttributeS
 
     var density = 1f                         // 雪的多少：0.2 ~ 2
         set(v) { field = v.coerceIn(0.2f, 2f); applyCount() }
-    var speedScale = 1f                      // 下落速度倍数
+    var speedScale = 0.68f                      // 下落速度倍数
     var windStrength = 1f                    // 风的强度倍数，0 就没有风
     var interactive = true                   // 手指和打字是否影响雪
-    var snowColor = Color.WHITE
+    var snowColor = 0xFFEAF4FF.toInt()
         set(v) { field = v; rebuildSprites(); invalidate() }
     var paused = false
         set(v) { field = v; last = 0L; if (!v) invalidate() }
@@ -174,7 +174,7 @@ class SnowfallView @JvmOverloads constructor(context: Context, attrs: AttributeS
     private fun applyCount() {
         if (width == 0) return
         val n = (baseCount() * density * quality * (if (powerSave) 0.5f else 1f)).toInt().coerceIn(0, MAX)
-        for (i in active until n) place(i, true)                              // 新增加的雪片从随机位置出现，不会堆在顶部
+        for (i in active until n) place(i, false)                              // 新增加的雪片从随机位置出现，不会堆在顶部
         active = n
     }
 
