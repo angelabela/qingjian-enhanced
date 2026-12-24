@@ -109,6 +109,7 @@ class QingjianInputMethodService :
     private var panelGlowFrame: PanelEdgeHighlightView? = null
     private val phraseTransliterator by lazy { Transliterator.getInstance("Han-Latin; Latin-ASCII") }
     private lateinit var composer: Composer
+    private lateinit var tokens: TokenMemory
     /** 直接输入符号时统一由移植的 PairEngine 处理；不与 Core 的旧配对动作叠加。 */
     private val pairEngine = PairEngine()
     /** InputMethodService.onUpdateSelection 提供的编辑器绝对光标位置；不可用时 PairApplier 会方向键兜底。 */
@@ -767,6 +768,8 @@ class QingjianInputMethodService :
         aiChat = AiChatGenerator(this)
         candidateReranker = CandidateContextReranker(this)
         composer = Composer(engine, this)
+        tokens = TokenMemory(this)
+        if (BuildConfig.DEBUG) tokens.selfTest().forEach { AppLog.warn("[TOKEN_MEMORY_TEST] $it") }
         ngramStore = NgramStore(this)
         ngramHandler.post {
             runCatching { ngramStore.loadSeedIfEmpty(); ngramStore.prune() }
@@ -2179,8 +2182,12 @@ class QingjianInputMethodService :
 
     override fun structuredTokenSuggestions(prefix: String): List<String> {
         if (!::composer.isInitialized || composer.privateInput || composer.directInput) return emptyList()
-        return StructuredTokenStore.suggest(this, prefix)
+        val remembered = if (::tokens.isInitialized) tokens.suggest(prefix, passwordEchoEnabled, composer.privateInput) else emptyList()
+        return (remembered + StructuredTokenStore.suggest(this, prefix)).distinct().take(5)
     }
+
+    private val tokenInfoCanLearn: Boolean
+        get() = ::composer.isInitialized && tokens.canLearn(currentInputEditorInfo, passwordEchoEnabled, composer.privateInput, composer.directInput)
 
     /**
      * 复制后主动折叠仍然存在的选区到选区末尾。
