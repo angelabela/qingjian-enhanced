@@ -767,21 +767,31 @@ class Composer(private val engine: Engine, private val host: Host) {
                     replacedPrefix = deleted
                     val removed = typedPrefix.isEmpty() ||
                         connection.deleteSurroundingText(deleted.length, 0)
-                    if (!removed) {
+                    // InputConnection 的布尔返回值并不总能代表编辑器实际结果。
+                    // 以删除后的真实光标文本为准，避免第一次点击只删除了前缀却没有提交记忆词。
+                    val expectedAfterDelete = if (deleted.isEmpty()) before else before.dropLast(deleted.length)
+                    val afterDelete = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+                    if (!removed && afterDelete != expectedAfterDelete || afterDelete != expectedAfterDelete) {
                         false
                     } else {
-                        val committed = connection.commitText(structured, 1)
+                        connection.commitText(structured, 1)
+                        var afterCommit = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+                        var committed = afterCommit.endsWith(structured) && afterCommit != before
+                        // 部分编辑器首次 commitText 会吞掉提交请求；确认没有落字后在同一次点击内重试一次。
+                        if (!committed) {
+                            connection.commitText(structured, 1)
+                            afterCommit = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+                            committed = afterCommit.endsWith(structured) && afterCommit != before
+                        }
                         if (committed) {
                             true
                         } else {
-                            // 个别 InputConnection 会在已执行编辑后返回 false；以光标前真实内容复核，
-                            // 避免第一次已上屏却被误判失败，第二次再重复提交。
-                            val actual = connection.getTextBeforeCursor(structured.length, 0)?.toString().orEmpty()
-                            if (actual == structured) true
-                            else {
+                            // 只有确认仍停留在删除后的文本时才恢复前缀，绝不覆盖编辑器里的其他新内容。
+                            val live = connection.getTextBeforeCursor(256, 0)?.toString().orEmpty()
+                            if (live == expectedAfterDelete && deleted.isNotEmpty()) {
                                 connection.commitText(deleted, 1)
-                                false
                             }
+                            false
                         }
                     }
                 }
@@ -1037,10 +1047,12 @@ class Composer(private val engine: Engine, private val host: Host) {
         text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HAN }
 
     private fun rebuildCompletions(before: String, frameCandidates: List<Candidate>) {
+        // 已经完整上屏的尾词不能再作为自己的“下一词联想”留在候选栏。
+        val nonEchoCandidates = frameCandidates.filterNot { it.text == before }
         val symbols = if (plainPunctuation) emptyList() else punctuationSuggestions(before)
-        localCompletionStart = frameCandidates.size
+        localCompletionStart = nonEchoCandidates.size
         localCompletions = symbols
-        val base = (frameCandidates + symbols.filterNot { symbol -> frameCandidates.any { it.text == symbol } }
+        val base = (nonEchoCandidates + symbols.filterNot { symbol -> nonEchoCandidates.any { it.text == symbol } }
             .map { Candidate(text = it, senses = emptyList()) }).distinctBy { it.text }
         predictionStart = base.size
         visiblePredictionCompletions = predictionCompletions.filterNot { suggestion ->
