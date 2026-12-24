@@ -2296,7 +2296,22 @@ class InputPanel(
             }
         }
 
-        private val spiderOverlay = object : View(context) {
+                private val snowfallPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+        private val snowfallView = SnowfallView(context).apply {
+            setPowerSaving((context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true)
+            paused = true
+            visibility = View.GONE
+        }
+        private fun refreshSnowfall() {
+            val enabled = snowfallPrefs.getBoolean("keyboard_key_effects_master", true) &&
+                snowfallPrefs.getBoolean("keyboard_key_snowfall", false) &&
+                keyboard.visibility == View.VISIBLE && main.visibility == View.VISIBLE
+            snowfallView.visibility = if (enabled) View.VISIBLE else View.GONE
+            snowfallView.paused = !enabled
+            if (enabled) snowfallView.invalidate()
+        }
+
+private val spiderOverlay = object : View(context) {
             init {
                 setBackgroundColor(Color.TRANSPARENT)
                 isClickable = false
@@ -2316,7 +2331,9 @@ class InputPanel(
             keyboard.setSpiderOverlayGeometry(
                 width, height, keyboard.left.toFloat(), keyboard.top.toFloat(),
             ) { spiderOverlay.invalidate() }
-        }
+ 
+            snowfallView.layout(keyboard.left, keyboard.top, keyboard.right, keyboard.bottom)
+            refreshSnowfall()       }
 
         private var currentVideoUri: String? = videoUri?.takeIf { it.isNotBlank() }
         private var videoBackground: DynamicVideoBackgroundView? = currentVideoUri?.let {
@@ -2428,6 +2445,9 @@ class InputPanel(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.TOP,
             ))
+            addView(snowfallView, FrameLayout.LayoutParams(0, 0, Gravity.TOP))
+            keyboard.setOnTouchListener { source, event -> snowfallView.feed(event, source); false }
+            keyboard.snowfallGust = { if (snowfallView.isShown) snowfallView.gust() }
         }
 
         private fun Int?.orZero() = this ?: 0
