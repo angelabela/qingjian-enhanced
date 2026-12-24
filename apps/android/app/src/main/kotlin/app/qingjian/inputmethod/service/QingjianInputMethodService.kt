@@ -1288,6 +1288,7 @@ class QingjianInputMethodService :
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        tokens.onFinishInput(connection, tokenInfoCanLearn)
         passwordGuard.end()
         passwordEchoEnabled = false
         updatePasswordWindowSecurity(false)
@@ -2164,6 +2165,7 @@ class QingjianInputMethodService :
     }
 
     override fun learnCommittedText(before: String, committed: String) {
+        tokens.onCommitted(connection, committed, tokenInfoCanLearn)
         if (!::ngramStore.isInitialized || isNgramPredictionDisabled() ||
             !composer.options.learning || committed.isBlank() || committed.length > 12 ||
             committed.any(Char::isWhitespace)
