@@ -42,6 +42,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private val physicalPress get() = prefs.getBoolean(KEY_PHYSICAL_PRESS, false)
     private val clickWave get() = prefs.getBoolean(KEY_CLICK_WAVE, false)
     private val waterRipple get() = prefs.getBoolean(KEY_WATER_RIPPLE, false)
+    private val snowfall get() = prefs.getBoolean(KEY_SNOWFALL, false)
     private val firefly get() = prefs.getBoolean(KEY_FIREFLY, false)
     private val dandelion get() = prefs.getBoolean(KEY_FIREFLY_DANDELION, false)
     private val fallingPetals get() = prefs.getBoolean(KEY_FIREFLY_PETALS, false)
@@ -82,7 +83,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun clickWaveTop() = physicalPressTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun gravityDropTop() = clickWaveTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun waterRippleTop() = gravityDropTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
-    private fun fireflyTop() = waterRippleTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun snowfallTop() = waterRippleTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
+    private fun fireflyTop() = snowfallTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun fireflySkinModeTop() = fireflyTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
     private fun fireflyModeChipWidth(): Float = ((card.width() - ink.dp(190f) - ink.dp(8f)) / 3f).coerceAtLeast(ink.dp(38f))
     private fun fireflyModeStartX(): Float = card.right - ink.dp(12f) - fireflyModeChipWidth() * 3f - ink.dp(8f)
@@ -188,6 +190,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(clickWaveTop(), "点击形变回弹波浪", clickWave),
             Triple(gravityDropTop(), "重力下坠效果", gravityDrop),
             Triple(waterRippleTop(), "水滴涟漪效果", waterRipple),
+            Triple(snowfallTop(), "飘雪效果", snowfall),
             Triple(fireflyTop(), "萤火虫键盘", firefly),
             Triple(stretchTop(), "滑动拉伸键", keyStretch),
             Triple(neonTop(), "霓虹发光键（连击变色）", neon),
@@ -348,6 +351,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, clickWaveTop(), "点击形变回弹波浪", clickWave, "按压时边缘沿法线产生衰减波形，松开后弹簧回弹，水波纹裁剪在键帽内")
         drawToggle(canvas, gravityDropTop(), "重力下坠效果", gravityDrop, "按键冲击波按距离依次传播，周围键帽下沉后弹回")
         drawToggle(canvas, waterRippleTop(), "水滴涟漪效果", waterRipple, "落点扩散三圈水波；波前扫过每个键时依次轻压并弹回")
+        drawToggle(canvas, snowfallTop(), "飘雪效果", snowfall, "三层景深飘雪，手指划过推开雪花，打字时随机微风；自动降帧与省电减半")
         drawToggle(canvas, fireflyTop(), "萤火虫键盘", firefly, "夜晚萤火虫、白天蝴蝶；随时间自动切换")
         drawFireflySkinMode(canvas, fireflySkinModeTop())
         drawFireflyCount(canvas, fireflyCountTop())
@@ -1012,6 +1016,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         const val KEY_CLICK_WAVE = "keyboard_key_click_wave"
         const val KEY_GRAVITY_DROP = "keyboard_key_gravity_drop"
         const val KEY_WATER_RIPPLE = "keyboard_key_water_ripple"
+        const val KEY_SNOWFALL = "keyboard_key_snowfall"
         const val KEY_FIREFLY = "keyboard_key_firefly"
         const val KEY_FIREFLY_SKIN_MODE = "keyboard_key_firefly_skin_mode"
         const val KEY_FIREFLY_BUTTERFLY_COUNT = "keyboard_key_firefly_butterfly_count"
