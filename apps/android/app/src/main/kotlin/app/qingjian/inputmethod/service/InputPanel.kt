@@ -2333,7 +2333,7 @@ private val spiderOverlay = object : View(context) {
                 width, height, keyboard.left.toFloat(), keyboard.top.toFloat(),
             ) { spiderOverlay.invalidate() }
  
-            snowfallView.layout(keyboard.left, keyboard.top, keyboard.right, keyboard.bottom)
+            snowfallView.layout(0, 0, width, height)
             refreshSnowfall()
         }
 
