@@ -18,14 +18,19 @@ class StripImage(
     }.toString()
 
     fun caretAt(x: Float, y: Float): Int {
+        // 英文记忆候选可能没有拼音预编辑文本，但布局帧仍残留上一帧的光标边界。
+        // 必须先按当前帧文本判断，避免首个候选被误判成光标点击并吞掉第一次选择。
+        if (preedit.isEmpty() || preeditEdges.size < 2) return -1
         val native = runCatching {
             Native.preeditCaretAt(preeditEdgesJson, x, y, preeditTop, preeditBottom, candidatesTop.toFloat())
         }.getOrNull()
         if (native != null) return native
-        if (preeditEdges.isEmpty() || y >= maxOf(preeditBottom, candidatesTop.toFloat())) return -1
+        if (y >= maxOf(preeditBottom, candidatesTop.toFloat())) return -1
         return preeditEdges.indices.minBy { abs(preeditEdges[it] - x) }
     }
-    fun caretNear(x: Float): Int = if (preeditEdges.isEmpty()) -1 else preeditEdges.indices.minBy { abs(preeditEdges[it] - x) }
+    fun caretNear(x: Float): Int =
+        if (preedit.isEmpty() || preeditEdges.size < 2) -1
+        else preeditEdges.indices.minBy { abs(preeditEdges[it] - x) }
     // 命中矩形在帧解析时序列化并缓存，避免每次触摸重新组装 JSON。
     private val primaryHitRectsJson: String = JSONArray().apply {
         hits.asSequence().filter { it.sense == null && it.candidate in candidateIndices }.forEach {
