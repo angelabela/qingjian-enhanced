@@ -113,6 +113,9 @@ class KeyboardView(
         settings.keyFontSize / 20f,
     )
     private val keyEffectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+    /** InputPanel 连接飘雪 View；每次实际发键时触发一阵微风。 */
+    var snowfallGust: (() -> Unit)? = null
+    private fun dispatchKey(key: Key) { snowfallGust?.invoke(); listener.onKey(key) }
     private val keyEffectsMasterEnabled get() = keyEffectPrefs.getBoolean("keyboard_key_effects_master", true)
     private val backgroundHalo = BackgroundHalo(metrics.density)
     private val backgroundHaloDirty = Rect()
