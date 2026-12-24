@@ -699,7 +699,10 @@ class Toolbar(
     ) {
         val size = baseSize * toolbarIconSizeScale
         val pad = size * 0.72f + 14f * density
-        val layer = canvas.saveLayer(cx - pad, cy - pad, cx + pad, cy + pad, iconEffectLayerPaint)
+        // 外层只负责隔离图标像素；颜色/亮度滤镜单独作用于图标本体，
+        // 否则 SRC_IN 纵向渐变也会在外层 restore 时再次经过 ColorMatrix，被压成单色。
+        val layer = canvas.saveLayer(cx - pad, cy - pad, cx + pad, cy + pad, null)
+        val styledLayer = canvas.saveLayer(cx - pad, cy - pad, cx + pad, cy + pad, iconEffectLayerPaint)
         // 选中状态只叠加描边/胶囊反馈，不改变图标本身的尺寸。
         if (toolbarIconGlowScale > 0f) drawIconGlow(canvas, icon, cx, cy, size, color, toolbarIconGlowScale)
         when {
@@ -718,10 +721,11 @@ class Toolbar(
                 PanelIcons.draw(canvas, icon, cx, cy, size, stroke)
             }
         }
-        // 加强上下色差：顶部高光明显偏亮、底部有较深的同色阴影，保持原图标色相。
-        // 使用 SRC_IN 限制在图标笔画内，彩色/动态工具图标同样适用。
-        val gradientTop = blendColor(color, Color.WHITE, 0.42f)
-        val gradientBottom = blendColor(color, Color.BLACK, 0.34f)
+        canvas.restoreToCount(styledLayer)
+        // 渐变在图标的颜色/亮度滤镜之后绘制，避免滤镜把上下明暗差异再次抹平。
+        // 使用 SRC_IN 限制在图标笔画内，图标主色相仍由键帽文字色决定。
+        val gradientTop = blendColor(color, Color.WHITE, 0.54f)
+        val gradientBottom = blendColor(color, Color.BLACK, 0.40f)
         iconVerticalGradientPaint.shader = LinearGradient(
             cx, cy - size * 0.62f, cx, cy + size * 0.62f,
             intArrayOf(gradientTop, color, gradientBottom),
