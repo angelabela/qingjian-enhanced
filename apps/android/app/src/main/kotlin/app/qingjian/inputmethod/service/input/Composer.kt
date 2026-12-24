@@ -447,6 +447,9 @@ class Composer(private val engine: Engine, private val host: Host) {
 
             is Key.Digit -> when {
                 !engine.ready -> Unit
+                english && composing && key.digit != SEPARATOR_DIGIT &&
+                    EnglishJoin.joins(key.digit, preedit + structuredTokenBuffer.toString()) ->
+                    apply(engine.push(key.digit.code))
                 key.digit != SEPARATOR_DIGIT && structuredTokenBuffer.any { it.isLetter() } -> {
                     if (composing) apply(engine.commitRaw())
                     commit(key.digit.toString())
@@ -467,6 +470,9 @@ class Composer(private val engine: Engine, private val host: Host) {
                     return
                 }
                 when {
+                    english && composing && key.text.length == 1 &&
+                        EnglishJoin.joins(key.text[0], preedit + structuredTokenBuffer.toString()) ->
+                        apply(engine.push(key.text[0].code))
                     !composing -> Unit
                     // 敲邮箱：@ 前的字母是用户名，原样落下，不顶首选
                     key.text == "@" && !zhuyin -> apply(engine.commitRaw())
