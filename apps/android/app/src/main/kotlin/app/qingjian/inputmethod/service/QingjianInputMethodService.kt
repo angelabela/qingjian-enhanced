@@ -24,6 +24,7 @@ import android.view.inputmethod.InputContentInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import app.qingjian.inputmethod.R
+import app.qingjian.inputmethod.BuildConfig
 import app.qingjian.inputmethod.candidates.CandidateBarView
 import app.qingjian.inputmethod.candidates.NotoEmojiAnimations
 import app.qingjian.inputmethod.cloud.AiChatGenerator
