@@ -3,6 +3,8 @@ package app.qingjian.inputmethod.candidates
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -884,6 +886,18 @@ class CandidateBarView(
         showNow(preedit, candidates, animateCandidates)
     }
 
+    /** 将当前密码缓冲区复制到系统剪贴板；临时字符数组在复制调用后立即清零。 */
+    private fun copyPasswordToClipboard(guard: PasswordGuard) {
+        if (!guard.active || guard.buffer.length == 0) return
+        val chars = CharArray(guard.buffer.length) { guard.buffer.charAt(it) }
+        try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            clipboard.setPrimaryClip(ClipData.newPlainText("Password", String(chars)))
+        } finally {
+            chars.fill('\\u0000')
+        }
+    }
+
     /** Password mode renders directly from PasswordGuard's zeroable char buffer, never via strip/preedit data. */
     internal fun setPasswordMode(guard: PasswordGuard?) {
         pendingEmptyCandidateShow?.let(::removeCallbacks)
@@ -1348,8 +1362,12 @@ class CandidateBarView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (passwordModeGuard != null) {
-            if (event.actionMasked == MotionEvent.ACTION_UP && event.x >= width - 62f * density) {
-                passwordPreview.cycle()
+            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                when {
+                    event.x >= width - 51f * density -> passwordPreview.cycle()
+                    event.x in (width - 94f * density)..(width - 53f * density) ->
+                        copyPasswordToClipboard(passwordModeGuard!!)
+                }
                 invalidate()
             }
             return true
