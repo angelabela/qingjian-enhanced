@@ -2190,6 +2190,9 @@ class QingjianInputMethodService :
 
     override fun rememberStructuredToken(token: String) {
         if (::composer.isInitialized && !composer.privateInput && !composer.directInput) {
+            // 同时写入 TokenMemory 与旧 StructuredTokenStore；前者用于统一前缀计数/近期排序，
+            // 后者保留原有格式匹配与结构化编码补全，避免只进一套索引导致“已输入却没记忆”。
+            if (::tokens.isInitialized && tokenInfoCanLearn) tokens.learn(token)
             StructuredTokenStore.remember(this, token)
         }
     }
