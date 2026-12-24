@@ -690,7 +690,16 @@ class CandidateStrip(
     fun indexAt(contentX: Float): Int {
         val frame = image ?: run {
             val rectIndex = fallbackRects.indexOfFirst { contentX >= it.left && contentX <= it.right }
-            return fallbackCandidateIndices.getOrNull(rectIndex) ?: -1
+            fallbackCandidateIndices.getOrNull(rectIndex)?.let { return it }
+            // 候选文字可能已显示，但首帧回退矩形尚未完成绘制；不能让第一次点击变成空操作。
+            if (fallbackRects.isNotEmpty()) return -1
+            val start = (if (preedit.isNotEmpty()) 52f else 8f) * density
+            val cellWidth = 56f * density
+            val relative = contentX - start
+            if (relative < 0f) return -1
+            val slot = (relative / cellWidth).toInt()
+            val selectable = candidates.indices.filter { isDisplayableCandidate(candidates[it]) }
+            return selectable.getOrNull(slot) ?: -1
         }
         frame.candidateAt(contentX).takeIf { it >= 0 }?.let { return it }
         val extras = extraCandidates()
