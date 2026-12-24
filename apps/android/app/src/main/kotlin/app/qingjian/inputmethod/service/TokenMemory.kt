@@ -118,16 +118,24 @@ class TokenMemory(
 
     fun onCommitted(ic: InputConnection?, committed: CharSequence, canLearn: Boolean) {
         if (!canLearn || ic == null || committed.isEmpty() || !committed.last().isWhitespace()) return
+        // 有些编辑器 commitText 后立即读取会拿到旧快照；分时补读，成功记忆同一 token 不会重复增加次数。
         learnBeforeCursor(ic)
+        main.postDelayed({ learnBeforeCursor(ic) }, 80L)
+        main.postDelayed({ learnBeforeCursor(ic) }, 260L)
     }
 
     fun onFinishInput(ic: InputConnection?, canLearn: Boolean) {
-        if (canLearn && ic != null) learnBeforeCursor(ic)
+        if (!canLearn || ic == null) return
+        // 结束输入时先同步读取，再趁 InputConnection 尚有效补读一次。
+        learnBeforeCursor(ic)
+        main.postDelayed({ learnBeforeCursor(ic) }, 120L)
     }
 
     private fun learnBeforeCursor(ic: InputConnection) {
-        val before = runCatching { ic.getTextBeforeCursor(80, 0)?.toString() }.getOrNull() ?: return
-        val token = TokenRules.stripTail(before.trimEnd().takeLastWhile { !it.isWhitespace() })
+        val before = runCatching { ic.getTextBeforeCursor(160, 0)?.toString() }.getOrNull() ?: return
+        // 不依赖 Composer 的内部 token buffer：以编辑框真实光标前内容为准，取最后一个空白分隔片段。
+        val raw = before.trimEnd().takeLastWhile { !it.isWhitespace() }
+        val token = TokenRules.stripTail(raw)
         if (TokenRules.qualifies(token, isSensitive)) learn(token)
     }
 
