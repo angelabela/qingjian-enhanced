@@ -759,19 +759,30 @@ class Composer(private val engine: Engine, private val host: Host) {
                 } else ""
                 val normalizedDeleted = normalizeStructuredTokenText(deleted)
                 val normalizedExpected = normalizeStructuredTokenText(typedPrefix)
-                if (normalizedDeleted != normalizedExpected) {
+                // Android 编辑器可能在第一次 finishComposingText 后返回大小写不同的 ASCII
+                // 尾串；结构化记忆本身按原样提交，但匹配输入前缀时不应因此要求用户点第二次。
+                if (!normalizedDeleted.equals(normalizedExpected, ignoreCase = true)) {
                     false
                 } else {
-                    replacedPrefix = typedPrefix
+                    replacedPrefix = deleted
                     val removed = typedPrefix.isEmpty() ||
-                        connection.deleteSurroundingText(typedPrefix.length, 0)
+                        connection.deleteSurroundingText(deleted.length, 0)
                     if (!removed) {
                         false
-                    } else if (connection.commitText(structured, 1)) {
-                        true
                     } else {
-                        connection.commitText(typedPrefix, 1)
-                        false
+                        val committed = connection.commitText(structured, 1)
+                        if (committed) {
+                            true
+                        } else {
+                            // 个别 InputConnection 会在已执行编辑后返回 false；以光标前真实内容复核，
+                            // 避免第一次已上屏却被误判失败，第二次再重复提交。
+                            val actual = connection.getTextBeforeCursor(structured.length, 0)?.toString().orEmpty()
+                            if (actual == structured) true
+                            else {
+                                connection.commitText(deleted, 1)
+                                false
+                            }
+                        }
                     }
                 }
             } finally {
@@ -789,6 +800,21 @@ class Composer(private val engine: Engine, private val host: Host) {
                 host.showNotice("无法替换当前编码")
             }
             structuredTokenBuffer.clear()
+            structuredCompletions = emptyList()
+            structuredCompletionStart = Int.MAX_VALUE
+            if (replaced) {
+                // 先撤掉上一轮的记忆候选快照，再按上屏后的真实光标上下文生成新联想；
+                // 防止旧前缀的记忆词在异步预测返回前继续留在候选栏。
+                predictionRequest++
+                predictionCompletions = emptyList()
+                visiblePredictionCompletions = emptyList()
+                predictionStart = Int.MAX_VALUE
+                localCompletions = emptyList()
+                localCompletionStart = Int.MAX_VALUE
+                candidates = emptyList()
+                completing = false
+                host.showComposition("", emptyList(), animateCandidates = false)
+            }
             refreshCompletions()
             return
         }
