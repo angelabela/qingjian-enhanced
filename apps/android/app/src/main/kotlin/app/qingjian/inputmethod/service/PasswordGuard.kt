@@ -98,9 +98,13 @@ internal class PasswordGuard {
         if (snapshot != null && snapshot.isNotEmpty()) {
             if (buffer.setFrom(snapshot)) touch()
         }
-        cursor = extracted?.let { it.selectionStart.coerceIn(0, buffer.length) } ?: runCatching {
+        val extractedCursor = extracted?.selectionStart?.takeIf { it >= 0 && it <= buffer.length }
+        val fallbackCursor = runCatching {
             connection.getTextBeforeCursor(32768, 0)?.length?.coerceIn(0, buffer.length)
-        }.getOrNull() ?: buffer.length
+        }.getOrNull()
+        // 只用 InputConnection 返回的有效选区更新光标；空/无效 selection 不覆盖本地跟踪位置。
+        if (extractedCursor != null) cursor = extractedCursor
+        else if (fallbackCursor != null) cursor = fallbackCursor
         tickIdle()
     }
 
