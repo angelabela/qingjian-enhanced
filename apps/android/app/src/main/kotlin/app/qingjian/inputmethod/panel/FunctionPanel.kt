@@ -81,8 +81,7 @@ class FunctionPanel(
     )
     private var selectedCandidateFontSize = Settings.preferences(context)
         .getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
-    private var selectedCandidateSelectionEffect = Settings.preferences(context)
-        .let { readCandidateSelectionStyle() }
+    private var selectedCandidateSelectionEffect = readCandidateSelectionStyle()
     private var selectedFontWeight = Settings.FontWeight.of(
         Settings.preferences(context).getString(Settings.KEY_FONT_WEIGHT, null))
     private var adjustingTextSlider = -1
@@ -206,7 +205,7 @@ class FunctionPanel(
                     selectedTextPreset = Settings.TextEffectPreset.of(
                         textPrefs.getString(Settings.KEY_CANDIDATE_TEXT_PRESET, null))
                     selectedCandidateFontSize = textPrefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
-                    selectedCandidateSelectionEffect = textPrefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 6)
+                    selectedCandidateSelectionEffect = readCandidateSelectionStyle()
                     selectedFontWeight = Settings.FontWeight.of(textPrefs.getString(Settings.KEY_FONT_WEIGHT, null))
                     textEffectPage = true
                     restoreTextEffectPage = true
@@ -262,7 +261,7 @@ class FunctionPanel(
         selectedVoiceSpectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
             .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 11)
         selectedCandidateFontSize = prefs.getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
-        selectedCandidateSelectionEffect = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 6)
+        selectedCandidateSelectionEffect = readCandidateSelectionStyle()
         selectedFontWeight = Settings.FontWeight.of(prefs.getString(Settings.KEY_FONT_WEIGHT, null))
         selectedTextPreset = Settings.TextEffectPreset.of(prefs.getString(
             if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET, null))
