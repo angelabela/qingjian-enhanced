@@ -2714,15 +2714,30 @@ class QingjianInputMethodService :
 
     override fun onSelectTranslation(index: Int, sense: Int) { cancelPendingCandidateRerank(); composer.selectTranslation(originalCandidateIndex(index), sense) }
 
-    override fun onForget(index: Int) {
+    override override fun onForget(index: Int) {
         cancelPendingCandidateRerank()
-        val candidate = shownCandidates.getOrNull(index)
-        if (candidate?.structured == true) {
-            if (::tokens.isInitialized) tokens.forget(candidate.text)
-            StructuredTokenStore.forget(this, candidate.text)
+        val candidate = shownCandidates.getOrNull(index) ?: return
+        val text = candidate.text
+
+        // 英文记忆常只有 forgettable、没有 structured；两套本机索引都删
+        if (candidate.structured || candidate.forgettable) {
+            if (::tokens.isInitialized) tokens.forget(text)
+            StructuredTokenStore.forget(this, text)
+        }
+
+        if (candidate.structured) {
             composer.refreshCompletions()
-            toast("已删除记忆词")
-        } else composer.forget(originalCandidateIndex(index))
+        } else {
+            runCatching { composer.forget(originalCandidateIndex(index)) }
+        }
+
+        // 立刻从当前栏去掉，避免点了删除仍挂着
+        val remaining = shownCandidates.filterNot {
+            it.text == text && (it.structured || it.forgettable)
+        }
+        showComposition(shownPreedit, remaining, animateCandidates = false)
+        if (::composer.isInitialized) composer.refreshCompletions()
+        toast("已删除")
     }
 
     override fun showNotice(text: String) = toast(text)
