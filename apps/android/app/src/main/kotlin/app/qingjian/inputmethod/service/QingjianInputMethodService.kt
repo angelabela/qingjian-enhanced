@@ -2714,7 +2714,7 @@ class QingjianInputMethodService :
 
     override fun onSelectTranslation(index: Int, sense: Int) { cancelPendingCandidateRerank(); composer.selectTranslation(originalCandidateIndex(index), sense) }
 
-    override override fun onForget(index: Int) {
+    override fun onForget(index: Int) {
         cancelPendingCandidateRerank()
         val candidate = shownCandidates.getOrNull(index) ?: return
         val text = candidate.text
