@@ -1249,7 +1249,14 @@ private fun extraCandidateWidth(index: Int): Float {
     }
 
     /** [scrollX] 是视图已经滚过去的距离，画布已经按它平移过。 */
-    fun draw(canvas: Canvas, scrollX: Int, viewWidth: Int, selectedIndex: Int = -1) {
+    fun draw(
+        canvas: Canvas,
+        scrollX: Int,
+        viewWidth: Int,
+        selectedIndex: Int = -1,
+        selectionTextScale: Float = 1f,
+        otherCandidatesAlpha: Float = 1f,
+    ) {
         val frameNow = android.os.SystemClock.uptimeMillis()
         // 动画时钟由 CandidateBarView 在同一帧文字与选中框绘制前统一推进。
         val layer = canvas.saveLayer(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, null)
@@ -1294,6 +1301,18 @@ private fun extraCandidateWidth(index: Int): Float {
             }
             val revealSave = canvas.save()
             val candidateRect = wordRect(index) ?: return@forEachIndexed
+            val candidateAlpha = if (selectedIndex >= 0 && index != selectedIndex) otherCandidatesAlpha else 1f
+            if (candidateAlpha < 0.999f) {
+                canvas.saveLayerAlpha(
+                    candidateRect.left, candidateRect.top, candidateRect.right, candidateRect.bottom,
+                    (candidateAlpha.coerceIn(0f, 1f) * 255f).roundToInt(),
+                )
+            }
+            if (index == selectedIndex && selectionTextScale != 1f) {
+                canvas.translate(candidateRect.centerX(), candidateRect.centerY())
+                canvas.scale(selectionTextScale, selectionTextScale)
+                canvas.translate(-candidateRect.centerX(), -candidateRect.centerY())
+            }
             val maxTextWidth = minOf(contentWidth / 3f, 180f * density)
             if (logCandidateDrawFrame) {
                 val paint = textStyles.paint(role)
