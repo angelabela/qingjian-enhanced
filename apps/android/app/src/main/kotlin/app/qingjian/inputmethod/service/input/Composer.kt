@@ -358,6 +358,7 @@ class Composer(private val engine: Engine, private val host: Host) {
             host.showComposition("", emptyList(), animateCandidates = false)
             return
         }
+        val displayBase = base.map { candidate -> if (candidate.forgettable) candidate.copy(fullText = true) else candidate }
         val baseTexts = base.mapTo(HashSet()) { it.text }
         structuredCompletions = if (
             // 数字+冒号（如 2: / 4: / 5:）仍允许作为前缀；字母数字串与 IPv4 数字点号前缀均可召回。
@@ -372,7 +373,7 @@ class Composer(private val engine: Engine, private val host: Host) {
             emptyList()
         }
         structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else base.size
-        candidates = base + structuredCompletions.map { Candidate(text = it, senses = emptyList(), forgettable = true, structured = true) }
+        candidates = displayBase + structuredCompletions.map { Candidate(text = it, senses = emptyList(), forgettable = true, structured = true, fullText = true) }
         host.showComposition(preedit, candidates, animateCandidates)
     }
 
@@ -1188,6 +1189,7 @@ class Composer(private val engine: Engine, private val host: Host) {
     private fun rebuildCompletions(before: String, frameCandidates: List<Candidate>) {
         // 已经完整上屏的尾词不能再作为自己的“下一词联想”留在候选栏。
         val nonEchoCandidates = frameCandidates.filterNot { it.text == before }
+            .map { candidate -> if (candidate.forgettable) candidate.copy(fullText = true) else candidate }
         val symbols = if (plainPunctuation) emptyList() else punctuationSuggestions(before)
         localCompletionStart = nonEchoCandidates.size
         localCompletions = symbols
@@ -1215,7 +1217,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         }
         structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else withPredictions.size
         val merged = withPredictions + structuredCompletions.map {
-            Candidate(text = it, senses = emptyList(), forgettable = true, structured = true)
+            Candidate(text = it, senses = emptyList(), forgettable = true, structured = true, fullText = true)
         }
         candidates = merged
         completing = merged.isNotEmpty()
