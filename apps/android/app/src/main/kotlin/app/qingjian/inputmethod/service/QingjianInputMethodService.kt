@@ -988,6 +988,12 @@ class QingjianInputMethodService :
         // 在系统切换 InputConnection 前取消语音会话，防止迟到 AI 回复写入新输入框。
         voice.cancel()
         super.onStartInput(attribute, restarting)
+        // 新编辑器开始前清除上一密码框的 composing 和本地明文，避免跨字段残留。
+        runCatching { currentInputConnection?.finishComposingText() }
+        passwordComposing.setLength(0)
+        passwordCommitted.setLength(0)
+        passwordEchoEnabled = PasswordGuard.isPassword(attribute)
+        passwordGuard.begin(passwordEchoEnabled)
         pairSelectionStart = -1 // 不把上一个编辑器的绝对光标位置带入新输入框
         ngramPredictionSequence++
         lastNgramContext = null
@@ -1294,6 +1300,7 @@ class QingjianInputMethodService :
     }
 
     override fun onWindowHidden() {
+        runCatching { currentInputConnection?.finishComposingText() }
         passwordComposing.setLength(0)
         passwordCommitted.setLength(0)
         passwordGuard.end()
@@ -1316,6 +1323,9 @@ class QingjianInputMethodService :
 
     override fun onFinishInputView(finishingInput: Boolean) {
         tokens.onFinishInput(connection, tokenInfoCanLearn)
+        runCatching { currentInputConnection?.finishComposingText() }
+        passwordComposing.setLength(0)
+        passwordCommitted.setLength(0)
         passwordGuard.end()
         passwordEchoEnabled = false
         updatePasswordWindowSecurity(false)
@@ -1356,6 +1366,10 @@ class QingjianInputMethodService :
     }
 
     override fun onFinishInput() {
+        runCatching { currentInputConnection?.finishComposingText() }
+        passwordComposing.setLength(0)
+        passwordCommitted.setLength(0)
+        passwordGuard.end()
         if (passwordEchoEnabled) {
             passwordEchoEnabled = false
             panel?.bar?.show("", emptyList(), animateCandidates = false)
@@ -1408,52 +1422,29 @@ class QingjianInputMethodService :
      * the candidate strip only; no candidate generation, persistence or input logging.
      */
     /** Apply the exact EnglishJoin rule to password text: replace the entire composing token each time. */
-    /** 候选栏明文 = 已提交段 + 当前组词段。 */
-    private fun passwordEchoText(): String =
-        passwordCommitted.toString() + passwordComposing.toString()
-
+    /** 候选栏明文只来自本地，不依赖密码框 IC，也不走 composing。 */
     private fun mirrorPasswordEcho() {
-        passwordGuard.mirrorFrom(passwordEchoText())
+        passwordGuard.mirrorFrom(passwordCommitted)
     }
 
-    /**
-     * 与 EnglishJoin 一致：可连接字符进 composing；边界字符先提交 composing 再 commit。
-     * 回显始终走本地 committed+composing，不依赖密码框 IC 是否可读。
-     */
     private fun passwordInputChar(ch: Char) {
         val connection = currentInputConnection ?: return
-        val current = passwordComposing.toString()
-        if (EnglishJoin.joins(ch, current)) {
-            passwordComposing.append(ch)
-            connection.setComposingText(passwordComposing.toString(), 1)
-        } else {
-            if (passwordComposing.isNotEmpty()) {
-                connection.finishComposingText()
-                passwordCommitted.append(passwordComposing)
-                passwordComposing.setLength(0)
-            }
-            connection.commitText(ch.toString(), 1)
-            passwordCommitted.append(ch)
-        }
+        // 密码框用 commitText，避免 setComposingText 不显示、切框泄漏。
+        connection.commitText(ch.toString(), 1)
+        passwordCommitted.append(ch)
         mirrorPasswordEcho()
     }
 
     private fun finishPasswordComposing() {
-        if (passwordComposing.isNotEmpty()) {
-            currentInputConnection?.finishComposingText()
-            passwordCommitted.append(passwordComposing)
-            passwordComposing.setLength(0)
-        } else {
-            currentInputConnection?.finishComposingText()
-        }
-        mirrorPasswordEcho()
+        // 不再使用 composing；保留空实现以免其它调用点报错。
+        currentInputConnection?.finishComposingText()
     }
 
     private fun refreshPasswordEcho() {
         if (!passwordEchoEnabled || !::composer.isInitialized) return
         val bar = panel?.bar ?: return
-        // 先尝试 IC；读空时不冲 buffer。再用本地串覆盖，保证字母/数字页切换不断字。
         passwordGuard.refresh(currentInputConnection)
+        // IC 读空时仍以本地为准
         mirrorPasswordEcho()
         bar.refreshPassword()
     }
@@ -1877,37 +1868,25 @@ class QingjianInputMethodService :
                     return
                 }
                 is Key.Space -> {
-                    finishPasswordComposing()
-                    currentInputConnection?.commitText(" ", 1)
-                    passwordCommitted.append(' ')
-                    mirrorPasswordEcho()
+                    passwordInputChar(' ')
                     if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
                     refreshPasswordEcho()
                     return
                 }
                 Key.Backspace -> {
-                    when {
-                        passwordComposing.isNotEmpty() -> {
-                            passwordComposing.deleteCharAt(passwordComposing.length - 1)
-                            currentInputConnection?.setComposingText(passwordComposing.toString(), 1)
-                        }
-                        passwordCommitted.isNotEmpty() -> {
-                            passwordCommitted.deleteCharAt(passwordCommitted.length - 1)
-                            currentInputConnection?.deleteSurroundingText(1, 0)
-                        }
-                        else -> {
-                            currentInputConnection?.deleteSurroundingText(1, 0)
-                        }
+                    currentInputConnection?.deleteSurroundingText(1, 0)
+                    if (passwordCommitted.isNotEmpty()) {
+                        passwordCommitted.deleteCharAt(passwordCommitted.length - 1)
                     }
                     mirrorPasswordEcho()
                     refreshPasswordEcho()
                     return
                 }
                 Key.Clear -> {
-                    passwordComposing.setLength(0)
-                    passwordCommitted.setLength(0)
                     currentInputConnection?.finishComposingText()
                     currentInputConnection?.deleteSurroundingText(32768, 0)
+                    passwordCommitted.setLength(0)
+                    passwordComposing.setLength(0)
                     mirrorPasswordEcho()
                     refreshPasswordEcho()
                     return
@@ -2699,6 +2678,8 @@ class QingjianInputMethodService :
     }
 
     override fun openFunctions() = openPanel(PanelKind.FUNCTIONS)
+
+    override fun onPasswordClipboard() = openPanel(PanelKind.CLIPBOARD)
 
     private fun openBarcodeScanner() {
         // 悬浮扫码直接从输入法服务启动非焦点前台服务，不经过 Activity。
