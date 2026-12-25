@@ -781,7 +781,12 @@ class QingjianInputMethodService :
         candidateReranker = CandidateContextReranker(this)
         composer = Composer(engine, this)
         tokens = TokenMemory(this)
-        if (BuildConfig.DEBUG) tokens.selfTest().forEach { AppLog.warn("[TOKEN_MEMORY_TEST] $it") }
+        if (BuildConfig.DEBUG) {
+            tokens.selfTest().forEach { AppLog.warn("[TOKEN_MEMORY_TEST] $it") }
+            app.qingjian.inputmethod.service.input.englishComposerSelfTest().forEach {
+                AppLog.warn("[EnglishComposerTest] $it")
+            }
+        }
         ngramStore = NgramStore(this)
         ngramHandler.post {
             runCatching { ngramStore.loadSeedIfEmpty(); ngramStore.prune() }
