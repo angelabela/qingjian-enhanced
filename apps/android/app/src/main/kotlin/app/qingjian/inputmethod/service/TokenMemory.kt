@@ -51,7 +51,12 @@ class TokenIndex(var capacity: Int = 500) {
     fun learn(t: String, now: Long) {
         map[t]?.let { it.count++; it.last = now } ?: run { map[t] = Entry(1, now); evict() }
     }
-    fun forget(t: String) { map.remove(t) }
+    fun forget(t: String) {
+        map.remove(t)
+        if (map.isEmpty()) return
+        val lower = t.lowercase()
+        map.keys.filter { it.lowercase() == lower }.toList().forEach { map.remove(it) }
+    }
     fun clear() = map.clear()
 
     fun suggest(typed: String, now: Long, limit: Int = 3, minCount: Int = 1): List<String> {
