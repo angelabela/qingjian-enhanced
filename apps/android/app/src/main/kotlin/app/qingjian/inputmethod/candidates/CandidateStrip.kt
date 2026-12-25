@@ -997,7 +997,7 @@ class CandidateStrip(
                 (wordBounds.width() - 2f * density).coerceAtLeast(1f),
                 maxTextWidth?.takeIf { it > 0f } ?: Float.MAX_VALUE,
             )
-            val display = TextUtils.ellipsize(candidate.text, paint, availableWidth, TextUtils.TruncateAt.END).toString()
+            val display = candidate.text
             val measuredWidth = paint.measureText(display).coerceAtLeast(1f)
             val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
             val availableHeight = (wordBounds.height() - 2f * density).coerceAtLeast(1f)
