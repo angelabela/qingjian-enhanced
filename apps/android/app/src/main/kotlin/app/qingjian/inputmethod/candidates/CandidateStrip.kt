@@ -730,13 +730,34 @@ class CandidateStrip(
         val totalWidth: Float,
     )
 
-    private fun extraCandidateWidth(index: Int): Float {
+    /** 主候选与补充候选共用限宽，避免记忆词/常用语字号偏大。 */
+    private fun candidateMaxTextWidth(): Float =
+        minOf(contentViewWidth / 3f, 180f * density)
+
+    /** 超长文本尾部省略，仅影响绘制/测宽，上屏仍用完整 candidate.text。 */
+    private fun ellipsizeForCandidate(text: String, paint: Paint, maxWidth: Float): String {
+        if (maxWidth <= 0f || text.isEmpty()) return text
+        if (paint.measureText(text) <= maxWidth) return text
+        val ellipsis = "…"
+        val ellipsisW = paint.measureText(ellipsis)
+        if (ellipsisW >= maxWidth) return ellipsis
+        var lo = 0
+        var hi = text.length
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (paint.measureText(text, 0, mid) + ellipsisW <= maxWidth) lo = mid
+            else hi = mid - 1
+        }
+        return if (lo <= 0) ellipsis else text.substring(0, lo) + ellipsis
+    }
+
+private fun extraCandidateWidth(index: Int): Float {
         val candidate = candidates.getOrNull(index) ?: return EXTRA_MIN_WIDTH_DP * density
         val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
             else CandidateTextStyleEngine.Role.CANDIDATE
         val wordPaint = textStyles.paint(role)
-        val maxTextWidth = (EXTRA_MAX_WIDTH_DP - EXTRA_HORIZONTAL_PADDING_DP) * density
-        val word = candidate.text
+        val maxTextWidth = candidateMaxTextWidth()
+        val word = ellipsizeForCandidate(candidate.text, wordPaint, maxTextWidth)
         var measured = wordPaint.measureText(word)
         glossesOf(candidate).firstOrNull()?.let { sense ->
             val gloss = buildString {
@@ -744,11 +765,12 @@ class CandidateStrip(
                 append(sense.text)
             }
             val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
-            val shownGloss = gloss
+            val shownGloss = ellipsizeForCandidate(gloss, glossPaint, maxTextWidth)
             measured = maxOf(measured, glossPaint.measureText(shownGloss))
         }
+        val maxCell = minOf(contentViewWidth / 2.5f, 200f * density)
         return (measured + EXTRA_HORIZONTAL_PADDING_DP * density)
-            .coerceAtLeast(EXTRA_MIN_WIDTH_DP * density)
+            .coerceIn(EXTRA_MIN_WIDTH_DP * density, maxCell)
     }
 
     private fun extraWidths(): List<Float> = cachedExtraWidths ?: extraCandidates()
@@ -1478,11 +1500,14 @@ class CandidateStrip(
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
                 else -> CandidateTextStyleEngine.Role.CANDIDATE
             }
+            val maxTextWidth = candidateMaxTextWidth()
+            val wordPaint = textStyles.paint(role)
+            val displayText = ellipsizeForCandidate(candidate.text, wordPaint, maxTextWidth)
             textStyles.drawReplacing(
-                canvas, candidate.text, wordRect, role,
+                canvas, displayText, wordRect, role,
                 eraseUnderlay = false,
                 alphaMultiplier = alpha,
-                maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
+                maxTextWidth = maxTextWidth,
             )
             if (senses != null) {
                 val gloss = buildString {
@@ -1490,8 +1515,10 @@ class CandidateStrip(
                     append(senses.text)
                 }
                 val glossRect = RectF(rect.left, wordBottom + GLOSS_GAP_DP * density, rect.right, rect.bottom)
+                val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
+                val displayGloss = ellipsizeForCandidate(gloss, glossPaint, maxTextWidth)
                 textStyles.drawReplacing(
-                    canvas, gloss, glossRect, CandidateTextStyleEngine.Role.GLOSS,
+                    canvas, displayGloss, glossRect, CandidateTextStyleEngine.Role.GLOSS,
                     eraseUnderlay = false,
                     alphaMultiplier = alpha,
                     maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
