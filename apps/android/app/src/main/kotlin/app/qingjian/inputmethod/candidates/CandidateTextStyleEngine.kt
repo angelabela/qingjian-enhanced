@@ -182,28 +182,52 @@ class CandidateTextStyleEngine(
         val originalMaskFilter = paint.maskFilter
         paint.maskFilter = blurRadiusPx.takeIf { it > 0f }?.let { android.graphics.BlurMaskFilter(it, android.graphics.BlurMaskFilter.Blur.NORMAL) }
         paint.alpha = (originalAlpha * transitionAlpha * alphaMultiplier.coerceIn(0, 255) / 65_025).coerceIn(0, 255)
-        // 词组可能比单字宽很多：在当前候选格内等比缩小文字，避免裁掉半个字。
-        // 文字必须完整落在候选格内：同时按宽度和高度缩放，不再设置 62% 的硬下限，
-        // 否则较长词组即使缩小后仍会被 clipRect 从左右两侧裁掉。
+        // 候选正文：固定字号 + 尾部省略，避免长词/记忆词/常用语越长越小。
+        // 拼音/释义等其它角色仍可按格宽、格高缩放。
         val availableWidth = minOf(
             (rect.width() - 2f * density).coerceAtLeast(1f),
             maxTextWidth?.takeIf { it > 0f } ?: Float.MAX_VALUE,
         )
-        val availableHeight = (rect.height() - 2f * density + if (role == Role.PREEDIT) 6f * density else 0f).coerceAtLeast(1f)
-        val measuredWidth = paint.measureText(text)
-        val isCandidateRole = role == Role.FIRST_CANDIDATE || role == Role.CANDIDATE || role == Role.SELECTED || role == Role.EMOJI
-        // 常用语/整句补全过长时保留正常字号并在候选格内省略，避免整段文字被压缩成极小字号。
-        // Keep the complete candidate word/sentence; scale it to fit instead of truncating.
-        val displayText = text
-        val displayWidth = paint.measureText(displayText)
-        val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
-        val fitScale = minOf(
-            1f,
-            availableWidth / displayWidth.coerceAtLeast(1f),
-            availableHeight / measuredHeight,
-        )
-        // 不设置缩放下限：极长词组也必须完整落入候选格，不能再被硬裁切。
+        val availableHeight = (rect.height() - 2f * density + if (role == Role.PREEDIT) 6f * density else 0f)
+            .coerceAtLeast(1f)
+        val isCandidateRole = role == Role.FIRST_CANDIDATE || role == Role.CANDIDATE ||
+            role == Role.SELECTED || role == Role.EMOJI
+
+        val displayText: String
+        val fitScale: Float
+        if (isCandidateRole) {
+            val ellipsis = "…"
+            if (paint.measureText(text) <= availableWidth) {
+                displayText = text
+            } else {
+                val ellipsisW = paint.measureText(ellipsis)
+                if (ellipsisW >= availableWidth) {
+                    displayText = ellipsis
+                } else {
+                    var lo = 0
+                    var hi = text.length
+                    while (lo < hi) {
+                        val mid = (lo + hi + 1) / 2
+                        if (paint.measureText(text, 0, mid) + ellipsisW <= availableWidth) lo = mid
+                        else hi = mid - 1
+                    }
+                    displayText = if (lo <= 0) ellipsis else text.substring(0, lo) + ellipsis
+                }
+            }
+            val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
+            // 只允许因格高不足略缩，不允许因字多缩小
+            fitScale = minOf(1f, availableHeight / measuredHeight).coerceAtLeast(0.92f)
+        } else {
+            displayText = text
+            val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
+            fitScale = minOf(
+                1f,
+                availableWidth / paint.measureText(displayText).coerceAtLeast(1f),
+                availableHeight / measuredHeight,
+            )
+        }
         paint.textSize = originalSize * fitScale
+        val displayWidth = paint.measureText(displayText)
         val style = config.style(role)
         // ShadowLayer 的颜色 alpha 在部分 Android GPU/硬件加速路径上不会随 Paint.alpha 同步淡出，
         // 会先于正文露出一排模糊字形。将阴影 alpha 绑定到当前候选实际显现 alpha，
