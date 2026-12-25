@@ -1069,6 +1069,7 @@ class QingjianInputMethodService :
         hasActiveSelection = false
         val wasPasswordEchoEnabled = passwordEchoEnabled
         passwordEchoEnabled = PasswordGuard.isPassword(attribute)
+        passwordComposing.setLength(0)
         passwordGuard.begin(passwordEchoEnabled)
         updatePasswordWindowSecurity(passwordEchoEnabled)
         if (wasPasswordEchoEnabled && !passwordEchoEnabled) {
@@ -1122,6 +1123,7 @@ class QingjianInputMethodService :
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         // Re-arm after the IME window is hidden/recreated without a new onStartInput callback.
+        passwordComposing.setLength(0)
         passwordGuard.begin(PasswordGuard.isPassword(info))
         passwordEchoEnabled = PasswordGuard.isPassword(info)
         updatePasswordWindowSecurity(passwordEchoEnabled)
@@ -1288,6 +1290,7 @@ class QingjianInputMethodService :
     }
 
     override fun onWindowHidden() {
+        passwordComposing.setLength(0)
         passwordGuard.end()
         if (passwordEchoEnabled) panel?.bar?.setPasswordMode(null)
         super.onWindowHidden()
