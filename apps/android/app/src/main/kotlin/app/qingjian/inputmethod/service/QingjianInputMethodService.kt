@@ -121,6 +121,8 @@ class QingjianInputMethodService :
     private var passwordEchoEnabled = false
     /** Password echo source is kept in a zeroable buffer and wiped at input lifecycle boundaries. */
     private val passwordGuard = PasswordGuard()
+    /** Password raw-token composing state; wiped when the password editor lifecycle ends. */
+    private val passwordComposing = StringBuilder()
     /** Password fields temporarily use English keys; restore the user's prior language on exit. */
     private var passwordPreviousLanguage: Language? = null
     private var passwordLastShiftTapAt = 0L
@@ -1397,6 +1399,27 @@ class QingjianInputMethodService :
      * Password echo is sourced through PasswordGuard's zeroable buffer. It stays on
      * the candidate strip only; no candidate generation, persistence or input logging.
      */
+    /** Apply the exact EnglishJoin rule to password text: replace the entire composing token each time. */
+    private fun passwordInputChar(ch: Char) {
+        val connection = currentInputConnection ?: return
+        val current = passwordComposing.toString()
+        if (EnglishJoin.joins(ch, current)) {
+            passwordComposing.append(ch)
+            connection.setComposingText(passwordComposing.toString(), 1)
+        } else {
+            if (passwordComposing.isNotEmpty()) {
+                connection.finishComposingText()
+                passwordComposing.setLength(0)
+            }
+            connection.commitText(ch.toString(), 1)
+        }
+    }
+
+    private fun finishPasswordComposing() {
+        currentInputConnection?.finishComposingText()
+        passwordComposing.setLength(0)
+    }
+
     private fun refreshPasswordEcho() {
         if (!passwordEchoEnabled || !::composer.isInitialized) return
         val bar = panel?.bar ?: return
@@ -1692,12 +1715,12 @@ class QingjianInputMethodService :
                             val nativeIndexByCandidateIndex = IntArray(candidates.size) { -1 }
                             var nativeIndex = 0
                             candidates.forEachIndexed { index, candidate ->
-                                if (!candidate.structured) nativeIndexByCandidateIndex[index] = nativeIndex++
+                                if (!candidate.structured && !candidate.cloud && !candidate.fullText) nativeIndexByCandidateIndex[index] = nativeIndex++
                             }
                             val nativeOrder = order.mapNotNull { index ->
                                 nativeIndexByCandidateIndex.getOrNull(index)?.takeIf { it >= 0 }
                             }
-                            val nativeTexts = candidates.filterNot { it.structured }.map { it.text }
+                            val nativeTexts = candidates.filterNot { it.structured || it.cloud || it.fullText }.map { it.text }
                             if (nativeOrder.size == nativeTexts.size && engine.reorderStrip(nativeOrder, nativeTexts)) {
                                 candidateIndexMap = order
                                 shownCandidates = order.map(candidates::get)
@@ -1806,26 +1829,43 @@ class QingjianInputMethodService :
             when (key) {
                 is Key.Letter -> {
                     val ch = if (shift.on) key.char.uppercaseChar() else key.char.lowercaseChar()
-                    currentInputConnection?.commitText(ch.toString(), 1)
+                    passwordInputChar(ch)
                     if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
                     refreshPasswordEcho()
                     return
                 }
                 is Key.Digit -> {
-                    currentInputConnection?.commitText(key.digit.toString(), 1)
+                    passwordInputChar(key.digit)
                     if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
                     refreshPasswordEcho()
                     return
                 }
                 is Key.Text -> {
-                    currentInputConnection?.commitText(key.text, 1)
+                    key.text.forEach(::passwordInputChar)
                     if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
                     refreshPasswordEcho()
                     return
                 }
                 is Key.Space -> {
+                    finishPasswordComposing()
                     currentInputConnection?.commitText(" ", 1)
                     if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
+                    refreshPasswordEcho()
+                    return
+                }
+                Key.Backspace -> {
+                    if (passwordComposing.isNotEmpty()) {
+                        passwordComposing.deleteCharAt(passwordComposing.length - 1)
+                        currentInputConnection?.setComposingText(passwordComposing.toString(), 1)
+                    } else {
+                        currentInputConnection?.deleteSurroundingText(1, 0)
+                    }
+                    refreshPasswordEcho()
+                    return
+                }
+                Key.Clear -> {
+                    finishPasswordComposing()
+                    currentInputConnection?.deleteSurroundingText(32768, 0)
                     refreshPasswordEcho()
                     return
                 }
