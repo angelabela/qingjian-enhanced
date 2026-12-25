@@ -105,10 +105,15 @@ internal class PasswordGuard {
     }
 
     /** 用本地已跟踪的密码明文更新 buffer（IC 读不到时的可靠来源）。 */
-    fun mirrorFrom(text: CharSequence) {
+    fun mirrorFrom(text: CharSequence, keepCursor: Boolean = true) {
         if (!active) return
+        val oldCursor = cursor
         if (buffer.setFrom(text)) touch()
-        cursor = buffer.length
+        cursor = if (keepCursor) oldCursor.coerceIn(0, buffer.length) else buffer.length
+    }
+
+    fun setCursor(index: Int) {
+        cursor = index.coerceIn(0, buffer.length)
     }
 
     fun tickIdle() {
