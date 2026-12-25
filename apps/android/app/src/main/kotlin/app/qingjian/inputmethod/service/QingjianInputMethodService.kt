@@ -988,12 +988,16 @@ class QingjianInputMethodService :
         // 在系统切换 InputConnection 前取消语音会话，防止迟到 AI 回复写入新输入框。
         voice.cancel()
         super.onStartInput(attribute, restarting)
-        // 新编辑器开始前清除上一密码框的 composing 和本地明文，避免跨字段残留。
+        // 同一密码编辑过程可能因系统重启 InputConnection；此时保留本地 commitText 明文。
+        val samePasswordRestart = restarting && passwordEchoEnabled && PasswordGuard.isPassword(attribute)
         runCatching { currentInputConnection?.finishComposingText() }
         passwordComposing.setLength(0)
-        passwordCommitted.setLength(0)
+        if (!samePasswordRestart) passwordCommitted.setLength(0)
         passwordEchoEnabled = PasswordGuard.isPassword(attribute)
         passwordGuard.begin(passwordEchoEnabled)
+        if (samePasswordRestart && passwordCommitted.isNotEmpty()) {
+            passwordGuard.mirrorFrom(passwordCommitted)
+        }
         pairSelectionStart = -1 // 不把上一个编辑器的绝对光标位置带入新输入框
         ngramPredictionSequence++
         lastNgramContext = null
@@ -1131,11 +1135,16 @@ class QingjianInputMethodService :
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        // Re-arm after the IME window is hidden/recreated without a new onStartInput callback.
+        // 同一次密码编辑的输入视图重启不能清空本地 commitText 明文。
+        val stillSamePassword =
+            restarting && passwordEchoEnabled && PasswordGuard.isPassword(info)
         passwordComposing.setLength(0)
-        passwordCommitted.setLength(0)
+        if (!stillSamePassword) passwordCommitted.setLength(0)
         passwordGuard.begin(PasswordGuard.isPassword(info))
         passwordEchoEnabled = PasswordGuard.isPassword(info)
+        if (passwordEchoEnabled && stillSamePassword && passwordCommitted.isNotEmpty()) {
+            passwordGuard.mirrorFrom(passwordCommitted)
+        }
         updatePasswordWindowSecurity(passwordEchoEnabled)
         AppLog.info(
             "start input view: ${info.packageName}, inputType 0x${Integer.toHexString(info.inputType)}, " +
@@ -1444,8 +1453,20 @@ class QingjianInputMethodService :
         if (!passwordEchoEnabled || !::composer.isInitialized) return
         val bar = panel?.bar ?: return
         passwordGuard.refresh(currentInputConnection)
-        // IC 读空时仍以本地为准
-        mirrorPasswordEcho()
+
+        val local = passwordCommitted.toString()
+        val remoteLen = passwordGuard.buffer.length
+        when {
+            local.length >= remoteLen -> passwordGuard.mirrorFrom(local)
+            remoteLen > local.length -> {
+                // IC 偶尔能读到更长内容时，补进本地，避免候选栏比编辑框短。
+                val sb = StringBuilder(remoteLen)
+                for (i in 0 until remoteLen) sb.append(passwordGuard.buffer.charAt(i))
+                passwordCommitted.setLength(0)
+                passwordCommitted.append(sb)
+                passwordGuard.mirrorFrom(passwordCommitted)
+            }
+        }
         bar.refreshPassword()
     }
 
@@ -1899,6 +1920,13 @@ class QingjianInputMethodService :
                         ShiftState.LOCKED -> ShiftState.OFF
                     }
                     passwordLastShiftTapAt = now
+                    return
+                }
+                is Key.NumberPage, is Key.SymbolPage, is Key.Letters, is Key.Symbols -> {
+                    // 密码模式只切换键盘页，不触碰本地明文状态。
+                    composer.onKey(key)
+                    showKeyboard()
+                    refreshPasswordEcho()
                     return
                 }
                 else -> Unit
