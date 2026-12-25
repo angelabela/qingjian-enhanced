@@ -193,9 +193,8 @@ class CandidateTextStyleEngine(
         val measuredWidth = paint.measureText(text)
         val isCandidateRole = role == Role.FIRST_CANDIDATE || role == Role.CANDIDATE || role == Role.SELECTED || role == Role.EMOJI
         // 常用语/整句补全过长时保留正常字号并在候选格内省略，避免整段文字被压缩成极小字号。
-        val displayText = if (isCandidateRole && measuredWidth > availableWidth) {
-            TextUtils.ellipsize(text, paint, availableWidth, TextUtils.TruncateAt.END).toString()
-        } else text
+        // Keep the complete candidate word/sentence; scale it to fit instead of truncating.
+        val displayText = text
         val displayWidth = paint.measureText(displayText)
         val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
         val fitScale = minOf(

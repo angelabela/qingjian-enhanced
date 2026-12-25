@@ -26,6 +26,13 @@ object StructuredTokenStore {
     }
 
     @Synchronized
+    fun forget(context: Context, token: String) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val tokens = LinkedHashSet(prefs.getStringSet(KEY_TOKENS, emptySet()).orEmpty())
+        if (tokens.remove(token)) prefs.edit().putStringSet(KEY_TOKENS, tokens).apply()
+    }
+
+    @Synchronized
     fun suggest(context: Context, prefix: String): List<String> {
         if (prefix.length < 2) return emptyList()
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

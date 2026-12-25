@@ -2553,7 +2553,16 @@ class QingjianInputMethodService :
 
     override fun onSelectTranslation(index: Int, sense: Int) { cancelPendingCandidateRerank(); composer.selectTranslation(originalCandidateIndex(index), sense) }
 
-    override fun onForget(index: Int) { cancelPendingCandidateRerank(); composer.forget(originalCandidateIndex(index)) }
+    override fun onForget(index: Int) {
+        cancelPendingCandidateRerank()
+        val candidate = shownCandidates.getOrNull(index)
+        if (candidate?.structured == true) {
+            if (::tokens.isInitialized) tokens.forget(candidate.text)
+            StructuredTokenStore.forget(this, candidate.text)
+            composer.refreshCompletions()
+            toast("已删除记忆词")
+        } else composer.forget(originalCandidateIndex(index))
+    }
 
     override fun showNotice(text: String) = toast(text)
 

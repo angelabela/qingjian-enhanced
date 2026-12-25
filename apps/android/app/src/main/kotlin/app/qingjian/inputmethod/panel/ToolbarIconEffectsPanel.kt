@@ -229,9 +229,18 @@ class ToolbarIconEffectsPanel(
                 0f, 0f, 0f, 1f, 0f,
             ))
         }
-        val previewLayerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = android.graphics.ColorMatrixColorFilter(colorMatrix)
-        }
+        val previewHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(palette.text, previewHsv)
+        val brandHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(palette.brand, brandHsv)
+        val baseSaturation = (if (previewHsv[1] > 0.06f) previewHsv[1] else brandHsv[1].coerceAtLeast(0.72f))
+        val previewColor = android.graphics.Color.HSVToColor(floatArrayOf(
+            if (hue != 0) hue.toFloat() else if (previewHsv[1] > 0.06f) previewHsv[0] else brandHsv[0],
+            (baseSaturation * saturation / 100f).coerceIn(0f, 1f),
+            (brightness / 100f).coerceIn(0f, 1f),
+        ))
+        // Direct icon tint makes hue/saturation/brightness preview visibly update on every drag frame.
+        val previewLayerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val previewBounds = RectF(previewCx - ink.dp(34f), previewCy - ink.dp(42f),
             previewCx + ink.dp(34f), previewCy + ink.dp(42f))
         ink.round(canvas, previewBounds, 14f, palette.functionalKey)
@@ -251,7 +260,7 @@ class ToolbarIconEffectsPanel(
                 style = Paint.Style.STROKE
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
-                color = palette.text
+                color = previewColor
                 alpha = (92f * glow).toInt().coerceIn(0, 255)
                 strokeWidth = ink.dp(5.4f + 0.7f * (glow - 1f))
                 maskFilter = android.graphics.BlurMaskFilter(
@@ -260,7 +269,7 @@ class ToolbarIconEffectsPanel(
                 )
             }
             PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(26f), outerGlow)
-            outerGlow.color = palette.text
+            outerGlow.color = previewColor
             outerGlow.alpha = (112f * glow).toInt().coerceIn(0, 255)
             outerGlow.strokeWidth = ink.dp(3.1f + 0.35f * (glow - 1f))
             outerGlow.maskFilter = android.graphics.BlurMaskFilter(
@@ -273,7 +282,7 @@ class ToolbarIconEffectsPanel(
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = palette.text
+            color = previewColor
             strokeWidth = ink.dp(1.9f)
         }
         PanelIcons.draw(canvas, PanelIcons.Icon.KEYBOARD, 0f, 0f, ink.dp(26f), previewIconPaint)

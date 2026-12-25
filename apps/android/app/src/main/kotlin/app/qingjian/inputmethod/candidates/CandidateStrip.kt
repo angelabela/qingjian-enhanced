@@ -736,7 +736,7 @@ class CandidateStrip(
             else CandidateTextStyleEngine.Role.CANDIDATE
         val wordPaint = textStyles.paint(role)
         val maxTextWidth = (EXTRA_MAX_WIDTH_DP - EXTRA_HORIZONTAL_PADDING_DP) * density
-        val word = TextUtils.ellipsize(candidate.text, wordPaint, maxTextWidth, TextUtils.TruncateAt.END).toString()
+        val word = candidate.text
         var measured = wordPaint.measureText(word)
         glossesOf(candidate).firstOrNull()?.let { sense ->
             val gloss = buildString {
@@ -744,11 +744,11 @@ class CandidateStrip(
                 append(sense.text)
             }
             val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
-            val shownGloss = TextUtils.ellipsize(gloss, glossPaint, maxTextWidth, TextUtils.TruncateAt.END).toString()
+            val shownGloss = gloss
             measured = maxOf(measured, glossPaint.measureText(shownGloss))
         }
         return (measured + EXTRA_HORIZONTAL_PADDING_DP * density)
-            .coerceIn(EXTRA_MIN_WIDTH_DP * density, EXTRA_MAX_WIDTH_DP * density)
+            .coerceAtLeast(EXTRA_MIN_WIDTH_DP * density)
     }
 
     private fun extraWidths(): List<Float> = cachedExtraWidths ?: extraCandidates()
@@ -919,7 +919,7 @@ class CandidateStrip(
                 (wordBounds.width() - 2f * density).coerceAtLeast(1f),
                 maxTextWidth?.takeIf { it > 0f } ?: Float.MAX_VALUE,
             )
-            val display = TextUtils.ellipsize(candidate.text, paint, availableWidth, TextUtils.TruncateAt.END).toString()
+            val display = candidate.text
             val measuredWidth = paint.measureText(display).coerceAtLeast(1f)
             val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
             val availableHeight = (wordBounds.height() - 2f * density).coerceAtLeast(1f)
@@ -1276,13 +1276,7 @@ class CandidateStrip(
             if (logCandidateDrawFrame) {
                 val paint = textStyles.paint(role)
                 val measuredWidth = paint.measureText(candidate.text)
-                val displayText = if (measuredWidth > minOf(
-                        (candidateRect.width() - 2f * density).coerceAtLeast(1f), maxTextWidth,
-                    )) TextUtils.ellipsize(
-                        candidate.text, paint,
-                        minOf((candidateRect.width() - 2f * density).coerceAtLeast(1f), maxTextWidth),
-                        TextUtils.TruncateAt.END,
-                    ).toString() else candidate.text
+                val displayText = candidate.text
                 val alpha = if (entryEffect in 0..6) {
                     candidateAnimator.transform(candidate.text, occurrence)?.alpha?.let { (it * 255f).roundToInt() }
                         ?: candidateRevealAlpha(index)
@@ -1714,7 +1708,7 @@ class CandidateStrip(
         const val EXTRA_SIDE_PADDING_DP = 4f
         const val EXTRA_HORIZONTAL_PADDING_DP = EXTRA_SIDE_PADDING_DP * 2f
         const val EXTRA_MIN_WIDTH_DP = 42f
-        const val EXTRA_MAX_WIDTH_DP = 120f
+        const val EXTRA_MAX_WIDTH_DP = 420f
         const val TEXT_FADE_DURATION_MS = 220L
         const val CANDIDATE_REVEAL_STAGGER_MS = 58L
         const val CANDIDATE_REVEAL_OFFSET_DP = 9f

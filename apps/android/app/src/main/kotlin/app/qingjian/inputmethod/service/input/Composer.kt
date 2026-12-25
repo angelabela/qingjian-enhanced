@@ -372,7 +372,7 @@ class Composer(private val engine: Engine, private val host: Host) {
             emptyList()
         }
         structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else base.size
-        candidates = base + structuredCompletions.map { Candidate(text = it, senses = emptyList(), structured = true) }
+        candidates = base + structuredCompletions.map { Candidate(text = it, senses = emptyList(), forgettable = true, structured = true) }
         host.showComposition(preedit, candidates, animateCandidates)
     }
 
