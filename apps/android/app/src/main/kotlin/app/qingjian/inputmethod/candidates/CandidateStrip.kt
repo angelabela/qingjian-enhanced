@@ -815,7 +815,7 @@ class CandidateStrip(
                 if (!isDisplayableCandidate(candidate)) return@filter false
                 // 没有 Rust 主布局格的补充项只允许云候选、本机结构化词条或纯标点/符号。
                 // 其他本地字词若缺少有效矩形仍属于异常帧，不能悄悄追加成隐形占位。
-                candidate.cloud || candidate.structured || isPunctuationOrSymbolOnly(candidate.text)
+                candidate.cloud || candidate.structured || candidate.fullText || isPunctuationOrSymbolOnly(candidate.text)
             }
             .also { extra ->
                 cachedExtraCandidates = extra
