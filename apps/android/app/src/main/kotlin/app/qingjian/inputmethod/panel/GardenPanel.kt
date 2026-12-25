@@ -25,7 +25,7 @@ class GardenPanel(
     private var activeStepIndex = -1
     private var activeStepDelta = 0
     private var repeatingStep = false
-    private val stepRepeat = Runnable { if (repeatingStep && activeStepIndex >= 0) { adjustValue(activeStepIndex, activeStepDelta); postDelayed(stepRepeat, 75L) } }
+    private val stepRepeat: Runnable = object : Runnable {\n        override fun run() {\n            if (repeatingStep && activeStepIndex >= 0) {\n                adjustValue(activeStepIndex, activeStepDelta)\n                postDelayed(this, 75L)\n            }\n        }\n    }
     private var pendingTapIndex = -1
     private var downX = 0f
     private var downY = 0f
