@@ -991,7 +991,8 @@ class QingjianInputMethodService :
         // 同一密码编辑过程可能因系统重启 InputConnection；此时保留本地 commitText 明文。
         val wasPasswordEchoEnabled = passwordEchoEnabled
         val passwordCursorBeforeRestart = passwordGuard.cursor
-        val samePasswordRestart = restarting && passwordEchoEnabled && PasswordGuard.isPassword(attribute)
+        val samePasswordRestart = restarting && passwordEchoEnabled && PasswordGuard.isPassword(attribute) &&
+            lastInputEditorPackage == attribute.packageName && lastInputEditorFieldId == attribute.fieldId
         runCatching { currentInputConnection?.finishComposingText() }
         passwordComposing.setLength(0)
         if (!samePasswordRestart) passwordCommitted.setLength(0)
