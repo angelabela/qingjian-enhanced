@@ -1482,7 +1482,7 @@ class CandidateStrip(
                 canvas, candidate.text, wordRect, role,
                 eraseUnderlay = false,
                 alphaMultiplier = alpha,
-                maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
+                maxTextWidth = if (candidate.fullText) null else minOf(contentViewWidth / 3f, 180f * density),
             )
             if (senses != null) {
                 val gloss = buildString {
