@@ -1212,7 +1212,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         }
         structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else withPredictions.size
         val merged = withPredictions + structuredCompletions.map {
-            Candidate(text = it, senses = emptyList(), structured = true)
+            Candidate(text = it, senses = emptyList(), forgettable = true, structured = true)
         }
         candidates = merged
         completing = merged.isNotEmpty()
