@@ -164,7 +164,7 @@ internal class PasswordPreview {
         canvas.drawText(if (count == 0) "密码" else "$count 位", 14f * density, height / 2f + 4f * density, small)
 
         // 右侧依次预留复制与显隐图标；密码文字不会滑入两个按钮的触摸区域。
-        val eyeLane = 100f * density
+        val eyeLane = 145f * density
         val textStart = 64f * density
         val textEnd = width - eyeLane
         val available = max(0f, textEnd - textStart)
@@ -326,6 +326,29 @@ internal class PasswordPreview {
         )
         canvas.drawRoundRect(rear, 2f * density, 2f * density, copyPaint)
         canvas.drawRoundRect(front, 2f * density, 2f * density, copyPaint)
+
+        // 剪贴板入口：与眼睛/复制图标共用同一线宽、圆角和纵向渐变。
+        val clipboardCx = width - 116f * density
+        val clipboardWidth = 13f * density
+        val clipboardHeight = 16f * density
+        val clipboardRect = RectF(
+            clipboardCx - clipboardWidth / 2f, cy - clipboardHeight / 2f + 1f * density,
+            clipboardCx + clipboardWidth / 2f, cy + clipboardHeight / 2f + 1f * density,
+        )
+        canvas.drawRoundRect(clipboardRect, 2.2f * density, 2.2f * density, copyPaint)
+        val clipTop = RectF(
+            clipboardCx - 4f * density, clipboardRect.top - 2.2f * density,
+            clipboardCx + 4f * density, clipboardRect.top + 3f * density,
+        )
+        canvas.drawRoundRect(clipTop, 1.8f * density, 1.8f * density, copyPaint)
+        canvas.drawLine(
+            clipboardCx - 3.5f * density, cy - 1f * density,
+            clipboardCx + 3.5f * density, cy - 1f * density, copyPaint,
+        )
+        canvas.drawLine(
+            clipboardCx - 3.5f * density, cy + 3f * density,
+            clipboardCx + 3.5f * density, cy + 3f * density, copyPaint,
+        )
         if (mode == Mode.LAST_ONLY) {
             small.textAlign = Paint.Align.CENTER
             canvas.drawText("1", cx, cy + 17f * density, small)
