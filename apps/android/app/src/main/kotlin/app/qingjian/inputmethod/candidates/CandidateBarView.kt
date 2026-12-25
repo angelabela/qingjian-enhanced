@@ -1051,6 +1051,7 @@ class CandidateBarView(
 
     /** 记录被点选词条；若随下一组联想结果移除，弹簧动画会让它放大上浮淡出。 */
     fun animateCandidateCommit(index: Int) {
+        if (currentCandidateSelectionStyle() >= 4) selectionFx.pulse()
         strip.markCandidatePicked(index)
         commitFlyText = null
     }
@@ -1574,6 +1575,12 @@ class CandidateBarView(
             else -> null
         }
         if (fxStyle == null) {
+            if (lastSelectionFxStyle != -1) {
+                selectionFx.clear()
+                lastSelectionFxStyle = -1
+                lastSelectionFxIndex = -1
+                lastSelectionFxFrameAt = 0L
+            }
             rect.set(selectionFrameMotion.update(rect))
         } else {
             if (lastSelectionFxStyle != effect) {
@@ -2126,6 +2133,9 @@ class CandidateBarView(
         toolbarInertia.stop()
         neonAnimator?.cancel()
         neonAnimator = null
+        selectionFx.clear()
+        lastSelectionFxIndex = -1
+        lastSelectionFxFrameAt = 0L
         super.onDetachedFromWindow()
     }
 
