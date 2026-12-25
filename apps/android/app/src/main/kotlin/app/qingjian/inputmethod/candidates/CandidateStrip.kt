@@ -618,7 +618,7 @@ class CandidateStrip(
             return false
         }
         val expectedLocalCandidates = candidates.indices.filter {
-            !candidates[it].cloud && !candidates[it].structured && isDisplayableCandidate(candidates[it])
+            !candidates[it].cloud && !candidates[it].structured && !candidates[it].fullText && isDisplayableCandidate(candidates[it])
         }
         if (image.candidateIndices != expectedLocalCandidates) {
             val filtered = candidates.indices.filter { !isDisplayableCandidate(candidates[it]) }
