@@ -2009,7 +2009,7 @@ class CandidateBarView(
         Haptics.hold(context)
         val items = senses.map { sense ->
             ChoicePopup.Item(sense.text, listOfNotNull(sense.pos, sense.reading).joinToString(" "), sense.fresh)
-        } + if (candidate.forgettable) listOf(ChoicePopup.Item(context.getString(R.string.candidate_forget), context.getString(R.string.candidate_forget_note))) else emptyList()
+        } + if (candidate.forgettable || candidate.structured) listOf(ChoicePopup.Item(context.getString(R.string.candidate_forget), context.getString(R.string.candidate_forget_note))) else emptyList()
         forgetItem = if (candidate.forgettable) senses.size else -1
         forgetOnly = senses.isEmpty()
         // 只有「删除」时不预选，得滑上去才算，免得长按一松手就删了
