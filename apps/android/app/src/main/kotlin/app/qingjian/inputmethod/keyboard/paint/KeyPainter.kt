@@ -137,20 +137,22 @@ class KeyPainter(
         fill.shader = null
         fill.style = Paint.Style.FILL
         fill.clearShadowLayer()
-        fill.color = ChristmasPalette.KEY_SIDE
+        fill.color = scaleAlpha(ChristmasPalette.KEY_SIDE, keyBackgroundAlpha)
         val side = RectF(bounds.left, bounds.top + 1.8f * density, bounds.right, bounds.bottom + 1.8f * density)
         canvas.drawRoundRect(side, metrics.radius, metrics.radius, fill)
-        fill.color = color
+        fill.color = scaleAlpha(color, keyBackgroundAlpha)
         canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
-        fill.style = Paint.Style.STROKE
-        fill.strokeWidth = 0.9f * density
-        fill.color = ChristmasPalette.KEY_LINE
-        val inset = fill.strokeWidth / 2f
-        canvas.drawRoundRect(
-            RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset),
-            (metrics.radius - inset).coerceAtLeast(1f), (metrics.radius - inset).coerceAtLeast(1f), fill,
-        )
-        fill.style = Paint.Style.FILL
+        if (!borderlessKeys) {
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 0.9f * density
+            fill.color = scaleAlpha(ChristmasPalette.KEY_LINE, keyBackgroundAlpha)
+            val inset = fill.strokeWidth / 2f
+            canvas.drawRoundRect(
+                RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset),
+                (metrics.radius - inset).coerceAtLeast(1f), (metrics.radius - inset).coerceAtLeast(1f), fill,
+            )
+            fill.style = Paint.Style.FILL
+        }
     }
 
     private fun christmasKind(key: Key): KeyKind = when (key) {
