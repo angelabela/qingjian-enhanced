@@ -91,7 +91,34 @@ class GardenPanel(
         Row("蜘蛛捕食蚂蚁", "keyboard_garden_spider_hunts", 0),
         Row("战斗血迹效果", "keyboard_garden_blood_enabled", 0),
     )
-    private val rowHeights get() = rows.map { if (it.type == 1) ink.dp(64f) else if (it.type == 2) ink.dp(62f) else ink.dp(48f) }
+    /** type1 数值控件：每 2 个占一行；非队首高度为 0，避免空白把后面顶没。 */
+    private val rowHeights: List<Float>
+        get() {
+            val heights = MutableList(rows.size) { 0f }
+            var i = 0
+            while (i < rows.size) {
+                when (rows[i].type) {
+                    1 -> {
+                        val runEnd = (i until rows.size).firstOrNull { rows[it].type != 1 } ?: rows.size
+                        var j = i
+                        while (j < runEnd) {
+                            heights[j] = ink.dp(78f)
+                            j += 2
+                        }
+                        i = runEnd
+                    }
+                    2 -> {
+                        heights[i] = ink.dp(64f)
+                        i++
+                    }
+                    else -> {
+                        heights[i] = ink.dp(50f)
+                        i++
+                    }
+                }
+            }
+            return heights
+        }
 
     private fun rowTop(index: Int): Float {
         var y = card.top + ink.dp(54f)
@@ -171,17 +198,29 @@ class GardenPanel(
                 }
                 1 -> {
                     if (rowHeights[index] <= 0f) return@forEachIndexed
-                    val count = (index until rows.size).takeWhile { rows[it].type == 1 }.size.coerceAtMost(3)
+                    val cols = 2
+                    val runEnd = (index until rows.size).firstOrNull { rows[it].type != 1 } ?: rows.size
+                    val count = (runEnd - index).coerceAtMost(cols)
                     for (slot in 0 until count) {
-                        val item = rows[index + slot]; val bounds = controlBounds(index + slot); val v = value(item)
-                        ink.textStart(canvas, item.label, 9.5f, palette.text, bounds.left + ink.dp(2f), top + ink.dp(19f), bounds.right - ink.dp(4f))
-                        val by = top + ink.dp(48f); val bh = ink.dp(27f); val bw = ink.dp(25f)
-                        val minus = RectF(bounds.left + ink.dp(2f), by, bounds.left + ink.dp(2f) + bw, by + bh)
-                        val plus = RectF(bounds.right - ink.dp(2f) - bw, by, bounds.right - ink.dp(2f), by + bh)
-                        ink.round(canvas, minus, 7f, palette.functionalKey); ink.round(canvas, plus, 7f, palette.functionalKey)
-                        ink.text(canvas, "−", 15f, palette.text, minus.centerX(), minus.centerY() + ink.dp(5f))
-                        ink.text(canvas, "+", 15f, palette.text, plus.centerX(), plus.centerY() + ink.dp(5f))
-                        ink.text(canvas, v.toString() + item.suffix, 10.5f, palette.brand, (minus.right + plus.left) * 0.5f, by + bh * 0.5f + ink.dp(4f))
+                        val item = rows[index + slot]
+                        val bounds = controlBounds(index + slot)
+                        val v = value(item)
+                        val labelMax = bounds.width() - ink.dp(8f)
+                        ink.textStart(
+                            canvas, item.label, 11f, palette.text,
+                            bounds.left + ink.dp(4f), bounds.top + ink.dp(16f),
+                            bounds.left + labelMax,
+                        )
+                        val bw = ink.dp(28f)
+                        val by = bounds.top + ink.dp(36f)
+                        val bh = ink.dp(28f)
+                        val minus = RectF(bounds.left + ink.dp(4f), by, bounds.left + ink.dp(4f) + bw, by + bh)
+                        val plus = RectF(bounds.right - ink.dp(4f) - bw, by, bounds.right - ink.dp(4f), by + bh)
+                        ink.round(canvas, minus, 8f, palette.functionalKey)
+                        ink.round(canvas, plus, 8f, palette.functionalKey)
+                        ink.text(canvas, "−", 16f, palette.text, minus.centerX(), minus.centerY() + ink.dp(1f))
+                        ink.text(canvas, "+", 16f, palette.text, plus.centerX(), plus.centerY() + ink.dp(1f))
+                        ink.text(canvas, "${v}${item.suffix}", 12f, palette.text, bounds.centerX(), by + bh / 2f + ink.dp(1f))
                     }
                 }
                 else -> {
@@ -250,21 +289,26 @@ class GardenPanel(
     }
 
     private fun controlBounds(index: Int): RectF {
+        val cols = 2
         val runStart = (0..index).lastOrNull { rows[it].type != 1 }?.plus(1) ?: 0
-        val numericStart = (runStart until rows.size).firstOrNull { rows[it].type != 1 } ?: rows.size
-        val groupStart = numericStart + ((index - numericStart) / 3) * 3
+        val offsetInRun = (index - runStart).coerceAtLeast(0)
+        val groupStart = runStart + (offsetInRun / cols) * cols
         val slot = index - groupStart
-        val itemWidth = (card.width() - ink.dp(28f)) / 3f
-        val left = card.left + ink.dp(14f) + slot * itemWidth
-        return RectF(left, rowTop(groupStart), left + itemWidth, rowTop(groupStart) + ink.dp(64f))
+        val gap = ink.dp(8f)
+        val inner = card.width() - ink.dp(28f)
+        val itemWidth = (inner - gap * (cols - 1)) / cols
+        val left = card.left + ink.dp(14f) + slot * (itemWidth + gap)
+        return RectF(left, rowTop(groupStart), left + itemWidth, rowTop(groupStart) + ink.dp(78f))
     }
 
     private fun stepButtonAt(x: Float, y: Float): Pair<Int, Int>? {
         rows.indices.filter { rows[it].type == 1 }.forEach { index ->
-            val b = controlBounds(index); val top = b.top
-            val bw = ink.dp(25f); val by = top + ink.dp(48f); val bh = ink.dp(27f)
-            val minus = RectF(b.left + ink.dp(2f), by, b.left + ink.dp(2f) + bw, by + bh)
-            val plus = RectF(b.right - ink.dp(2f) - bw, by, b.right - ink.dp(2f), by + bh)
+            val b = controlBounds(index)
+            val bw = ink.dp(28f)
+            val by = b.top + ink.dp(36f)
+            val bh = ink.dp(28f)
+            val minus = RectF(b.left + ink.dp(4f), by, b.left + ink.dp(4f) + bw, by + bh)
+            val plus = RectF(b.right - ink.dp(4f) - bw, by, b.right - ink.dp(4f), by + bh)
             if (minus.contains(x, y)) return index to -1
             if (plus.contains(x, y)) return index to 1
         }
