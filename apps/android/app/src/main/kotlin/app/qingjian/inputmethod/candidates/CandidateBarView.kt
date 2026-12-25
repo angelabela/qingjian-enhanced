@@ -2003,7 +2003,7 @@ class CandidateBarView(
         val index = strip.indexAt(event.x + scrollX - strip.leftInsetPx(stripWidth))
         val candidate = strip.candidates.getOrNull(index) ?: return
         val senses = if (Settings.learningLanguage(context) == "off") emptyList() else candidate.senses
-        if (senses.isEmpty() && !candidate.forgettable) return
+        if (senses.isEmpty() && !candidate.forgettable && !candidate.structured) return
         popupIndex = index
         repaint()
         Haptics.hold(context)
