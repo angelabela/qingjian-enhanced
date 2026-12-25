@@ -82,7 +82,7 @@ class FunctionPanel(
     private var selectedCandidateFontSize = Settings.preferences(context)
         .getInt(Settings.KEY_CANDIDATE_FONT_SIZE, 20).coerceIn(1, 50)
     private var selectedCandidateSelectionEffect = Settings.preferences(context)
-        .getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 6)
+        .let { readCandidateSelectionStyle() }
     private var selectedFontWeight = Settings.FontWeight.of(
         Settings.preferences(context).getString(Settings.KEY_FONT_WEIGHT, null))
     private var adjustingTextSlider = -1
@@ -109,6 +109,20 @@ class FunctionPanel(
     private var selectedVoiceSpectrumGradient = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
         .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 11)
     private var adjustingVoiceGlass = false
+
+    private fun readCandidateSelectionStyle(): Int {
+        val prefs = Settings.preferences(context)
+        val stored = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0)
+        val normalized = when (stored) {
+            2, 3, 4 -> 0
+            5 -> 2
+            6 -> 3
+            else -> stored.coerceIn(0, 10)
+        }
+        if (normalized != stored) prefs.edit()
+            .putInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, normalized).apply()
+        return normalized
+    }
 
     private fun textEffectsActive(): Boolean {
         val prefs = Settings.preferences(context)
@@ -2074,7 +2088,7 @@ class FunctionPanel(
 
     private companion object {
         /** 文字颜色滑块下方的固定预设色。 */
-        val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "渐变玻璃胶囊", "四点流光霓虹", "霓虹描边", "边缘流彩", "实心强调", "简洁边框")
+        val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "渐变玻璃胶囊", "实心强调", "简洁边框", "星屑", "液态玻璃", "全息", "聚光灯", "彗星", "霓虹", "液态")
         val CANDIDATE_ENTRY_LABELS = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
         val TEXT_PRESET_COLORS = intArrayOf(
             0xFFD4042D.toInt(), 0xFF9D1F2F.toInt(), 0xFFEB6127.toInt(),
