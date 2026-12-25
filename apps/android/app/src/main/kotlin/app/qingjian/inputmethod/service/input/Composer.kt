@@ -1192,7 +1192,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         localCompletionStart = nonEchoCandidates.size
         localCompletions = symbols
         val base = (nonEchoCandidates + symbols.filterNot { symbol -> nonEchoCandidates.any { it.text == symbol } }
-            .map { Candidate(text = it, senses = emptyList()) }).distinctBy { it.text }
+            .map { Candidate(text = it, senses = emptyList(), fullText = true) }).distinctBy { it.text }
         predictionStart = base.size
         visiblePredictionCompletions = predictionCompletions.filterNot { suggestion ->
             (english && containsHan(suggestion)) || base.any { it.text == suggestion }
