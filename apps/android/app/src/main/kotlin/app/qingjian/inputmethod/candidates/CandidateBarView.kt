@@ -604,6 +604,7 @@ class CandidateBarView(
     private var lastSelectionFxFrameAt = 0L
     private var lastSelectionFxIndex = -1
     private var lastSelectionFxStyle = -1
+    private var lastSelectionFxAccent = 0
     private val pulseMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
@@ -1583,11 +1584,14 @@ class CandidateBarView(
             }
             val prefsColor = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
                 .takeIf { it != 0 } ?: palette.brand
-            val hsv = FloatArray(3)
-            Color.colorToHSV(prefsColor, hsv)
-            selectionFx.colorA = prefsColor
-            selectionFx.colorB = Color.HSVToColor(floatArrayOf((hsv[0] + 120f) % 360f, 0.86f, 1f))
-            selectionFx.colorC = Color.HSVToColor(floatArrayOf((hsv[0] + 240f) % 360f, 0.86f, 1f))
+            if (lastSelectionFxAccent != prefsColor) {
+                val hsv = FloatArray(3)
+                Color.colorToHSV(prefsColor, hsv)
+                selectionFx.colorA = prefsColor
+                selectionFx.colorB = Color.HSVToColor(floatArrayOf((hsv[0] + 120f) % 360f, 0.86f, 1f))
+                selectionFx.colorC = Color.HSVToColor(floatArrayOf((hsv[0] + 240f) % 360f, 0.86f, 1f))
+                lastSelectionFxAccent = prefsColor
+            }
             selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex != index)
             lastSelectionFxIndex = index
             val fxNow = SystemClock.uptimeMillis()
