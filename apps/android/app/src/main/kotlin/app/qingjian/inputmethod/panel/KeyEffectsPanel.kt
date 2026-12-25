@@ -204,7 +204,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             Triple(dandelionTop(), "蒲公英种子", dandelion),
             Triple(fallingPetalsTop(), "飘落花瓣", fallingPetals),
             Triple(plantsTop(), "植物和花朵", plants),
-            Triple(crittersTop(), "生物生态", critters),
             Triple(clickBurstTop(), "按键点击效果", clickBurstEnabled),
         ).forEach { (rowTop, label, enabled) ->
             elements += AccessibilityElement(
@@ -362,7 +361,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawToggle(canvas, dandelionTop(), "蒲公英种子", dandelion, "少量带冠毛的种子随风飘过，阵风时轻轻上扬")
         drawToggle(canvas, fallingPetalsTop(), "飘落花瓣", fallingPetals, "花瓣缓慢旋转、左右轻摆并自然飘落")
         drawToggle(canvas, plantsTop(), "植物和花朵", plants, "植物与花朵在键盘边缘自然生长和摇曳")
-        drawToggle(canvas, crittersTop(), "生物生态", critters, "蚂蚁、蜈蚣、蜘蛛、蛇与壁虎在键盘区域活动")
         if (critters && critterExpanded) {
             drawCritterPreset(canvas, critterPresetTop())
             drawCritterStepper(canvas, 0, critterAntCountTop(), "蚂蚁数量")
@@ -791,14 +789,6 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             notifyChanged()
         } else if (contentY >= plantsTop() && contentY < crittersTop()) {
             prefs.edit().putBoolean(KEY_PLANTS, !plants).apply()
-            notifyChanged()
-        } else if (contentY >= crittersTop() && contentY < critterPresetTop()) {
-            if (critters && !critterExpanded) {
-                prefs.edit().putBoolean(KEY_CRITTER_EXPANDED, true).apply()
-            } else {
-                prefs.edit().putBoolean(KEY_CRITTERS, !critters)
-                    .putBoolean(KEY_CRITTER_EXPANDED, !critters).apply()
-            }
             notifyChanged()
         } else if (critters && critterExpanded && contentY >= critterPresetTop() && contentY < critterControlTop(0)) {
             val chip = critterPresetChipWidth()
