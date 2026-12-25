@@ -98,7 +98,9 @@ internal class PasswordGuard {
         if (snapshot != null && snapshot.isNotEmpty()) {
             if (buffer.setFrom(snapshot)) touch()
         }
-        val extractedCursor = extracted?.selectionStart?.takeIf { it >= 0 && it <= buffer.length }
+        val extractedCursor = extracted?.selectionStart?.takeIf {
+            (snapshot?.isNotEmpty() == true || buffer.length == 0) && it >= 0 && it <= buffer.length
+        }
         val fallbackCursor = runCatching {
             connection.getTextBeforeCursor(32768, 0)?.length?.coerceIn(0, buffer.length)
         }.getOrNull()
