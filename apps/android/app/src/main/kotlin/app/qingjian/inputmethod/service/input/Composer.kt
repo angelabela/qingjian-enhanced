@@ -1198,7 +1198,7 @@ class Composer(private val engine: Engine, private val host: Host) {
             (english && containsHan(suggestion)) || base.any { it.text == suggestion }
         }
         val withPredictions = base + visiblePredictionCompletions.map {
-            Candidate(text = it, senses = emptyList())
+            Candidate(text = it, senses = emptyList(), fullText = true)
         }
         val prefix = structuredTokenBuffer.toString()
         // 连续联想只保留真正补全当前前缀的词；与已有候选去重，避免同一词出现两次。
