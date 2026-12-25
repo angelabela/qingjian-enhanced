@@ -97,6 +97,12 @@ class Composer(private val engine: Engine, private val host: Host) {
     private var englishComposerActive = false
     val isEnglishComposerActive: Boolean get() = englishComposerActive && englishComposer.composing.isNotEmpty()
 
+    /** 密码模式切入/退出时丢弃英文候选缓冲，绝不把它提交到宿主输入框。 */
+    fun resetEnglishComposer() {
+        englishComposer.reset()
+        englishComposerActive = false
+    }
+
     /** 上一帧的 preedit，非空即在组句。 */
     private var preedit = ""
     /** 当前拼音预编辑串中的光标位置；-1 表示尚未初始化，默认落在末尾。 */
