@@ -597,7 +597,7 @@ class CandidateStrip(
             AppLog.warn("[QJ_CANDIDATE_DIAG] layout_rejected reason=preedit frame=${image.frameId} expected=$preedit actual=${image.preedit}")
             return false
         }
-        val currentTexts = candidates.filterNot { it.structured || it.cloud }.map { it.text }
+        val currentTexts = candidates.filterNot { it.structured }.map { it.text }
         if (image.candidateTexts != currentTexts) {
             // 只记录哈希与位置，不输出候选原文；用于区分同数量下的内容变化与顺序变化。
             val firstDiff = (0 until minOf(currentTexts.size, image.candidateTexts.size))
