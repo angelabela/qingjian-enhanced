@@ -600,6 +600,10 @@ class CandidateBarView(
     private var lastGeometryFinalDiagnosticKey: String? = null
     /** 候选选中框沿用工具栏胶囊的双弹簧横向滑动；仅影响绘制，不影响命中。 */
     private val selectionFrameMotion = SlidingSelectionFrame { postInvalidateOnAnimation() }
+    private val selectionFx = SelectionFx(density)
+    private var lastSelectionFxFrameAt = 0L
+    private var lastSelectionFxIndex = -1
+    private var lastSelectionFxStyle = -1
     private val pulseMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
@@ -963,6 +967,9 @@ class CandidateBarView(
             activePulseIndex = -1
             activePulseStartedAt = 0L
             selectionFrameMotion.reset()
+            selectionFx.clear()
+            lastSelectionFxIndex = -1
+            lastSelectionFxFrameAt = 0L
         }
         lastShownPreedit = preedit
         lastShownCandidates = candidates.toList()
@@ -1449,6 +1456,21 @@ class CandidateBarView(
             AppLog.error("QJ_CANDIDATE_LAYOUT_EXCEPTION diagnostic_failed stage=" + stage + " error=" + diagnosticError.javaClass.simpleName)
         }
     }
+    private fun currentCandidateSelectionStyle(): Int {
+        val prefs = Settings.preferences(context)
+        val stored = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0)
+        // 旧版 2..4 是已删除的三种效果；旧版 5/6 的两个保留效果迁移到新连续编号。
+        val normalized = when (stored) {
+            2, 3, 4 -> 0
+            5 -> 2
+            6 -> 3
+            else -> stored.coerceIn(0, 10)
+        }
+        if (normalized != stored) prefs.edit()
+            .putInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, normalized).apply()
+        return normalized
+    }
+
     private fun drawCandidatePulse(canvas: Canvas, index: Int) {
         // 弹簧入场期间选中框也必须立即绘制；不能等文字动画结束后才启动脉冲。
         // 高亮框仍使用已校验的当前布局矩形，不参与候选文字的触摸命中计算。
@@ -1502,7 +1524,6 @@ class CandidateBarView(
         strip.selectionVisualRect(index, rect)?.let(rect::set)
         // 胶囊双弹簧是选中框自身的移动反馈，不应被文字入场动画状态整体关闭。
         // 文字的真实位置已先同步到 rect，再由胶囊弹簧产生轻微滞后与回弹。
-        rect.set(selectionFrameMotion.update(rect))
         // 候选字词四周留出呼吸间距；仅扩大绘制框，不改变候选命中区域。
         rect.inset(-3f * density, -2.5f * density)
         // View 的滚动变换会统一作用于 onDraw 画布；这里仅补候选内容的左内边距，
@@ -1540,17 +1561,55 @@ class CandidateBarView(
         Log.i("QJ_CANDIDATE_GEOMETRY",
             "stage=selection frame=$frameId selected=$index preClamp=$selectionDiagnosticRect final=$rect " +
                 "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
-        val effect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0).coerceIn(0, 7)
+        val effect = currentCandidateSelectionStyle()
+        val fxStyle = when (effect) {
+            4 -> SelStyle.STARDUST
+            5 -> SelStyle.GLASS
+            6 -> SelStyle.HOLOGRAM
+            7 -> SelStyle.SPOTLIGHT
+            8 -> SelStyle.COMET
+            9 -> SelStyle.NEON
+            10 -> SelStyle.LIQUID
+            else -> null
+        }
+        if (fxStyle == null) {
+            rect.set(selectionFrameMotion.update(rect))
+        } else {
+            if (lastSelectionFxStyle != effect) {
+                selectionFx.clear()
+                lastSelectionFxIndex = -1
+                lastSelectionFxStyle = effect
+                selectionFx.style = fxStyle
+            }
+            val prefsColor = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
+                .takeIf { it != 0 } ?: palette.brand
+            val hsv = FloatArray(3)
+            Color.colorToHSV(prefsColor, hsv)
+            selectionFx.colorA = prefsColor
+            selectionFx.colorB = Color.HSVToColor(floatArrayOf((hsv[0] + 120f) % 360f, 0.86f, 1f))
+            selectionFx.colorC = Color.HSVToColor(floatArrayOf((hsv[0] + 240f) % 360f, 0.86f, 1f))
+            selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex != index)
+            lastSelectionFxIndex = index
+            val fxNow = SystemClock.uptimeMillis()
+            val fxDt = if (lastSelectionFxFrameAt == 0L) 0.016f else
+                ((fxNow - lastSelectionFxFrameAt) / 1000f).coerceIn(0f, 0.033f)
+            lastSelectionFxFrameAt = fxNow
+            selectionFx.step(fxDt)
+        }
         val drawKey = "$frameId:$index:draw"
         if (lastPulseDiagnosticKey != drawKey) {
             lastPulseDiagnosticKey = drawKey
             val effectName = when (effect) {
                 1 -> "gradient_glass_pill"
-                2 -> "neon_four_spots"
-                3 -> "neon_outline"
-                4 -> "background_gradient_cycle"
-                5 -> "solid_emphasis"
-                6 -> "simple_border"
+                2 -> "solid_emphasis"
+                3 -> "simple_border"
+                4 -> "stardust"
+                5 -> "liquid_glass"
+                6 -> "hologram"
+                7 -> "spotlight"
+                8 -> "comet"
+                9 -> "neon"
+                10 -> "liquid"
                 else -> "elastic_capsule"
             }
             Log.d("QJ_SELECTION_FRAME", "draw frame=$frameId selected=$index rect=$rect effect=$effectName")
@@ -1573,22 +1632,9 @@ class CandidateBarView(
                 rebuildSelectBox(rect, effect)
                 drawGradientPillSelection(canvas)
             }
-            2 -> {
-                rebuildSelectBox(rect, effect)
-                updateNeonPalette(accent)
-                drawNeonOutlineSelection(canvas)
-            }
-            3 -> {
-                rebuildSelectBox(rect, effect)
-                updateNeonPalette(accent)
-                drawLegacyNeonOutlineSelection(canvas)
-            }
-            4 -> {
-                rebuildSelectBox(rect, effect)
-                drawBackgroundGradientCycle(canvas)
-            }
-            5 -> drawSolidEmphasisSelection(canvas, rect, accent)
-            6 -> drawSimpleBorderSelection(canvas, rect, accent)
+            2 -> drawSolidEmphasisSelection(canvas, rect, accent)
+            3 -> drawSimpleBorderSelection(canvas, rect, accent)
+            in 4..10 -> selectionFx.draw(canvas)
             else -> drawElasticCapsuleSelection(canvas, rect, accent, breath)
         }
 
@@ -1611,17 +1657,22 @@ class CandidateBarView(
         // 这是选中框 Canvas 绘制完成后的最终坐标；与 stage=layout/selection 配对分析。
         val finalEffectName = when (effect) {
             1 -> "gradient_glass_pill"
-            2 -> "neon_four_spots"
-            3 -> "neon_outline"
-            4 -> "background_gradient_cycle"
-            5 -> "solid_emphasis"
-            6 -> "simple_border"
+            2 -> "solid_emphasis"
+            3 -> "simple_border"
+            4 -> "stardust"
+            5 -> "liquid_glass"
+            6 -> "hologram"
+            7 -> "spotlight"
+            8 -> "comet"
+            9 -> "neon"
+            10 -> "liquid"
             else -> "elastic_capsule"
         }
         Log.i("QJ_CANDIDATE_GEOMETRY",
             "stage=draw frame=$frameId selected=$index rect=$rect effect=$finalEffectName " +
                 "canvasScroll=$scrollX view=${stripWidth}x$height")
-        postInvalidateOnAnimation()
+        if (effect in 4..10 && selectionFx.needsFrames) postInvalidateOnAnimation()
+        else if (effect < 4) postInvalidateOnAnimation()
     }
 
     private fun drawElasticCapsuleSelection(canvas: Canvas, rect: RectF, accent: Int, breath: Float) {
@@ -1839,7 +1890,7 @@ class CandidateBarView(
     }
 
     private fun updateNeonAnimator() {
-        val shouldRun = lastSelectionStyle in 2..4 && isAttachedToWindow && windowVisibility == View.VISIBLE
+        val shouldRun = false && lastSelectionStyle in 2..4 && isAttachedToWindow && windowVisibility == View.VISIBLE
         if (shouldRun && neonAnimator == null) {
             neonAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 24000L
