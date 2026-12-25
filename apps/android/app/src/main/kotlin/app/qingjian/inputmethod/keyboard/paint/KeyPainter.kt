@@ -122,6 +122,42 @@ class KeyPainter(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private var christmasEnabled = false
+    private val christmasDecorator = ChristmasKeyDecorator(density)
+
+    fun setChristmasEnabled(enabled: Boolean) {
+        if (christmasEnabled == enabled) return
+        christmasEnabled = enabled
+    }
+
+    private fun drawChristmasPlate(canvas: Canvas, bounds: RectF, color: Int) {
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        fill.clearShadowLayer()
+        fill.color = ChristmasPalette.KEY_SIDE
+        val side = RectF(bounds.left, bounds.top + 1.8f * density, bounds.right, bounds.bottom + 1.8f * density)
+        canvas.drawRoundRect(side, metrics.radius, metrics.radius, fill)
+        fill.color = color
+        canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
+        fill.style = Paint.Style.STROKE
+        fill.strokeWidth = 0.9f * density
+        fill.color = ChristmasPalette.KEY_LINE
+        val inset = fill.strokeWidth / 2f
+        canvas.drawRoundRect(
+            RectF(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset),
+            (metrics.radius - inset).coerceAtLeast(1f), (metrics.radius - inset).coerceAtLeast(1f), fill,
+        )
+        fill.style = Paint.Style.FILL
+    }
+
+    private fun christmasKind(key: Key): KeyKind = when (key) {
+        is Key.Letter -> KeyKind.LETTER
+        Key.Shift -> KeyKind.SHIFT
+        Key.Backspace -> KeyKind.DELETE
+        is Key.Enter -> KeyKind.ENTER
+        is Key.Space -> KeyKind.SPACE
+        else -> KeyKind.OTHER
+    }
 
     /** 更新键盘文字样式；只重配当前 Painter，不重建 KeyboardView。 */
     fun updateTextStyle(settings: Settings) {
@@ -257,10 +293,17 @@ class KeyPainter(
         val bounds = slot.bounds
         val brand = key is Key.Enter
         cartoonPressAmount = cartoonPress.coerceIn(0f, 1.15f)
-        val baseFill = keyFillColor(key, down, brand)
+        val baseFill = if (christmasEnabled) {
+            when (key) {
+                Key.Shift, Key.Backspace -> ChristmasPalette.GREEN
+                is Key.Enter -> ChristmasPalette.RED
+                else -> if (down) ChristmasPalette.KEY_FACE_PRESSED else ChristmasPalette.KEY_FACE
+            }
+        } else keyFillColor(key, down, brand)
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
-        drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f))
-        if (keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
+        if (christmasEnabled) drawChristmasPlate(canvas, bounds, baseFill)
+        else drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f))
+        if (!christmasEnabled && keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (neonTextColor != 0) {
             fill.shader = null
@@ -273,7 +316,8 @@ class KeyPainter(
         if (pressGlowAlpha > 0 && !(brand && keyVisualStyle == 2)) {
             drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
         }
-        if (customBorderColor != 0 && !borderlessKeys) {
+        if (christmasEnabled) christmasDecorator.decorate(canvas, bounds, metrics.radius, christmasKind(key))
+        if (!christmasEnabled && customBorderColor != 0 && !borderlessKeys) {
             fill.shader = null
             fill.style = Paint.Style.STROKE
             fill.strokeWidth = 1.25f * density
@@ -287,7 +331,7 @@ class KeyPainter(
         }
         // 五彩键帽已经通过 HSV 渐变表达按压状态；再叠加黑色品牌按压遮罩会让回车键
         // 单独变成深色。其他皮肤仍保留原有品牌键按压反馈。
-        if (brand && down && keyVisualStyle != 2 && keyVisualStyle != 7) {
+        if (!christmasEnabled && brand && down && keyVisualStyle != 2 && keyVisualStyle != 7) {
             fill.shader = null
             fill.style = Paint.Style.FILL
             fill.color = PRESSED_BRAND_SHADE
@@ -301,7 +345,7 @@ class KeyPainter(
         }
 
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
-        val baseLabelColor = if (keyVisualStyle == 7) styleOnePrimaryColor() else if (keyVisualStyle == 6) {
+        val baseLabelColor = if (christmasEnabled) ChristmasPalette.LABEL else if (keyVisualStyle == 7) styleOnePrimaryColor() else if (keyVisualStyle == 6) {
             0xFF5A3420.toInt()
         } else if (brand) {
             if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
