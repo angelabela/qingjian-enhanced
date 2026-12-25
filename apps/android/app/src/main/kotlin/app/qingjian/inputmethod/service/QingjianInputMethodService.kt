@@ -1856,7 +1856,7 @@ class QingjianInputMethodService :
         // 组句状态先按当前候选栏高亮项上屏，随后再读取编辑器真实光标上下文。
         val isPunctuation = key is Key.Text && key.text.isNotEmpty() &&
             key.text.all { !it.isLetterOrDigit() && !it.isWhitespace() }
-        if (isPunctuation && shownPreedit.isNotEmpty() && shownCandidates.isNotEmpty()) {
+        if (isPunctuation && shownPreedit.isNotEmpty() && shownCandidates.isNotEmpty() && !composer.isEnglishComposerActive) {
             val selectedIndex = (panel?.bar?.selectedCandidateIndex ?: 0)
                 .coerceIn(0, shownCandidates.lastIndex)
             pendingCandidateCommitIndex = selectedIndex
@@ -2345,7 +2345,7 @@ class QingjianInputMethodService :
         // 字母键上滑选标点走 onKeyChoice，而不是 onKey；先确认候选栏当前高亮的字词，不能让 Composer 直接 selectFirst() 上屏拼音。
         val isPunctuation = text.isNotEmpty() &&
             text.all { !it.isLetterOrDigit() && !it.isWhitespace() }
-        if (isPunctuation && shownPreedit.isNotEmpty() && shownCandidates.isNotEmpty()) {
+        if (isPunctuation && shownPreedit.isNotEmpty() && shownCandidates.isNotEmpty() && !composer.isEnglishComposerActive) {
             val selectedIndex = (panel?.bar?.selectedCandidateIndex ?: 0)
                 .coerceIn(0, shownCandidates.lastIndex)
             pendingCandidateCommitIndex = selectedIndex

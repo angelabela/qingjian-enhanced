@@ -89,6 +89,14 @@ class Composer(private val engine: Engine, private val host: Host) {
         fun structuredTokenSuggestions(prefix: String): List<String>
     }
 
+    private val englishComposer = EnglishComposer(object : EditorSink {
+        override fun setComposing(text: String) { host.connection?.setComposingText(text, 1) }
+        override fun commit(text: String) { host.connection?.commitText(text, 1) }
+        override fun deleteBefore(n: Int) { host.connection?.deleteSurroundingText(n, 0) }
+    }, remembered = { host.structuredTokenSuggestions(it) })
+    private var englishComposerActive = false
+    val isEnglishComposerActive: Boolean get() = englishComposerActive && englishComposer.composing.isNotEmpty()
+
     /** 上一帧的 preedit，非空即在组句。 */
     private var preedit = ""
     /** 当前拼音预编辑串中的光标位置；-1 表示尚未初始化，默认落在末尾。 */
@@ -223,7 +231,7 @@ class Composer(private val engine: Engine, private val host: Host) {
     private val composing: Boolean get() = preedit.isNotEmpty()
 
     /** 服务层只读组合态，供预测请求判断是否应暂缓。 */
-    val isComposing: Boolean get() = composing
+    val isComposing: Boolean get() = composing || isEnglishComposerActive
 
     /** 组句处在算式（`v1+2`）或码点里，见 [Frame.expression]。 */
     private var expression = false
@@ -368,7 +376,120 @@ class Composer(private val engine: Engine, private val host: Host) {
         host.showComposition(preedit, candidates, animateCandidates)
     }
 
+    private fun showEnglishComposerCandidates() {
+        val raw = englishComposer.composing
+        if (raw.isEmpty()) {
+            englishComposerActive = false
+            preedit = ""
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
+            return
+        }
+        val engineCandidates = if (engine.ready) runCatching {
+            engine.complete(raw).candidates.map { it.text }.filterNot(::containsHan)
+        }.getOrDefault(emptyList()) else emptyList()
+        candidates = englishComposer.candidates(engineCandidates).map { Candidate(text = it, senses = emptyList()) }
+        preedit = raw
+        host.showComposition(raw, candidates, animateCandidates = false)
+    }
+
+    private fun handleEnglishComposerKey(key: Key): Boolean {
+        if (!english || !englishCandidates || directInput) return false
+        when (key) {
+            is Key.Letter -> {
+                englishComposer.onChar(if (host.shift.on) key.char.uppercaseChar() else key.char)
+                consumeShift()
+                englishComposerActive = englishComposer.composing.isNotEmpty()
+                showEnglishComposerCandidates()
+                return true
+            }
+            is Key.Digit -> {
+                if (key.digit == SEPARATOR_DIGIT) {
+                    if (englishComposer.composing.isNotEmpty()) englishComposer.onChar(39.toChar())
+                    else return false
+                } else englishComposer.onChar(key.digit)
+                englishComposerActive = englishComposer.composing.isNotEmpty()
+                showEnglishComposerCandidates()
+                return true
+            }
+            is Key.Text -> {
+                key.text.forEach { englishComposer.onChar(it) }
+                englishComposerActive = englishComposer.composing.isNotEmpty()
+                showEnglishComposerCandidates()
+                return true
+            }
+            is Key.Space -> {
+                englishComposer.onSpace()
+                englishComposerActive = false
+                preedit = ""
+                candidates = emptyList()
+                host.showComposition("", emptyList(), animateCandidates = false)
+                refreshCompletions()
+                return true
+            }
+            Key.Backspace -> {
+                if (englishComposer.composing.isEmpty()) return false
+                englishComposer.onBackspace()
+                englishComposerActive = englishComposer.composing.isNotEmpty()
+                showEnglishComposerCandidates()
+                if (!englishComposerActive) refreshCompletions()
+                return true
+            }
+            is Key.Enter -> {
+                englishComposer.flush()
+                englishComposerActive = false
+                preedit = ""
+                candidates = emptyList()
+                host.showComposition("", emptyList(), animateCandidates = false)
+                if (!host.performEditorAction()) host.sendKey(KeyEvent.KEYCODE_ENTER)
+                refreshCompletions()
+                return true
+            }
+            Key.Tab, Key.TabWide -> {
+                if (!englishComposer.onTab()) {
+                    englishComposer.flush()
+                    host.sendKey(KeyEvent.KEYCODE_TAB)
+                }
+                englishComposerActive = false
+                preedit = ""
+                candidates = emptyList()
+                host.showComposition("", emptyList(), animateCandidates = false)
+                refreshCompletions()
+                return true
+            }
+            Key.TabPrevious -> {
+                englishComposer.flush()
+                englishComposerActive = false
+                preedit = ""
+                candidates = emptyList()
+                host.showComposition("", emptyList(), animateCandidates = false)
+                host.performPreviousEditorAction()
+                refreshCompletions()
+                return true
+            }
+            Key.Clear -> {
+                if (englishComposer.composing.isEmpty()) return false
+                englishComposer.pick("")
+                englishComposerActive = false
+                preedit = ""
+                candidates = emptyList()
+                host.showComposition("", emptyList(), animateCandidates = false)
+                return true
+            }
+            is Key.Symbols, is Key.SymbolPage, is Key.NumberPage, is Key.Letters, Key.Language -> {
+                englishComposer.flush()
+                englishComposerActive = false
+                preedit = ""
+                candidates = emptyList()
+                host.showComposition("", emptyList(), animateCandidates = false)
+                return false
+            }
+            else -> return false
+        }
+    }
+
     fun onKey(key: Key) {
+        if (handleEnglishComposerKey(key)) return
         // 只有新的键盘文字输入才解除外部粘贴保护；光标移动、退格和面板操作不能重新触发联想。
         if (key is Key.Letter || key is Key.Zhuyin || key is Key.Digit) {
             suppressCompletionsUntilTyping = false
@@ -601,6 +722,13 @@ class Composer(private val engine: Engine, private val host: Host) {
     /** 切到 [target]：离开日语先关罗马音缓冲区，进英文 / 中文换引擎的模式；组句中的输入由会话先落下。 */
     private fun switchTo(target: Language) {
         if (target == language) return
+        if (englishComposerActive) {
+            englishComposer.flush()
+            englishComposerActive = false
+            preedit = ""
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
+        }
         if (composing && zhuyin) selectFirst()
         val wasJapanese = japanese
         language = target
@@ -721,6 +849,16 @@ class Composer(private val engine: Engine, private val host: Host) {
     }
 
     fun select(index: Int) {
+        if (englishComposerActive && english && englishCandidates) {
+            val text = candidates.getOrNull(index)?.text ?: return
+            englishComposer.pick(text)
+            englishComposerActive = false
+            preedit = ""
+            candidates = emptyList()
+            host.showComposition("", emptyList(), animateCandidates = false)
+            refreshCompletions()
+            return
+        }
         // 视觉候选可能经过上下文重排；优先依据候选自身的 structured 标记识别，
         // 不只依赖原始列表中的起始下标，避免点击后误送入 Rust 原生候选选择。
         val selectedStructured = candidates.getOrNull(index)
@@ -1324,6 +1462,8 @@ class Composer(private val engine: Engine, private val host: Host) {
         pendingBackspaceSnapshot = null
         clearAfterCursorNext = false
         closeUndoGroup()
+        englishComposer.reset()
+        englishComposerActive = false
         preedit = ""
         preeditCaretIndex = -1
         sentPreedits.clear()
