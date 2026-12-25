@@ -732,7 +732,7 @@ class CandidateStrip(
 
     /** 主候选与补充候选共用限宽，避免记忆词/常用语字号偏大。 */
     private fun candidateMaxTextWidth(): Float =
-        minOf(contentViewWidth / 3f, 180f * density)
+        minOf(contentWidth / 3f, 180f * density)
 
     /** 超长文本尾部省略，仅影响绘制/测宽，上屏仍用完整 candidate.text。 */
     private fun ellipsizeForCandidate(text: String, paint: Paint, maxWidth: Float): String {
@@ -768,7 +768,7 @@ private fun extraCandidateWidth(index: Int): Float {
             val shownGloss = ellipsizeForCandidate(gloss, glossPaint, maxTextWidth)
             measured = maxOf(measured, glossPaint.measureText(shownGloss))
         }
-        val maxCell = minOf(contentViewWidth / 2.5f, 200f * density)
+        val maxCell = minOf(contentWidth / 2.5f, 200f * density)
         return (measured + EXTRA_HORIZONTAL_PADDING_DP * density)
             .coerceIn(EXTRA_MIN_WIDTH_DP * density, maxCell)
     }
@@ -1196,18 +1196,18 @@ private fun extraCandidateWidth(index: Int): Float {
      * 新候选布局等待期间绘制上一组的静态视觉快照，防止列表短暂清空造成闪白。
      * 快照不参与 hit test；新布局一旦校验通过即丢弃。
      */
-    private fun drawPreviousTransitionSnapshot(canvas: Canvas, scrollX: Int, contentViewWidth: Int): Boolean {
+    private fun drawPreviousTransitionSnapshot(canvas: Canvas, scrollX: Int, contentWidth: Int): Boolean {
         val frame = transitionOldImage ?: return false
         val oldCandidates = transitionOldCandidates
         if (oldCandidates.isEmpty()) return false
         if (!transparentBackground) {
             fill.color = frame.background
-            canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + contentViewWidth).toFloat(), barHeight, fill)
+            canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + contentWidth).toFloat(), barHeight, fill)
         }
         val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
         oldCandidates.forEachIndexed { index, candidate ->
             val word = frame.wordRect(index) ?: return@forEachIndexed
-            if (word.right < scrollX || word.left > scrollX + contentViewWidth) return@forEachIndexed
+            if (word.right < scrollX || word.left > scrollX + contentWidth) return@forEachIndexed
             val role = when {
                 frame.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
@@ -1217,7 +1217,7 @@ private fun extraCandidateWidth(index: Int): Float {
             textStyles.drawReplacing(
                 canvas, candidate.text, rect, role,
                 eraseUnderlay = false, alphaMultiplier = 255,
-                maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
+                maxTextWidth = minOf(contentWidth / 3f, 180f * density),
             )
         }
         frame.hits.filter { it.sense != null }
@@ -1255,16 +1255,16 @@ private fun extraCandidateWidth(index: Int): Float {
         val layer = canvas.saveLayer(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, null)
         val leftInset = leftInsetPx(viewWidth)
         canvas.translate(leftInset, 0f)
-        val contentViewWidth = (viewWidth - leftInset).toInt().coerceAtLeast(1)
+        val contentWidth = (viewWidth - leftInset).toInt().coerceAtLeast(1)
         // 硬裁剪候选绘制视口，滑动和入场动画中的字形、释义、图标都不能越过左侧内边距。
-        canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + contentViewWidth).toFloat(), barHeight)
+        canvas.clipRect(scrollX.toFloat(), 0f, (scrollX + contentWidth).toFloat(), barHeight)
         val image = image
         if (image == null) {
             // 布局帧尚未抵达或校验失败时，必须立即绘制当前候选快照。
             // 旧快照不能代替新候选：那会出现“画面还是旧词、点击却上屏新词”的错位。
-            drawFallback(canvas, scrollX, contentViewWidth)
-            if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentViewWidth)
-            applyLeftFade(canvas, scrollX, contentViewWidth)
+            drawFallback(canvas, scrollX, contentWidth)
+            if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentWidth)
+            applyLeftFade(canvas, scrollX, contentWidth)
             canvas.restoreToCount(layer)
             return
         }
@@ -1274,7 +1274,7 @@ private fun extraCandidateWidth(index: Int): Float {
             canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, fill)
         }
         val shift = if (top == 0) ((barHeight - image.height) / 2).coerceAtLeast(0f) else 0f
-        if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentViewWidth)
+        if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentWidth)
         val springTransforms = HashMap<Int, CandidateAnimator.Transform>()
         val springOccurrences = HashMap<String, Int>()
         // 选中/首选高亮统一由 CandidateBarView 绘制，确保同一时刻只有一个高亮层。
@@ -1286,7 +1286,7 @@ private fun extraCandidateWidth(index: Int): Float {
             val word = image.wordRect(index) ?: return@forEachIndexed
             val occurrence = springOccurrences.getOrDefault(candidate.text, 0)
             springOccurrences[candidate.text] = occurrence + 1
-            if (word.right < scrollX || word.left > scrollX + contentViewWidth) return@forEachIndexed
+            if (word.right < scrollX || word.left > scrollX + contentWidth) return@forEachIndexed
             val role = when {
                 image.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
@@ -1294,7 +1294,7 @@ private fun extraCandidateWidth(index: Int): Float {
             }
             val revealSave = canvas.save()
             val candidateRect = wordRect(index) ?: return@forEachIndexed
-            val maxTextWidth = minOf(contentViewWidth / 3f, 180f * density)
+            val maxTextWidth = minOf(contentWidth / 3f, 180f * density)
             if (logCandidateDrawFrame) {
                 val paint = textStyles.paint(role)
                 val measuredWidth = paint.measureText(candidate.text)
@@ -1352,7 +1352,7 @@ private fun extraCandidateWidth(index: Int): Float {
             val paint = textStyles.paint(CandidateTextStyleEngine.Role.PREEDIT)
             val left = 8f * density
             // Reserve a stable right-side lane for the reveal control and character counter.
-            val right = (contentViewWidth - 64f * density).coerceAtLeast(left + 1f)
+            val right = (contentWidth - 64f * density).coerceAtLeast(left + 1f)
             val textWidth = paint.measureText(preedit)
             val drawX = if (textWidth > right - left) right - textWidth else left
             val baseline = image.preeditTop + (image.preeditBottom - image.preeditTop) / 2f -
@@ -1402,12 +1402,12 @@ private fun extraCandidateWidth(index: Int): Float {
             // Password echo uses the entire editor text as a plain preedit line.
             // Fit it to the visible candidate-bar width so long strings remain fully readable.
             val passwordEyeReserve = if (passwordEcho) 52f * density else 0f
-            val availableWidth = (contentViewWidth - 16f * density - passwordEyeReserve).coerceAtLeast(1f)
+            val availableWidth = (contentWidth - 16f * density - passwordEyeReserve).coerceAtLeast(1f)
             val requiredWidth = (preeditPaint.measureText(preedit) + 8f * density).coerceAtMost(availableWidth)
             val displayWidth = maxOf(right - left, requiredWidth).coerceAtMost(availableWidth)
             val displayLeft = 8f * density
             val displayRight = displayLeft + displayWidth
-            if (displayRight >= scrollX && displayLeft <= scrollX + contentViewWidth) {
+            if (displayRight >= scrollX && displayLeft <= scrollX + contentWidth) {
                 val preeditRect = RectF(displayLeft, topY, displayRight, bottomY)
                 // 先擦除 Rust 上一帧的整行字形，再交给逐字符动画器绘制。
                 // 只改变 Canvas 视觉层，preeditEdges 与光标命中矩形保持原样。
@@ -1446,7 +1446,7 @@ private fun extraCandidateWidth(index: Int): Float {
                     listOfNotNull(pos.takeIf { it.isNotEmpty() }?.plus(" "), gloss.takeIf { it.isNotEmpty() })
                 }
                 hits.forEachIndexed { segmentIndex, hit ->
-                    if (hit.rect.right < scrollX || hit.rect.left > scrollX + contentViewWidth) return@forEachIndexed
+                    if (hit.rect.right < scrollX || hit.rect.left > scrollX + contentWidth) return@forEachIndexed
                     val segment = segments.getOrNull(segmentIndex) ?: return@forEachIndexed
                     val glossRect = RectF(hit.rect).apply {
                         if (image.candidatesTop == 0) offset(0f, shift)
@@ -1482,7 +1482,7 @@ private fun extraCandidateWidth(index: Int): Float {
         val rects = extraRects()
         extras.forEachIndexed { slot, index ->
             val rect = rects.getOrNull(slot) ?: return@forEachIndexed
-            if (rect.right < scrollX || rect.left > scrollX + contentViewWidth) return@forEachIndexed
+            if (rect.right < scrollX || rect.left > scrollX + contentWidth) return@forEachIndexed
             val candidate = candidates.getOrNull(index) ?: return@forEachIndexed
             // 没有 Rust hit 矩形的云端/补充候选也必须走同一套 Android 样式引擎，
             // 不能再用 extraText 的 markColor + 粗体直接 drawText，否则会露出黑色粗体且丢失释义。
@@ -1521,7 +1521,7 @@ private fun extraCandidateWidth(index: Int): Float {
                     canvas, displayGloss, glossRect, CandidateTextStyleEngine.Role.GLOSS,
                     eraseUnderlay = false,
                     alphaMultiplier = alpha,
-                    maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
+                    maxTextWidth = minOf(contentWidth / 3f, 180f * density),
                 )
             }
             canvas.restoreToCount(revealSave)
@@ -1536,8 +1536,8 @@ private fun extraCandidateWidth(index: Int): Float {
             val cy = word.top + shift + size * 0.85f
             PanelIcons.draw(canvas, PanelIcons.Icon.USER, cx, cy, size, markPaint)
         }
-        applyLeftFade(canvas, scrollX, contentViewWidth)
-        applyRightFade(canvas, scrollX, contentViewWidth, (top + shift).toFloat())
+        applyLeftFade(canvas, scrollX, contentWidth)
+        applyRightFade(canvas, scrollX, contentWidth, (top + shift).toFloat())
         canvas.restoreToCount(layer)
     }
 
