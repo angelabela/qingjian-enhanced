@@ -45,6 +45,7 @@ import app.qingjian.inputmethod.keyboard.BottomActionsView
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.KeyboardView
 import app.qingjian.inputmethod.keyboard.SnowfallView
+import app.qingjian.inputmethod.keyboard.ChristmasTheme
 import app.qingjian.inputmethod.panel.AiChatPanel
 import app.qingjian.inputmethod.panel.AiExpressionPanel
 import app.qingjian.inputmethod.panel.CatalogPanel
@@ -2298,6 +2299,15 @@ class InputPanel(
         }
 
                 private val snowfallPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+        private val christmasThemePrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
+        private val christmasTheme = ChristmasTheme(context).apply {
+            paused = true
+            scene.visibility = View.GONE
+            snow.visibility = View.GONE
+        }
+        private val christmasThemeConfigured get() =
+            christmasThemePrefs.getBoolean("keyboard_key_effects_master", true) &&
+                christmasThemePrefs.getBoolean("keyboard_key_christmas_theme", false)
         private val snowfallView = SnowfallView(context).apply {
             setPowerSaving((context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true)
             paused = true
@@ -2306,10 +2316,23 @@ class InputPanel(
         private fun refreshSnowfall() {
             val enabled = snowfallPrefs.getBoolean("keyboard_key_effects_master", true) &&
                 snowfallPrefs.getBoolean("keyboard_key_snowfall", false) &&
+                !christmasThemeConfigured &&
                 keyboard.visibility == View.VISIBLE && main.visibility == View.VISIBLE
             snowfallView.visibility = if (enabled) View.VISIBLE else View.GONE
             snowfallView.paused = !enabled
             if (enabled) snowfallView.invalidate()
+        }
+
+        private fun refreshChristmasTheme() {
+            val enabled = christmasThemeConfigured &&
+                keyboard.visibility == View.VISIBLE && main.visibility == View.VISIBLE
+            christmasTheme.scene.visibility = if (enabled) View.VISIBLE else View.GONE
+            christmasTheme.snow.visibility = if (enabled) View.VISIBLE else View.GONE
+            christmasTheme.paused = !enabled
+            if (enabled) {
+                christmasTheme.scene.invalidate()
+                christmasTheme.snow.invalidate()
+            }
         }
 
 private val spiderOverlay = object : View(context) {
@@ -2334,7 +2357,14 @@ private val spiderOverlay = object : View(context) {
             ) { spiderOverlay.invalidate() }
  
             snowfallView.layout(0, 0, width, height)
+            christmasTheme.scene.layout(
+                keyboard.left, keyboard.top, keyboard.right, keyboard.bottom,
+            )
+            christmasTheme.snow.layout(
+                keyboard.left, keyboard.top, keyboard.right, keyboard.bottom,
+            )
             refreshSnowfall()
+            refreshChristmasTheme()
         }
 
         private var currentVideoUri: String? = videoUri?.takeIf { it.isNotBlank() }
@@ -2429,6 +2459,8 @@ private val spiderOverlay = object : View(context) {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.TOP,
             ))
+            // 圣诞夜景放在内容层后面；圣诞飘雪稍后移到最上层。
+            christmasTheme.attach(this)
             // The keyboard content must be a child of the overlay container.
             addView(main, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2448,8 +2480,22 @@ private val spiderOverlay = object : View(context) {
                 Gravity.TOP,
             ))
             addView(snowfallView, FrameLayout.LayoutParams(0, 0, Gravity.TOP))
-            keyboard.setOnTouchListener { source, event -> snowfallView.feed(event, source); false }
+            // 圣诞雪花位于所有按键与其他粒子层之上，但不拦截按键触摸。
+            removeView(christmasTheme.snow)
+            addView(christmasTheme.snow, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.TOP,
+            ))
+            keyboard.setOnTouchListener { source, event ->
+                snowfallView.feed(event, source)
+                christmasTheme.feed(event, source)
+                false
+            }
             keyboard.snowfallGust = { if (snowfallView.isShown) snowfallView.gust() }
+            keyboard.christmasKeyEffect = { x, y ->
+                if (christmasTheme.scene.isShown) christmasTheme.onKey(x, y)
+            }
         }
 
         private fun Int?.orZero() = this ?: 0
