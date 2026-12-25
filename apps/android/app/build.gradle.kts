@@ -262,6 +262,8 @@ dependencies {
     implementation("com.github.penfeizhou.android.animation:awebp:3.0.5")
     implementation("com.github.penfeizhou.android.animation:apng:3.0.5")
     testImplementation("junit:junit:4.13.2")
+    // StripImage serializes geometry with org.json; use the real implementation in local JVM tests.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     // 本地 AI：LiteRT-LM 0.19.0 支持 Qwen3-0.6B INT4 的 Android GPU/CPU 推理。
