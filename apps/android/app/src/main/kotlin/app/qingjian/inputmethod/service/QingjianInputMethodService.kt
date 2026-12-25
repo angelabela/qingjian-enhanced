@@ -1692,7 +1692,7 @@ class QingjianInputMethodService :
                             val nativeIndexByCandidateIndex = IntArray(candidates.size) { -1 }
                             var nativeIndex = 0
                             candidates.forEachIndexed { index, candidate ->
-                                if (!candidate.structured) nativeIndexByCandidateIndex[index] = nativeIndex++
+                                if (!candidate.structured && !candidate.cloud) nativeIndexByCandidateIndex[index] = nativeIndex++
                             }
                             val nativeOrder = order.mapNotNull { index ->
                                 nativeIndexByCandidateIndex.getOrNull(index)?.takeIf { it >= 0 }
