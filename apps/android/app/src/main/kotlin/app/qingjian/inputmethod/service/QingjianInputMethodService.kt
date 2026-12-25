@@ -1919,8 +1919,7 @@ class QingjianInputMethodService :
             suppressLocalAiUntilTyping = false
         }
         KeySounds.play(this, key)
-        if (panel?.dispatchInternalKey(key) == true) return
-        // Password input is literal English/direct text. Never route letters through Chinese pinyin.
+        // Password input is exclusive: do not let panel handlers or either composer consume its keys.
         if (passwordEchoEnabled) {
             when (key) {
                 is Key.Letter -> {
@@ -1987,6 +1986,7 @@ class QingjianInputMethodService :
                 }
             }
         }
+        if (panel?.dispatchInternalKey(key) == true) return
         if (ClipboardPanel.handleSearchKey(key)) return
         // 无组句时优先检查空的一对；普通退格和组句退格仍由 Composer 原逻辑处理。
         if (key == Key.Backspace && !composer.isComposing && pairFeatureEnabled()) {
