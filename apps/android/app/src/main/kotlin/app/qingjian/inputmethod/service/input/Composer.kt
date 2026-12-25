@@ -388,7 +388,10 @@ class Composer(private val engine: Engine, private val host: Host) {
         val engineCandidates = if (engine.ready) runCatching {
             engine.complete(raw).candidates.map { it.text }.filterNot(::containsHan)
         }.getOrDefault(emptyList()) else emptyList()
-        candidates = englishComposer.candidates(engineCandidates).map { Candidate(text = it, senses = emptyList()) }
+        val rememberedTexts = host.structuredTokenSuggestions(raw).toSet()
+        candidates = englishComposer.candidates(engineCandidates).map { text ->
+            Candidate(text = text, senses = emptyList(), forgettable = text in rememberedTexts, fullText = true)
+        }
         preedit = raw
         host.showComposition(raw, candidates, animateCandidates = false)
     }
