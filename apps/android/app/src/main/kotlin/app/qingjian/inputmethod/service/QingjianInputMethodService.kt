@@ -990,6 +990,7 @@ class QingjianInputMethodService :
         super.onStartInput(attribute, restarting)
         // 同一密码编辑过程可能因系统重启 InputConnection；此时保留本地 commitText 明文。
         val wasPasswordEchoEnabled = passwordEchoEnabled
+        val passwordCursorBeforeRestart = passwordGuard.cursor
         val samePasswordRestart = restarting && passwordEchoEnabled && PasswordGuard.isPassword(attribute)
         runCatching { currentInputConnection?.finishComposingText() }
         passwordComposing.setLength(0)
@@ -998,6 +999,7 @@ class QingjianInputMethodService :
         passwordGuard.begin(passwordEchoEnabled)
         if (samePasswordRestart && passwordCommitted.isNotEmpty()) {
             passwordGuard.mirrorFrom(passwordCommitted)
+            passwordGuard.setCursor(passwordCursorBeforeRestart)
         }
         if (::composer.isInitialized) {
             if (passwordEchoEnabled) {
@@ -1102,7 +1104,7 @@ class QingjianInputMethodService :
             candidateRerankRunnable = null
         }
         val passwordSuggestions = attribute.wantsPasswordSuggestions()
-        // 密码框保留本地拼音组句/候选，但绝不学习或上传；邮箱等其他直输框行为不变。
+        // 密码框完全走 commitText 明文路径，不进入拼音组句或英文候选；邮箱等其他直输框行为不变。
         composer.directInput = attribute.wantsDirectInput() && !passwordSuggestions
         composer.suggestionsDisabled =
             attribute.inputType and android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
@@ -1142,6 +1144,7 @@ class QingjianInputMethodService :
         super.onStartInputView(info, restarting)
         // 同一次密码编辑的输入视图重启不能清空本地 commitText 明文。
         val wasPasswordEchoEnabled = passwordEchoEnabled
+        val passwordCursorBeforeViewRestart = passwordGuard.cursor
         val stillSamePassword =
             restarting && passwordEchoEnabled && PasswordGuard.isPassword(info)
         passwordComposing.setLength(0)
@@ -1150,6 +1153,7 @@ class QingjianInputMethodService :
         passwordEchoEnabled = PasswordGuard.isPassword(info)
         if (passwordEchoEnabled && stillSamePassword && passwordCommitted.isNotEmpty()) {
             passwordGuard.mirrorFrom(passwordCommitted)
+            passwordGuard.setCursor(passwordCursorBeforeViewRestart)
         }
         if (::composer.isInitialized) {
             if (passwordEchoEnabled) {
