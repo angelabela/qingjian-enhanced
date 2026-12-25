@@ -358,7 +358,7 @@ class Composer(private val engine: Engine, private val host: Host) {
             host.showComposition("", emptyList(), animateCandidates = false)
             return
         }
-        val displayBase = base.map { candidate -> if (candidate.forgettable) candidate.copy(fullText = true) else candidate }
+        val displayBase = base.map { candidate -> if (candidate.forgettable) candidate.copy(fullText = false) else candidate }
         val baseTexts = base.mapTo(HashSet()) { it.text }
         structuredCompletions = if (
             // 数字+冒号（如 2: / 4: / 5:）仍允许作为前缀；字母数字串与 IPv4 数字点号前缀均可召回。
@@ -373,7 +373,7 @@ class Composer(private val engine: Engine, private val host: Host) {
             emptyList()
         }
         structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else base.size
-        candidates = displayBase + structuredCompletions.map { Candidate(text = it, senses = emptyList(), forgettable = true, structured = true, fullText = true) }
+        candidates = displayBase + structuredCompletions.map { Candidate(text = it, senses = emptyList(), forgettable = true, structured = true, fullText = false) }
         host.showComposition(preedit, candidates, animateCandidates)
     }
 
@@ -386,15 +386,40 @@ class Composer(private val engine: Engine, private val host: Host) {
             host.showComposition("", emptyList(), animateCandidates = false)
             return
         }
-        val engineCandidates = if (engine.ready) runCatching {
-            engine.complete(raw).candidates.map { it.text }.filterNot(::containsHan)
-        }.getOrDefault(emptyList()) else emptyList()
+        // complete() 只做邮箱/网址/算式补全，不含英文词表；纯字母前缀走引擎英文模式取词典候选。
+        val engineCandidates = englishDictionaryCandidates(raw)
         val rememberedTexts = host.structuredTokenSuggestions(raw).toSet()
         candidates = englishComposer.candidates(engineCandidates).map { text ->
-            Candidate(text = text, senses = emptyList(), forgettable = text in rememberedTexts, fullText = true)
+            Candidate(
+                text = text,
+                senses = emptyList(),
+                forgettable = text in rememberedTexts,
+                // 与普通候选同一套字号/限宽/动画路径，不再强制 fullText。
+                fullText = false,
+            )
         }
         preedit = raw
-        host.showComposition(raw, candidates, animateCandidates = false)
+        // 走与中文候选相同的入场动画；具体效果仍由设置里的候选动画控制。
+        host.showComposition(raw, candidates, animateCandidates = true)
+    }
+
+    /**
+     * 在英文模式下临时把 [raw] 推进引擎，读取英文词表候选后清空组句，不污染当前会话。
+     * 含数字/符号的标识符不做词典查询（交给 TokenMemory）。
+     */
+    private fun englishDictionaryCandidates(raw: String): List<String> {
+        if (!engine.ready || raw.isEmpty()) return emptyList()
+        if (!raw.all { it.code < 128 && it.isLetter() }) return emptyList()
+        return runCatching {
+            engine.clear()
+            var frame = Frame.EMPTY
+            for (ch in raw) {
+                frame = engine.push(ch.code)
+            }
+            val texts = frame.candidates.map { it.text }.filterNot(::containsHan)
+            engine.clear()
+            texts
+        }.getOrDefault(emptyList())
     }
 
     private fun handleEnglishComposerKey(key: Key): Boolean {
@@ -1189,18 +1214,18 @@ class Composer(private val engine: Engine, private val host: Host) {
     private fun rebuildCompletions(before: String, frameCandidates: List<Candidate>) {
         // 已经完整上屏的尾词不能再作为自己的“下一词联想”留在候选栏。
         val nonEchoCandidates = frameCandidates.filterNot { it.text == before }
-            .map { candidate -> if (candidate.forgettable) candidate.copy(fullText = true) else candidate }
+            .map { candidate -> if (candidate.forgettable) candidate.copy(fullText = false) else candidate }
         val symbols = if (plainPunctuation) emptyList() else punctuationSuggestions(before)
         localCompletionStart = nonEchoCandidates.size
         localCompletions = symbols
         val base = (nonEchoCandidates + symbols.filterNot { symbol -> nonEchoCandidates.any { it.text == symbol } }
-            .map { Candidate(text = it, senses = emptyList(), fullText = true) }).distinctBy { it.text }
+            .map { Candidate(text = it, senses = emptyList(), fullText = false) }).distinctBy { it.text }
         predictionStart = base.size
         visiblePredictionCompletions = predictionCompletions.filterNot { suggestion ->
             (english && containsHan(suggestion)) || base.any { it.text == suggestion }
         }
         val withPredictions = base + visiblePredictionCompletions.map {
-            Candidate(text = it, senses = emptyList(), fullText = true)
+            Candidate(text = it, senses = emptyList(), fullText = false)
         }
         val prefix = structuredTokenBuffer.toString()
         // 连续联想只保留真正补全当前前缀的词；与已有候选去重，避免同一词出现两次。
@@ -1217,7 +1242,7 @@ class Composer(private val engine: Engine, private val host: Host) {
         }
         structuredCompletionStart = if (structuredCompletions.isEmpty()) Int.MAX_VALUE else withPredictions.size
         val merged = withPredictions + structuredCompletions.map {
-            Candidate(text = it, senses = emptyList(), forgettable = true, structured = true, fullText = true)
+            Candidate(text = it, senses = emptyList(), forgettable = true, structured = true, fullText = false)
         }
         candidates = merged
         completing = merged.isNotEmpty()
