@@ -519,7 +519,7 @@ class FunctionPanel(
             if (selectedTextTarget == 0) {
                 val selectionTop = effectTop + ink.dp(46f)
                 val selectionBounds = optionHeaderColumnBounds(0, selectionTop)
-                result += AccessibilityElement("候选栏选中效果，当前 ${CANDIDATE_SELECTION_LABELS[selectedCandidateSelectionEffect]}，点击选择",
+                result += AccessibilityElement("候选栏选中框效果，当前 ${CANDIDATE_SELECTION_LABELS[selectedCandidateSelectionEffect]}，点击选择",
                     selectionBounds, selected = true, virtualId = 52000)
 
                 val selectionColorY = selectionTop + ink.dp(92f)
@@ -1328,7 +1328,7 @@ class FunctionPanel(
         if (selectedTextTarget == 0) {
             val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
             val selectionBounds = optionHeaderColumnBounds(0, selectionTop)
-            drawOptionHeaderColumn(canvas, "候选栏选中效果", selectionLabel, selectionBounds)
+            drawOptionHeaderColumn(canvas, "候选栏选中框效果", selectionLabel, selectionBounds)
 
             ink.textStart(canvas, "候选栏选中框颜色", 11f, palette.text,
                 card.left + ink.dp(14f), selectionTop + ink.dp(69f), card.right - ink.dp(70f))
@@ -1934,7 +1934,7 @@ class FunctionPanel(
                     val selectionLabel = CANDIDATE_SELECTION_LABELS.getOrElse(selectedCandidateSelectionEffect) { CANDIDATE_SELECTION_LABELS.first() }
                     val selectionBounds = optionHeaderColumnBounds(0, selectionTop)
                     if (selectionBounds.contains(x, contentY)) {
-                        showTextOptionPopup("选择候选栏选中效果", CANDIDATE_SELECTION_LABELS,
+                        showTextOptionPopup("选择候选栏选中框效果", CANDIDATE_SELECTION_LABELS,
                             selectedCandidateSelectionEffect, selectionBounds) { index ->
                             selectedCandidateSelectionEffect = index
                             Settings.preferences(context).edit()
