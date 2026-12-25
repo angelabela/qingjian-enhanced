@@ -93,14 +93,22 @@ internal class PasswordGuard {
             if (before == null && selected == null && after == null) null
             else StringBuilder().append(before ?: "").append(selected ?: "").append(after ?: "")
         }.getOrNull()
-        // Cursor/selection callbacks may fire repeatedly without any text change.
-        // Only real content changes should extend the short-lived secure-buffer lifetime.
-        if (snapshot != null && buffer.setFrom(snapshot)) touch()
+
+        // 密码框常返回空串；空串不代表字段被清空，避免冲掉本地明文 buffer。
+        if (snapshot != null && snapshot.isNotEmpty()) {
+            if (buffer.setFrom(snapshot)) touch()
+        }
         cursor = extracted?.let { it.selectionStart.coerceIn(0, buffer.length) } ?: runCatching {
             connection.getTextBeforeCursor(32768, 0)?.length?.coerceIn(0, buffer.length)
         }.getOrNull() ?: buffer.length
         tickIdle()
+    }
 
+    /** 用本地已跟踪的密码明文更新 buffer（IC 读不到时的可靠来源）。 */
+    fun mirrorFrom(text: CharSequence) {
+        if (!active) return
+        if (buffer.setFrom(text)) touch()
+        cursor = buffer.length
     }
 
     fun tickIdle() {
