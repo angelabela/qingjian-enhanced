@@ -12,4 +12,6 @@ data class Candidate(
     val contact: Boolean = false,
     /** 本机结构化词条补全；由 Android 补充布局绘制，不进入 Rust 原生候选几何帧。 */
     val structured: Boolean = false,
+    /** Kotlin 侧长词/记忆/补全候选：使用原字号与自然文本宽度，走横向滚动布局，不挤压或缩略。 */
+    val fullText: Boolean = false,
 )
