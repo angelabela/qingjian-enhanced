@@ -106,6 +106,9 @@ class CandidateBarView(
 
         /** 候选中出现常见表情语义词时，点击候选栏的小表情入口联网搜索。 */
         fun onNetworkEmojiSearch(query: String)
+
+        /** 密码回显右侧剪贴板入口：打开输入法剪贴板面板。 */
+        fun onPasswordClipboard()
     }
 
     private val density = resources.displayMetrics.density
@@ -1367,6 +1370,8 @@ class CandidateBarView(
                     event.x >= width - 51f * density -> passwordPreview.cycle()
                     event.x in (width - 94f * density)..(width - 53f * density) ->
                         copyPasswordToClipboard(passwordModeGuard!!)
+                    event.x in (width - 137f * density)..(width - 96f * density) ->
+                        listener.onPasswordClipboard()
                 }
                 invalidate()
             }
