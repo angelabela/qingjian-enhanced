@@ -123,6 +123,8 @@ class QingjianInputMethodService :
     private val passwordGuard = PasswordGuard()
     /** Password raw-token composing state; wiped when the password editor lifecycle ends. */
     private val passwordComposing = StringBuilder()
+    /** 已 finishComposing / commit 的密码明文；与 passwordComposing 拼接后驱动候选栏回显。 */
+    private val passwordCommitted = StringBuilder()
     /** Password fields temporarily use English keys; restore the user's prior language on exit. */
     private var passwordPreviousLanguage: Language? = null
     private var passwordLastShiftTapAt = 0L
@@ -1070,6 +1072,7 @@ class QingjianInputMethodService :
         val wasPasswordEchoEnabled = passwordEchoEnabled
         passwordEchoEnabled = PasswordGuard.isPassword(attribute)
         passwordComposing.setLength(0)
+        passwordCommitted.setLength(0)
         passwordGuard.begin(passwordEchoEnabled)
         updatePasswordWindowSecurity(passwordEchoEnabled)
         if (wasPasswordEchoEnabled && !passwordEchoEnabled) {
@@ -1124,6 +1127,7 @@ class QingjianInputMethodService :
         super.onStartInputView(info, restarting)
         // Re-arm after the IME window is hidden/recreated without a new onStartInput callback.
         passwordComposing.setLength(0)
+        passwordCommitted.setLength(0)
         passwordGuard.begin(PasswordGuard.isPassword(info))
         passwordEchoEnabled = PasswordGuard.isPassword(info)
         updatePasswordWindowSecurity(passwordEchoEnabled)
@@ -1291,6 +1295,7 @@ class QingjianInputMethodService :
 
     override fun onWindowHidden() {
         passwordComposing.setLength(0)
+        passwordCommitted.setLength(0)
         passwordGuard.end()
         if (passwordEchoEnabled) panel?.bar?.setPasswordMode(null)
         super.onWindowHidden()
@@ -1403,6 +1408,18 @@ class QingjianInputMethodService :
      * the candidate strip only; no candidate generation, persistence or input logging.
      */
     /** Apply the exact EnglishJoin rule to password text: replace the entire composing token each time. */
+    /** 候选栏明文 = 已提交段 + 当前组词段。 */
+    private fun passwordEchoText(): String =
+        passwordCommitted.toString() + passwordComposing.toString()
+
+    private fun mirrorPasswordEcho() {
+        passwordGuard.mirrorFrom(passwordEchoText())
+    }
+
+    /**
+     * 与 EnglishJoin 一致：可连接字符进 composing；边界字符先提交 composing 再 commit。
+     * 回显始终走本地 committed+composing，不依赖密码框 IC 是否可读。
+     */
     private fun passwordInputChar(ch: Char) {
         val connection = currentInputConnection ?: return
         val current = passwordComposing.toString()
@@ -1412,22 +1429,32 @@ class QingjianInputMethodService :
         } else {
             if (passwordComposing.isNotEmpty()) {
                 connection.finishComposingText()
+                passwordCommitted.append(passwordComposing)
                 passwordComposing.setLength(0)
             }
             connection.commitText(ch.toString(), 1)
+            passwordCommitted.append(ch)
         }
+        mirrorPasswordEcho()
     }
 
     private fun finishPasswordComposing() {
-        currentInputConnection?.finishComposingText()
-        passwordComposing.setLength(0)
+        if (passwordComposing.isNotEmpty()) {
+            currentInputConnection?.finishComposingText()
+            passwordCommitted.append(passwordComposing)
+            passwordComposing.setLength(0)
+        } else {
+            currentInputConnection?.finishComposingText()
+        }
+        mirrorPasswordEcho()
     }
 
     private fun refreshPasswordEcho() {
         if (!passwordEchoEnabled || !::composer.isInitialized) return
         val bar = panel?.bar ?: return
-        val connection = currentInputConnection
-        passwordGuard.refresh(connection)
+        // 先尝试 IC；读空时不冲 buffer。再用本地串覆盖，保证字母/数字页切换不断字。
+        passwordGuard.refresh(currentInputConnection)
+        mirrorPasswordEcho()
         bar.refreshPassword()
     }
 
@@ -1852,23 +1879,36 @@ class QingjianInputMethodService :
                 is Key.Space -> {
                     finishPasswordComposing()
                     currentInputConnection?.commitText(" ", 1)
+                    passwordCommitted.append(' ')
+                    mirrorPasswordEcho()
                     if (shift == ShiftState.ONCE) panel?.keyboard?.shift = ShiftState.OFF
                     refreshPasswordEcho()
                     return
                 }
                 Key.Backspace -> {
-                    if (passwordComposing.isNotEmpty()) {
-                        passwordComposing.deleteCharAt(passwordComposing.length - 1)
-                        currentInputConnection?.setComposingText(passwordComposing.toString(), 1)
-                    } else {
-                        currentInputConnection?.deleteSurroundingText(1, 0)
+                    when {
+                        passwordComposing.isNotEmpty() -> {
+                            passwordComposing.deleteCharAt(passwordComposing.length - 1)
+                            currentInputConnection?.setComposingText(passwordComposing.toString(), 1)
+                        }
+                        passwordCommitted.isNotEmpty() -> {
+                            passwordCommitted.deleteCharAt(passwordCommitted.length - 1)
+                            currentInputConnection?.deleteSurroundingText(1, 0)
+                        }
+                        else -> {
+                            currentInputConnection?.deleteSurroundingText(1, 0)
+                        }
                     }
+                    mirrorPasswordEcho()
                     refreshPasswordEcho()
                     return
                 }
                 Key.Clear -> {
-                    finishPasswordComposing()
+                    passwordComposing.setLength(0)
+                    passwordCommitted.setLength(0)
+                    currentInputConnection?.finishComposingText()
                     currentInputConnection?.deleteSurroundingText(32768, 0)
+                    mirrorPasswordEcho()
                     refreshPasswordEcho()
                     return
                 }
