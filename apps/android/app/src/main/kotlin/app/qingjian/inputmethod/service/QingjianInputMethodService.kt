@@ -989,6 +989,7 @@ class QingjianInputMethodService :
         voice.cancel()
         super.onStartInput(attribute, restarting)
         // 同一密码编辑过程可能因系统重启 InputConnection；此时保留本地 commitText 明文。
+        val wasPasswordEchoEnabled = passwordEchoEnabled
         val samePasswordRestart = restarting && passwordEchoEnabled && PasswordGuard.isPassword(attribute)
         runCatching { currentInputConnection?.finishComposingText() }
         passwordComposing.setLength(0)
@@ -997,6 +998,15 @@ class QingjianInputMethodService :
         passwordGuard.begin(passwordEchoEnabled)
         if (samePasswordRestart && passwordCommitted.isNotEmpty()) {
             passwordGuard.mirrorFrom(passwordCommitted)
+        }
+        if (::composer.isInitialized) {
+            if (passwordEchoEnabled) {
+                composer.resetEnglishComposer()
+                composer.englishCandidates = false
+            } else if (wasPasswordEchoEnabled) {
+                composer.resetEnglishComposer()
+                composer.englishCandidates = Settings.load(this).englishCandidates
+            }
         }
         pairSelectionStart = -1 // 不把上一个编辑器的绝对光标位置带入新输入框
         ngramPredictionSequence++
@@ -1079,11 +1089,6 @@ class QingjianInputMethodService :
             AppLog.info("active panel retained: panel=$activePanelState app=${attribute.packageName} field=${attribute.fieldId}")
         }
         hasActiveSelection = false
-        val wasPasswordEchoEnabled = passwordEchoEnabled
-        passwordEchoEnabled = PasswordGuard.isPassword(attribute)
-        passwordComposing.setLength(0)
-        passwordCommitted.setLength(0)
-        passwordGuard.begin(passwordEchoEnabled)
         updatePasswordWindowSecurity(passwordEchoEnabled)
         if (wasPasswordEchoEnabled && !passwordEchoEnabled) {
             panel?.bar?.show("", emptyList(), animateCandidates = false)
@@ -1136,6 +1141,7 @@ class QingjianInputMethodService :
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         // 同一次密码编辑的输入视图重启不能清空本地 commitText 明文。
+        val wasPasswordEchoEnabled = passwordEchoEnabled
         val stillSamePassword =
             restarting && passwordEchoEnabled && PasswordGuard.isPassword(info)
         passwordComposing.setLength(0)
@@ -1144,6 +1150,15 @@ class QingjianInputMethodService :
         passwordEchoEnabled = PasswordGuard.isPassword(info)
         if (passwordEchoEnabled && stillSamePassword && passwordCommitted.isNotEmpty()) {
             passwordGuard.mirrorFrom(passwordCommitted)
+        }
+        if (::composer.isInitialized) {
+            if (passwordEchoEnabled) {
+                composer.resetEnglishComposer()
+                composer.englishCandidates = false
+            } else if (wasPasswordEchoEnabled) {
+                composer.resetEnglishComposer()
+                composer.englishCandidates = Settings.load(this).englishCandidates
+            }
         }
         updatePasswordWindowSecurity(passwordEchoEnabled)
         AppLog.info(
@@ -1336,6 +1351,10 @@ class QingjianInputMethodService :
         passwordComposing.setLength(0)
         passwordCommitted.setLength(0)
         passwordGuard.end()
+        if (passwordEchoEnabled && ::composer.isInitialized) {
+            composer.resetEnglishComposer()
+            composer.englishCandidates = Settings.load(this).englishCandidates
+        }
         passwordEchoEnabled = false
         updatePasswordWindowSecurity(false)
         panel?.bar?.setPasswordMode(null)
@@ -1379,6 +1398,10 @@ class QingjianInputMethodService :
         passwordComposing.setLength(0)
         passwordCommitted.setLength(0)
         passwordGuard.end()
+        if (passwordEchoEnabled && ::composer.isInitialized) {
+            composer.resetEnglishComposer()
+            composer.englishCandidates = Settings.load(this).englishCandidates
+        }
         if (passwordEchoEnabled) {
             passwordEchoEnabled = false
             panel?.bar?.show("", emptyList(), animateCandidates = false)
@@ -1438,10 +1461,35 @@ class QingjianInputMethodService :
 
     private fun passwordInputChar(ch: Char) {
         val connection = currentInputConnection ?: return
-        // 密码框用 commitText，避免 setComposingText 不显示、切框泄漏。
+        // commitText 始终写在编辑器真实光标处；本地明文按同一 UTF-16 光标插入。
         connection.commitText(ch.toString(), 1)
-        passwordCommitted.append(ch)
-        mirrorPasswordEcho()
+        val at = passwordGuard.cursor.coerceIn(0, passwordCommitted.length)
+        passwordCommitted.insert(at, ch)
+        passwordGuard.mirrorFrom(passwordCommitted)
+        passwordGuard.setCursor(at + 1)
+    }
+
+    private fun passwordBackspace() {
+        val connection = currentInputConnection ?: return
+        val at = passwordGuard.cursor.coerceIn(0, passwordCommitted.length)
+        if (at > 0 && passwordCommitted.isNotEmpty()) {
+            passwordCommitted.deleteCharAt(at - 1)
+            connection.deleteSurroundingText(1, 0)
+            passwordGuard.mirrorFrom(passwordCommitted)
+            passwordGuard.setCursor(at - 1)
+        } else {
+            connection.deleteSurroundingText(1, 0)
+        }
+    }
+
+    private fun passwordClearAll() {
+        currentInputConnection?.finishComposingText()
+        currentInputConnection?.deleteSurroundingText(32768, 32768)
+        passwordCommitted.setLength(0)
+        passwordComposing.setLength(0)
+        passwordGuard.mirrorFrom("", keepCursor = false)
+        passwordGuard.setCursor(0)
+        panel?.bar?.refreshPassword()
     }
 
     private fun finishPasswordComposing() {
@@ -1467,6 +1515,8 @@ class QingjianInputMethodService :
                 passwordGuard.mirrorFrom(passwordCommitted)
             }
         }
+        // mirrorFrom 默认保留 refresh 从 ExtractedText.selectionStart 校准出的光标。
+        passwordGuard.setCursor(passwordGuard.cursor.coerceIn(0, passwordCommitted.length))
         bar.refreshPassword()
     }
 
@@ -1895,20 +1945,12 @@ class QingjianInputMethodService :
                     return
                 }
                 Key.Backspace -> {
-                    currentInputConnection?.deleteSurroundingText(1, 0)
-                    if (passwordCommitted.isNotEmpty()) {
-                        passwordCommitted.deleteCharAt(passwordCommitted.length - 1)
-                    }
-                    mirrorPasswordEcho()
+                    passwordBackspace()
                     refreshPasswordEcho()
                     return
                 }
                 Key.Clear -> {
-                    currentInputConnection?.finishComposingText()
-                    currentInputConnection?.deleteSurroundingText(32768, 0)
-                    passwordCommitted.setLength(0)
-                    passwordComposing.setLength(0)
-                    mirrorPasswordEcho()
+                    passwordClearAll()
                     refreshPasswordEcho()
                     return
                 }
@@ -1929,7 +1971,16 @@ class QingjianInputMethodService :
                     refreshPasswordEcho()
                     return
                 }
-                else -> Unit
+                is Key.Enter -> {
+                    val ic = currentInputConnection
+                    ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                    ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                    return
+                }
+                else -> {
+                    // 密码模式不再把字符键交给 Composer / EnglishComposer。
+                    return
+                }
             }
         }
         if (ClipboardPanel.handleSearchKey(key)) return
@@ -2472,7 +2523,22 @@ class QingjianInputMethodService :
         showKeyboard()
     }
 
-    override fun onCursorMove(steps: Int) = composer.moveCursor(steps)
+    override fun onCursorMove(steps: Int) {
+        if (passwordEchoEnabled) {
+            if (steps == 0) return
+            val code = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            repeat(kotlin.math.abs(steps)) {
+                val ic = currentInputConnection
+                ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                ic?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            }
+            val next = (passwordGuard.cursor + steps).coerceIn(0, passwordCommitted.length)
+            passwordGuard.setCursor(next)
+            panel?.bar?.refreshPassword()
+            return
+        }
+        composer.moveCursor(steps)
+    }
 
     override fun onCandidateSwipeStart(): Boolean {
         if (shownCandidates.isEmpty() || panel?.openPanel != null) return false
@@ -3621,10 +3687,25 @@ class QingjianInputMethodService :
     }
 
     override fun onClearAll() {
+        if (passwordEchoEnabled) {
+            passwordClearAll()
+            return
+        }
         if (!ClipboardPanel.clearSearchQuery()) composer.clearAll()
     }
 
     override fun onClearBeforeCursor() {
+        if (passwordEchoEnabled) {
+            val at = passwordGuard.cursor.coerceIn(0, passwordCommitted.length)
+            if (at > 0) {
+                passwordCommitted.delete(0, at)
+                currentInputConnection?.deleteSurroundingText(at, 0)
+                passwordGuard.mirrorFrom(passwordCommitted)
+                passwordGuard.setCursor(0)
+                panel?.bar?.refreshPassword()
+            }
+            return
+        }
         if (!ClipboardPanel.clearSearchQuery()) composer.clearBeforeCursor()
     }
 
