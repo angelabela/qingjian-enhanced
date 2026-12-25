@@ -159,22 +159,19 @@ class GardenPanel(
                         sw.centerY(), ink.dp(7f), ink.fill)
                 }
                 1 -> {
-                    val v = value(row)
-                    ink.textStart(canvas, row.label, 12f, palette.text, card.left + ink.dp(14f),
-                        top + ink.dp(18f), card.right - ink.dp(75f))
-                    ink.text(canvas, v.toString() + row.suffix, 11f, palette.brand,
-                        card.right - ink.dp(34f), top + ink.dp(18f))
-                    val left = card.left + ink.dp(18f)
-                    val right = card.right - ink.dp(18f)
-                    val y = top + ink.dp(47f)
-                    ink.fill.color = palette.functionalKey
-                    ink.fill.strokeWidth = ink.dp(4f)
-                    ink.fill.strokeCap = android.graphics.Paint.Cap.ROUND
-                    canvas.drawLine(left, y, right, y, ink.fill)
-                    val x = left + (right - left) * ((v - row.min).toFloat() / (row.max - row.min).coerceAtLeast(1))
-                    ink.fill.color = palette.brand
-                    canvas.drawLine(left, y, x, y, ink.fill)
-                    canvas.drawCircle(x, y, ink.dp(6f), ink.fill)
+                    if (rowHeights[index] <= 0f) return@forEachIndexed
+                    val count = (index until rows.size).takeWhile { rows[it].type == 1 }.size.coerceAtMost(3)
+                    for (slot in 0 until count) {
+                        val item = rows[index + slot]; val bounds = controlBounds(index + slot); val v = value(item)
+                        ink.textStart(canvas, item.label, 9.5f, palette.text, bounds.left + ink.dp(2f), top + ink.dp(19f), bounds.right - ink.dp(4f))
+                        val by = top + ink.dp(48f); val bh = ink.dp(27f); val bw = ink.dp(25f)
+                        val minus = RectF(bounds.left + ink.dp(2f), by, bounds.left + ink.dp(2f) + bw, by + bh)
+                        val plus = RectF(bounds.right - ink.dp(2f) - bw, by, bounds.right - ink.dp(2f), by + bh)
+                        ink.round(canvas, minus, 7f, palette.functionalKey); ink.round(canvas, plus, 7f, palette.functionalKey)
+                        ink.text(canvas, "−", 15f, palette.text, minus.centerX(), minus.centerY() + ink.dp(5f))
+                        ink.text(canvas, "+", 15f, palette.text, plus.centerX(), plus.centerY() + ink.dp(5f))
+                        ink.text(canvas, v.toString() + item.suffix, 10.5f, palette.brand, (minus.right + plus.left) * 0.5f, by + bh * 0.5f + ink.dp(4f))
+                    }
                 }
                 else -> {
                     ink.textStart(canvas, row.label, 12f, palette.text, card.left + ink.dp(14f),
