@@ -1195,7 +1195,7 @@ class CandidateStrip(
             textStyles.drawReplacing(
                 canvas, candidate.text, rect, role,
                 eraseUnderlay = false, alphaMultiplier = 255,
-                maxTextWidth = minOf(contentViewWidth / 3f, 180f * density),
+                maxTextWidth = if (candidate.structured) null else minOf(contentViewWidth / 3f, 180f * density),
             )
         }
         frame.hits.filter { it.sense != null }
@@ -1314,7 +1314,7 @@ class CandidateStrip(
                         canvas, candidate.text, candidateRect, role,
                         eraseUnderlay = false,
                         alphaMultiplier = if (springTransform != null) (springTransform.alpha * 255f).roundToInt() else candidateRevealAlpha(index),
-                        maxTextWidth = maxTextWidth,
+                        maxTextWidth = if (candidate.structured) null else maxTextWidth,
                     )
                 }
             }
