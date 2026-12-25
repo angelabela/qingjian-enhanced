@@ -194,85 +194,53 @@ class GardenPanel(
         canvas.restore()
     }
 
-    private fun updateSlider(x: Float, index: Int) {
-        val row = rows[index]
-        val left = card.left + ink.dp(18f)
-        val right = card.right - ink.dp(18f)
-        val fraction = ((x - left) / (right - left).coerceAtLeast(1f)).coerceIn(0f, 1f)
-        val v = row.min + (fraction * (row.max - row.min)).toInt()
-        prefs.edit().putInt(row.key, v.coerceIn(row.min, row.max)).apply()
-        invalidate()
-    }
-
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN && masterBounds.contains(event.x, event.y)) {
             val enabled = prefs.getBoolean("keyboard_garden_enabled", false)
-            prefs.edit().putBoolean("keyboard_garden_enabled", !enabled).apply()
-            notifyChanged()
-            return true
+            prefs.edit().putBoolean("keyboard_garden_enabled", !enabled).apply(); notifyChanged(); return true
         }
-        if (activeSlider >= 0) {
+        if (repeatingStep) {
             when (event.actionMasked) {
-                MotionEvent.ACTION_MOVE -> updateSlider(event.x, activeSlider)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    updateSlider(event.x, activeSlider)
-                    activeSlider = -1
-                    parent?.requestDisallowInterceptTouchEvent(false)
-                    notifyChanged()
-                }
+                MotionEvent.ACTION_MOVE -> { val hit = if (card.contains(event.x, event.y)) stepButtonAt(event.x, event.y + scroll.offset) else null; if (hit == null || hit.first != activeStepIndex || hit.second != activeStepDelta) stopStepRepeat() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> stopStepRepeat()
             }
             return true
         }
         if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
-            val contentY = event.y + scroll.offset
-            var index = -1
-            var top = card.top + ink.dp(54f)
-            rows.forEachIndexed { i, _ ->
-                val bottom = top + rowHeights[i]
-                if (contentY >= top && contentY <= bottom) index = i
-                top = bottom
+            val hit = stepButtonAt(event.x, event.y + scroll.offset)
+            if (hit != null) {
+                activeStepIndex = hit.first; activeStepDelta = hit.second; repeatingStep = true
+                parent?.requestDisallowInterceptTouchEvent(true); adjustValue(activeStepIndex, activeStepDelta)
+                removeCallbacks(stepRepeat); postDelayed(stepRepeat, 420L); return true
             }
-            if (index >= 0 && rows[index].type == 1) {
-                val sliderY = rowTop(index) + ink.dp(47f)
-                if (kotlin.math.abs(contentY - sliderY) <= ink.dp(16f)) {
-                    activeSlider = index
-                    parent?.requestDisallowInterceptTouchEvent(true)
-                    updateSlider(event.x, index)
-                    return true
-                }
-            }
-            pendingTapIndex = index
-            downX = event.x
-            downY = event.y
-            return super.onTouchEvent(event)
+            val contentY = event.y + scroll.offset; var index = -1
+            rows.forEachIndexed { i, _ -> val top = rowTop(i); if (rowHeights[i] > 0f && contentY >= top && contentY <= top + rowHeights[i]) index = i }
+            pendingTapIndex = index; downX = event.x; downY = event.y; return super.onTouchEvent(event)
         }
         if (event.actionMasked == MotionEvent.ACTION_MOVE && pendingTapIndex >= 0) {
             if (kotlin.math.hypot(event.x - downX, event.y - downY) > ink.dp(9f)) pendingTapIndex = -1
             return super.onTouchEvent(event)
         }
         if (event.actionMasked == MotionEvent.ACTION_UP) {
-            val pending = pendingTapIndex
-            val tap = pending >= 0 && kotlin.math.hypot(event.x - downX, event.y - downY) <= ink.dp(12f)
-            pendingTapIndex = -1
-            val handled = super.onTouchEvent(event)
+            val pending = pendingTapIndex; val tap = pending >= 0 && kotlin.math.hypot(event.x - downX, event.y - downY) <= ink.dp(12f)
+            pendingTapIndex = -1; val handled = super.onTouchEvent(event)
             if (tap) {
                 val row = rows[pending]
                 when (row.type) {
                     0 -> prefs.edit().putBoolean(row.key, !enabled(row)).apply()
-                    2 -> {
-                        val gap = ink.dp(4f)
-                        val chipW = (card.width() - ink.dp(28f) - gap * 2f) / 3f
-                        val chip = ((event.x - card.left - ink.dp(14f)) / (chipW + gap)).toInt().coerceIn(0, 2)
-                        prefs.edit().putString(row.key, listOf("GENTLE", "NORMAL", "WILD")[chip]).apply()
-                    }
+                    2 -> { val gap = ink.dp(4f); val chipW = (card.width() - ink.dp(28f) - gap * 2f) / 3f; val chip = ((event.x - card.left - ink.dp(14f)) / (chipW + gap)).toInt().coerceIn(0, 2); prefs.edit().putString(row.key, listOf("GENTLE", "NORMAL", "WILD")[chip]).apply() }
                 }
-                notifyChanged()
-                return true
+                notifyChanged(); return true
             }
             return handled
         }
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) pendingTapIndex = -1
         return super.onTouchEvent(event)
+    }
+
+    private fun stopStepRepeat() {
+        repeatingStep = false; activeStepIndex = -1; activeStepDelta = 0; removeCallbacks(stepRepeat)
+        parent?.requestDisallowInterceptTouchEvent(false)
     }
 
     override fun onTap(x: Float, y: Float) = Unit
