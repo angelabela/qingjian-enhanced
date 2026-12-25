@@ -1697,7 +1697,7 @@ class QingjianInputMethodService :
                             val nativeOrder = order.mapNotNull { index ->
                                 nativeIndexByCandidateIndex.getOrNull(index)?.takeIf { it >= 0 }
                             }
-                            val nativeTexts = candidates.filterNot { it.structured }.map { it.text }
+                            val nativeTexts = candidates.filterNot { it.structured || it.cloud }.map { it.text }
                             if (nativeOrder.size == nativeTexts.size && engine.reorderStrip(nativeOrder, nativeTexts)) {
                                 candidateIndexMap = order
                                 shownCandidates = order.map(candidates::get)
