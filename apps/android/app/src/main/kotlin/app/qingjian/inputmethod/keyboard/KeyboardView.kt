@@ -115,6 +115,8 @@ class KeyboardView(
     private val keyEffectPrefs = context.getSharedPreferences("dynamic_background", Context.MODE_PRIVATE)
     /** InputPanel 连接飘雪 View；每次实际发键时触发一阵微风。 */
     var snowfallGust: (() -> Unit)? = null
+    /** 圣诞树主题接收实际按键中心坐标，用于点亮邻近彩灯与触发火花。 */
+    var christmasKeyEffect: ((Float, Float) -> Unit)? = null
     private fun dispatchKey(key: Key) { snowfallGust?.invoke(); listener.onKey(key) }
     private val keyEffectsMasterEnabled get() = keyEffectPrefs.getBoolean("keyboard_key_effects_master", true)
     private val backgroundHalo = BackgroundHalo(metrics.density)
@@ -1304,6 +1306,9 @@ class KeyboardView(
 
     override fun onDraw(canvas: Canvas) {
         val drawStartedAtNs = android.os.SystemClock.elapsedRealtimeNanos()
+        painter.setChristmasEnabled(
+            keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_christmas_theme", false)
+        )
         val glowEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_press_glow", false)
         if (!glowEnabled) pressGlowStates.clear()
         val configuredGlow = keyEffectPrefs.getInt("keyboard_key_press_glow_color", 0)
@@ -2254,6 +2259,7 @@ class KeyboardView(
                                     )
                                 }
                             } ?: touchAccuracy.clearSequence()
+                            slot?.let { christmasKeyEffect?.invoke(it.bounds.centerX(), it.bounds.centerY()) }
                             listener.onKey(Key.Backspace)
                         } else touchAccuracy.clearSequence()
                         backspaceRepeatStarted = false
@@ -2270,6 +2276,7 @@ class KeyboardView(
                         } ?: touchAccuracy.clearSequence()
                         tapFeedback()
                         emitKeyClickBurst(event.getX(event.actionIndex), event.getY(event.actionIndex))
+                        slot?.let { christmasKeyEffect?.invoke(it.bounds.centerX(), it.bounds.centerY()) }
                         slot?.key?.let(listener::onKey)
                     }
                     slot != null -> {
@@ -2285,6 +2292,7 @@ class KeyboardView(
                             } ?: touchAccuracy.clearSequence()
                         }
                         emitKeyClickBurst(event.getX(event.actionIndex), event.getY(event.actionIndex))
+                        christmasKeyEffect?.invoke(slot.bounds.centerX(), slot.bounds.centerY())
                         listener.onKey(slot.key)
                     }
                 }
