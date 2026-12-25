@@ -1342,7 +1342,12 @@ class CandidateBarView(
                 scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
             )
             try {
-                strip.draw(canvas, scrollX, stripWidth)
+                val selectionStyle = currentCandidateSelectionStyle()
+                strip.draw(
+                    canvas, scrollX, stripWidth, activeHighlightIndex,
+                    selectionTextScale = if (selectionStyle in 4..10) selectionFx.textScale() else 1f,
+                    otherCandidatesAlpha = if (selectionStyle in 4..10) selectionFx.othersAlpha() else 1f,
+                )
             } catch (error: Exception) {
                 logCandidateLayoutException("candidate_draw", activeHighlightIndex, error)
             }
