@@ -16,6 +16,9 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
 import app.qingjian.inputmethod.keyboard.ShiftState
+import app.qingjian.inputmethod.keyboard.ChristmasKeyDecorator
+import app.qingjian.inputmethod.keyboard.ChristmasPalette
+import app.qingjian.inputmethod.keyboard.KeyKind
 import app.qingjian.inputmethod.keyboard.SideColumn
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.layout.KeySlot
