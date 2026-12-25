@@ -22,6 +22,10 @@ class GardenPanel(
     private val card = RectF()
     private val scroll = scrollable(false) { x, y -> card.contains(x, y) && y > card.top + ink.dp(48f) }
     private var activeSlider = -1
+    private var activeStepIndex = -1
+    private var activeStepDelta = 0
+    private var repeatingStep = false
+    private val stepRepeat = Runnable { if (repeatingStep && activeStepIndex >= 0) { adjustValue(activeStepIndex, activeStepDelta); postDelayed(stepRepeat, 75L) } }
     private var pendingTapIndex = -1
     private var downX = 0f
     private var downY = 0f
@@ -236,6 +240,35 @@ class GardenPanel(
         }
         if (event.actionMasked == MotionEvent.ACTION_CANCEL) pendingTapIndex = -1
         return super.onTouchEvent(event)
+    }
+
+    private fun controlBounds(index: Int): RectF {
+        val runStart = (0..index).lastOrNull { rows[it].type != 1 }?.plus(1) ?: 0
+        val numericStart = (runStart until rows.size).firstOrNull { rows[it].type != 1 } ?: rows.size
+        val groupStart = numericStart + ((index - numericStart) / 3) * 3
+        val slot = index - groupStart
+        val itemWidth = (card.width() - ink.dp(28f)) / 3f
+        val left = card.left + ink.dp(14f) + slot * itemWidth
+        return RectF(left, rowTop(groupStart), left + itemWidth, rowTop(groupStart) + ink.dp(64f))
+    }
+
+    private fun stepButtonAt(x: Float, y: Float): Pair<Int, Int>? {
+        rows.indices.filter { rows[it].type == 1 }.forEach { index ->
+            val b = controlBounds(index); val top = b.top
+            val bw = ink.dp(25f); val by = top + ink.dp(48f); val bh = ink.dp(27f)
+            val minus = RectF(b.left + ink.dp(2f), by, b.left + ink.dp(2f) + bw, by + bh)
+            val plus = RectF(b.right - ink.dp(2f) - bw, by, b.right - ink.dp(2f), by + bh)
+            if (minus.contains(x, y)) return index to -1
+            if (plus.contains(x, y)) return index to 1
+        }
+        return null
+    }
+
+    private fun adjustValue(index: Int, delta: Int) {
+        val row = rows.getOrNull(index) ?: return
+        if (row.type != 1) return
+        prefs.edit().putInt(row.key, (value(row) + delta).coerceIn(row.min, row.max)).apply()
+        notifyChanged()
     }
 
     private fun stopStepRepeat() {
