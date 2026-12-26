@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.Context
 import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Paint
 import android.graphics.RectF
 import android.text.Editable
