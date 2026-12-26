@@ -1372,8 +1372,8 @@ class KeyPainter(
                 ink.shader = null
             }
             Settings.TextEffectPreset.CHROMA_SPLIT -> {
-                val r = Paint(ink).apply { color = textEffectShift(color, -25f, 0.95f, 1f, 0x88); clearShadowLayer() }
-                val b = Paint(ink).apply { color = textEffectShift(color, 40f, 0.90f, 1f, 0x88); clearShadowLayer() }
+                val r = Paint(ink).apply { this.color = textEffectShift(color, -25f, 0.95f, 1f, 0x88); clearShadowLayer() }
+                val b = Paint(ink).apply { this.color = textEffectShift(color, 40f, 0.90f, 1f, 0x88); clearShadowLayer() }
                 canvas.drawText(value, drawX - 1.1f * density, baseline, r)
                 canvas.drawText(value, drawX + 1.1f * density, baseline, b)
                 canvas.drawText(value, drawX, baseline, ink)
@@ -1394,11 +1394,11 @@ class KeyPainter(
             }
             Settings.TextEffectPreset.AURORA_GLOW -> {
                 val g1 = Paint(ink).apply {
-                    color = textEffectShift(color, 28f, 0.75f, 1f, 0x55)
+                    this.color = textEffectShift(color, 28f, 0.75f, 1f, 0x55)
                     setShadowLayer(2.8f * density, 0f, 0f, textEffectShift(color, 28f, 0.7f, 1f, 0x66))
                 }
                 val g2 = Paint(ink).apply {
-                    color = textEffectShift(color, -35f, 0.70f, 1f, 0x44)
+                    this.color = textEffectShift(color, -35f, 0.70f, 1f, 0x44)
                     setShadowLayer(2.0f * density, 0.6f * density, -0.3f * density, textEffectShift(color, -35f, 0.65f, 1f, 0x55))
                 }
                 canvas.drawText(value, drawX, baseline, g1)
