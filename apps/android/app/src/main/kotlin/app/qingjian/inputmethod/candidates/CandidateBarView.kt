@@ -1505,10 +1505,15 @@ class CandidateBarView(
         val frameId = strip.layoutFrameId
         val rect = strip.candidateEffectRect(index, candidateTextMaxWidth)
         val geometryKey = "$frameId:$index:${strip.preeditLength}:${strip.pinyinMode}"
-        // 诊断期间不做快照去重：每次实际进入选中框绘制链路都记录当前布局几何。
-        Log.i("QJ_CANDIDATE_GEOMETRY",
-            "stage=layout frame=$frameId selected=$index scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)} " +
-                "view=${stripWidth}x$height ${strip.diagnosticGeometry(index, candidateTextMaxWidth)}")
+        // 布局几何诊断只在候选布局帧/选中项变化时记录；动画每帧仍正常绘制，
+        // 避免高频输入和选中框动画把同步 Log 写入变成 UI 线程负担。
+        val layoutDiagnosticKey = "$frameId:$index:layout"
+        if (lastGeometryDiagnosticKey != layoutDiagnosticKey) {
+            lastGeometryDiagnosticKey = layoutDiagnosticKey
+            Log.i("QJ_CANDIDATE_GEOMETRY",
+                "stage=layout frame=$frameId selected=$index scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)} " +
+                    "view=${stripWidth}x$height ${strip.diagnosticGeometry(index, candidateTextMaxWidth)}")
+        }
         if (rect == null) {
             val key = "$frameId:$index:null"
             if (lastPulseDiagnosticKey != key) {
@@ -1557,10 +1562,14 @@ class CandidateBarView(
             }
             return
         }
-        // 每次都记录变换前后坐标，便于判断偏移来自弹簧变换、滚动还是边界裁切。
-        Log.i("QJ_CANDIDATE_GEOMETRY",
-            "stage=selection frame=$frameId selected=$index preClamp=$selectionDiagnosticRect final=$rect " +
-                "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
+        // 选中框的动画坐标逐帧变化，但诊断日志按布局帧去重；不影响坐标计算和绘制。
+        val selectionDiagnosticKey = "$frameId:$index:selection"
+        if (lastGeometryFinalDiagnosticKey != selectionDiagnosticKey) {
+            lastGeometryFinalDiagnosticKey = selectionDiagnosticKey
+            Log.i("QJ_CANDIDATE_GEOMETRY",
+                "stage=selection frame=$frameId selected=$index preClamp=$selectionDiagnosticRect final=$rect " +
+                    "scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)}")
+        }
         val effect = currentCandidateSelectionStyle()
         val fxStyle = when (effect) {
             4 -> SelStyle.STARDUST
@@ -1677,9 +1686,13 @@ class CandidateBarView(
             10 -> "liquid"
             else -> "elastic_capsule"
         }
-        Log.i("QJ_CANDIDATE_GEOMETRY",
-            "stage=draw frame=$frameId selected=$index rect=$rect effect=$finalEffectName " +
-                "canvasScroll=$scrollX view=${stripWidth}x$height")
+        val drawDiagnosticKey = "$frameId:$index:draw"
+        if (lastGeometryDiagnosticKey != drawDiagnosticKey) {
+            lastGeometryDiagnosticKey = drawDiagnosticKey
+            Log.i("QJ_CANDIDATE_GEOMETRY",
+                "stage=draw frame=$frameId selected=$index rect=$rect effect=$finalEffectName " +
+                    "canvasScroll=$scrollX view=${stripWidth}x$height")
+        }
         if (effect in 4..10 && selectionFx.needsFrames) postInvalidateOnAnimation()
         else if (effect < 4) postInvalidateOnAnimation()
     }
