@@ -112,15 +112,9 @@ class FunctionPanel(
     private fun readCandidateSelectionStyle(): Int {
         val prefs = Settings.preferences(context)
         val stored = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0)
-        val normalized = when (stored) {
-            2, 3, 4 -> 0
-            5 -> 2
-            6 -> 3
-            else -> stored.coerceIn(0, 10)
-        }
-        if (normalized != stored) prefs.edit()
-            .putInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, normalized).apply()
-        return normalized
+        // 当前列表索引直接映射 0..10。4..6 是星屑/液态玻璃/全息，
+        // 不再沿用旧列表索引迁移逻辑，避免选项被改回默认值。
+        return stored.coerceIn(0, 10)
     }
 
     private fun textEffectsActive(): Boolean {
