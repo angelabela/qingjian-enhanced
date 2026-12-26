@@ -126,16 +126,16 @@ class PhraseEditor(
                 Field.CODE -> filterCode(value)
                 Field.GROUP -> value.filter { it != '\n' }.take((MAX_GROUP - newGroup.length).coerceAtLeast(0))
             }
-            return super.commitText(accepted, newCursorPosition).also { invalidate() }
+            return super.commitText(accepted, newCursorPosition).also { textLayout = null; ensureCursorVisible(); restartCursorBlink(); invalidate() }
         }
 
         override fun setComposingText(value: CharSequence, newCursorPosition: Int): Boolean =
-            super.setComposingText(if (field == Field.CODE) filterCode(value) else value, newCursorPosition).also { invalidate() }
+            super.setComposingText(if (field == Field.CODE) filterCode(value) else value, newCursorPosition).also { textLayout = null; ensureCursorVisible(); restartCursorBlink(); invalidate() }
 
         override fun finishComposingText(): Boolean = super.finishComposingText().also { invalidate() }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
-            super.deleteSurroundingText(beforeLength, afterLength).also { invalidate() }
+            super.deleteSurroundingText(beforeLength, afterLength).also { textLayout = null; ensureCursorVisible(); restartCursorBlink(); invalidate() }
     }
 
     /** 输入码只收字母、转小写，总长不过 [PhraseRules.maxCode]。 */
@@ -299,6 +299,38 @@ class PhraseEditor(
             }
         }
         return super.performAccessibilityAction(action, arguments)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        uiHandler.removeCallbacks(cursorBlink)
+        uiHandler.post(cursorBlink)
+    }
+
+    override fun onDetachedFromWindow() {
+        uiHandler.removeCallbacks(cursorBlink)
+        super.onDetachedFromWindow()
+    }
+
+    private fun restartCursorBlink() {
+        cursorBlinkOn = true
+        uiHandler.removeCallbacks(cursorBlink)
+        uiHandler.postDelayed(cursorBlink, 530L)
+    }
+
+    private fun maxTextScroll(): Float =
+        ((textLayout?.height ?: 0) - textViewportHeight).coerceAtLeast(0f)
+
+    private fun ensureCursorVisible() {
+        val layout = textLayout ?: return
+        if (textViewportHeight <= 0f) return
+        val offset = Selection.getSelectionEnd(text).coerceIn(0, text.length)
+        val line = layout.getLineForOffset(offset)
+        val lineTop = layout.getLineTop(line).toFloat()
+        val lineBottom = layout.getLineBottom(line).toFloat()
+        if (lineTop < textScrollY) textScrollY = lineTop
+        if (lineBottom > textScrollY + textViewportHeight) textScrollY = lineBottom - textViewportHeight
+        textScrollY = textScrollY.coerceIn(0f, maxTextScroll())
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
