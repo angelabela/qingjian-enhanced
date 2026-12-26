@@ -1347,7 +1347,8 @@ private fun extraCandidateWidth(index: Int): Float {
                 canvas.scale(selectionTextScale, selectionTextScale)
                 canvas.translate(-candidateRect.centerX(), -candidateRect.centerY())
             }
-            val maxTextWidth = candidateMaxTextWidth()
+            // 主栏候选不使用整栏宽度硬限制；仅由实际候选格 rect 决定是否需要省略。
+            val maxTextWidth: Float? = null
             if (logCandidateDrawFrame) {
                 val paint = textStyles.paint(role)
                 val measuredWidth = paint.measureText(candidate.text)
@@ -1378,10 +1379,10 @@ private fun extraCandidateWidth(index: Int): Float {
             if (animated) animatedEmojiCount++
             if (!animated) {
                 val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
-                    canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
+                    canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
                 )
                 val transitioned = entryEffect in 8..10 && entryAnimator.drawCandidate(
-                    canvas, index, candidate.text, candidateRect, role, textStyles, maxTextWidth,
+                    canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
                     now = frameNow,
                 )
                 if (!fused && !transitioned) {
@@ -1389,7 +1390,7 @@ private fun extraCandidateWidth(index: Int): Float {
                         canvas, candidate.text, candidateRect, role,
                         eraseUnderlay = false,
                         alphaMultiplier = if (springTransform != null) (springTransform.alpha * 255f).roundToInt() else candidateRevealAlpha(index),
-                        maxTextWidth = maxTextWidth,
+                        maxTextWidth = null,
                     )
                 }
             }
