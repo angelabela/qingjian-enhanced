@@ -1597,7 +1597,7 @@ class CandidateBarView(
                 selectionFx.colorC = Color.HSVToColor(floatArrayOf((hsv[0] + 240f) % 360f, 0.86f, 1f))
                 lastSelectionFxAccent = prefsColor
             }
-            selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex != index)
+            selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
             lastSelectionFxIndex = index
             val fxNow = SystemClock.uptimeMillis()
             val fxDt = if (lastSelectionFxFrameAt == 0L) 0.016f else
