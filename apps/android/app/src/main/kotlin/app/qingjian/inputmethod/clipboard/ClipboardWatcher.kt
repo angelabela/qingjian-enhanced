@@ -130,10 +130,11 @@ class ClipboardWatcher(
                 val now = System.currentTimeMillis()
                 val editorPkg = editorPackageProvider()
                 sourceExecutor.execute {
+                    // resolve 内部会优先使用 ClipDescription.timestamp，避免把当前编辑器当成来源
                     var source = runCatching { sourceResolver.resolve(clip, now, editorPkg) }
                         .getOrElse { ClipSourceInfo(null, "", 0, "unknown") }
-                    if (source.how == "editor" || source.how == "unknown") {
-                        try { Thread.sleep(1500L) } catch (_: InterruptedException) { return@execute }
+                    if (source.how == "unknown" || source.confidence < 70) {
+                        try { Thread.sleep(400L) } catch (_: InterruptedException) { return@execute }
                         val retry = runCatching { sourceResolver.resolve(clip, now, editorPkg) }.getOrNull()
                         if (retry != null && retry.confidence > source.confidence) source = retry
                     }
