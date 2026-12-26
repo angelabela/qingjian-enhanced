@@ -53,6 +53,10 @@ object ContentHints {
         Regex("""快手.{0,8}复制|v\.kuaishou\.com""") to "快手",
         Regex("""【拼多多】|pinduoduo\.com""") to "拼多多",
         Regex("""【美团】|meituan\.com""") to "美团",
+        Regex("""jd\.com|3\.cn""") to "京东",
+        Regex("""zhihu\.com""") to "知乎",
+        Regex("""github\.com""") to "GitHub",
+        Regex("""baidu\.com""") to "百度",
     )
     private val labelToPackage = mapOf(
         "淘宝" to "com.taobao.taobao",
