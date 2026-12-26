@@ -459,40 +459,85 @@ class PhraseEditor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) longPressHandled = false
         pasteGesture.onTouchEvent(event)
-        if (event.actionMasked != MotionEvent.ACTION_UP) return true
-        if (longPressHandled) {
-            longPressHandled = false
-            return true
-        }
         val x = event.x
         val y = event.y
-        when {
-            y < ink.dp(TITLE_DP) && x < ink.dp(64f) -> onCancel()
-            y < ink.dp(TITLE_DP) && x > width - ink.dp(72f) -> {
-                connection.finishComposingText()
-                onDone(text.toString(), chosenGroup(), code.toString())
+        val padding = ink.dp(14f)
+        val textBottom = box.bottom - ink.dp(fieldsDp)
+        val inTextArea = y > ink.dp(TITLE_DP) && y < textBottom - ink.dp(18f) &&
+            x > box.left && x < box.right
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastTouchY = y
+                draggingText = false
+                if (inTextArea && field == Field.TEXT) parent?.requestDisallowInterceptTouchEvent(true)
             }
-            clip != null -> if (y > ink.dp(TITLE_DP)) focus(Field.TEXT)
-            y > height - ink.dp(FIELDS_DP + 6f) && x < width / 2f -> focus(Field.CODE)
-            y > height - ink.dp(FIELDS_DP + 6f) && creatingGroup && field != Field.GROUP -> focus(Field.GROUP)
-            y > height - ink.dp(FIELDS_DP + 6f) && !creatingGroup && x > width - ink.dp(NEW_GROUP_DP) -> {
-                creatingGroup = true
-                newGroup.clear()
-                focus(Field.GROUP)
-            }
-            y > height - ink.dp(FIELDS_DP + 6f) -> {
-                // 新建中再点一下：不建了，回到已有分组里轮换
-                if (creatingGroup) {
-                    creatingGroup = false
-                    focus(Field.TEXT)
-                } else {
-                    groupIndex = (groupIndex + 1) % groups.size.coerceAtLeast(1)
+            MotionEvent.ACTION_MOVE -> {
+                if (field == Field.TEXT && inTextArea && maxTextScroll() > 0f) {
+                    val dy = lastTouchY - y
+                    if (kotlin.math.abs(dy) > ink.dp(2f) || draggingText) {
+                        draggingText = true
+                        textScrollY = (textScrollY + dy).coerceIn(0f, maxTextScroll())
+                        lastTouchY = y
+                        invalidate()
+                    }
                 }
             }
-            y > ink.dp(TITLE_DP) -> focus(Field.TEXT)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (longPressHandled) {
+                    longPressHandled = false
+                    return true
+                }
+                if (draggingText) {
+                    draggingText = false
+                    return true
+                }
+                when {
+                    y < ink.dp(TITLE_DP) && x < ink.dp(64f) -> onCancel()
+                    y < ink.dp(TITLE_DP) && x > width - ink.dp(72f) -> {
+                        connection.finishComposingText()
+                        onDone(text.toString(), chosenGroup(), code.toString())
+                    }
+                    clip != null && inTextArea -> {
+                        focus(Field.TEXT)
+                        moveCursorTo(x, y, padding)
+                    }
+                    y > height - ink.dp(FIELDS_DP + 6f) && x < width / 2f -> focus(Field.CODE)
+                    y > height - ink.dp(FIELDS_DP + 6f) && creatingGroup && field != Field.GROUP -> focus(Field.GROUP)
+                    y > height - ink.dp(FIELDS_DP + 6f) && !creatingGroup && x > width - ink.dp(NEW_GROUP_DP) -> {
+                        creatingGroup = true
+                        newGroup.clear()
+                        focus(Field.GROUP)
+                    }
+                    y > height - ink.dp(FIELDS_DP + 6f) -> {
+                        if (creatingGroup) {
+                            creatingGroup = false
+                            focus(Field.TEXT)
+                        } else {
+                            groupIndex = (groupIndex + 1) % groups.size.coerceAtLeast(1)
+                        }
+                    }
+                    inTextArea -> {
+                        focus(Field.TEXT)
+                        moveCursorTo(x, y, padding)
+                    }
+                }
+                invalidate()
+            }
         }
-        invalidate()
         return true
+    }
+
+    private fun moveCursorTo(x: Float, y: Float, padding: Float) {
+        val layout = textLayout ?: return
+        val localX = (x - box.left - padding).coerceAtLeast(0f)
+        val localY = (y - box.top - padding + textScrollY).coerceAtLeast(0f)
+        val line = layout.getLineForVertical(localY.toInt()).coerceIn(0, layout.lineCount - 1)
+        val offset = layout.getOffsetForHorizontal(line, localX).coerceIn(0, text.length)
+        Selection.setSelection(text, offset)
+        ensureCursorVisible()
+        restartCursorBlink()
     }
 
     private fun showPasteMenu() {
