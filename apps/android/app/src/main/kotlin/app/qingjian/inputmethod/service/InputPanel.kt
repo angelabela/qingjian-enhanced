@@ -1770,6 +1770,8 @@ class InputPanel(
 
     /** 编辑条（常用语编辑框、快捷翻译、Wi-Fi、网络表情搜索）摆在键盘上方；[editor] 为 null 收起。 */
     fun showEditor(editor: View?) {
+        // 编辑器显示前同步一次动态/视频背景层，避免关闭功能面板后编辑条与键盘落到黑色衬底。
+        if (editor != null) refreshDynamicBackground()
         // 编辑条必须放在 Stack 的 main 内容层中；高度动画只改变顶部编辑层，不替换键盘实例。
         val previous = main.getChildAt(0)?.takeIf { it is FloatingEditor }
         if (editor == null) {
