@@ -76,12 +76,12 @@ class CandidateTextStyleEngine(
                         shadowColor = 0x66000000, shadowRadiusDp = 1.2f, shadowDyDp = 1f,
                     )
                     Settings.TextEffectPreset.SOFT_GLOW -> style.copy(
-                        shadowColor = (color and 0x00FFFFFF) or (0x99 shl 24),
-                        shadowRadiusDp = 3.5f, shadowDxDp = 0f, shadowDyDp = 0f,
+                        shadowColor = (color and 0x00FFFFFF) or (0x70 shl 24),
+                        shadowRadiusDp = 2.4f, shadowDxDp = 0f, shadowDyDp = 0f,
                     )
                     Settings.TextEffectPreset.NEON_OUTLINE -> style.copy(
-                        strokeColor = color, strokeWidthDp = 1.15f,
-                        shadowColor = (color and 0x00FFFFFF) or (0x55 shl 24), shadowRadiusDp = 1.8f,
+                        strokeColor = color, strokeWidthDp = 1.05f,
+                        shadowColor = (color and 0x00FFFFFF) or (0x40 shl 24), shadowRadiusDp = 1.4f,
                     )
                     Settings.TextEffectPreset.CONTRAST_OUTLINE -> style.copy(
                         strokeColor = android.graphics.Color.WHITE,
@@ -95,6 +95,20 @@ class CandidateTextStyleEngine(
                     )
                     Settings.TextEffectPreset.UNDERLINE_ACCENT -> style
                     Settings.TextEffectPreset.EMBOSS -> style
+                    Settings.TextEffectPreset.RAINBOW_FLOW -> style.copy(weight = maxOf(500, style.weight))
+                    Settings.TextEffectPreset.CHROMA_SPLIT -> style.copy(weight = maxOf(500, style.weight))
+                    Settings.TextEffectPreset.GOLD_LUXE -> style.copy(
+                        strokeColor = color, strokeWidthDp = 1.25f,
+                        shadowColor = (color and 0x00FFFFFF) or (0x44 shl 24),
+                        shadowRadiusDp = 1.5f, shadowDyDp = 0.5f,
+                    )
+                    Settings.TextEffectPreset.AURORA_GLOW -> style.copy(
+                        shadowColor = (color and 0x00FFFFFF) or (0x55 shl 24),
+                        shadowRadiusDp = 2.6f,
+                    )
+                    Settings.TextEffectPreset.CRYSTAL_EDGE -> style.copy(
+                        strokeColor = android.graphics.Color.WHITE, strokeWidthDp = 2.0f,
+                    )
                 }
                 return Config(styled(base.firstCandidate), styled(base.candidate),
                     // 拼音保持常规字重，不跟随候选字的粗体预设一起加粗。
@@ -152,6 +166,36 @@ class CandidateTextStyleEngine(
     }
 
     fun paint(role: Role): TextPaint = paints.getValue(role)
+
+    private fun shiftTone(color: Int, hueDelta: Float, sat: Float, value: Float, alpha: Int = 0xFF): Int {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(color, hsv)
+        hsv[0] = (hsv[0] + hueDelta + 360f) % 360f
+        hsv[1] = sat.coerceIn(0f, 1f)
+        hsv[2] = value.coerceIn(0f, 1f)
+        return android.graphics.Color.HSVToColor(alpha, hsv)
+    }
+
+    private fun rainbowStops(base: Int): IntArray = intArrayOf(
+        shiftTone(base, -48f, 0.88f, 1f),
+        shiftTone(base, -18f, 0.80f, 1f),
+        base or (0xFF shl 24),
+        shiftTone(base, 28f, 0.82f, 1f),
+        shiftTone(base, 56f, 0.90f, 1f),
+    )
+
+    private fun goldStops(base: Int): IntArray {
+        val lum = relativeLuminance(base)
+        return if (lum > 0.55f) intArrayOf(
+            shiftTone(base, 8f, 0.25f, 1f),
+            shiftTone(base, 18f, 0.55f, 0.92f),
+            shiftTone(base, 12f, 0.35f, 1f),
+        ) else intArrayOf(
+            shiftTone(base, 22f, 0.45f, 0.95f),
+            shiftTone(base, 32f, 0.70f, 0.78f),
+            shiftTone(base, 18f, 0.50f, 0.98f),
+        )
+    }
 
     private fun relativeLuminance(color: Int): Float {
         fun channel(value: Int): Float {
@@ -290,6 +334,10 @@ class CandidateTextStyleEngine(
                     hsv[2] = 1f
                     android.graphics.Color.HSVToColor(0xFF, hsv)
                 }
+                Settings.TextEffectPreset.GOLD_LUXE ->
+                    shiftTone(effectiveTextColor, 12f, 0.55f, 0.32f)
+                Settings.TextEffectPreset.CRYSTAL_EDGE ->
+                    android.graphics.Color.WHITE
                 else -> style.strokeColor
             }
             if (config.preset == Settings.TextEffectPreset.EMBOSS) {
@@ -341,8 +389,10 @@ class CandidateTextStyleEngine(
                     alpha = paint.alpha
                     this.style = Paint.Style.STROKE
                     strokeWidth = when (config.preset) {
-                        Settings.TextEffectPreset.NEON_OUTLINE -> 1.35f * density
-                        Settings.TextEffectPreset.CONTRAST_OUTLINE -> 2.35f * density
+                        Settings.TextEffectPreset.NEON_OUTLINE -> 1.15f * density
+                        Settings.TextEffectPreset.CONTRAST_OUTLINE -> 2.1f * density
+                        Settings.TextEffectPreset.GOLD_LUXE -> 1.25f * density
+                        Settings.TextEffectPreset.CRYSTAL_EDGE -> 2.3f * density
                         else -> style.strokeWidthDp.coerceAtLeast(0f) * density
                     }
                     strokeJoin = Paint.Join.ROUND
@@ -350,11 +400,77 @@ class CandidateTextStyleEngine(
                     clearShadowLayer()
                     if (config.preset == Settings.TextEffectPreset.NEON_OUTLINE && paint.alpha >= 112) {
                         val glowAlpha = (0x66 * paint.alpha / 255).coerceIn(0, 0x66)
-                        setShadowLayer(1.9f * density, 0f, 0f,
-                            (strokeColor and 0x00FFFFFF) or (glowAlpha shl 24))
+                        val boundedGlowAlpha = (0x55 * paint.alpha / 255).coerceIn(0, 0x55)
+                        setShadowLayer(1.4f * density, 0f, 0f,
+                            (strokeColor and 0x00FFFFFF) or (boundedGlowAlpha shl 24))
                     }
                 }
                 canvas.drawText(displayText, x, baseline, stroke)
+            }
+            when (config.preset) {
+                Settings.TextEffectPreset.RAINBOW_FLOW -> {
+                    val half = displayWidth * 0.5f
+                    paint.shader = android.graphics.LinearGradient(
+                        x - half, baseline, x + half, baseline,
+                        rainbowStops(effectiveTextColor),
+                        floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }
+                Settings.TextEffectPreset.GOLD_LUXE -> {
+                    paint.shader = android.graphics.LinearGradient(
+                        x, baseline + paint.ascent(), x, baseline + paint.descent(),
+                        goldStops(effectiveTextColor),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP,
+                    )
+                }
+                Settings.TextEffectPreset.CHROMA_SPLIT -> {
+                    val r = TextPaint(paint).apply {
+                        shader = null
+                        color = shiftTone(effectiveTextColor, -25f, 0.95f, 1f, (0x88 * paint.alpha / 255).coerceIn(0, 0x88))
+                        clearShadowLayer()
+                    }
+                    val b = TextPaint(paint).apply {
+                        shader = null
+                        color = shiftTone(effectiveTextColor, 40f, 0.90f, 1f, (0x88 * paint.alpha / 255).coerceIn(0, 0x88))
+                        clearShadowLayer()
+                    }
+                    canvas.drawText(displayText, x - 1.15f * density, baseline, r)
+                    canvas.drawText(displayText, x + 1.15f * density, baseline, b)
+                }
+                Settings.TextEffectPreset.AURORA_GLOW -> {
+                    val g1 = TextPaint(paint).apply {
+                        shader = null
+                        color = shiftTone(effectiveTextColor, 28f, 0.75f, 1f, (0x55 * paint.alpha / 255).coerceIn(0, 0x55))
+                        clearShadowLayer()
+                        setShadowLayer(3.0f * density, 0f, 0f, shiftTone(effectiveTextColor, 28f, 0.7f, 1f, 0x66))
+                    }
+                    val g2 = TextPaint(paint).apply {
+                        shader = null
+                        color = shiftTone(effectiveTextColor, -35f, 0.70f, 1f, (0x44 * paint.alpha / 255).coerceIn(0, 0x44))
+                        clearShadowLayer()
+                        setShadowLayer(2.2f * density, 0.7f * density, -0.4f * density, shiftTone(effectiveTextColor, -35f, 0.65f, 1f, 0x55))
+                    }
+                    canvas.drawText(displayText, x, baseline, g1)
+                    canvas.drawText(displayText, x, baseline, g2)
+                }
+                Settings.TextEffectPreset.CRYSTAL_EDGE -> {
+                    val outer = TextPaint(paint).apply {
+                        shader = null; color = android.graphics.Color.WHITE; alpha = paint.alpha
+                        style = Paint.Style.STROKE; strokeWidth = 2.3f * density; strokeJoin = Paint.Join.ROUND
+                        clearShadowLayer()
+                    }
+                    val inner = TextPaint(paint).apply {
+                        shader = null; color = effectiveTextColor
+                        alpha = (paint.alpha * 0.50f).toInt().coerceIn(0, 255)
+                        style = Paint.Style.STROKE; strokeWidth = 0.95f * density; strokeJoin = Paint.Join.ROUND
+                        clearShadowLayer()
+                    }
+                    canvas.drawText(displayText, x, baseline, outer)
+                    canvas.drawText(displayText, x, baseline, inner)
+                }
+                else -> Unit
             }
             canvas.drawText(displayText, x, baseline, paint)
             if (config.preset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
