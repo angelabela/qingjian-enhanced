@@ -2052,6 +2052,7 @@ class ClipboardPanel(
                 } + (clip.sourceSite?.takeIf { it.isNotBlank() }?.let { "  链接：$it" } ?: "")
                 timestampPaint.textSize = ink.sp(9.5f)
                 timestampPaint.textAlign = Paint.Align.LEFT
+                val metaCenterY = centerY + ink.dp(1.5f)
                 val sourceRight = when {
                     countLabel != null -> countChip.left - ink.dp(7f)
                     timestamp != null -> timeLeft - timeGap
@@ -2063,7 +2064,7 @@ class ClipboardPanel(
                 val textLeft = left + if (sourceIcon != null) iconSize + iconGap else 0f
                 // 图标与来源文字共用 meta 行垂直中线，避免 baseline 偏移导致不对齐。
                 if (sourceIcon != null) {
-                    val iconTop = (centerY - iconSize / 2f).toInt()
+                    val iconTop = (metaCenterY - iconSize / 2f).toInt()
                     sourceIcon.setBounds(
                         left.toInt(), iconTop,
                         (left + iconSize).toInt(), iconTop + iconSize.toInt(),
@@ -2083,7 +2084,7 @@ class ClipboardPanel(
                     if (fit > 0) sourceLabel.substring(0, fit) + suffix else ""
                 }
                 if (shown.isNotEmpty()) {
-                    val sourceBaseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
+                    val sourceBaseline = metaCenterY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
                     canvas.drawText(shown, textLeft, sourceBaseline, timestampPaint)
                 }
             }
