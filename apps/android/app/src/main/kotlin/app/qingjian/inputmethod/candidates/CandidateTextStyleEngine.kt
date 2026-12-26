@@ -312,7 +312,7 @@ class CandidateTextStyleEngine(
                 if (defaultWeight.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL,
             )
             clearPaint.isFakeBoldText = defaultWeight.weight >= 600
-            clearPaint.style = Paint.Style.STROKE
+            clearPaint.this.style = Paint.Style.STROKE
             clearPaint.strokeWidth = 4f * density
             val eraseBaseline = rect.centerY() - (clearPaint.ascent() + clearPaint.descent()) / 2f
             canvas.drawText(text, x, eraseBaseline, clearPaint)
@@ -458,13 +458,13 @@ class CandidateTextStyleEngine(
                 Settings.TextEffectPreset.CRYSTAL_EDGE -> {
                     val outer = TextPaint(paint).apply {
                         shader = null; color = android.graphics.Color.WHITE; alpha = paint.alpha
-                        style = Paint.Style.STROKE; strokeWidth = 2.3f * density; strokeJoin = Paint.Join.ROUND
+                        this.style = Paint.Style.STROKE; strokeWidth = 2.3f * density; strokeJoin = Paint.Join.ROUND
                         clearShadowLayer()
                     }
                     val inner = TextPaint(paint).apply {
                         shader = null; color = effectiveTextColor
                         alpha = (paint.alpha * 0.50f).toInt().coerceIn(0, 255)
-                        style = Paint.Style.STROKE; strokeWidth = 0.95f * density; strokeJoin = Paint.Join.ROUND
+                        this.style = Paint.Style.STROKE; strokeWidth = 0.95f * density; strokeJoin = Paint.Join.ROUND
                         clearShadowLayer()
                     }
                     canvas.drawText(displayText, x, baseline, outer)
