@@ -1161,6 +1161,15 @@ class FunctionPanel(
         canvas.drawCircle(markerX, centerY, ink.dp(4.5f), trackPaint)
     }
 
+    private fun shiftPreview(color: Int, hueDelta: Float, alpha: Int = 0xFF): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        hsv[0] = (hsv[0] + hueDelta + 360f) % 360f
+        hsv[1] = 0.85f
+        hsv[2] = 1f
+        return Color.HSVToColor(alpha, hsv)
+    }
+
     private fun drawTextEffectSettings(canvas: Canvas) {
         val viewportTop = card.top + ink.dp(6f)
         val viewportBottom = card.bottom - ink.dp(6f)
@@ -1267,7 +1276,7 @@ class FunctionPanel(
                 previewPaint.isFakeBoldText = true
                 previewPaint.setShadowLayer(ink.dp(1.2f), 0f, ink.dp(1f), 0x66000000)
             }
-            Settings.TextEffectPreset.SOFT_GLOW -> previewPaint.setShadowLayer(ink.dp(3f), 0f, 0f, textColor)
+            Settings.TextEffectPreset.SOFT_GLOW -> previewPaint.setShadowLayer(ink.dp(2.4f), 0f, 0f, textColor)
             Settings.TextEffectPreset.NEON_OUTLINE -> {
                 previewPaint.style = Paint.Style.STROKE
                 previewPaint.strokeWidth = ink.dp(1.8f)
@@ -1290,16 +1299,71 @@ class FunctionPanel(
                 previewPaint.strokeWidth = ink.dp(2.2f)
                 previewPaint.color = outlineColor
             }
-            Settings.TextEffectPreset.EMBOSS -> previewPaint.setShadowLayer(ink.dp(1f), ink.dp(0.8f), ink.dp(1f), 0x88000000)
+            Settings.TextEffectPreset.EMBOSS -> {
+                val hi = Paint(previewPaint).apply { color = 0x66FFFFFF; clearShadowLayer() }
+                val lo = Paint(previewPaint).apply { color = 0x66000000; clearShadowLayer() }
+                canvas.drawText(previewText, previewX - ink.dp(0.7f), previewY - ink.dp(0.7f), hi)
+                canvas.drawText(previewText, previewX + ink.dp(0.9f), previewY + ink.dp(0.9f), lo)
+            }
+            Settings.TextEffectPreset.RAINBOW_FLOW -> {
+                val w = previewPaint.measureText(previewText)
+                previewPaint.shader = LinearGradient(
+                    previewX - w / 2f, previewY, previewX + w / 2f, previewY,
+                    intArrayOf(
+                        shiftPreview(textColor, -48f), shiftPreview(textColor, -18f), textColor,
+                        shiftPreview(textColor, 28f), shiftPreview(textColor, 56f),
+                    ),
+                    floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            Settings.TextEffectPreset.CHROMA_SPLIT -> {
+                val r = Paint(previewPaint).apply { color = shiftPreview(textColor, -25f, 0x88); clearShadowLayer() }
+                val b = Paint(previewPaint).apply { color = shiftPreview(textColor, 40f, 0x88); clearShadowLayer() }
+                canvas.drawText(previewText, previewX - ink.dp(1.1f), previewY, r)
+                canvas.drawText(previewText, previewX + ink.dp(1.1f), previewY, b)
+            }
+            Settings.TextEffectPreset.GOLD_LUXE -> {
+                previewPaint.shader = LinearGradient(
+                    previewX, previewY + previewPaint.ascent(), previewX, previewY + previewPaint.descent(),
+                    intArrayOf(shiftPreview(textColor, 8f), shiftPreview(textColor, 22f), shiftPreview(textColor, 12f)),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            Settings.TextEffectPreset.AURORA_GLOW -> {
+                previewPaint.setShadowLayer(ink.dp(2.8f), 0f, 0f, shiftPreview(textColor, 28f, 0x66))
+            }
+            Settings.TextEffectPreset.CRYSTAL_EDGE -> {
+                previewPaint.style = Paint.Style.STROKE
+                previewPaint.strokeWidth = ink.dp(2.2f)
+                previewPaint.color = Color.WHITE
+            }
             else -> Unit
         }
         canvas.drawText(previewText, previewX, previewY, previewPaint)
-        if (activeTextPreset in setOf(Settings.TextEffectPreset.NEON_OUTLINE,
-                Settings.TextEffectPreset.CONTRAST_OUTLINE, Settings.TextEffectPreset.DOUBLE_OUTLINE)) {
+        if (activeTextPreset in setOf(
+                Settings.TextEffectPreset.NEON_OUTLINE,
+                Settings.TextEffectPreset.CONTRAST_OUTLINE,
+                Settings.TextEffectPreset.DOUBLE_OUTLINE,
+                Settings.TextEffectPreset.CRYSTAL_EDGE,
+                Settings.TextEffectPreset.GOLD_LUXE,
+            )) {
             previewPaint.clearShadowLayer()
+            previewPaint.shader = null
             previewPaint.style = Paint.Style.FILL
-            previewPaint.color = textColor
+            if (activeTextPreset == Settings.TextEffectPreset.GOLD_LUXE) {
+                previewPaint.shader = LinearGradient(
+                    previewX, previewY + previewPaint.ascent(), previewX, previewY + previewPaint.descent(),
+                    intArrayOf(shiftPreview(textColor, 8f), shiftPreview(textColor, 22f), shiftPreview(textColor, 12f)),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            } else {
+                previewPaint.color = textColor
+            }
             canvas.drawText(previewText, previewX, previewY, previewPaint)
+            previewPaint.shader = null
         }
         if (activeTextPreset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
             previewPaint.style = Paint.Style.STROKE
