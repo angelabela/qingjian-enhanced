@@ -481,6 +481,9 @@ class CandidateBarView(
     private val expandFill = Paint()
     private val expandIcon = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.text }
     private val smartActionBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.brand }
+    // Reuse the network emoji background Paint during repeated Canvas draws.
+    private val networkEmojiBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.surface }
+    private val selectionAccentHsv = FloatArray(3)
     private val smartActionText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = palette.onBrand
         textAlign = Paint.Align.CENTER
@@ -1040,10 +1043,9 @@ class CandidateBarView(
         networkEmojiPaint.alpha = alpha
         networkEmojiPaint.color = palette.brand
         networkEmojiPaint.textSize = 20f * density
-        canvas.drawRoundRect(networkEmojiBounds, 9f * density, 9f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.surface
-            this.alpha = (alpha * 0.92f).toInt().coerceIn(0, 255)
-        })
+        networkEmojiBgPaint.color = palette.surface
+        networkEmojiBgPaint.alpha = (alpha * 0.92f).toInt().coerceIn(0, 255)
+        canvas.drawRoundRect(networkEmojiBounds, 9f * density, 9f * density, networkEmojiBgPaint)
         canvas.drawText("☺", networkEmojiBounds.centerX(), networkEmojiBounds.centerY() -
             (networkEmojiPaint.ascent() + networkEmojiPaint.descent()) / 2f, networkEmojiPaint)
         canvas.restoreToCount(save)
@@ -1599,11 +1601,10 @@ class CandidateBarView(
             val prefsColor = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
                 .takeIf { it != 0 } ?: palette.brand
             if (lastSelectionFxAccent != prefsColor) {
-                val hsv = FloatArray(3)
-                Color.colorToHSV(prefsColor, hsv)
+                Color.colorToHSV(prefsColor, selectionAccentHsv)
                 selectionFx.colorA = prefsColor
-                selectionFx.colorB = Color.HSVToColor(floatArrayOf((hsv[0] + 120f) % 360f, 0.86f, 1f))
-                selectionFx.colorC = Color.HSVToColor(floatArrayOf((hsv[0] + 240f) % 360f, 0.86f, 1f))
+                selectionFx.colorB = Color.HSVToColor(floatArrayOf((selectionAccentHsv[0] + 120f) % 360f, 0.86f, 1f))
+                selectionFx.colorC = Color.HSVToColor(floatArrayOf((selectionAccentHsv[0] + 240f) % 360f, 0.86f, 1f))
                 lastSelectionFxAccent = prefsColor
             }
             selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
