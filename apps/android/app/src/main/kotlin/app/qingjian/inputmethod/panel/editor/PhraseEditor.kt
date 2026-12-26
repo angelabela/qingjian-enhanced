@@ -368,24 +368,43 @@ class PhraseEditor(
             rect.set(box.left + ink.dp(4f), box.top + ink.dp(4f), box.right - ink.dp(4f), textBottom)
             ink.round(canvas, rect, 9f, palette.board)
         }
+        val clipBottom = textBottom - ink.dp(18f)
+        textViewportHeight = (clipBottom - box.top - padding).coerceAtLeast(1f)
+        val contentWidth = (box.width() - padding * 2).toInt().coerceAtLeast(1)
+        if (textLayout == null || textLayoutValue != text.toString() || textLayout?.width != contentWidth) {
+            textLayout = StaticLayout.Builder.obtain(text, 0, text.length, textPaint, contentWidth)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setIncludePad(false)
+                .build()
+            textLayoutValue = text.toString()
+        }
+        val layout = textLayout!!
+        textScrollY = textScrollY.coerceIn(0f, maxTextScroll())
         canvas.save()
-        canvas.clipRect(box.left, box.top, box.right, textBottom - ink.dp(18f))
-        val layout = StaticLayout.Builder.obtain(text, 0, text.length, textPaint, (box.width() - padding * 2).toInt().coerceAtLeast(1))
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .build()
-        // 字多了让末尾（光标处）留在框里
-        val room = textBottom - ink.dp(18f) - box.top - padding
-        canvas.translate(box.left + padding, box.top + padding - (layout.height - room).coerceAtLeast(0f))
+        canvas.clipRect(box.left, box.top, box.right, clipBottom)
+        canvas.translate(box.left + padding, box.top + padding - textScrollY)
         if (text.isEmpty()) {
             ink.textStart(canvas, if (clip == null) "在这里输入常用语" else "在这里输入", 15.5f, palette.faint, 0f, ink.dp(10f), box.width())
         } else {
             layout.draw(canvas)
+            val selectionStart = Selection.getSelectionStart(text).coerceIn(0, text.length)
+            val selectionEnd = Selection.getSelectionEnd(text).coerceIn(0, text.length)
+            if (selectionStart != selectionEnd) {
+                val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = (0x55 shl 24) or (palette.brand and 0x00FFFFFF)
+                }
+                val selectionPath = android.graphics.Path()
+                layout.getSelectionPath(selectionStart, selectionEnd, selectionPath)
+                canvas.drawPath(selectionPath, selectionPaint)
+            }
         }
-        if (field == Field.TEXT) {
-            val line = layout.getLineForOffset(text.length)
-            val x = layout.getPrimaryHorizontal(text.length)
+        if (field == Field.TEXT && cursorBlinkOn) {
+            val cursorOffset = Selection.getSelectionEnd(text).coerceIn(0, text.length)
+            val line = layout.getLineForOffset(cursorOffset)
+            val cursorX = layout.getPrimaryHorizontal(cursorOffset)
             ink.fill.color = palette.brand
-            canvas.drawRect(x, layout.getLineTop(line).toFloat(), x + ink.dp(1.5f), layout.getLineBottom(line).toFloat(), ink.fill)
+            canvas.drawRect(cursorX, layout.getLineTop(line).toFloat(),
+                cursorX + ink.dp(1.5f), layout.getLineBottom(line).toFloat(), ink.fill)
         }
         canvas.restore()
         ink.textStart(canvas, "${text.length}/$maxText", 11.5f, palette.gloss, box.right - ink.dp(60f), textBottom - ink.dp(10f), box.right)
