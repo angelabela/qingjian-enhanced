@@ -79,7 +79,11 @@ class SelectionFx(private val dp: Float) {
         sr.k = if (moveRight) fast else slow
         st.k = 380f; sb.k = 380f
         sl.target = l; sr.target = r; st.target = t; sb.target = b
-        if (style == SelStyle.STARDUST) burst(10, if (moveRight) r else l, (t + b) / 2f, if (moveRight) 1f else -1f)
+        transitionEnergy = 1f
+        transitionDirection = if (moveRight) 1f else -1f
+        transitionX = if (moveRight) r else l
+        transitionY = (t + b) / 2f
+        if (style == SelStyle.STARDUST) burst(10, transitionX, transitionY, transitionDirection)
     }
 
     fun clear() { has = false }
@@ -120,8 +124,17 @@ class SelectionFx(private val dp: Float) {
     }
 
     // ───────── 绘制用的公共对象 ─────────
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; isDither = true }
+    private val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
+    private val glowGradient = RadialGradient(0f, 0f, 1f, intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+    private val motionPath = Path()
+    private val pulseRing = RectF()
+    private var transitionEnergy = 0f
+    private var transitionDirection = 1f
+    private var transitionX = 0f
+    private var transitionY = 0f
     private val m = Matrix()
     private val rf = RectF()
     private val path = Path()
@@ -158,6 +171,7 @@ class SelectionFx(private val dp: Float) {
         val dt = min(dtIn, 0.033f)
         time += dt
         pulse = max(0f, pulse - dt * 3f)
+        transitionEnergy = max(0f, transitionEnergy - dt * 1.75f)
         val n = if (dt > 0.017f) 2 else 1                                      // 帧间隔长一点就多算一步，弹簧更稳
         for (i in 0 until n) { val d = dt / n; sl.step(d, 0.55f); sr.step(d, 0.55f); st.step(d, 0.7f); sb.step(d, 0.7f) }
         for (i in 0 until N) if (plife[i] > 0f) {
@@ -188,6 +202,27 @@ class SelectionFx(private val dp: Float) {
         val squash = 1f - min(0.28f, abs(speed) / 5000f)                         // 移动越快越扁
         val cy = (t + b) / 2f
         val hh = h / 2f * squash + pulse * 1.5f * dp
+        val transition = transitionEnergy.coerceIn(0f, 1f)
+        val haloAlpha = (transition * 82f + pulse * 110f).toInt().coerceIn(0, 180)
+        if (haloAlpha > 0) {
+            glow.shader = glowGradient
+            glow.color = withA(colorB, haloAlpha)
+            glowGradient.setLocalMatrix(Matrix().apply {
+                setScale(max(1f, w * 0.62f), max(1f, h * 2.8f))
+                postTranslate(transitionX, transitionY)
+            })
+            c.drawRoundRect(l - 5f * dp, t - 4f * dp, r + 5f * dp, b + 4f * dp, h * 0.72f, h * 0.72f, glow)
+            glow.shader = null
+        }
+        if (transition > 0.02f) {
+            val sweepX = if (transitionDirection > 0f) l + w * (1f - transition) else r - w * (1f - transition)
+            highlight.shader = LinearGradient(sweepX - 22f * dp, 0f, sweepX + 22f * dp, 0f,
+                intArrayOf(Color.TRANSPARENT, withA(Color.WHITE, (transition * 175f).toInt()), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            highlight.color = Color.WHITE
+            c.drawRoundRect(l, t, r, b, h / 2f, h / 2f, highlight)
+            highlight.shader = null
+        }
         when (style) {
             SelStyle.LIQUID -> {
                 shade(rainbowH, w, 1f, l, 0f)
