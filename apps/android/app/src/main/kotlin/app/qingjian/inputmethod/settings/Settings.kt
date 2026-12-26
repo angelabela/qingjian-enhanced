@@ -147,7 +147,12 @@ data class Settings(
         SOFT_SHADOW("柔和投影"),
         DOUBLE_OUTLINE("双层描边"),
         UNDERLINE_ACCENT("底线强调"),
-        EMBOSS("浮雕文字");
+        EMBOSS("浮雕文字"),
+        RAINBOW_FLOW("彩虹流光"),
+        CHROMA_SPLIT("幻彩叠影"),
+        GOLD_LUXE("鎏金质感"),
+        AURORA_GLOW("极光辉光"),
+        CRYSTAL_EDGE("水晶描边");
 
         companion object {
             fun of(value: String?): TextEffectPreset =
