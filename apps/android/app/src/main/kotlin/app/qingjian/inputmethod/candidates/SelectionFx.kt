@@ -79,7 +79,7 @@ class SelectionFx(private val dp: Float) {
         sr.k = if (moveRight) fast else slow
         st.k = 380f; sb.k = 380f
         sl.target = l; sr.target = r; st.target = t; sb.target = b
-        if (style == SelStyle.STARDUST) burst(10, transitionX, transitionY, transitionDirection)
+        if (style == SelStyle.STARDUST) burst(10, if (moveRight) r else l, (t + b) / 2f, if (moveRight) 1f else -1f)
     }
 
     fun clear() { has = false }
