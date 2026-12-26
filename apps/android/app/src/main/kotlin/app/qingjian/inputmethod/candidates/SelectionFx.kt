@@ -145,6 +145,7 @@ class SelectionFx(private val dp: Float) {
     private lateinit var rimV: LinearGradient         // 0..1 纵向：边沿描边，上亮下暗
     private lateinit var tailH: LinearGradient        // 0..1 横向：透明 → 不透明（彗星的尾巴到头）
     private lateinit var beamV: LinearGradient        // 0..1 纵向：聚光灯光束，上亮下淡
+    private lateinit var transitionSweep: LinearGradient // 候选切换时扫过的柔和高光
 
     // 残影：最近几帧选中框的位置
     private val TR = 7
@@ -159,6 +160,7 @@ class SelectionFx(private val dp: Float) {
         rimV = LinearGradient(0f, 0f, 0f, 1f, Color.argb(230, 255, 255, 255), Color.argb(50, 255, 255, 255), Shader.TileMode.CLAMP)
         tailH = LinearGradient(0f, 0f, 1f, 0f, Color.argb(0, 255, 255, 255), Color.WHITE, Shader.TileMode.CLAMP)
         beamV = LinearGradient(0f, 0f, 0f, 1f, Color.argb(90, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
+        transitionSweep = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(Color.TRANSPARENT, Color.WHITE, Color.TRANSPARENT), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
     }
 
     private fun withA(c: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
@@ -207,18 +209,19 @@ class SelectionFx(private val dp: Float) {
         if (haloAlpha > 0) {
             glow.shader = glowGradient
             glow.color = withA(colorB, haloAlpha)
-            glowGradient.setLocalMatrix(Matrix().apply {
-                setScale(max(1f, w * 0.62f), max(1f, h * 2.8f))
-                postTranslate(transitionX, transitionY)
-            })
+            m.setScale(max(1f, w * 0.62f), max(1f, h * 2.8f))
+            m.postTranslate(transitionX, transitionY)
+            glowGradient.setLocalMatrix(m)
             c.drawRoundRect(l - 5f * dp, t - 4f * dp, r + 5f * dp, b + 4f * dp, h * 0.72f, h * 0.72f, glow)
             glow.shader = null
         }
         if (transition > 0.02f) {
             val sweepX = if (transitionDirection > 0f) l + w * (1f - transition) else r - w * (1f - transition)
-            highlight.shader = LinearGradient(sweepX - 22f * dp, 0f, sweepX + 22f * dp, 0f,
-                intArrayOf(Color.TRANSPARENT, withA(Color.WHITE, (transition * 175f).toInt()), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            m.setScale(44f * dp, 1f)
+            m.postTranslate(sweepX - 22f * dp, 0f)
+            transitionSweep.setLocalMatrix(m)
+            highlight.shader = transitionSweep
+            highlight.alpha = (transition * 175f).toInt()
             highlight.color = Color.WHITE
             c.drawRoundRect(l, t, r, b, h / 2f, h / 2f, highlight)
             highlight.shader = null
