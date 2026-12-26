@@ -67,6 +67,21 @@ class PhraseEditor(
     private val newGroup = SpannableStringBuilder()
     private var creatingGroup = false
     private var longPressHandled = false
+    private var textScrollY = 0f
+    private var lastTouchY = 0f
+    private var draggingText = false
+    private var textLayout: StaticLayout? = null
+    private var textLayoutValue: String? = null
+    private var textViewportHeight = 0f
+    private var cursorBlinkOn = true
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val cursorBlink = object : Runnable {
+        override fun run() {
+            cursorBlinkOn = !cursorBlinkOn
+            invalidate()
+            uiHandler.postDelayed(this, 530L)
+        }
+    }
 
     /** 长按编辑区时提供系统剪贴板粘贴入口；自绘 View 不会自动显示 TextView 的文本选择菜单。 */
     private val pasteGesture = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
