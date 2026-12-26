@@ -68,6 +68,16 @@ class CandidateStrip(
     private val leftFadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
+    // Reuse edge fade shaders; only update their local transform as the viewport scrolls.
+    private val leftFadeShader = android.graphics.LinearGradient(
+        0f, 0f, 1f, 0f, intArrayOf(0x00000000, 0xFF000000.toInt()),
+        floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
+    )
+    private val rightFadeShader = android.graphics.LinearGradient(
+        0f, 0f, 1f, 0f, intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000),
+        floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP,
+    )
+    private val fadeShaderMatrix = android.graphics.Matrix()
     /** 正常候选文字由 Android 原生字体重新绘制；字号、字重与键盘文字设置保持一致。 */
     private val candidateText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = candidateTextColor
@@ -1566,11 +1576,11 @@ private fun extraCandidateWidth(index: Int): Float {
         // draw() 已将画布向右平移 leftInset；从 scrollX 开始，正好对应候选内容的可视左边缘。
         val left = scrollX.toFloat()
         val right = scrollX.toFloat() + viewWidth
-        leftFadePaint.shader = android.graphics.LinearGradient(
-            left, 0f, left + fadeWidth, 0f,
-            intArrayOf(0x00000000, 0xFF000000.toInt()),
-            floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
-        )
+        fadeShaderMatrix.reset()
+        fadeShaderMatrix.setScale(fadeWidth, 1f)
+        fadeShaderMatrix.postTranslate(left, 0f)
+        leftFadeShader.setLocalMatrix(fadeShaderMatrix)
+        leftFadePaint.shader = leftFadeShader
         canvas.drawRect(left, 0f, right, barHeight, leftFadePaint)
         leftFadePaint.shader = null
     }
@@ -1580,11 +1590,11 @@ private fun extraCandidateWidth(index: Int): Float {
         val fadeWidth = minOf(28f * density, viewWidth.toFloat()).coerceAtLeast(1f)
         val right = (scrollX + viewWidth).toFloat()
         val left = right - fadeWidth
-        leftFadePaint.shader = android.graphics.LinearGradient(
-            left, 0f, right, 0f,
-            intArrayOf(0xFF000000.toInt(), 0xFF000000.toInt(), 0x00000000),
-            floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP,
-        )
+        fadeShaderMatrix.reset()
+        fadeShaderMatrix.setScale(fadeWidth, 1f)
+        fadeShaderMatrix.postTranslate(left, 0f)
+        rightFadeShader.setLocalMatrix(fadeShaderMatrix)
+        leftFadePaint.shader = rightFadeShader
         canvas.drawRect(left, fadeTop.coerceIn(0f, barHeight), right, barHeight, leftFadePaint)
         leftFadePaint.shader = null
     }
