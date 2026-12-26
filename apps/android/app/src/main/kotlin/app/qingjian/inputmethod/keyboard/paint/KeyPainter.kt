@@ -1226,6 +1226,38 @@ class KeyPainter(
         return (color and 0x00FFFFFF) or (alpha shl 24)
     }
 
+    private fun textEffectShift(color: Int, hueDelta: Float, sat: Float, value: Float, alpha: Int = 0xFF): Int {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(color, hsv)
+        hsv[0] = (hsv[0] + hueDelta + 360f) % 360f
+        hsv[1] = sat.coerceIn(0f, 1f)
+        hsv[2] = value.coerceIn(0f, 1f)
+        return android.graphics.Color.HSVToColor(alpha, hsv)
+    }
+
+    private fun textEffectRainbowStops(base: Int): IntArray = intArrayOf(
+        textEffectShift(base, -48f, 0.88f, 1f),
+        textEffectShift(base, -18f, 0.80f, 1f),
+        base or (0xFF shl 24),
+        textEffectShift(base, 28f, 0.82f, 1f),
+        textEffectShift(base, 56f, 0.90f, 1f),
+    )
+
+    private fun textEffectGoldStops(base: Int): IntArray {
+        val lum = (0.2126f * android.graphics.Color.red(base) +
+            0.7152f * android.graphics.Color.green(base) +
+            0.0722f * android.graphics.Color.blue(base)) / 255f
+        return if (lum > 0.55f) intArrayOf(
+            textEffectShift(base, 8f, 0.25f, 1f),
+            textEffectShift(base, 18f, 0.55f, 0.92f),
+            textEffectShift(base, 12f, 0.35f, 1f),
+        ) else intArrayOf(
+            textEffectShift(base, 22f, 0.45f, 0.95f),
+            textEffectShift(base, 32f, 0.70f, 0.78f),
+            textEffectShift(base, 18f, 0.50f, 0.98f),
+        )
+    }
+
     private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or ((alpha and 0xFF) shl 24)
 
     private fun lighten(color: Int, factor: Float): Int = tint(color, factor)
@@ -1270,7 +1302,7 @@ class KeyPainter(
                 canvas.drawText(value, drawX, baseline, ink)
             }
             Settings.TextEffectPreset.SOFT_GLOW -> {
-                ink.setShadowLayer(5f * density, 0f, 0f, color)
+                ink.setShadowLayer(2.6f * density, 0f, 0f, withAlpha(color, 0x88))
                 canvas.drawText(value, drawX, baseline, ink)
             }
             Settings.TextEffectPreset.NEON_OUTLINE -> {
@@ -1319,7 +1351,70 @@ class KeyPainter(
                     drawX + ink.measureText(value) * 0.42f, baseline + ink.descent() * 0.45f, ink)
             }
             Settings.TextEffectPreset.EMBOSS -> {
-                ink.setShadowLayer(1f * density, 0.8f * density, 1f * density, 0x88000000)
+                val embossInk = Paint(ink)
+                embossInk.clearShadowLayer()
+                embossInk.color = 0x66FFFFFF
+                canvas.drawText(value, drawX - 0.7f * density, baseline - 0.7f * density, embossInk)
+                embossInk.color = 0x66000000
+                canvas.drawText(value, drawX + 0.9f * density, baseline + 0.9f * density, embossInk)
+                ink.clearShadowLayer()
+                canvas.drawText(value, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.RAINBOW_FLOW -> {
+                val w = ink.measureText(value)
+                ink.shader = LinearGradient(
+                    drawX - w / 2f, baseline, drawX + w / 2f, baseline,
+                    textEffectRainbowStops(color),
+                    floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawText(value, drawX, baseline, ink)
+                ink.shader = null
+            }
+            Settings.TextEffectPreset.CHROMA_SPLIT -> {
+                val r = Paint(ink).apply { color = textEffectShift(color, -25f, 0.95f, 1f, 0x88); clearShadowLayer() }
+                val b = Paint(ink).apply { color = textEffectShift(color, 40f, 0.90f, 1f, 0x88); clearShadowLayer() }
+                canvas.drawText(value, drawX - 1.1f * density, baseline, r)
+                canvas.drawText(value, drawX + 1.1f * density, baseline, b)
+                canvas.drawText(value, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.GOLD_LUXE -> {
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = 1.2f * density
+                ink.color = textEffectShift(color, 12f, 0.55f, 0.32f)
+                ink.shader = null
+                canvas.drawText(value, drawX, baseline, ink)
+                ink.style = Paint.Style.FILL
+                ink.shader = LinearGradient(
+                    drawX, baseline + ink.ascent(), drawX, baseline + ink.descent(),
+                    textEffectGoldStops(color), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+                )
+                canvas.drawText(value, drawX, baseline, ink)
+                ink.shader = null
+            }
+            Settings.TextEffectPreset.AURORA_GLOW -> {
+                val g1 = Paint(ink).apply {
+                    color = textEffectShift(color, 28f, 0.75f, 1f, 0x55)
+                    setShadowLayer(2.8f * density, 0f, 0f, textEffectShift(color, 28f, 0.7f, 1f, 0x66))
+                }
+                val g2 = Paint(ink).apply {
+                    color = textEffectShift(color, -35f, 0.70f, 1f, 0x44)
+                    setShadowLayer(2.0f * density, 0.6f * density, -0.3f * density, textEffectShift(color, -35f, 0.65f, 1f, 0x55))
+                }
+                canvas.drawText(value, drawX, baseline, g1)
+                canvas.drawText(value, drawX, baseline, g2)
+                canvas.drawText(value, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.CRYSTAL_EDGE -> {
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = 2.2f * density
+                ink.color = Color.WHITE
+                canvas.drawText(value, drawX, baseline, ink)
+                ink.strokeWidth = 0.9f * density
+                ink.color = withAlpha(color, 0x88)
+                canvas.drawText(value, drawX, baseline, ink)
+                ink.style = Paint.Style.FILL
+                ink.color = color
                 canvas.drawText(value, drawX, baseline, ink)
             }
         }
