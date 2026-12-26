@@ -1466,16 +1466,9 @@ class CandidateBarView(
     private fun currentCandidateSelectionStyle(): Int {
         val prefs = Settings.preferences(context)
         val stored = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0)
-        // 旧版 2..4 是已删除的三种效果；旧版 5/6 的两个保留效果迁移到新连续编号。
-        val normalized = when (stored) {
-            2, 3, 4 -> 0
-            5 -> 2
-            6 -> 3
-            else -> stored.coerceIn(0, 10)
-        }
-        if (normalized != stored) prefs.edit()
-            .putInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, normalized).apply()
-        return normalized
+        // 新版 0..10 与当前面板列表一一对应；不可把 4..6 当旧版编号，
+        // 否则星屑、液态玻璃、全息会被每帧重置为默认效果。
+        return stored.coerceIn(0, 10)
     }
 
     private fun drawCandidatePulse(canvas: Canvas, index: Int) {
