@@ -70,6 +70,8 @@ class PhraseEditor(
     private var textScrollY = 0f
     private var lastTouchY = 0f
     private var draggingText = false
+    private var dragFromText = false
+    private var cursorEnsurePending = false
     private var textLayout: StaticLayout? = null
     private var textLayoutValue: String? = null
     private var textViewportHeight = 0f
@@ -126,7 +128,7 @@ class PhraseEditor(
                 Field.CODE -> filterCode(value)
                 Field.GROUP -> value.filter { it != '\n' }.take((MAX_GROUP - newGroup.length).coerceAtLeast(0))
             }
-            return super.commitText(accepted, newCursorPosition).also { textLayout = null; ensureCursorVisible(); restartCursorBlink(); invalidate() }
+            return super.commitText(accepted, newCursorPosition).also { textLayout = null; cursorEnsurePending = true; restartCursorBlink(); invalidate() }
         }
 
         override fun setComposingText(value: CharSequence, newCursorPosition: Int): Boolean =
@@ -338,17 +340,15 @@ class PhraseEditor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        // 编辑浮层使用半透明的当前主题面板色，让动态壁纸/视频背景仍可透出，
-        // 同时保留与输入法当前配色一致的磨砂玻璃观感。
-        val editorGlass = android.graphics.Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(
-                218,
-                android.graphics.Color.red(palette.surface),
-                android.graphics.Color.green(palette.surface),
-                android.graphics.Color.blue(palette.surface),
+        // 编辑浮层沿用键盘板色并保留透明度，避免 CLEAR 造成黑色衬底。
+        val editorGlass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                180,
+                Color.red(palette.board),
+                Color.green(palette.board),
+                Color.blue(palette.board),
             )
         }
-        canvas.drawColor(android.graphics.Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), editorGlass)
         val top = ink.dp(TITLE_DP) / 2
         ink.icon(canvas, Icon.EXPAND, ink.dp(28f), top, 22f, palette.text)
@@ -361,7 +361,15 @@ class PhraseEditor(
         ink.text(canvas, "完成", 15.5f, palette.text, width - ink.dp(34f), top, bold = true)
 
         box.set(ink.dp(10f), ink.dp(TITLE_DP), width - ink.dp(10f), height - ink.dp(6f))
-        ink.round(canvas, box, 12f, palette.surface)
+        val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(
+                200,
+                Color.red(palette.board),
+                Color.green(palette.board),
+                Color.blue(palette.board),
+            )
+        }
+        canvas.drawRoundRect(box, ink.dp(12f), ink.dp(12f), boxPaint)
         val padding = ink.dp(14f)
         val textBottom = box.bottom - ink.dp(fieldsDp)
         if (field == Field.TEXT) {
@@ -379,7 +387,10 @@ class PhraseEditor(
             textLayoutValue = text.toString()
         }
         val layout = textLayout!!
-        ensureCursorVisible()
+        if (cursorEnsurePending) {
+            ensureCursorVisible()
+            cursorEnsurePending = false
+        }
         textScrollY = textScrollY.coerceIn(0f, maxTextScroll())
         canvas.save()
         canvas.clipRect(box.left, box.top, box.right, clipBottom)
@@ -470,13 +481,17 @@ class PhraseEditor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 lastTouchY = y
+                dragFromText = false
                 draggingText = false
-                if (inTextArea && field == Field.TEXT) parent?.requestDisallowInterceptTouchEvent(true)
+                if (field == Field.TEXT && inTextArea && maxTextScroll() > 0f) {
+                    dragFromText = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (field == Field.TEXT && inTextArea && maxTextScroll() > 0f) {
+                if (dragFromText) {
                     val dy = lastTouchY - y
-                    if (kotlin.math.abs(dy) > ink.dp(2f) || draggingText) {
+                    if (kotlin.math.abs(dy) > ink.dp(1f) || draggingText) {
                         draggingText = true
                         textScrollY = (textScrollY + dy).coerceIn(0f, maxTextScroll())
                         lastTouchY = y
@@ -488,12 +503,15 @@ class PhraseEditor(
                 parent?.requestDisallowInterceptTouchEvent(false)
                 if (longPressHandled) {
                     longPressHandled = false
+                    dragFromText = false
                     return true
                 }
                 if (draggingText) {
                     draggingText = false
+                    dragFromText = false
                     return true
                 }
+                dragFromText = false
                 when {
                     y < ink.dp(TITLE_DP) && x < ink.dp(64f) -> onCancel()
                     y < ink.dp(TITLE_DP) && x > width - ink.dp(72f) -> {
