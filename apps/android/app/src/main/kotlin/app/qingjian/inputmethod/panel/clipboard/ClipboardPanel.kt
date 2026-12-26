@@ -2014,14 +2014,13 @@ class ClipboardPanel(
         val characterCount = characterCountOf(i)
         if (timestamp != null || characterCount > 0 || clip != null) {
             val centerY = top + padding + bodyHeight + ink.dp(TIME_LINE_DP) / 2f
-            val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
             val left = margin + padding
             val right = width - margin - padding
 
-            // 时间固定贴右对齐；来源固定贴左，并根据中间可用空间省略，
-            // 避免来源文字压住时间或被卡片右边缘裁掉。
+            // 先设字号再计算 baseline，时间与来源统一使用 meta 行的视觉中线。
             timestampPaint.color = palette.gloss
             timestampPaint.textSize = ink.sp(10.5f)
+            val baseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
             timestampPaint.textAlign = Paint.Align.RIGHT
             val timeWidth = timestamp?.let(timestampPaint::measureText) ?: 0f
             val timeGap = if (timestamp != null) ink.dp(7f) else 0f
