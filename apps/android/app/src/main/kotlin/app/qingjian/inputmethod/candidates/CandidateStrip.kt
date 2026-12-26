@@ -757,9 +757,12 @@ class CandidateStrip(
         val totalWidth: Float,
     )
 
-    /** 主候选与补充候选共用限宽，避免记忆词/常用语字号偏大。 */
+    /**
+     * 补充候选格允许的最大宽度：接近整栏可视宽度，放得下就不缩略。
+     * 主栏绘制不依赖此硬上限，只按实际候选格 rect 判断是否省略。
+     */
     private fun candidateMaxTextWidth(): Float =
-        minOf(contentWidth / 3f, 180f * density)
+        (contentWidth - 24f * density).coerceAtLeast(48f * density)
 
     /** 超长文本尾部省略，仅影响绘制/测宽，上屏仍用完整 candidate.text。 */
     private fun ellipsizeForCandidate(text: String, paint: Paint, maxWidth: Float): String {
@@ -783,21 +786,25 @@ private fun extraCandidateWidth(index: Int): Float {
         val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
             else CandidateTextStyleEngine.Role.CANDIDATE
         val wordPaint = textStyles.paint(role)
-        val maxTextWidth = candidateMaxTextWidth()
-        val word = ellipsizeForCandidate(candidate.text, wordPaint, maxTextWidth)
-        var measured = wordPaint.measureText(word)
+        val maxCell = candidateMaxTextWidth()
+        var measured = wordPaint.measureText(candidate.text)
+        if (measured > maxCell) {
+            measured = wordPaint.measureText(ellipsizeForCandidate(candidate.text, wordPaint, maxCell))
+        }
         glossesOf(candidate).firstOrNull()?.let { sense ->
             val gloss = buildString {
                 sense.pos?.takeIf { it.isNotBlank() }?.let { append(it).append(' ') }
                 append(sense.text)
             }
             val glossPaint = textStyles.paint(CandidateTextStyleEngine.Role.GLOSS)
-            val shownGloss = ellipsizeForCandidate(gloss, glossPaint, maxTextWidth)
-            measured = maxOf(measured, glossPaint.measureText(shownGloss))
+            var glossW = glossPaint.measureText(gloss)
+            if (glossW > maxCell) {
+                glossW = glossPaint.measureText(ellipsizeForCandidate(gloss, glossPaint, maxCell))
+            }
+            measured = maxOf(measured, glossW)
         }
-        val maxCell = minOf(contentWidth / 2.5f, 200f * density)
         return (measured + EXTRA_HORIZONTAL_PADDING_DP * density)
-            .coerceIn(EXTRA_MIN_WIDTH_DP * density, maxCell)
+            .coerceIn(EXTRA_MIN_WIDTH_DP * density, maxCell + EXTRA_HORIZONTAL_PADDING_DP * density)
     }
 
     private fun extraWidths(): List<Float> = cachedExtraWidths ?: extraCandidates()
@@ -1244,7 +1251,7 @@ private fun extraCandidateWidth(index: Int): Float {
             textStyles.drawReplacing(
                 canvas, candidate.text, rect, role,
                 eraseUnderlay = false, alphaMultiplier = 255,
-                maxTextWidth = minOf(contentWidth / 3f, 180f * density),
+                maxTextWidth = null,
             )
         }
         frame.hits.filter { it.sense != null }
@@ -1340,7 +1347,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 canvas.scale(selectionTextScale, selectionTextScale)
                 canvas.translate(-candidateRect.centerX(), -candidateRect.centerY())
             }
-            val maxTextWidth = minOf(contentWidth / 3f, 180f * density)
+            val maxTextWidth = candidateMaxTextWidth()
             if (logCandidateDrawFrame) {
                 val paint = textStyles.paint(role)
                 val measuredWidth = paint.measureText(candidate.text)
@@ -1548,12 +1555,12 @@ private fun extraCandidateWidth(index: Int): Float {
             }
             val maxTextWidth = candidateMaxTextWidth()
             val wordPaint = textStyles.paint(role)
-            val displayText = ellipsizeForCandidate(candidate.text, wordPaint, maxTextWidth)
+            val displayText = candidate.text
             textStyles.drawReplacing(
-                canvas, displayText, wordRect, role,
+                canvas, candidate.text, wordRect, role,
                 eraseUnderlay = false,
                 alphaMultiplier = alpha,
-                maxTextWidth = maxTextWidth,
+                maxTextWidth = null,
             )
             if (senses != null) {
                 val gloss = buildString {
@@ -1567,7 +1574,7 @@ private fun extraCandidateWidth(index: Int): Float {
                     canvas, displayGloss, glossRect, CandidateTextStyleEngine.Role.GLOSS,
                     eraseUnderlay = false,
                     alphaMultiplier = alpha,
-                    maxTextWidth = minOf(contentWidth / 3f, 180f * density),
+                    maxTextWidth = Float.MAX_VALUE,
                 )
             }
             canvas.restoreToCount(revealSave)
@@ -1734,7 +1741,7 @@ private fun extraCandidateWidth(index: Int): Float {
             val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
             val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
-                minOf(viewWidth / 3f, 180f * density),
+                Float.MAX_VALUE,
             )
             val transitioned = entryEffect in 8..10 && entryAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
@@ -1744,7 +1751,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 textStyles.drawReplacing(
                     canvas, candidate.text, wordRect, role,
                     eraseUnderlay = false, alphaMultiplier = alpha,
-                    maxTextWidth = minOf(viewWidth / 3f, 180f * density),
+                    maxTextWidth = null,
                 )
             }
             if (sense != null) {
