@@ -191,6 +191,8 @@ class Toolbar(
     private val noticeText = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private var adaptiveTargetColors: IntArray? = null
     private var adaptiveKeyTextColor: Int = palette.text
+    /** 面板着色后的图标基色；默认等于键帽文字色。纵向渐变也基于此色，避免 SRC_IN 盖掉色相设置。 */
+    private var toolbarIconTintColor: Int = palette.text
     private var adaptiveBackgroundColors: IntArray? = null
     private var adaptiveStartColors: IntArray? = null
     private var adaptiveTransitionStartedAt = 0L
@@ -243,6 +245,9 @@ class Toolbar(
     fun setAdaptiveKeyTextColor(color: Int) {
         if (adaptiveKeyTextColor == color) return
         adaptiveKeyTextColor = color
+        // 强制下一帧按新键帽文字色重算面板色相/饱和度/亮度结果
+        cachedIconHue = -1
+        syncToolbarIconEffects()
         setAdaptiveColors(adaptiveBackgroundColors)
     }
 
@@ -537,8 +542,8 @@ class Toolbar(
         }
     }
 
-    /** 工具栏所有图标共用键帽文字颜色，避免不同图标绘制器各自写死颜色。 */
-    private fun fixedIconColor(tool: ToolbarTool?): Int = adaptiveKeyTextColor
+    /** 工具栏图标基色：未调面板时跟随键帽文字色；调过色相/饱和度/亮度后使用面板结果色。 */
+    private fun fixedIconColor(tool: ToolbarTool?): Int = toolbarIconTintColor
 
     private fun blendColor(background: Int, foreground: Int, amount: Float): Int {
         val a = amount.coerceIn(0f, 1f)
@@ -644,13 +649,13 @@ class Toolbar(
         cachedIconHue = hue
         toolbarIconSizeScale = size / 100f
         toolbarIconGlowScale = glow / 100f
-        if (saturation == 100 && brightness == 100 && hue == 0) {
-            iconEffectLayerPaint.colorFilter = null
-        } else {
-            val bright = brightness / 100f
-            val baseHsv = FloatArray(3)
-            Color.colorToHSV(adaptiveKeyTextColor, baseHsv)
-            val matrix = if (hue != 0 || saturation != 100) {
+        val bright = brightness / 100f
+        val baseHsv = FloatArray(3)
+        Color.colorToHSV(adaptiveKeyTextColor, baseHsv)
+        // 先算出面板目标色，再用于图标描边与 SRC_IN 纵向渐变；
+        // 否则渐变会按键帽文字色重绘，色相/饱和度/亮度看起来“无效”。
+        toolbarIconTintColor = when {
+            hue != 0 || saturation != 100 -> {
                 // 键帽文字常见黑/白/灰色，单纯旋转 RGB 色相或提高饱和度对灰色完全无效。
                 // 用户主动调整色相/饱和度时，以按键文字色的明度为底，生成可见的着色结果；
                 // 原文字色本身无色相时，沿用主题品牌色作为饱和度变化的基准色相。
@@ -660,25 +665,42 @@ class Toolbar(
                     if (baseHsv[1] > 0.06f) baseHsv[0] else brandHsv[0]
                 val baseSaturation = if (baseHsv[1] > 0.06f) baseHsv[1] else brandHsv[1].coerceAtLeast(0.72f)
                 val targetColor = Color.HSVToColor(
-                    floatArrayOf(targetHue, (baseSaturation * saturation / 100f).coerceIn(0f, 1f), 1f),
+                    floatArrayOf(
+                        targetHue,
+                        (baseSaturation * saturation / 100f).coerceIn(0f, 1f),
+                        1f,
+                    ),
                 )
-                val red = Color.red(targetColor) / 255f * bright
-                val green = Color.green(targetColor) / 255f * bright
-                val blue = Color.blue(targetColor) / 255f * bright
-                ColorMatrix(floatArrayOf(
+                Color.rgb(
+                    (Color.red(targetColor) * bright).toInt().coerceIn(0, 255),
+                    (Color.green(targetColor) * bright).toInt().coerceIn(0, 255),
+                    (Color.blue(targetColor) * bright).toInt().coerceIn(0, 255),
+                )
+            }
+            brightness != 100 -> {
+                Color.rgb(
+                    (Color.red(adaptiveKeyTextColor) * bright).toInt().coerceIn(0, 255),
+                    (Color.green(adaptiveKeyTextColor) * bright).toInt().coerceIn(0, 255),
+                    (Color.blue(adaptiveKeyTextColor) * bright).toInt().coerceIn(0, 255),
+                )
+            }
+            else -> adaptiveKeyTextColor
+        }
+        if (saturation == 100 && brightness == 100 && hue == 0) {
+            iconEffectLayerPaint.colorFilter = null
+        } else {
+            // 彩色/动态图标内部可能仍有固有色，保留 ColorMatrix 统一压到目标色
+            val red = Color.red(toolbarIconTintColor) / 255f
+            val green = Color.green(toolbarIconTintColor) / 255f
+            val blue = Color.blue(toolbarIconTintColor) / 255f
+            val matrix = ColorMatrix(
+                floatArrayOf(
                     0.213f * red, 0.715f * red, 0.072f * red, 0f, 0f,
                     0.213f * green, 0.715f * green, 0.072f * green, 0f, 0f,
                     0.213f * blue, 0.715f * blue, 0.072f * blue, 0f, 0f,
                     0f, 0f, 0f, 1f, 0f,
-                ))
-            } else {
-                ColorMatrix(floatArrayOf(
-                    bright, 0f, 0f, 0f, 0f,
-                    0f, bright, 0f, 0f, 0f,
-                    0f, 0f, bright, 0f, 0f,
-                    0f, 0f, 0f, 1f, 0f,
-                ))
-            }
+                ),
+            )
             iconEffectLayerPaint.colorFilter = ColorMatrixColorFilter(matrix)
         }
     }
@@ -723,7 +745,7 @@ class Toolbar(
         }
         canvas.restoreToCount(styledLayer)
         // 渐变在图标的颜色/亮度滤镜之后绘制，避免滤镜把上下明暗差异再次抹平。
-        // 使用 SRC_IN 限制在图标笔画内，图标主色相仍由键帽文字色决定。
+        // 使用 SRC_IN 限制在图标笔画内；主色相来自 fixedIconColor（默认键帽文字色，面板可覆盖）。
         val gradientTop = blendColor(color, Color.WHITE, 0.54f)
         val gradientBottom = blendColor(color, Color.BLACK, 0.40f)
         iconVerticalGradientPaint.shader = LinearGradient(
