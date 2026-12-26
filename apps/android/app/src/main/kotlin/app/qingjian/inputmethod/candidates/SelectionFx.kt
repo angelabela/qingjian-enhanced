@@ -6,9 +6,10 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Region
+import android.os.Build
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -42,6 +43,8 @@ enum class SelStyle { LIQUID, NEON, COMET, SPOTLIGHT, HOLOGRAM, GLASS, STARDUST 
 
 class SelectionFx(private val dp: Float) {
     var style = SelStyle.LIQUID
+    var fillAlpha = 205                          // 液态、星屑的胶囊不透明度（0~255）。调低一点，里面的文字更清楚
+    var underlineGapDp = 3.5f                    // 彗星的尾线离胶囊底边多远
     var colorA = 0xFF7C4DFF.toInt()
     var colorB = 0xFF00E5FF.toInt()
     var colorC = 0xFFFF4081.toInt()
@@ -120,13 +123,8 @@ class SelectionFx(private val dp: Float) {
     }
 
     // ───────── 绘制用的公共对象 ─────────
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; isDither = true }
-    private val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { isDither = true }
-    private val glowGradient = RadialGradient(0f, 0f, 1f, intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-    private val motionPath = Path()
-    private val pulseRing = RectF()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val m = Matrix()
     private val rf = RectF()
     private val path = Path()
@@ -196,7 +194,7 @@ class SelectionFx(private val dp: Float) {
         when (style) {
             SelStyle.LIQUID -> {
                 shade(rainbowH, w, 1f, l, 0f)
-                fill.shader = rainbowH; fill.alpha = 235
+                fill.shader = rainbowH; fill.alpha = fillAlpha
                 capsule(c, l - pulse * 2f * dp, cy - hh, r + pulse * 2f * dp, cy + hh, fill)
                 fill.shader = null
                 // 高光：胶囊上半部一块淡白的椭圆，随着拉伸变长
@@ -225,7 +223,7 @@ class SelectionFx(private val dp: Float) {
                 fill.shader = null; fill.color = withA(colorB, 34); capsule(c, l, t, r, b, fill)
                 line.shader = null; line.color = withA(colorB, 90); line.strokeWidth = 1.2f * dp; capsule(c, l, t, r, b, line)
                 val headRight = (sl.vel + sr.vel) >= 0f
-                val y = b + 3.5f * dp
+                val y = b + underlineGapDp * dp
                 val glide = if (moving) 1f else 0.5f + 0.5f * sin(time * 2.6f)       // 静止时，亮度缓慢起伏
                 val x0 = if (headRight) l else r; val x1 = if (headRight) r else l
                 m.reset(); m.setScale(x1 - x0, 1f); m.postTranslate(x0, 0f); tailH.setLocalMatrix(m)   // 尾巴到头，由淡到亮
@@ -265,7 +263,12 @@ class SelectionFx(private val dp: Float) {
             }
             SelStyle.GLASS -> {
                 fill.shader = null
+                // 投影只画在胶囊外面：把里面挖掉再画，否则几层阴影会透过半透明的玻璃，把里面染成灰色
+                c.save()
+                clip.reset(); rf.set(l, cy - hh, r, cy + hh); clip.addRoundRect(rf, hh, hh, Path.Direction.CW)
+                if (Build.VERSION.SDK_INT >= 26) c.clipOutPath(clip) else @Suppress("DEPRECATION") c.clipPath(clip, Region.Op.DIFFERENCE)
                 for (i in 3 downTo 1) { fill.color = Color.argb(14, 0, 0, 0); capsule(c, l - i * dp, t + i * 1.3f * dp, r + i * dp, b + i * 1.8f * dp, fill) }   // 一层层叠出柔和的投影
+                c.restore()
                 fill.color = Color.argb(46, 255, 255, 255); capsule(c, l, cy - hh, r, cy + hh, fill)
                 shade(glassTopV, 1f, hh * 1.1f, 0f, cy - hh); fill.shader = glassTopV
                 capsule(c, l + 1f, cy - hh + 1f, r - 1f, cy + hh * 0.1f, fill); fill.shader = null
@@ -275,12 +278,12 @@ class SelectionFx(private val dp: Float) {
                 line.color = Color.argb(80, 60, 140, 255); capsule(c, l + 0.6f * dp, cy - hh, r + 0.6f * dp, cy + hh, line)
                 shade(rimV, 1f, hh * 2f, 0f, cy - hh); line.shader = rimV; line.strokeWidth = 1.3f * dp
                 capsule(c, l, cy - hh, r, cy + hh, line); line.shader = null
-                fill.color = Color.argb(200, 255, 255, 255)
-                rf.set(l + h * 0.35f, cy - hh + 2f * dp, l + h * 0.35f + 9f * dp, cy - hh + 4.2f * dp); c.drawRoundRect(rf, 2f * dp, 2f * dp, fill)   // 一小段高光
+                fill.color = Color.argb(150, 255, 255, 255)
+                rf.set(l + h * 0.45f, cy - hh + 2.2f * dp, min(r - h * 0.45f, l + h * 0.45f + 18f * dp), cy - hh + 3.8f * dp); c.drawRoundRect(rf, 1.6f * dp, 1.6f * dp, fill)   // 顶部一小段高光，细一点长一点
             }
             SelStyle.STARDUST -> {
                 shade(rainbowH, w, 1f, l, 0f)
-                fill.shader = rainbowH; fill.alpha = 215
+                fill.shader = rainbowH; fill.alpha = fillAlpha
                 capsule(c, l, cy - hh, r, cy + hh, fill)
                 fill.shader = null
                 fill.color = Color.argb(60, 255, 255, 255); capsule(c, l + 2f * dp, cy - hh + 2f * dp, r - 2f * dp, cy - 1f * dp, fill)
