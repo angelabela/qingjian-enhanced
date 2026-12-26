@@ -231,7 +231,14 @@ class ClipboardPanel(
         pendingIndex?.cancel(true)
         visibleClipIndices = snapshot.indices.toList()
         rebuildTimelineIndices()
-        layouts.clear()
+        // 文本集合未变时保留 StaticLayout 缓存，显著降低打开面板首帧卡顿。
+        val signature = snapshot.joinToString("\u0001") {
+            "${it.copiedAtSeconds}\u0000${it.text.length}\u0000${it.image.orEmpty()}"
+        }
+        if (signature != clipLayoutSignature) {
+            clipLayoutSignature = signature
+            layouts.clear()
+        }
         arrange()
         invalidate()
         pendingIndex = CLIPBOARD_INDEX_EXECUTOR.submit {
@@ -240,8 +247,6 @@ class ClipboardPanel(
             val categories = snapshot.map(::categoriesForClip)
             if (Thread.currentThread().isInterrupted) return@submit
             val counts = categories.asSequence().flatten().groupingBy { it }.eachCount()
-            // 分类胶囊只显示类别名称；总数量由顶部计数标签统一显示。
-            // 按命中数量排序，类别 ID 与显示文字保持一致，避免计数参与过滤。
             val labels = counts.entries
                 .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
                 .map { (id, _) -> id to id }
@@ -730,6 +735,7 @@ class ClipboardPanel(
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
     }
     private val layouts = HashMap<String, StaticLayout>()
+    private var clipLayoutSignature = ""
     private val thumbnails = HashMap<String, Bitmap?>()
     private val pendingThumbnails = HashSet<String>()
     private val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -1873,6 +1879,22 @@ class ClipboardPanel(
         return icon
     }
 
+    /** 后台预取来源 App 图标，避免首帧绘制时在主线程同步查 PackageManager。 */
+    private fun prefetchSourceIcons(items: List<ClipItem>) {
+        val packages = items.mapNotNull { it.sourcePackage }.distinct()
+            .filter { sourceIconCache.get(it) == null }
+        if (packages.isEmpty()) return
+        CLIPBOARD_INDEX_EXECUTOR.execute {
+            for (pkg in packages) {
+                if (Thread.currentThread().isInterrupted) return@execute
+                if (sourceIconCache.get(pkg) != null) continue
+                val icon = runCatching { context.packageManager.getApplicationIcon(pkg) }.getOrNull() ?: continue
+                sourceIconCache.put(pkg, icon)
+            }
+            post { if (isAttachedToWindow) invalidate() }
+        }
+    }
+
     private fun sourceAppLabel(packageName: String): String =
         sourceAppLabelCache.getOrPut(packageName) {
             runCatching {
@@ -2037,22 +2059,17 @@ class ClipboardPanel(
                     else -> right
                 }.coerceAtLeast(left)
                 val iconSize = ink.dp(12f)
-                val iconGap = if (clip.sourcePackage != null) ink.dp(4f) else 0f
-                val textLeft = left + iconSize + iconGap
-                if (clip.sourcePackage != null) {
-                    sourceAppIcon(clip.sourcePackage)?.let { drawable ->
-                        // 图标中心按文字真实字体中线计算，不再用 baseline 直接居中；
-                        // 字体 ascent/descent 与 Canvas drawText 的视觉中线有偏差。
-                        val labelBaseline = baseline + ink.dp(1.5f)
-                        val labelCenterY = labelBaseline +
-                            (timestampPaint.ascent() + timestampPaint.descent()) / 2f
-                        val iconCenterY = labelCenterY + sourceIconBaselineOffset
-                        drawable.setBounds(
-                            left.toInt(), (iconCenterY - iconSize / 2f).toInt(),
-                            (left + iconSize).toInt(), (iconCenterY + iconSize / 2f).toInt(),
-                        )
-                        drawable.draw(canvas)
-                    }
+                val sourceIcon = clip.sourcePackage?.let(::sourceAppIcon)
+                val iconGap = if (sourceIcon != null) ink.dp(4f) else 0f
+                val textLeft = left + if (sourceIcon != null) iconSize + iconGap else 0f
+                // 图标与来源文字共用 meta 行垂直中线，避免 baseline 偏移导致不对齐。
+                if (sourceIcon != null) {
+                    val iconTop = (centerY - iconSize / 2f).toInt()
+                    sourceIcon.setBounds(
+                        left.toInt(), iconTop,
+                        (left + iconSize).toInt(), iconTop + iconSize.toInt(),
+                    )
+                    sourceIcon.draw(canvas)
                 }
                 val available = (sourceRight - textLeft).coerceAtLeast(0f)
                 val suffix = "…"
@@ -2066,7 +2083,10 @@ class ClipboardPanel(
                     )
                     if (fit > 0) sourceLabel.substring(0, fit) + suffix else ""
                 }
-                if (shown.isNotEmpty()) canvas.drawText(shown, textLeft, baseline + ink.dp(1.5f), timestampPaint)
+                if (shown.isNotEmpty()) {
+                    val sourceBaseline = centerY - (timestampPaint.ascent() + timestampPaint.descent()) / 2f
+                    canvas.drawText(shown, textLeft, sourceBaseline, timestampPaint)
+                }
             }
             timestampPaint.textAlign = Paint.Align.LEFT
             timestampPaint.textSize = ink.sp(11f)
@@ -3131,17 +3151,29 @@ class ClipboardPanel(
 
     /** 把快照应用到当前面板；Rust 读取与 JSON 解析均已在后台完成。 */
     private fun applyClipSnapshot(latest: List<ClipItem>, force: Boolean = false) {
-        val sameSnapshot = latest.size == clips.size && latest.indices.all { index ->
+        val sameContent = latest.size == clips.size && latest.indices.all { index ->
             val fresh = latest[index]
             val current = clips[index]
-            fresh.text == current.text && fresh.image == current.image &&
-                fresh.copiedAtSeconds == current.copiedAtSeconds &&
-                fresh.sourcePackage == current.sourcePackage &&
+            fresh.text == current.text &&
+                fresh.image == current.image &&
+                fresh.copiedAtSeconds == current.copiedAtSeconds
+        }
+        val sameSources = sameContent && latest.indices.all { index ->
+            val fresh = latest[index]
+            val current = clips[index]
+            fresh.sourcePackage == current.sourcePackage &&
                 fresh.sourceLabel == current.sourceLabel &&
                 fresh.sourceConfidence == current.sourceConfidence &&
                 fresh.sourceSite == current.sourceSite
         }
-        if (sameSnapshot && !force) return
+        if (sameSources && !force) return
+        // 仅来源元数据变化：不重排、不清布局缓存，避免打开后异步补来源时整页卡顿。
+        if (sameContent && !force) {
+            clips = latest
+            prefetchSourceIcons(latest)
+            invalidate()
+            return
+        }
         clearAccessibilityElementFocusForContentReplacement()
         val expandedItem = clips.getOrNull(expanded)
         clips = latest
@@ -3151,6 +3183,7 @@ class ClipboardPanel(
             expansionAnimator = null
             expansionProgress = 0f
         }
+        prefetchSourceIcons(latest)
         // rebuildClipSearchIndex 已重建可见索引、日期分组、布局缓存并触发 arrange；
         // 不在这里重复做一遍整页排版，减少首次打开和刷新时的主线程工作。
         rebuildClipSearchIndex()
