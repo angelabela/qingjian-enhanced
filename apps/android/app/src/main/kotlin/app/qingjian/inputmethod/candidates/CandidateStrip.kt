@@ -363,7 +363,7 @@ class CandidateStrip(
             val alpha = (transform.alpha * 255f).roundToInt().coerceIn(0, 255)
             textStyles.drawReplacing(canvas, visual.candidate.text, visual.rect, visual.role,
                 eraseUnderlay = false, alphaMultiplier = alpha,
-                maxTextWidth = minOf(viewWidth / 3f, 180f * density))
+                maxTextWidth = null)
             visual.glosses.forEach { gloss ->
                 textStyles.drawReplacing(canvas, gloss.text, gloss.rect, CandidateTextStyleEngine.Role.GLOSS,
                     eraseUnderlay = false, alphaMultiplier = alpha)
@@ -1745,7 +1745,7 @@ private fun extraCandidateWidth(index: Int): Float {
             )
             val transitioned = entryEffect in 8..10 && entryAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
-                minOf(viewWidth / 3f, 180f * density), now = frameNow,
+                Float.MAX_VALUE, now = frameNow,
             )
             if (!fused && !transitioned) {
                 textStyles.drawReplacing(
