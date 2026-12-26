@@ -113,6 +113,22 @@ class CandidateStrip(
     var candidates: List<Candidate> = emptyList()
         private set
 
+    /** 当前候选快照中同文本候选的出现序号；避免动画绘制时重复扫描前缀列表。 */
+    private var candidateTextOccurrences = IntArray(0)
+
+    private fun rebuildCandidateTextOccurrences(items: List<Candidate>) {
+        val seen = HashMap<String, Int>(items.size)
+        candidateTextOccurrences = IntArray(items.size) { index ->
+            val text = items[index].text
+            val occurrence = seen[text] ?: 0
+            seen[text] = occurrence + 1
+            occurrence
+        }
+    }
+
+    private fun candidateTextOccurrence(index: Int): Int =
+        candidateTextOccurrences.getOrElse(index) { 0 }
+
     val isEmpty: Boolean get() = preedit.isEmpty() && candidates.isEmpty()
 
     /** 当前帧是否处于拼音预编辑；供异常布局诊断记录。 */
@@ -213,7 +229,7 @@ class CandidateStrip(
     fun springSelectionTransform(index: Int): SelectionVisualTransform? {
         if (entryEffect !in 0..6) return null
         val candidate = candidates.getOrNull(index) ?: return null
-        val occurrence = candidates.take(index).count { it.text == candidate.text }
+        val occurrence = candidateTextOccurrence(index)
         val transform = candidateAnimator.transform(candidate.text, occurrence) ?: return null
         return SelectionVisualTransform(transform.centerX, transform.offsetY, transform.scale)
     }
@@ -372,7 +388,7 @@ class CandidateStrip(
     fun markCandidatePicked(index: Int) {
         if (entryEffect !in 0..6) return
         val candidate = candidates.getOrNull(index) ?: return
-        val occurrence = candidates.take(index).count { it.text == candidate.text }
+        val occurrence = candidateTextOccurrence(index)
         candidateAnimator.markPicked(candidate.text, occurrence)
     }
     fun isEmojiCandidate(index: Int): Boolean {
@@ -430,6 +446,7 @@ class CandidateStrip(
         if (this.preedit != preedit) pinyinHintFader.set(preedit)
         this.preedit = preedit
         this.candidates = candidates
+        if (changed) rebuildCandidateTextOccurrences(candidates)
         if (changed && entryEffect in 0..6) {
             // 无拼音的连续联想也必须触发候选差异动画，不能依赖上游 animateReveal 标志。
             val animateThisChange = animateReveal || (preedit.isEmpty() && candidates.isNotEmpty())
@@ -1519,7 +1536,7 @@ private fun extraCandidateWidth(index: Int): Float {
             val senses = glossesOf(candidate).firstOrNull()
             val wordBottom = if (senses == null) rect.bottom else rect.top + rect.height() * 0.62f
             val wordRect = RectF(rect.left, rect.top, rect.right, wordBottom)
-            val occurrence = candidates.take(index).count { it.text == candidate.text }
+            val occurrence = candidateTextOccurrence(index)
             val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) applySpringTransform(canvas, wordRect, springTransform)
             else applyCandidateReveal(canvas, index, wordRect)
@@ -1710,7 +1727,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 else -> CandidateTextStyleEngine.Role.CANDIDATE
             }
             val revealSave = canvas.save()
-            val occurrence = candidates.take(index).count { it.text == candidate.text }
+            val occurrence = candidateTextOccurrence(index)
             val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) applySpringTransform(canvas, wordRect, springTransform)
             else applyCandidateReveal(canvas, index, wordRect)
