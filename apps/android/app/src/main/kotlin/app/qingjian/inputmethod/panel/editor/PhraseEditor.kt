@@ -379,6 +379,7 @@ class PhraseEditor(
             textLayoutValue = text.toString()
         }
         val layout = textLayout!!
+        ensureCursorVisible()
         textScrollY = textScrollY.coerceIn(0f, maxTextScroll())
         canvas.save()
         canvas.clipRect(box.left, box.top, box.right, clipBottom)
