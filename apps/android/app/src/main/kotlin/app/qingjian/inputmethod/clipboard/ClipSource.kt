@@ -42,7 +42,7 @@ object UsageAccess {
 }
 
 object ContentHints {
-    private val taobaoCode = Regex("""[￥€$¢£]\s?[0-9A-Za-z]{8,16}\s?[￥€$¢£]""")
+    private val taobaoCode = Regex("""[￥€\( ¢£]\s?[0-9A-Za-z]{8,16}\s?[￥€ \)¢£]""")
     private val rules = listOf(
         Regex("""复制这段描述|复制整段话|打开.{0,6}淘宝|手机淘宝""") to "淘宝",
         Regex("""在抖音|抖音搜索|Dou音|v\.douyin\.com""") to "抖音",
@@ -107,41 +107,73 @@ class ClipSourceResolver(private val ctx: Context) {
         if (clip?.description?.label?.toString() == OWN_LABEL)
             return ClipSourceInfo(ctx.packageName, "青简输入法", 100, "own", site)
 
+        // 优先使用剪贴板条目自身时间戳，避免回调偏晚时把“当前编辑器”误当成复制来源。
+        val copiedAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            clip?.description?.timestamp?.takeIf { it > 0L } ?: now
+        } else now
+
+        // 编辑器包名是粘贴目标，不是复制来源；绝不优先采用。
         if (UsageAccess.granted(ctx)) {
-            val pkg = foregroundAt(now)
-            if (pkg != null && pkg != ctx.packageName && !isSurface(pkg))
-                return ClipSourceInfo(pkg, labelOf(pkg), 85, "usage", site)
+            val hit = foregroundAt(copiedAt)
+            if (hit != null) {
+                val (pkg, resumedAt) = hit
+                if (pkg != ctx.packageName && !isSurface(pkg)) {
+                    val delta = kotlin.math.abs(copiedAt - resumedAt)
+                    val confidence = when {
+                        delta <= 2_000L -> 92
+                        delta <= 8_000L -> 82
+                        delta <= 30_000L -> 70
+                        delta <= 120_000L -> 55
+                        else -> 0
+                    }
+                    if (confidence >= 70) {
+                        return ClipSourceInfo(pkg, labelOf(pkg), confidence, "usage", site)
+                    }
+                    if (confidence >= 55) {
+                        ContentHints.guess(text)?.let {
+                            return ClipSourceInfo(null, it, 70, "content", site)
+                        }
+                        return ClipSourceInfo(pkg, labelOf(pkg), confidence, "usage", site)
+                    }
+                }
+            }
         }
         ContentHints.guess(text)?.let { return ClipSourceInfo(null, it, 70, "content", site) }
-        if (editorPkg != null && editorPkg != ctx.packageName && !isSurface(editorPkg))
-            return ClipSourceInfo(editorPkg, labelOf(editorPkg), 45, "editor", site)
+        // 不再用 editorPkg 冒充来源，避免“来源显示成正在输入的 App”。
         return ClipSourceInfo(null, "", 0, "unknown", site)
     }
 
     private fun isSurface(pkg: String) = pkg in surfaces || pkg.startsWith("com.android.launcher")
 
-    private fun foregroundAt(t: Long): String? {
-        for (window in longArrayOf(10 * 60_000L, 60 * 60_000L, 6 * 60 * 60_000L)) {
+    /** 返回复制时刻前台应用及其最近一次进入前台的时间。 */
+    private fun foregroundAt(t: Long): Pair<String, Long>? {
+        for (window in longArrayOf(2 * 60_000L, 10 * 60_000L, 60 * 60_000L)) {
             scanForeground(t, window)?.let { return it }
         }
         return null
     }
 
-    private fun scanForeground(t: Long, window: Long): String? {
+    private fun scanForeground(t: Long, window: Long): Pair<String, Long>? {
         val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
         val events = try { usm.queryEvents(t - window, t + 500) } catch (_: Exception) { return null }
         val event = UsageEvents.Event()
         val resumed = if (Build.VERSION.SDK_INT >= 29) UsageEvents.Event.ACTIVITY_RESUMED else UsageEvents.Event.MOVE_TO_FOREGROUND
         val paused = if (Build.VERSION.SDK_INT >= 29) UsageEvents.Event.ACTIVITY_PAUSED else UsageEvents.Event.MOVE_TO_BACKGROUND
         var foreground: String? = null
+        var resumedAt = 0L
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             if (event.timeStamp > t) break
             val pkg = event.packageName ?: continue
-            if (event.eventType == resumed) foreground = pkg
-            else if (event.eventType == paused && foreground == pkg) foreground = null
+            if (event.eventType == resumed) {
+                foreground = pkg
+                resumedAt = event.timeStamp
+            } else if (event.eventType == paused && foreground == pkg) {
+                foreground = null
+            }
         }
-        return foreground
+        val pkg = foreground ?: return null
+        return pkg to resumedAt
     }
 
     fun labelOf(pkg: String): String = labelCache.getOrPut(pkg) {
