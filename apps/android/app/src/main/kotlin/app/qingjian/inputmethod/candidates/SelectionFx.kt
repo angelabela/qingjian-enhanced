@@ -79,10 +79,6 @@ class SelectionFx(private val dp: Float) {
         sr.k = if (moveRight) fast else slow
         st.k = 380f; sb.k = 380f
         sl.target = l; sr.target = r; st.target = t; sb.target = b
-        transitionEnergy = 1f
-        transitionDirection = if (moveRight) 1f else -1f
-        transitionX = if (moveRight) r else l
-        transitionY = (t + b) / 2f
         if (style == SelStyle.STARDUST) burst(10, transitionX, transitionY, transitionDirection)
     }
 
@@ -131,10 +127,6 @@ class SelectionFx(private val dp: Float) {
     private val glowGradient = RadialGradient(0f, 0f, 1f, intArrayOf(Color.WHITE, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
     private val motionPath = Path()
     private val pulseRing = RectF()
-    private var transitionEnergy = 0f
-    private var transitionDirection = 1f
-    private var transitionX = 0f
-    private var transitionY = 0f
     private val m = Matrix()
     private val rf = RectF()
     private val path = Path()
@@ -145,7 +137,6 @@ class SelectionFx(private val dp: Float) {
     private lateinit var rimV: LinearGradient         // 0..1 纵向：边沿描边，上亮下暗
     private lateinit var tailH: LinearGradient        // 0..1 横向：透明 → 不透明（彗星的尾巴到头）
     private lateinit var beamV: LinearGradient        // 0..1 纵向：聚光灯光束，上亮下淡
-    private lateinit var transitionSweep: LinearGradient // 候选切换时扫过的柔和高光
 
     // 残影：最近几帧选中框的位置
     private val TR = 7
@@ -160,7 +151,6 @@ class SelectionFx(private val dp: Float) {
         rimV = LinearGradient(0f, 0f, 0f, 1f, Color.argb(230, 255, 255, 255), Color.argb(50, 255, 255, 255), Shader.TileMode.CLAMP)
         tailH = LinearGradient(0f, 0f, 1f, 0f, Color.argb(0, 255, 255, 255), Color.WHITE, Shader.TileMode.CLAMP)
         beamV = LinearGradient(0f, 0f, 0f, 1f, Color.argb(90, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
-        transitionSweep = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(Color.TRANSPARENT, Color.WHITE, Color.TRANSPARENT), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
     }
 
     private fun withA(c: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
@@ -173,7 +163,6 @@ class SelectionFx(private val dp: Float) {
         val dt = min(dtIn, 0.033f)
         time += dt
         pulse = max(0f, pulse - dt * 3f)
-        transitionEnergy = max(0f, transitionEnergy - dt * 1.75f)
         val n = if (dt > 0.017f) 2 else 1                                      // 帧间隔长一点就多算一步，弹簧更稳
         for (i in 0 until n) { val d = dt / n; sl.step(d, 0.55f); sr.step(d, 0.55f); st.step(d, 0.7f); sb.step(d, 0.7f) }
         for (i in 0 until N) if (plife[i] > 0f) {
@@ -204,28 +193,6 @@ class SelectionFx(private val dp: Float) {
         val squash = 1f - min(0.28f, abs(speed) / 5000f)                         // 移动越快越扁
         val cy = (t + b) / 2f
         val hh = h / 2f * squash + pulse * 1.5f * dp
-        val transition = transitionEnergy.coerceIn(0f, 1f)
-        val haloAlpha = (transition * 82f + pulse * 110f).toInt().coerceIn(0, 180)
-        if (haloAlpha > 0) {
-            glow.shader = glowGradient
-            glow.color = withA(colorB, haloAlpha)
-            m.setScale(max(1f, w * 0.62f), max(1f, h * 2.8f))
-            m.postTranslate(transitionX, transitionY)
-            glowGradient.setLocalMatrix(m)
-            c.drawRoundRect(l - 5f * dp, t - 4f * dp, r + 5f * dp, b + 4f * dp, h * 0.72f, h * 0.72f, glow)
-            glow.shader = null
-        }
-        if (transition > 0.02f) {
-            val sweepX = if (transitionDirection > 0f) l + w * (1f - transition) else r - w * (1f - transition)
-            m.setScale(44f * dp, 1f)
-            m.postTranslate(sweepX - 22f * dp, 0f)
-            transitionSweep.setLocalMatrix(m)
-            highlight.shader = transitionSweep
-            highlight.alpha = (transition * 175f).toInt()
-            highlight.color = Color.WHITE
-            c.drawRoundRect(l, t, r, b, h / 2f, h / 2f, highlight)
-            highlight.shader = null
-        }
         when (style) {
             SelStyle.LIQUID -> {
                 shade(rainbowH, w, 1f, l, 0f)
