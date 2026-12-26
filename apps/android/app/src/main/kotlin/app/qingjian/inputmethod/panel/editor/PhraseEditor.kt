@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.ClipData
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.graphics.Paint
@@ -118,6 +119,13 @@ class PhraseEditor(
     private val box = RectF()
     private val rect = RectF()
 
+    init {
+        setBackgroundColor(Color.TRANSPARENT)
+        isClickable = true
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
     /** 编辑时交给 Composer 的输入连接：上屏、组句、删字都落在正文或输入码里。 */
     override val connection: InputConnection = object : BaseInputConnection(this, true) {
         override fun getEditable(): Editable = target()
@@ -132,7 +140,7 @@ class PhraseEditor(
         }
 
         override fun setComposingText(value: CharSequence, newCursorPosition: Int): Boolean =
-            super.setComposingText(if (field == Field.CODE) filterCode(value) else value, newCursorPosition).also { textLayout = null; ensureCursorVisible(); restartCursorBlink(); invalidate() }
+            super.setComposingText(if (field == Field.CODE) filterCode(value) else value, newCursorPosition).also { textLayout = null; cursorEnsurePending = true; restartCursorBlink(); invalidate() }
 
         override fun finishComposingText(): Boolean = super.finishComposingText().also { invalidate() }
 
@@ -155,6 +163,11 @@ class PhraseEditor(
                 if (end > 0) target.delete(Character.offsetByCodePoints(target, end, -1), end)
             }
             KeyEvent.KEYCODE_ENTER -> if (field == Field.TEXT) target.insert(Selection.getSelectionEnd(target).coerceAtLeast(0), "\n")
+        }
+        if (field == Field.TEXT) {
+            textLayout = null
+            cursorEnsurePending = true
+            restartCursorBlink()
         }
         invalidate()
     }
