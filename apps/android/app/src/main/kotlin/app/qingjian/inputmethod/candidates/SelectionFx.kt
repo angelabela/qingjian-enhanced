@@ -35,7 +35,7 @@ import kotlin.random.Random
  *   SPOTLIGHT  聚光灯：顶上打下来一束光，照亮选中的这一项，其他候选变暗（用 othersAlpha() 画其他文字）
  *   HOLOGRAM   全息：软呼吸膜、色散描边、往返软扫描带、角标光晕与沿边流光
  *   GLASS      液态玻璃：半透明、顶部高光、边沿有彩色折射的细边，文字略微放大像透过玻璃看（用 textScale()）
- *   STARDUST   星屑：每次移动，前沿迸出一团彩色星屑，点选上屏时再炸开一团
+ *   STARDUST   星屑：半透明彩膜胶囊 + 前沿喷洒星尘；静止微闪；点选径向爆开
  *
  * 所有颜色渐变都是画一次、每帧只改变换矩阵，不新建对象；星屑是固定大小的粒子池。
  */
@@ -82,15 +82,28 @@ class SelectionFx(private val dp: Float) {
         sr.k = if (moveRight) fast else slow
         st.k = 380f; sb.k = 380f
         sl.target = l; sr.target = r; st.target = t; sb.target = b
-        if (style == SelStyle.STARDUST) burst(10, if (moveRight) r else l, (t + b) / 2f, if (moveRight) 1f else -1f)
+        if (style == SelStyle.STARDUST) {
+            val edgeX = if (moveRight) r else l
+            val midY = (t + b) / 2f
+            burst(8, edgeX, midY, if (moveRight) 1f else -1f, 0.7f, 28f, 95f, 0.45f, 0.85f)
+        }
     }
 
-    fun clear() { has = false }
+    fun clear() {
+        has = false
+        for (i in 0 until N) plife[i] = 0f
+        ambientAcc = 0f
+    }
 
     /** 点选上屏：边沿一闪，轻微鼓一下；星屑效果会炸开 */
     fun pulse() {
         pulse = 1f
-        if (style == SelStyle.STARDUST) burst(18, (sl.v + sr.v) / 2f, (st.v + sb.v) / 2f, 0f)
+        if (style == SelStyle.STARDUST) {
+            val cx = (sl.v + sr.v) / 2f
+            val cy = (st.v + sb.v) / 2f
+            burst(14, cx, cy, 0f, 1f, 40f, 130f, 0.6f, 1.05f)
+            burst(8, cx, cy, 0f, 1f, 10f, 40f, 0.8f, 1.2f)
+        }
     }
 
     /** 外面画文字用：选中项的文字放大倍数（液态玻璃会放大一点） */
@@ -103,22 +116,59 @@ class SelectionFx(private val dp: Float) {
     val needsFrames: Boolean get() = has && (moving || pulse > 0.01f || style != SelStyle.LIQUID || particlesAlive())
 
     // ───────── 粒子池（星屑） ─────────
-    private val N = 40
-    private val ppx = FloatArray(N); private val ppy = FloatArray(N); private val pvx = FloatArray(N); private val pvy = FloatArray(N)
-    private val plife = FloatArray(N); private val psz = FloatArray(N); private val pcol = IntArray(N)
+    // ───────── 粒子池（星屑） ─────────
+    private val N = 64
+    private val ppx = FloatArray(N)
+    private val ppy = FloatArray(N)
+    private val pvx = FloatArray(N)
+    private val pvy = FloatArray(N)
+    private val plife = FloatArray(N)
+    private val pmax = FloatArray(N)
+    private val psz = FloatArray(N)
+    private val pcol = IntArray(N)
+    private val pkind = IntArray(N)
     private var pnext = 0
+    private var ambientAcc = 0f
 
-    private fun particlesAlive(): Boolean { for (i in 0 until N) if (plife[i] > 0f) return true; return false }
+    private fun particlesAlive(): Boolean {
+        for (i in 0 until N) if (plife[i] > 0f) return true
+        return false
+    }
 
-    fun burst(n: Int, x: Float, y: Float, dir: Float) {
+    fun burst(n: Int, x: Float, y: Float, dir: Float = 0f, spread: Float = 1f,
+        speedMin: Float = 24f, speedMax: Float = 110f, lifeMin: Float = 0.55f, lifeMax: Float = 1f) {
         for (i in 0 until n) {
-            val k = pnext; pnext = (pnext + 1) % N
-            val a = Random.nextFloat() * 2f * PI.toFloat()
-            val v = (30f + Random.nextFloat() * 90f) * dp
-            ppx[k] = x; ppy[k] = y
-            pvx[k] = cos(a) * v + dir * 60f * dp; pvy[k] = sin(a) * v - 20f * dp
-            plife[k] = 1f; psz[k] = (1.6f + Random.nextFloat() * 2.2f) * dp
-            pcol[k] = when (i % 4) { 0 -> colorA; 1 -> colorB; 2 -> colorC; else -> Color.WHITE }
+            val k = pnext
+            pnext = (pnext + 1) % N
+            val base = if (dir != 0f) {
+                val half = (0.55f + 0.75f * spread) * PI.toFloat()
+                -half + Random.nextFloat() * 2f * half
+            } else Random.nextFloat() * 2f * PI.toFloat()
+            val a = if (dir != 0f) (if (dir > 0f) 0f else PI.toFloat()) + base * 0.85f else base
+            val v = (speedMin + Random.nextFloat() * (speedMax - speedMin)) * dp
+            val kind = when {
+                Random.nextFloat() < 0.12f -> 2
+                Random.nextFloat() < 0.45f -> 1
+                else -> 0
+            }
+            ppx[k] = x + (Random.nextFloat() - 0.5f) * 4f * dp
+            ppy[k] = y + (Random.nextFloat() - 0.5f) * 6f * dp
+            pvx[k] = cos(a) * v + dir * (40f + Random.nextFloat() * 50f) * dp
+            pvy[k] = sin(a) * v * 0.85f - (15f + Random.nextFloat() * 35f) * dp
+            val life = lifeMin + Random.nextFloat() * (lifeMax - lifeMin)
+            plife[k] = life
+            pmax[k] = life
+            psz[k] = when (kind) {
+                2 -> (2.4f + Random.nextFloat() * 2.0f) * dp
+                1 -> (1.5f + Random.nextFloat() * 1.6f) * dp
+                else -> (0.9f + Random.nextFloat() * 1.2f) * dp
+            }
+            pkind[k] = kind
+            pcol[k] = when (kind) {
+                2 -> Color.WHITE
+                1 -> when (i % 3) { 0 -> colorA; 1 -> colorB; else -> colorC }
+                else -> mix(colorB, Color.WHITE, 0.35f + Random.nextFloat() * 0.4f)
+            }
         }
     }
 
@@ -189,7 +239,21 @@ class SelectionFx(private val dp: Float) {
         val n = if (dt > 0.017f) 2 else 1                                      // 帧间隔长一点就多算一步，弹簧更稳
         for (i in 0 until n) { val d = dt / n; sl.step(d, 0.55f); sr.step(d, 0.55f); st.step(d, 0.7f); sb.step(d, 0.7f) }
         for (i in 0 until N) if (plife[i] > 0f) {
-            plife[i] -= dt * 1.4f; pvy[i] += 120f * dp * dt; ppx[i] += pvx[i] * dt; ppy[i] += pvy[i] * dt
+            val drag = 1f - 2.8f * dt
+            pvx[i] *= drag
+            pvy[i] = pvy[i] * drag + 55f * dp * dt
+            ppx[i] += pvx[i] * dt
+            ppy[i] += pvy[i] * dt
+            val decay = when (pkind[i]) { 2 -> 0.85f; 1 -> 1.15f; else -> 1.45f }
+            plife[i] -= dt * decay
+        }
+        if (style == SelStyle.STARDUST && has && !moving) {
+            ambientAcc += dt
+            if (ambientAcc > 0.11f) {
+                ambientAcc = 0f
+                perimeter(sl.v, st.v, sr.v, sb.v, time * 0.07f)
+                burst(2, pt[0], pt[1], 0f, 0.4f, 8f, 28f, 0.4f, 0.7f)
+            }
         }
         trTimer += dt                                                           // 每 22ms 记一次残影
         if (trTimer > 0.022f) {
@@ -391,18 +455,49 @@ class SelectionFx(private val dp: Float) {
                 rf.set(l + h * 0.45f, cy - hh + 2.2f * dp, min(r - h * 0.45f, l + h * 0.45f + 18f * dp), cy - hh + 3.8f * dp); c.drawRoundRect(rf, 1.6f * dp, 1.6f * dp, fill)   // 顶部一小段高光，细一点长一点
             }
             SelStyle.STARDUST -> {
+                val breath = 0.94f + 0.06f * sin(time * 2.6f)
+                val pulseBoost = pulse * pulse
+                fill.shader = null
+                fill.color = withA(colorA, (16 * breath + 18 * pulseBoost).toInt())
+                capsule(c, l - 1.6f * dp, t - 1.6f * dp, r + 1.6f * dp, b + 1.6f * dp, fill)
                 shade(rainbowH, w, 1f, l, 0f)
-                fill.shader = rainbowH; fill.alpha = fillAlpha
+                fill.shader = rainbowH
+                fill.alpha = (min(fillAlpha, 160) * breath + 30 * pulseBoost).toInt().coerceIn(0, 200)
                 capsule(c, l, cy - hh, r, cy + hh, fill)
                 fill.shader = null
-                fill.color = Color.argb(60, 255, 255, 255); capsule(c, l + 2f * dp, cy - hh + 2f * dp, r - 2f * dp, cy - 1f * dp, fill)
+                fill.alpha = 255
+                fill.color = Color.argb((55 * breath).toInt().coerceIn(0, 80), 255, 255, 255)
+                capsule(c, l + 2f * dp, cy - hh + 1.5f * dp, r - 2f * dp, cy - hh + hh * 0.55f, fill)
+                line.shader = null
+                line.strokeWidth = 1.15f * dp
+                line.color = withA(colorB, (160 * breath + 40 * pulseBoost).toInt())
+                capsule(c, l, cy - hh, r, cy + hh, line)
+                perimeter(l, t, r, b, time * 0.15f)
+                fill.color = withA(Color.WHITE, (130 * breath).toInt())
+                c.drawCircle(pt[0], pt[1], 1.6f * dp, fill)
+                fill.color = withA(colorC, (60 * breath).toInt())
+                c.drawCircle(pt[0], pt[1], 3.2f * dp, fill)
             }
         }
-        // 粒子：星屑效果，其他效果点选时也可以调用 burst
+        // 粒子：软芯 + 光晕；亮星加细十字闪光
         for (i in 0 until N) if (plife[i] > 0f) {
-            val a = plife[i].coerceIn(0f, 1f)
-            fill.shader = null; fill.color = withA(pcol[i], (a * 255f).toInt()); c.drawCircle(ppx[i], ppy[i], psz[i] * (0.5f + 0.5f * a), fill)
-            fill.color = withA(pcol[i], (a * 70f).toInt()); c.drawCircle(ppx[i], ppy[i], psz[i] * 2.4f * a, fill)
+            val maxL = pmax[i].coerceAtLeast(0.001f)
+            val tLife = (plife[i] / maxL).coerceIn(0f, 1f)
+            val a = tLife * tLife * (3f - 2f * tLife)
+            val sz = psz[i] * (0.55f + 0.55f * a)
+            fill.shader = null
+            fill.color = withA(pcol[i], (a * 55f).toInt())
+            c.drawCircle(ppx[i], ppy[i], sz * 2.6f, fill)
+            fill.color = withA(pcol[i], (a * 240f).toInt())
+            c.drawCircle(ppx[i], ppy[i], sz, fill)
+            if (pkind[i] >= 1 && a > 0.25f) {
+                line.shader = null
+                line.strokeWidth = max(0.7f * dp, sz * 0.25f)
+                line.color = withA(Color.WHITE, (a * 180f).toInt())
+                val arm = sz * (1.8f + pkind[i] * 0.4f)
+                c.drawLine(ppx[i] - arm, ppy[i], ppx[i] + arm, ppy[i], line)
+                c.drawLine(ppx[i], ppy[i] - arm, ppx[i], ppy[i] + arm, line)
+            }
         }
     }
 
