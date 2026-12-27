@@ -112,7 +112,10 @@ class CatalogPanel(
     private var animatedHoldItem: String? = null
     private val location = IntArray(2)
 
-    private val gridScroll = scrollable(false) { x, y -> grid.contains(x, y) }
+    private val gridScroll = scrollable(false) { x, y ->
+        // 网络表情分类时滚动交给 NetworkEmojiPanel，Catalog 不再抢手势
+        section?.name != NETWORK_EMOJI_CATEGORY && grid.contains(x, y)
+    }
 
     private val top = Tabs(ink, scrollable(true) { _, _ -> false }, Tabs.Style.UNDERLINE).apply {
         labels = emptyList()
@@ -1330,8 +1333,11 @@ class CatalogPanel(
                 forwarded.offsetLocation(-grid.left, -grid.top)
                 network.dispatchTouchEvent(forwarded)
                 forwarded.recycle()
+                invalidate() // 跟手重绘父面板，嵌入网络结果才能连续可见
                 if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
                     networkGestureActive = false
+                    // 松手后继续请求几帧重绘，让子面板的惯性滚动显示出来
+                    postInvalidateOnAnimation()
                 }
                 return true
             }
