@@ -604,6 +604,8 @@ class CandidateBarView(
     /** 候选选中框沿用工具栏胶囊的双弹簧横向滑动；仅影响绘制，不影响命中。 */
     private val selectionFrameMotion = SlidingSelectionFrame { postInvalidateOnAnimation() }
     private val selectionFx = SelectionFx(density)
+    /** 使用用户提供的完整舞台灯实现，独立处理聚光灯光束/光斑/灰尘。 */
+    private val spotlightFx = SpotlightFx(density)
     private var lastSelectionFxFrameAt = 0L
     private var lastSelectionFxIndex = -1
     private var lastSelectionFxStyle = -1
@@ -1054,6 +1056,7 @@ class CandidateBarView(
     /** 记录被点选词条；若随下一组联想结果移除，弹簧动画会让它放大上浮淡出。 */
     fun animateCandidateCommit(index: Int) {
         if (currentCandidateSelectionStyle() >= 4) selectionFx.pulse()
+        if (currentCandidateSelectionStyle() == 7) spotlightFx.pulse()
         strip.markCandidatePicked(index)
         commitFlyText = null
     }
@@ -1349,6 +1352,7 @@ class CandidateBarView(
                     canvas, scrollX, stripWidth, activeHighlightIndex,
                     selectionTextScale = if (selectionStyle in 4..10) selectionFx.textScale() else 1f,
                     otherCandidatesAlpha = if (selectionStyle in 4..10) selectionFx.othersAlpha() else 1f,
+                    spotlightLightAt = if (selectionStyle == 7) spotlightFx::lightAt else null,
                 )
             } catch (error: Exception) {
                 logCandidateLayoutException("candidate_draw", activeHighlightIndex, error)
@@ -1608,6 +1612,12 @@ class CandidateBarView(
                 lastSelectionFxAccent = prefsColor
             }
             selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
+            if (effect == 7) {
+                spotlightFx.color = prefsColor
+                spotlightFx.beamTopY = strip.candidatesTop.toFloat().takeIf { it > 0f } ?: rect.top
+                spotlightFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
+                spotlightFx.step(fxDt)
+            }
             lastSelectionFxIndex = index
             val fxNow = SystemClock.uptimeMillis()
             val fxDt = if (lastSelectionFxFrameAt == 0L) 0.016f else
@@ -1653,7 +1663,8 @@ class CandidateBarView(
             }
             2 -> drawSolidEmphasisSelection(canvas, rect, accent)
             3 -> drawSimpleBorderSelection(canvas, rect, accent)
-            in 4..10 -> selectionFx.draw(canvas)
+            in 4..6, 8..10 -> selectionFx.draw(canvas)
+            7 -> spotlightFx.draw(canvas)
             else -> drawElasticCapsuleSelection(canvas, rect, accent, breath)
         }
 
@@ -1694,7 +1705,8 @@ class CandidateBarView(
                 "stage=draw frame=$frameId selected=$index rect=$rect effect=$finalEffectName " +
                     "canvasScroll=$scrollX view=${stripWidth}x$height")
         }
-        if (effect in 4..10 && selectionFx.needsFrames) postInvalidateOnAnimation()
+        if (effect == 7 && spotlightFx.needsFrames) postInvalidateOnAnimation()
+        else if ((effect in 4..6 || effect in 8..10) && selectionFx.needsFrames) postInvalidateOnAnimation()
         else if (effect < 4) postInvalidateOnAnimation()
     }
 
