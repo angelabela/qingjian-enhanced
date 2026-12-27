@@ -2795,6 +2795,26 @@ class QingjianInputMethodService :
 
     override fun onPasswordClipboard() = openPanel(PanelKind.CLIPBOARD)
 
+    /** 密码候选栏点击明文：将本地完整缓冲替换当前密码输入内容并提交。 */
+    override fun onPasswordPreviewCommit() {
+        if (!passwordEchoEnabled) return
+        val ic = currentInputConnection ?: return
+        if (passwordCommitted.isEmpty()) return
+        val text = passwordCommitted.toString()
+        try {
+            ic.beginBatchEdit()
+            ic.finishComposingText()
+            val before = runCatching { ic.getTextBeforeCursor(2048, 0)?.length ?: 0 }.getOrDefault(0)
+            val after = runCatching { ic.getTextAfterCursor(2048, 0)?.length ?: 0 }.getOrDefault(0)
+            if (before > 0 || after > 0) ic.deleteSurroundingText(before, after)
+            ic.commitText(text, 1)
+        } finally {
+            runCatching { ic.endBatchEdit() }
+        }
+        passwordGuard.mirrorFrom(passwordCommitted)
+        panel?.bar?.refreshPassword()
+    }
+
     private fun openBarcodeScanner() {
         // 悬浮扫码直接从输入法服务启动非焦点前台服务，不经过 Activity。
         // Activity 即使只闪现一帧也可能让微信/企业微信暂时收起输入法或切换编辑器焦点。
