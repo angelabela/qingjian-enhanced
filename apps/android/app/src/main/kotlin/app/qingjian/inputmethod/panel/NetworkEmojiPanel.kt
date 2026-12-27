@@ -337,7 +337,15 @@ class NetworkEmojiPanel(
         connection.connectTimeout = CONNECT_TIMEOUT_MS
         connection.readTimeout = READ_TIMEOUT_MS
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+        val host = runCatching { URL(address).host.lowercase() }.getOrDefault("")
+        val isBingImages = host.contains("bing.com") && address.contains("/images/search", ignoreCase = true)
+        val userAgent = if (isBingImages) {
+            // 桌面结果里 murl / mediaurl 更完整；手机页经常几乎没有原图字段
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        } else {
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+        }
+        connection.setRequestProperty("User-Agent", userAgent)
         connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,image/avif,image/webp,*/*;q=0.8")
         connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
         try {
@@ -457,17 +465,23 @@ class NetworkEmojiPanel(
             }
         }
 
-        // JSON image-search APIs commonly embed the original URL as murl (Bing and several mirrors).
-        MURL_REGEX.findAll(document).forEach { match ->
-            val decoded = match.groupValues.getOrNull(1).orEmpty()
-                .replace("\\/", "/").replace("&amp;", "&").replace("\\u0026", "&")
+        // Bing 等站点可能把 JSON 属性写成 HTML 实体；先反转义，再扫文档级媒体地址。
+        val unescapedDocument = Html.fromHtml(document, Html.FROM_HTML_MODE_LEGACY)
+            .toString().ifBlank { document }
+
+        fun absorbUrl(raw: String) {
+            val decoded = raw
+                .replace("\\/", "/")
+                .replace("&amp;", "&")
+                .replace("\\u0026", "&")
+                .let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
             addExtractedImageUrl(decoded, pageUrl, found, relevanceScores)
         }
-        // 搜索站点常把原图 URL 序列化在 script/JSON 中，而不是放进 img.src。
-        ANIMATED_URL_REGEX.findAll(document).forEach { match ->
-            val decoded = match.value.replace("\\/", "/").replace("&amp;", "&").replace("\\u0026", "&")
-            addExtractedImageUrl(decoded, pageUrl, found, relevanceScores)
-        }
+
+        MURL_REGEX.findAll(document).forEach { absorbUrl(it.groupValues.getOrNull(1).orEmpty()) }
+        MURL_REGEX.findAll(unescapedDocument).forEach { absorbUrl(it.groupValues.getOrNull(1).orEmpty()) }
+        MEDIAURL_REGEX.findAll(document).forEach { absorbUrl(it.groupValues.getOrNull(1).orEmpty()) }
+        ANIMATED_URL_REGEX.findAll(unescapedDocument).forEach { absorbUrl(it.value) }
 
         learned?.let { element ->
             val parent = element.parent()
@@ -480,7 +494,11 @@ class NetworkEmojiPanel(
                 .putString(prefix + "alt", element.attr("alt").take(96))
                 .apply()
         }
-        return found.keys.sortedByDescending { relevanceScores[it] ?: 0 }
+        return found.keys
+            .sortedWith(
+                compareByDescending<String> { isAnimatedImageUrl(it) }
+                    .thenByDescending { relevanceScores[it] ?: 0 },
+            )
             .take(MAX_RESULTS)
             .mapNotNull(found::get)
     }
@@ -1011,7 +1029,16 @@ class NetworkEmojiPanel(
         private val SUPPORTED_TYPES = setOf("jpg", "jpeg", "png", "apng", "gif", "webp")
         private val IMAGE_TAG_REGEX = Regex("""<img\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val ATTRIBUTE_REGEX = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
-        private val MURL_REGEX = Regex("""["']murl["']\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+        // 兼容 "murl":"..." 与 murl&quot;:&quot;...
+        private val MURL_REGEX = Regex(
+            """(?:["']|&quot;)murl(?:["']|&quot;)\s*:\s*(?:["']|&quot;)([^"'&]+)(?:["']|&quot;)""",
+            RegexOption.IGNORE_CASE,
+        )
+        // Bing 结果链里常见的 mediaurl=
+        private val MEDIAURL_REGEX = Regex(
+            """mediaurl=([^&"'< >\\s]+)""".replace("< >", "<>"),
+            RegexOption.IGNORE_CASE,
+        )
         private val ANIMATED_URL_REGEX = Regex(
             """https?:\\?/\\?/[^"'\s<>]+?\.(?:gif|webp|apng)(?:\?[^"'\s<>]*)?""",
             RegexOption.IGNORE_CASE,
