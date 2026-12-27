@@ -1290,6 +1290,7 @@ private fun extraCandidateWidth(index: Int): Float {
         selectedIndex: Int = -1,
         selectionTextScale: Float = 1f,
         otherCandidatesAlpha: Float = 1f,
+        spotlightLightAt: ((Float) -> Float)? = null,
     ) {
         val frameNow = android.os.SystemClock.uptimeMillis()
         // 动画时钟由 CandidateBarView 在同一帧文字与选中框绘制前统一推进。
@@ -1335,7 +1336,9 @@ private fun extraCandidateWidth(index: Int): Float {
             }
             val revealSave = canvas.save()
             val candidateRect = wordRect(index) ?: return@forEachIndexed
-            val candidateAlpha = if (selectedIndex >= 0 && index != selectedIndex) otherCandidatesAlpha else 1f
+            val candidateAlpha = if (selectedIndex >= 0 && index != selectedIndex) {
+                spotlightLightAt?.invoke(candidateRect.centerX()) ?: otherCandidatesAlpha
+            } else 1f
             if (candidateAlpha < 0.999f) {
                 canvas.saveLayerAlpha(
                     candidateRect.left, candidateRect.top, candidateRect.right, candidateRect.bottom,
@@ -1548,7 +1551,8 @@ private fun extraCandidateWidth(index: Int): Float {
             val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) applySpringTransform(canvas, wordRect, springTransform)
             else applyCandidateReveal(canvas, index, wordRect)
-            val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
+            val alpha = ((springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)) *
+                (spotlightLightAt?.invoke(wordRect.centerX()) ?: 1f).coerceIn(0f, 1f)).roundToInt()
             val role = when {
                 image.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
