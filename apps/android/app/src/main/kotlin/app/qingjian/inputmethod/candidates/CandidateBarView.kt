@@ -1613,16 +1613,16 @@ class CandidateBarView(
                 lastSelectionFxAccent = prefsColor
             }
             selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
+            val fxNow = SystemClock.uptimeMillis()
+            val fxDt = if (lastSelectionFxFrameAt == 0L) 0.016f else
+                ((fxNow - lastSelectionFxFrameAt) / 1000f).coerceIn(0f, 0.033f)
+            lastSelectionFxFrameAt = fxNow
             if (effect == 7) {
                 spotlightFx.beamTopY = strip.candidatesTop.toFloat().takeIf { it > 0f } ?: rect.top
                 spotlightFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
                 spotlightFx.step(fxDt)
             }
             lastSelectionFxIndex = index
-            val fxNow = SystemClock.uptimeMillis()
-            val fxDt = if (lastSelectionFxFrameAt == 0L) 0.016f else
-                ((fxNow - lastSelectionFxFrameAt) / 1000f).coerceIn(0f, 0.033f)
-            lastSelectionFxFrameAt = fxNow
             selectionFx.step(fxDt)
         }
         val drawKey = "$frameId:$index:draw"
@@ -1663,7 +1663,7 @@ class CandidateBarView(
             }
             2 -> drawSolidEmphasisSelection(canvas, rect, accent)
             3 -> drawSimpleBorderSelection(canvas, rect, accent)
-            in 4..6, 8..10 -> selectionFx.draw(canvas)
+            in 4..6, in 8..10 -> selectionFx.draw(canvas)
             7 -> spotlightFx.draw(canvas)
             else -> drawElasticCapsuleSelection(canvas, rect, accent, breath)
         }
