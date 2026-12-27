@@ -86,6 +86,8 @@ class NetworkEmojiPanel(
     private var lastScheduleScroll = Float.NaN
     private val requestSequence = AtomicInteger()
     private val animationBackingFiles = mutableMapOf<String, File>()
+    /** 原图发送缓存：同一 URL 再次点击时直接从本地文件提交。 */
+    private val originalFileCache = mutableMapOf<String, File>()
     /** 失败项显示明确占位符，不让下载/解码失败的条目永久停留在加载省略号。 */
     private val previewFailures = mutableSetOf<String>()
     private val drawableCache = object : LruCache<String, Drawable>(48 * 1024) {
@@ -928,22 +930,32 @@ class NetworkEmojiPanel(
 
     private fun downloadOriginal(item: ImageResult) {
         val sequence = requestSequence.get()
+        actions.toast("发送中…")
+
+        originalFileCache[item.url]?.takeIf { it.isFile && it.length() > 0L }?.let { cached ->
+            actions.commitImage(cached.absolutePath)
+            return
+        }
+        animationBackingFiles[item.id]?.takeIf { it.isFile && it.length() > 0L }?.let { preview ->
+            originalFileCache[item.url] = preview
+            actions.commitImage(preview.absolutePath)
+            return
+        }
+
         worker.execute {
             val result = runCatching {
-                val bytes = readUrlBytes(item.url, MAX_ORIGINAL_BYTES, item.attribution)
+                val bytes = readUrlBytes(item.url, MAX_SEND_BYTES, item.attribution)
                 val imageBounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, imageBounds)
                 if (imageBounds.outWidth <= 0 || imageBounds.outHeight <= 0) error("下载内容不是有效图片")
                 val directory = ClipboardImageProvider.imageDir(context)
                 if (!directory.isDirectory && !directory.mkdirs()) error("无法创建图片目录")
-                val cleanupBefore = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
-                directory.listFiles()?.filter {
-                    it.name.startsWith("qj-network-") && it.lastModified() < cleanupBefore
-                }?.forEach { it.delete() }
                 val extension = detectImageType(bytes) ?: item.filetype.takeIf { it in SUPPORTED_TYPES }
                     ?: error("无法识别图片格式")
-                val file = File(directory, "qj-network-${System.currentTimeMillis()}.${extension}")
-                FileOutputStream(file).use { it.write(bytes) }
+                val file = File(directory, "qj-network-${item.id}.${extension}")
+                if (!file.exists() || file.length() == 0L) {
+                    FileOutputStream(file).use { it.write(bytes) }
+                }
                 file
             }
             mainHandler.post {
@@ -952,9 +964,10 @@ class NetworkEmojiPanel(
                     return@post
                 }
                 result.onSuccess { file ->
+                    originalFileCache[item.url] = file
                     actions.commitImage(file.absolutePath)
                 }.onFailure { error ->
-                    actions.toast("网络表情下载失败：${error.message ?: "网络错误"}")
+                    actions.toast("网络表情发送失败：${error.message ?: "网络错误"}")
                 }
             }
         }
@@ -1090,6 +1103,7 @@ class NetworkEmojiPanel(
         private const val MAX_PREVIEW_BYTES = 2 * 1024 * 1024
         private const val MAX_SEARCH_PAGE_BYTES = 3 * 1024 * 1024
         private const val MAX_ORIGINAL_BYTES = 20 * 1024 * 1024
+        private const val MAX_SEND_BYTES = 4 * 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 6_000
         private const val READ_TIMEOUT_MS = 10_000
         private val SUPPORTED_TYPES = setOf("jpg", "jpeg", "png", "apng", "gif", "webp")
