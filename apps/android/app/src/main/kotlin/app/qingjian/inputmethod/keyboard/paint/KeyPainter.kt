@@ -352,9 +352,8 @@ class KeyPainter(
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
         val baseLabelColor = if (christmasEnabled) ChristmasPalette.LABEL else if (keyVisualStyle == 7) styleOnePrimaryColor() else if (keyVisualStyle == 6) {
             0xFF5A3420.toInt()
-        } else if (brand) {
-            if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
         } else {
+            // 回车主文字与字母键统一走普通键文字色；回车键帽仍保留 brand 底色。
             customTextColor.takeIf { it != 0 } ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
         }
         val labelColor = if (neonTextColor != 0) blendNeonText(baseLabelColor, neonTextColor, (neonTextBoost - 0.45f).coerceIn(0f, 1f)) else baseLabelColor
@@ -733,11 +732,23 @@ class KeyPainter(
 
     /** 拼音列：一块圆角面板，项目竖排。 */
     fun drawSide(canvas: Canvas, side: SideColumn) {
-        fill.color = palette.functionalKey
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        fill.color = scaleAlpha(
+            if (keySkin == Settings.KeySkin.ORIGINAL) palette.surface else keySkin.base,
+            keyBackgroundAlpha,
+        )
         canvas.drawRoundRect(side.bounds, metrics.radius, metrics.radius, fill)
+
+        val sideLabelColor = customTextColor.takeIf { it != 0 }
+            ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
         canvas.save()
         canvas.clipRect(side.bounds)
-        side.visibleItems { item, cy -> text(canvas, item, 17f, palette.text, side.bounds.centerX(), cy) }
+        side.visibleItems { item, cy, alpha ->
+            val color = (sideLabelColor and 0x00FFFFFF) or
+                ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
+            text(canvas, item, 17f, color, side.bounds.centerX(), cy)
+        }
         canvas.restore()
     }
 
