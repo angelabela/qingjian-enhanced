@@ -3,6 +3,7 @@ package app.qingjian.inputmethod.keyboard
 import android.graphics.RectF
 import android.view.MotionEvent
 import kotlin.math.abs
+import kotlin.math.exp
 
 /**
  * 九宫格左边那一列：组句中是同码的拼音，平时是标点。项目多了可以上下拖，没拖就算点。
@@ -17,9 +18,14 @@ class SideColumn(private val density: Float, private val onItem: (String) -> Uni
             if (value == field) return
             field = value
             scroll = 0f
+            velocity = 0f
+            animating = false
         }
 
     private var scroll = 0f
+    private var velocity = 0f // px/s
+    private var lastEventTime = 0L
+    private var animating = false
     private var pointer = -1
     private var lastY = 0f
     private var dragged = false
@@ -56,12 +62,34 @@ class SideColumn(private val density: Float, private val onItem: (String) -> Uni
         return true
     }
 
-    /** 逐个给出看得见的项目和它的中线 y。 */
-    fun visibleItems(draw: (String, Float) -> Unit) {
+    /** 逐个给出可见项目、中线 y 和边缘淡出 alpha。 */
+    fun visibleItems(draw: (String, Float, Float) -> Unit) {
         items.forEachIndexed { index, item ->
             val cy = bounds.top + itemHeight * (index + 0.5f) - scroll
-            if (cy > bounds.top - itemHeight && cy < bounds.bottom + itemHeight) draw(item, cy)
+            if (cy > bounds.top - itemHeight && cy < bounds.bottom + itemHeight) {
+                val edge = itemHeight * 0.55f
+                val alpha = when {
+                    cy < bounds.top + edge -> ((cy - bounds.top) / edge).coerceIn(0f, 1f)
+                    cy > bounds.bottom - edge -> ((bounds.bottom - cy) / edge).coerceIn(0f, 1f)
+                    else -> 1f
+                }
+                draw(item, cy, alpha)
+            }
         }
+    }
+
+    /** 推进侧栏自身惯性；返回 true 表示仍需下一帧绘制。 */
+    fun advance(dtSec: Float): Boolean {
+        if (!animating) return false
+        val dt = dtSec.coerceIn(0f, 0.05f)
+        velocity *= exp(-4.2f * dt)
+        scroll = (scroll + velocity * dt).coerceIn(0f, maxScroll)
+        if (scroll <= 0f || scroll >= maxScroll) velocity = 0f
+        if (abs(velocity) < 20f * density) {
+            velocity = 0f
+            animating = false
+        }
+        return animating
     }
 
     /** 返回 true 表示这个事件归拼音列，键盘不用再管；内容变了（滚动）由 [invalidate] 通知。 */
@@ -72,18 +100,31 @@ class SideColumn(private val density: Float, private val onItem: (String) -> Uni
                 if (!enabled || !bounds.contains(event.getX(index), event.getY(index))) return false
                 pointer = event.getPointerId(index)
                 lastY = event.getY(index)
+                lastEventTime = event.getEventTime()
                 dragged = false
+                velocity = 0f
+                animating = false
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
                 val at = event.findPointerIndex(pointer)
                 if (at < 0) return false
-                val dy = lastY - event.getY(at)
+                val y = event.getY(at)
+                val dy = lastY - y
+                val now = event.getEventTime()
+                val dt = ((now - lastEventTime).coerceAtLeast(1)).toFloat() / 1000f
                 if (dragged || abs(dy) > DRAG_SLOP_DP * density) {
                     dragged = true
-                    scroll = (scroll + dy).coerceIn(0f, maxScroll)
-                    lastY = event.getY(at)
+                    val next = scroll + dy
+                    scroll = when {
+                        next < 0f -> next * 0.35f
+                        next > maxScroll -> maxScroll + (next - maxScroll) * 0.35f
+                        else -> next
+                    }
+                    velocity = dy / dt
+                    lastY = y
+                    lastEventTime = now
                     invalidate()
                 }
                 // 别的手指可能正按着键，移动事件接着往下传
@@ -96,11 +137,22 @@ class SideColumn(private val density: Float, private val onItem: (String) -> Uni
                 if (!dragged) {
                     val item = ((event.getY(index) - bounds.top + scroll) / itemHeight).toInt()
                     items.getOrNull(item)?.let(onItem)
+                } else {
+                    scroll = scroll.coerceIn(0f, maxScroll)
+                    if (abs(velocity) > 80f * density) {
+                        animating = true
+                        invalidate()
+                    }
                 }
                 return true
             }
 
-            MotionEvent.ACTION_CANCEL -> pointer = -1
+            MotionEvent.ACTION_CANCEL -> {
+                pointer = -1
+                scroll = scroll.coerceIn(0f, maxScroll)
+                animating = false
+                velocity = 0f
+            }
         }
         return false
     }
