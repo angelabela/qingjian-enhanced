@@ -1072,36 +1072,49 @@ class CandidateBarView(
             networkEmojiBounds.setEmpty()
             return
         }
-        val size = 22f * density
-        val pad = 3f * density
-        networkEmojiBounds.set(
-            rect.right - size - pad, rect.centerY() - size / 2f,
-            rect.right - pad, rect.centerY() + size / 2f,
-        )
-        if (networkEmojiBounds.width() > rect.width() * 0.45f) {
-            networkEmojiBounds.offsetTo(rect.right - size - pad, rect.top + pad)
+        val size = 20f * density
+        val gap = 6f * density
+        val nextRect = candidateDrawRect(hit.index + 1)
+        val stripRight = stripWidth - 4f * density
+        // 首选画在文字盒右侧外面；相邻候选空间不足时移到候选上方，绝不盖字或压住下一项。
+        val rightSpace = (nextRect?.left ?: stripRight) - rect.right
+        if (rightSpace >= size + gap && rect.right + gap + size <= stripRight) {
+            networkEmojiBounds.set(rect.right + gap, rect.centerY() - size / 2f,
+                rect.right + gap + size, rect.centerY() + size / 2f)
+        } else {
+            networkEmojiBounds.set(rect.centerX() - size / 2f, rect.top - size - 2f * density,
+                rect.centerX() + size / 2f, rect.top - 2f * density)
         }
         val progress = networkEmojiAppearProgress.coerceIn(0f, 1f)
         val cx = networkEmojiBounds.centerX()
         val cy = networkEmojiBounds.centerY()
+        val t = SystemClock.uptimeMillis() / 1000f
         val save = canvas.save()
-        canvas.scale(0.82f + 0.18f * progress, 0.82f + 0.18f * progress, cx, cy)
-        networkEmojiBgPaint.color = palette.surface
-        networkEmojiBgPaint.alpha = (alpha * 0.9f).toInt().coerceIn(0, 255)
-        canvas.drawRoundRect(networkEmojiBounds, 8f * density, 8f * density, networkEmojiBgPaint)
-        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val scale = 0.75f + 0.25f * progress
+        canvas.scale(scale, scale, cx, cy)
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 1f * density
+            strokeWidth = 1.4f * density
             color = palette.brand
-            this.alpha = (alpha * 0.55f).toInt().coerceIn(0, 255)
+            this.alpha = ((0.45f + 0.35f * sin(t * 3.2f)) * alpha).toInt().coerceIn(0, 255)
         }
-        canvas.drawRoundRect(networkEmojiBounds, 8f * density, 8f * density, stroke)
-        networkEmojiPaint.alpha = alpha
+        val pulse = 1f + 0.08f * sin(t * 4f)
+        canvas.drawCircle(cx, cy, size * 0.42f * pulse, ring)
+        ring.alpha = ((0.25f + 0.25f * sin(t * 3.2f + 1.2f)) * alpha).toInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, size * 0.28f, ring)
+        val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = palette.brand
+            this.alpha = (alpha * progress).toInt().coerceIn(0, 255)
+        }
+        canvas.drawCircle(cx, cy, size * 0.12f, core)
+        networkEmojiPaint.alpha = (alpha * 0.9f * progress).toInt().coerceIn(0, 255)
         networkEmojiPaint.color = palette.brand
-        networkEmojiPaint.textSize = 16f * density
+        networkEmojiPaint.textSize = 9f * density
         networkEmojiPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("☺", cx, cy - (networkEmojiPaint.ascent() + networkEmojiPaint.descent()) / 2f, networkEmojiPaint)
+        canvas.drawText("表情", cx, cy + size * 0.55f, networkEmojiPaint)
         canvas.restoreToCount(save)
+        if (progress >= 1f) postInvalidateOnAnimation()
     }
 
     /** 记录被点选词条；若随下一组联想结果移除，弹簧动画会让它放大上浮淡出。 */
