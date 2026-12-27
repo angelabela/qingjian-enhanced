@@ -655,6 +655,45 @@ class NetworkEmojiPanel(
     private data class PreviewPayload(val bytes: ByteArray, val contentType: String, val finalUrl: String)
     private data class DecodedPreview(val drawable: Drawable, val backingFile: File? = null)
 
+    /** 当前可见结果优先，随后预取一行，再安排其余缩略图。 */
+    private fun scheduleVisiblePreviews(force: Boolean = false) {
+        if (detached) return
+        val columns = 4
+        val cellHeight = dp(CELL_HEIGHT_DP)
+        val height = resultsBounds.height().coerceAtLeast(1f)
+        val firstRow = (resultScroll.offset / cellHeight).toInt().coerceAtLeast(0)
+        val lastRow = ((resultScroll.offset + height) / cellHeight).toInt() + 1
+        val first = (firstRow * columns).coerceAtLeast(0)
+        val last = ((lastRow + 1) * columns).coerceAtMost(resultItems.size)
+
+        val ordered = ArrayList<ImageResult>(resultItems.size)
+        for (i in first until last) resultItems.getOrNull(i)?.let(ordered::add)
+        for (i in resultItems.indices) {
+            if (i < first || i >= last) resultItems[i].let(ordered::add)
+        }
+
+        synchronized(previewPending) {
+            previewPending.clear()
+            ordered.forEach { item ->
+                if (drawableCache.get(item.id) != null) return@forEach
+                if (!force && item.id in previewFailures) return@forEach
+                previewPending.addLast(item)
+            }
+        }
+        pumpPreviewQueue()
+    }
+
+    private fun pumpPreviewQueue() {
+        while (!detached && previewInflight.get() < PREVIEW_PARALLEL) {
+            val next = synchronized(previewPending) {
+                if (previewPending.isEmpty()) null else previewPending.removeFirst()
+            } ?: break
+            if (drawableCache.get(next.id) != null) continue
+            previewInflight.incrementAndGet()
+            loadPreview(next, requestSequence.get())
+        }
+    }
+
     private fun loadPreview(item: ImageResult, sequence: Int) {
         worker.execute {
             // 表情网格只展示原始媒体地址；绝不以静态缩略图代替无法加载的动图源。
@@ -667,11 +706,13 @@ class NetworkEmojiPanel(
                 Triple(decoded, type, payload.bytes.size)
             }
             mainHandler.post {
+                previewInflight.decrementAndGet()
                 if (sequence != requestSequence.get() || detached) {
                     result.getOrNull()?.first?.let {
                         releasePreview(it.drawable)
                         it.backingFile?.delete()
                     }
+                    pumpPreviewQueue()
                     return@post
                 }
                 result.onSuccess { (decoded, type, byteCount) ->
@@ -701,6 +742,7 @@ class NetworkEmojiPanel(
                     AppLog.warn("[NETWORK_EMOJI] preview_failed id=${item.id} reason=${error.message ?: error.javaClass.simpleName}")
                     invalidatePanel()
                 }
+                pumpPreviewQueue()
             }
         }
     }
