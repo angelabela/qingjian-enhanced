@@ -33,7 +33,7 @@ import kotlin.random.Random
  *   NEON       霓虹：多层发光描边，一个亮点绕着边沿跑，移动时留下渐隐的残影
  *   COMET      彗星：胶囊本身淡淡的，下面有一条彗星拖尾的线，头在移动的方向，尾巴越来越淡
  *   SPOTLIGHT  聚光灯：顶上打下来一束光，照亮选中的这一项，其他候选变暗（用 othersAlpha() 画其他文字）
- *   HOLOGRAM   全息：青色细线框，四角有取景框，一条扫描线反复扫过，轻微闪烁
+ *   HOLOGRAM   全息：软呼吸膜、色散描边、往返软扫描带、角标光晕与沿边流光
  *   GLASS      液态玻璃：半透明、顶部高光、边沿有彩色折射的细边，文字略微放大像透过玻璃看（用 textScale()）
  *   STARDUST   星屑：每次移动，前沿迸出一团彩色星屑，点选上屏时再炸开一团
  *
@@ -135,6 +135,8 @@ class SelectionFx(private val dp: Float) {
     private lateinit var rimV: LinearGradient         // 0..1 纵向：边沿描边，上亮下暗
     private lateinit var tailH: LinearGradient        // 0..1 横向：透明 → 不透明（彗星的尾巴到头）
     private lateinit var beamV: LinearGradient        // 0..1 纵向：聚光灯光束，上亮下淡
+    private lateinit var holoScanV: LinearGradient    // 全息扫描带：透明→亮→透明
+    private lateinit var holoFillV: LinearGradient    // 全息内部淡青填充
 
     // 残影：最近几帧选中框的位置
     private val TR = 7
@@ -149,6 +151,29 @@ class SelectionFx(private val dp: Float) {
         rimV = LinearGradient(0f, 0f, 0f, 1f, Color.argb(230, 255, 255, 255), Color.argb(50, 255, 255, 255), Shader.TileMode.CLAMP)
         tailH = LinearGradient(0f, 0f, 1f, 0f, Color.argb(0, 255, 255, 255), Color.WHITE, Shader.TileMode.CLAMP)
         beamV = LinearGradient(0f, 0f, 0f, 1f, Color.argb(90, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
+        holoScanV = LinearGradient(
+            0f, 0f, 0f, 1f,
+            intArrayOf(
+                Color.argb(0, 255, 255, 255),
+                Color.argb(40, Color.red(colorB), Color.green(colorB), Color.blue(colorB)),
+                Color.argb(200, 255, 255, 255),
+                Color.argb(40, Color.red(colorB), Color.green(colorB), Color.blue(colorB)),
+                Color.argb(0, 255, 255, 255),
+            ),
+            floatArrayOf(0f, 0.28f, 0.5f, 0.72f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        holoFillV = LinearGradient(
+            0f, 0f, 0f, 1f,
+            Color.argb(36, Color.red(colorB), Color.green(colorB), Color.blue(colorB)),
+            Color.argb(10, Color.red(colorA), Color.green(colorA), Color.blue(colorA)),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    private fun smooth01(x: Float): Float {
+        val t = x.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun withA(c: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
@@ -245,21 +270,105 @@ class SelectionFx(private val dp: Float) {
                 line.shader = null; line.color = Color.argb(200, 255, 255, 255); line.strokeWidth = 1.4f * dp; capsule(c, l, t, r, b, line)
             }
             SelStyle.HOLOGRAM -> {
-                val flick = 0.88f + 0.12f * sin(time * 38f)
-                fill.shader = null; fill.color = withA(colorB, (26 * flick).toInt()); capsule(c, l, t, r, b, fill)
-                line.shader = null; line.color = withA(colorB, (210 * flick).toInt()); line.strokeWidth = 1.3f * dp; capsule(c, l, t, r, b, line)
-                c.save()                                                           // 扫描线：只在胶囊里面
-                clip.reset(); rf.set(l, t, r, b); clip.addRoundRect(rf, h / 2f, h / 2f, Path.Direction.CW); c.clipPath(clip)
-                val sy = t + h * ((time * 0.9f) % 1f)
-                line.color = withA(Color.WHITE, 150); line.strokeWidth = 1.6f * dp; c.drawLine(l, sy, r, sy, line)
-                line.color = withA(colorB, 60); line.strokeWidth = 7f * dp; c.drawLine(l, sy - 4f * dp, r, sy - 4f * dp, line)
+                // 慢呼吸与柔和往返扫描：避免高频闪烁和扫描位置突跳。
+                val breath = 0.92f + 0.08f * sin(time * 2.2f)
+                val pulseBoost = pulse * pulse
+                val scanPhase = smooth01((time * 0.35f) % 1f)
+                val scanT = if (((time * 0.35f).toInt() % 2) == 0) scanPhase else 1f - scanPhase
+
+                val rad = h / 2f
+                val inset = 0.8f * dp
+
+                // 外圈两层柔和的全息散射光晕。
+                fill.shader = null
+                fill.color = withA(colorB, (18 * breath + 20 * pulseBoost).toInt())
+                capsule(c, l - 2.2f * dp, t - 2.2f * dp, r + 2.2f * dp, b + 2.2f * dp, fill)
+                fill.color = withA(colorB, (12 * breath).toInt())
+                capsule(c, l - 1.1f * dp, t - 1.1f * dp, r + 1.1f * dp, b + 1.1f * dp, fill)
+
+                // 内部半透明青紫渐变薄膜。
+                shade(holoFillV, 1f, h, 0f, t)
+                fill.shader = holoFillV
+                fill.alpha = (32 * breath + 28 * pulseBoost).toInt().coerceIn(0, 80)
+                capsule(c, l, t, r, b, fill)
+                fill.shader = null
+                fill.alpha = 255
+
+                // RGB 色散描边，轻微错位形成干涉感。
+                line.shader = null
+                line.strokeCap = Paint.Cap.ROUND
+                line.strokeJoin = Paint.Join.ROUND
+                val ox = 0.55f * dp
+                line.strokeWidth = 1.05f * dp
+                line.color = withA(0xFFFF4D6D.toInt(), (70 * breath).toInt())
+                capsule(c, l - ox, t, r - ox, b, line)
+                line.color = withA(0xFF4FC3F7.toInt(), (70 * breath).toInt())
+                capsule(c, l + ox, t, r + ox, b, line)
+                line.strokeWidth = 1.25f * dp
+                line.color = withA(colorB, (200 * breath + 40 * pulseBoost).toInt())
+                capsule(c, l, t, r, b, line)
+
+                // 软扫描带与稀疏干涉纹只绘制在胶囊内部。
+                c.save()
+                clip.reset()
+                rf.set(l + inset, t + inset, r - inset, b - inset)
+                clip.addRoundRect(rf, rad - inset, rad - inset, Path.Direction.CW)
+                c.clipPath(clip)
+
+                val bandH = max(10f * dp, h * 0.28f)
+                val sy = t + (h - bandH) * scanT
+                shade(holoScanV, max(1f, r - l), bandH, l, sy)
+                fill.shader = holoScanV
+                fill.alpha = (160 * breath).toInt().coerceIn(0, 200)
+                c.drawRect(l, sy, r, sy + bandH, fill)
+                fill.shader = null
+                fill.alpha = 255
+
+                val coreY = sy + bandH * 0.5f
+                line.strokeWidth = 1.1f * dp
+                line.color = withA(Color.WHITE, (110 * breath).toInt())
+                c.drawLine(l + rad * 0.35f, coreY, r - rad * 0.35f, coreY, line)
+
+                line.strokeWidth = 0.7f * dp
+                val stripeAlpha = (22 * breath).toInt()
+                var stripeY = t + 3f * dp
+                var stripeI = 0
+                while (stripeY < b - 3f * dp) {
+                    line.color = withA(colorB, if (stripeI % 2 == 0) stripeAlpha else stripeAlpha / 2)
+                    c.drawLine(l + 2f * dp, stripeY, r - 2f * dp, stripeY, line)
+                    stripeY += 3.2f * dp
+                    stripeI++
+                }
                 c.restore()
-                line.color = withA(colorB, 255); line.strokeWidth = 1.8f * dp                  // 四角的取景框
-                val q = 6f * dp; val o = 3f * dp
+
+                // 四角取景角标与微亮端点。
+                val q = 7f * dp
+                val o = 2.5f * dp
+                line.strokeWidth = 1.7f * dp
+                line.color = withA(colorB, (230 * breath + 25 * pulseBoost).toInt())
                 c.drawLine(l - o, t - o, l - o + q, t - o, line); c.drawLine(l - o, t - o, l - o, t - o + q, line)
                 c.drawLine(r + o, t - o, r + o - q, t - o, line); c.drawLine(r + o, t - o, r + o, t - o + q, line)
                 c.drawLine(l - o, b + o, l - o + q, b + o, line); c.drawLine(l - o, b + o, l - o, b + o - q, line)
                 c.drawLine(r + o, b + o, r + o - q, b + o, line); c.drawLine(r + o, b + o, r + o, b + o - q, line)
+
+                fill.shader = null
+                fill.color = withA(Color.WHITE, (90 * breath + 50 * pulseBoost).toInt())
+                val dotR = 1.35f * dp
+                c.drawCircle(l - o, t - o, dotR, fill)
+                c.drawCircle(r + o, t - o, dotR, fill)
+                c.drawCircle(l - o, b + o, dotR, fill)
+                c.drawCircle(r + o, b + o, dotR, fill)
+
+                // 沿边慢速流光点，以及反向稍慢的干涉点。
+                perimeter(l, t, r, b, time * 0.12f)
+                fill.color = withA(Color.WHITE, (140 * breath).toInt())
+                c.drawCircle(pt[0], pt[1], 1.8f * dp, fill)
+                fill.color = withA(colorB, (70 * breath).toInt())
+                c.drawCircle(pt[0], pt[1], 3.6f * dp, fill)
+
+                perimeter(l, t, r, b, 0.5f - time * 0.08f)
+                fill.color = withA(colorC, (50 * breath).toInt())
+                c.drawCircle(pt[0], pt[1], 2.2f * dp, fill)
             }
             SelStyle.GLASS -> {
                 fill.shader = null
