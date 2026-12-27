@@ -669,34 +669,33 @@ class KeyPainter(
         ink.textAlign = Paint.Align.CENTER
         ink.textSize = 8.5f * scaledDensity
         val punctuationOnly = upward && (label == "。" || label == ".")
-        val arrow = if (upward) "↑" else "↓"
-        val fullText = "$arrow$label"
+        val fullText = label
         val useText = ink.measureText(fullText) <= maxLabelWidth
-        val symbolText = "$arrow${gestureHintSymbol(label, upward)}"
+        val symbolText = gestureHintSymbol(label, upward)
         val shown = when {
             punctuationOnly -> label
             useText -> fullText
-            ink.measureText(symbolText) <= maxLabelWidth -> symbolText
-            else -> arrow
+            symbolText != null && ink.measureText(symbolText) <= maxLabelWidth -> symbolText
+            else -> fullText
         }
         ink.textSize = if (punctuationOnly) {
             val targetSize = 21f * textScale * scaledDensity
             val measured = ink.measureText(label).coerceAtLeast(1f)
             minOf(targetSize, targetSize * maxLabelWidth / measured)
-        } else (if (useText) 8.5f else 11f) * scaledDensity
+        } else (if (useText) 8.5f else 10f) * scaledDensity
         // 句号提示单独按真实字形墨迹中心校正，修正中文字体不对称 side-bearing。
         val drawX = if (punctuationOnly) {
             ink.getTextBounds(shown, 0, shown.length, glyphBounds)
             x + ink.measureText(shown) / 2f - (glyphBounds.left + glyphBounds.right) / 2f
         } else x
         // 只有完整动作文字超出键帽可用宽度时才退化为图标。
-        ink.color = if (onBrand) labelColorForBrand() else secondaryColor
+        ink.color = customTextColor.takeIf { it != 0 }\n            ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
         ink.clearShadowLayer()
         canvas.drawText(shown, drawX, baseline, ink)
         ink.textAlign = Paint.Align.CENTER
     }
 
-    private fun gestureHintSymbol(label: String, upward: Boolean): String = when (label) {
+    private fun gestureHintSymbol(label: String, upward: Boolean): String? = when (label) {
         "清空输入", "删除一个字" -> "⌫"
         "撤销清空", "撤销" -> "↶"
         "重做" -> "↷"
@@ -713,7 +712,7 @@ class KeyPainter(
         "选中候选栏文字上屏" -> "↥"
         "AI 对话一键生成" -> "✧"
         "AI 情景表达一键生成" -> "✦"
-        else -> if (upward) "↑" else "↓"
+        else -> null
     }
 
     /** 按下的键上方放大显示 [text]（缺省是键面的字，上滑时是要出的那个）；顶排的气泡会画到候选条上。 */
