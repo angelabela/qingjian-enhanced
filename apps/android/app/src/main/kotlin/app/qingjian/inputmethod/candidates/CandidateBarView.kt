@@ -109,6 +109,9 @@ class CandidateBarView(
 
         /** 密码回显右侧剪贴板入口：打开输入法剪贴板面板。 */
         fun onPasswordClipboard()
+
+        /** 点击密码明文区域：把当前缓冲整段提交到输入框。 */
+        fun onPasswordPreviewCommit()
     }
 
     private val density = resources.displayMetrics.density
@@ -1392,6 +1395,7 @@ class CandidateBarView(
                         copyPasswordToClipboard(passwordModeGuard!!)
                     event.x in (width - 137f * density)..(width - 96f * density) ->
                         listener.onPasswordClipboard()
+                    else -> listener.onPasswordPreviewCommit()
                 }
                 invalidate()
             }
