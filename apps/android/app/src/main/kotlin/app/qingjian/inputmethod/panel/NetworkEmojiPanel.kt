@@ -77,10 +77,12 @@ class NetworkEmojiPanel(
     private val queryText = SpannableStringBuilder(initialQuery?.trim()?.takeIf { it.isNotEmpty() }.orEmpty())
     private val resultsBounds = RectF()
     private val resultItems = mutableListOf<ImageResult>()
-    private val resultScroll = scrollable(horizontal = false, friction = 0.012f) { x, y ->
+    private val resultScroll = scrollable(horizontal = false, friction = 0.008f) { x, y ->
         resultsBounds.contains(x, y)
     }
-    private val worker = Executors.newFixedThreadPool(4)
+    private val worker = Executors.newFixedThreadPool(PREVIEW_PARALLEL)
+    private val previewInflight = AtomicInteger(0)
+    private val previewPending = java.util.ArrayDeque<ImageResult>()
     private val requestSequence = AtomicInteger()
     private val animationBackingFiles = mutableMapOf<String, File>()
     /** 失败项显示明确占位符，不让下载/解码失败的条目永久停留在加载省略号。 */
@@ -144,10 +146,20 @@ class NetworkEmojiPanel(
         search()
     }
 
-    /** 嵌入绘制时子 View 不在真实 View 树内，自己的 invalidate 不会使宿主重新绘制。 */
-    private fun invalidatePanel() {
+    /** 嵌入绘制时子 View 不在真实 View 树内，重绘请求同步转发给宿主面板。 */
+    override fun invalidate() {
         super.invalidate()
         if (embedded) onEmbeddedContentChanged?.invoke()
+    }
+
+    override fun postInvalidateOnAnimation() {
+        super.postInvalidateOnAnimation()
+        if (embedded) onEmbeddedContentChanged?.invoke()
+    }
+
+    /** 保留旧调用点；嵌入模式由 invalidate() 统一通知父面板。 */
+    private fun invalidatePanel() {
+        invalidate()
     }
 
     /** AnimatedImageDrawable 通过 Drawable.Callback 驱动逐帧刷新；同步通知真正绘制它的 Emoji 宿主。 */
@@ -186,6 +198,15 @@ class NetworkEmojiPanel(
         val cellWidth = resultsBounds.width() / columns
         val cellHeight = dp(CELL_HEIGHT_DP)
         resultScroll.max = (resultItems.size * 1f / columns * cellHeight - resultsBounds.height()).coerceAtLeast(0f)
+        if (resultItems.isNotEmpty()) {
+            val scroll = resultScroll.offset
+            if (lastScheduleScroll.isNaN() ||
+                kotlin.math.abs(scroll - lastScheduleScroll) >= dp(CELL_HEIGHT_DP) * 0.5f
+            ) {
+                lastScheduleScroll = scroll
+                scheduleVisiblePreviews(force = false)
+            }
+        }
         resultItems.forEachIndexed { index, item ->
             val row = index / columns
             val column = index % columns
@@ -256,10 +277,11 @@ class NetworkEmojiPanel(
                 loaded.onSuccess { items ->
                     resultItems.clear()
                     resultItems.addAll(items.take(MAX_RESULTS))
+                    previewFailures.clear()
                     AppLog.info(
                         "[NETWORK_EMOJI] search_results count=${resultItems.size} animated=${resultItems.count { it.filetype in ANIMATED_TYPES }}",
                     )
-                    resultItems.forEach { loadPreview(it, sequence) }
+                    scheduleVisiblePreviews(force = true)
                     invalidatePanel()
                     if (items.isEmpty()) actions.toast("没有识别到图片，请检查网址模板或网站是否允许访问")
                 }.onFailure { error ->
@@ -1021,11 +1043,12 @@ class NetworkEmojiPanel(
         private const val PANEL_HEIGHT_DP = 250f
         private const val CELL_HEIGHT_DP = 88f
         private const val MAX_RESULTS = 24
-        private const val MAX_PREVIEW_BYTES = 24 * 1024 * 1024
+        private const val PREVIEW_PARALLEL = 3
+        private const val MAX_PREVIEW_BYTES = 2 * 1024 * 1024
         private const val MAX_SEARCH_PAGE_BYTES = 3 * 1024 * 1024
         private const val MAX_ORIGINAL_BYTES = 20 * 1024 * 1024
-        private const val CONNECT_TIMEOUT_MS = 8_000
-        private const val READ_TIMEOUT_MS = 15_000
+        private const val CONNECT_TIMEOUT_MS = 6_000
+        private const val READ_TIMEOUT_MS = 10_000
         private val SUPPORTED_TYPES = setOf("jpg", "jpeg", "png", "apng", "gif", "webp")
         private val IMAGE_TAG_REGEX = Regex("""<img\b[^>]*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val ATTRIBUTE_REGEX = Regex("""([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
