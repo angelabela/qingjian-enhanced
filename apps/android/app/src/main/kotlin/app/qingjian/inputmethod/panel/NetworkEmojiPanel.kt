@@ -1036,7 +1036,7 @@ class NetworkEmojiPanel(
         )
         // Bing 结果链里常见的 mediaurl=
         private val MEDIAURL_REGEX = Regex(
-            """mediaurl=([^&"'< >\\s]+)""".replace("< >", "<>"),
+            """mediaurl=([^&"'<>\s]+)""",
             RegexOption.IGNORE_CASE,
         )
         private val ANIMATED_URL_REGEX = Regex(
