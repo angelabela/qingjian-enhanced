@@ -689,7 +689,8 @@ class KeyPainter(
             x + ink.measureText(shown) / 2f - (glyphBounds.left + glyphBounds.right) / 2f
         } else x
         // 只有完整动作文字超出键帽可用宽度时才退化为图标。
-        ink.color = customTextColor.takeIf { it != 0 }\n            ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
+        ink.color = customTextColor.takeIf { it != 0 }
+            ?: if (keySkin == Settings.KeySkin.ORIGINAL) palette.text else keySkin.foreground
         ink.clearShadowLayer()
         canvas.drawText(shown, drawX, baseline, ink)
         ink.textAlign = Paint.Align.CENTER
