@@ -58,9 +58,14 @@ class DynamicBackgroundPanel(
     private fun adaptiveIconRowTop(top: Float) = effectGridBottom(top) + ink.dp(34f)
     private fun slidersTop(top: Float) = adaptiveIconRowTop(top) + rowHeight + ink.dp(20f)
     private fun sliderRowTop(top: Float, index: Int) =
-        slidersTop(top) + (index - 3 + if (index >= 6) 2 else 0) * rowHeight + if (index >= 6) ink.dp(8f) else 0f
+        slidersTop(top) + (index - 3 + if (index >= 6) 3 else 0) * rowHeight + if (index >= 6) ink.dp(8f) else 0f
     private fun edgeSettingsTop(top: Float) = sliderRowTop(top, 5) + rowHeight + ink.dp(8f)
-    private fun edgeSettingsBottom(top: Float) = edgeSettingsTop(top) + rowHeight + if (edgeSettingsExpanded) rowHeight * 7 else 0f
+    private fun edgeSettingsBottom(top: Float): Float {
+        val edgeTop = edgeSettingsTop(top)
+        if (!edgeEnabled) return edgeTop + rowHeight
+        if (!edgeSettingsExpanded) return edgeTop + rowHeight * 2
+        return sliderRowTop(top, 10) + rowHeight
+    }
     private val edgeSettingsExpanded get() = prefs.getBoolean("panel_edge_highlight_settings_expanded", false)
     private val edgeEnabled get() = prefs.getBoolean("panel_edge_highlight_enabled", true)
     private val edgeColorMode get() = prefs.getInt("panel_edge_highlight_color", 0).coerceIn(0, 2)
@@ -176,9 +181,11 @@ class DynamicBackgroundPanel(
         val edgeTop = edgeSettingsTop(top)
         elements += AccessibilityElement("面板边缘立体高光，${if (edgeEnabled) "开启" else "关闭"}",
             RectF(left, edgeTop - offset, right, edgeTop + rowHeight - offset), selected = edgeEnabled, checked = edgeEnabled)
-        elements += AccessibilityElement("边缘高光颜色，${edgeColorLabels[edgeColorMode]}",
-            RectF(left, edgeTop + rowHeight - offset, right, edgeTop + rowHeight * 2 - offset))
-        for (index in 6..10) {
+        if (edgeEnabled && edgeSettingsExpanded) {
+            elements += AccessibilityElement("边缘高光颜色，${edgeColorLabels[edgeColorMode]}",
+                RectF(left, edgeTop + rowHeight * 2 - offset, right, edgeTop + rowHeight * 3 - offset))
+        }
+        if (edgeEnabled && edgeSettingsExpanded) for (index in 6..10) {
             val max = edgeSliderMax(index)
             val current = prefs.getInt(edgeSliderKey(index), edgeSliderDefault(index)).coerceIn(0, max)
             val rowTop = sliderRowTop(top, index)
@@ -204,7 +211,7 @@ class DynamicBackgroundPanel(
         val top = card.top + ink.dp(8f)
         val viewportTop = top
         val viewportBottom = card.bottom - ink.dp(20f)
-        val totalHeight = (if (edgeSettingsExpanded) sliderRowTop(top, 10) + rowHeight else edgeSettingsTop(top) + rowHeight) + ink.dp(18f) - top
+        val totalHeight = edgeSettingsBottom(top) + ink.dp(18f) - top
         scroll.max = (totalHeight - (viewportBottom - viewportTop)).coerceAtLeast(0f)
         if (restoreScrollPending) {
             scroll.drag(prefs.getFloat(scrollStateKey, 0f))
@@ -326,13 +333,24 @@ class DynamicBackgroundPanel(
             canvas.drawCircle(left + (right - left) * (current / max), cy, ink.dp(6f), ink.fill)
         }
         val edgeTop = edgeSettingsTop(top)
-        ink.textStart(canvas, "面板边缘立体高光设置", 13f, palette.text, card.left + ink.dp(16f), edgeTop + ink.dp(22f), card.right - ink.dp(64f))
-        ink.text(canvas, if (edgeSettingsExpanded) "⌃ 收起" else "⌄ 点击展开", 12f, palette.gloss, card.right - ink.dp(54f), edgeTop + ink.dp(22f))
+        // 第 1 行：面板边缘立体高光总开关（可见状态，点击即可开/关）。
+        ink.textStart(canvas, "面板边缘立体高光", 13f, palette.text, card.left + ink.dp(16f), edgeTop + ink.dp(22f), card.right - ink.dp(104f))
+        ink.text(canvas, if (edgeEnabled) "已开启" else "已关闭", 12f,
+            if (edgeEnabled) palette.brand else palette.gloss, card.right - ink.dp(54f), edgeTop + ink.dp(22f))
         ink.line(canvas, card.left + ink.dp(16f), edgeTop + rowHeight, card.right - ink.dp(16f), edgeTop + rowHeight, palette.faint)
-        ink.textStart(canvas, "高光颜色", 13f, palette.text, card.left + ink.dp(16f), edgeTop + rowHeight + ink.dp(22f), card.right - ink.dp(100f))
-        ink.text(canvas, edgeColorLabels[edgeColorMode], 12f, palette.brand, card.right - ink.dp(54f), edgeTop + rowHeight + ink.dp(22f))
-        ink.line(canvas, card.left + ink.dp(16f), edgeTop + rowHeight * 2, card.right - ink.dp(16f), edgeTop + rowHeight * 2, palette.faint)
-        for (index in 6..10) {
+        // 第 2 行：参数折叠/展开，只在总开关开启时显示。
+        if (edgeEnabled) {
+            ink.textStart(canvas, "边缘高光参数", 13f, palette.text, card.left + ink.dp(16f), edgeTop + rowHeight + ink.dp(22f), card.right - ink.dp(64f))
+            ink.text(canvas, if (edgeSettingsExpanded) "⌃ 收起" else "⌄ 展开", 12f, palette.gloss,
+                card.right - ink.dp(54f), edgeTop + rowHeight + ink.dp(22f))
+            ink.line(canvas, card.left + ink.dp(16f), edgeTop + rowHeight * 2, card.right - ink.dp(16f), edgeTop + rowHeight * 2, palette.faint)
+        }
+        if (edgeEnabled && edgeSettingsExpanded) {
+            ink.textStart(canvas, "高光颜色", 13f, palette.text, card.left + ink.dp(16f), edgeTop + rowHeight * 2 + ink.dp(22f), card.right - ink.dp(100f))
+            ink.text(canvas, edgeColorLabels[edgeColorMode], 12f, palette.brand, card.right - ink.dp(54f), edgeTop + rowHeight * 2 + ink.dp(22f))
+            ink.line(canvas, card.left + ink.dp(16f), edgeTop + rowHeight * 3, card.right - ink.dp(16f), edgeTop + rowHeight * 3, palette.faint)
+        }
+        if (edgeEnabled && edgeSettingsExpanded) for (index in 6..10) {
             val y = sliderRowTop(top, index); val max = edgeSliderMax(index).toFloat()
             val current = prefs.getInt(edgeSliderKey(index), edgeSliderDefault(index)).coerceIn(0, max.toInt())
             ink.textStart(canvas, edgeSliderLabel(index), 13f, palette.text, card.left + ink.dp(16f), y + ink.dp(22f), card.right - ink.dp(16f))
@@ -413,10 +431,20 @@ class DynamicBackgroundPanel(
                 settingsPrefs.edit().putBoolean(Settings.KEY_LIQUID_GLASS_ICONS, !enabled).apply()
                 notifyChanged()
             }
-            contentY >= edgeSettingsTop(top) && contentY < edgeSettingsTop(top) + rowHeight -> update { putBoolean("panel_edge_highlight_settings_expanded", !edgeSettingsExpanded) }
-            contentY >= edgeSettingsTop(top) + rowHeight && contentY < edgeSettingsTop(top) + rowHeight * 2 -> update { putInt("panel_edge_highlight_color", (edgeColorMode + 1) % edgeColorLabels.size) }
+            contentY >= edgeSettingsTop(top) && contentY < edgeSettingsTop(top) + rowHeight -> {
+                update { putBoolean("panel_edge_highlight_enabled", !edgeEnabled) }
+            }
+            edgeEnabled && contentY >= edgeSettingsTop(top) + rowHeight &&
+                contentY < edgeSettingsTop(top) + rowHeight * 2 -> {
+                update { putBoolean("panel_edge_highlight_settings_expanded", !edgeSettingsExpanded) }
+            }
+            edgeEnabled && edgeSettingsExpanded &&
+                contentY >= edgeSettingsTop(top) + rowHeight * 2 &&
+                contentY < edgeSettingsTop(top) + rowHeight * 3 -> {
+                update { putInt("panel_edge_highlight_color", (edgeColorMode + 1) % edgeColorLabels.size) }
+            }
             else -> {
-                val sliderIndex = (3..10).filter { it <= 5 || edgeSettingsExpanded }.firstOrNull { index ->
+                val sliderIndex = (3..10).filter { it <= 5 || (edgeEnabled && edgeSettingsExpanded) }.firstOrNull { index ->
                     val rowTop = sliderRowTop(top, index)
                     contentY >= rowTop && contentY < rowTop + rowHeight
                 } ?: return
@@ -451,6 +479,7 @@ class DynamicBackgroundPanel(
         val contentY = event.y + scroll.offset
         if (event.actionMasked == MotionEvent.ACTION_DOWN && card.contains(event.x, event.y)) {
             val sliderIndex = (3..10).firstOrNull { index ->
+                if (index >= 6 && (!edgeEnabled || !edgeSettingsExpanded)) return@firstOrNull false
                 val rowTop = sliderRowTop(top, index)
                 contentY >= rowTop && contentY < rowTop + rowHeight
             }
