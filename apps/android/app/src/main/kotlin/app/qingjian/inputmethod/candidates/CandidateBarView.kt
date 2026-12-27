@@ -1609,11 +1609,11 @@ class CandidateBarView(
                 selectionFx.colorA = prefsColor
                 selectionFx.colorB = Color.HSVToColor(floatArrayOf((selectionAccentHsv[0] + 120f) % 360f, 0.86f, 1f))
                 selectionFx.colorC = Color.HSVToColor(floatArrayOf((selectionAccentHsv[0] + 240f) % 360f, 0.86f, 1f))
+                spotlightFx.color = prefsColor
                 lastSelectionFxAccent = prefsColor
             }
             selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
             if (effect == 7) {
-                spotlightFx.color = prefsColor
                 spotlightFx.beamTopY = strip.candidatesTop.toFloat().takeIf { it > 0f } ?: rect.top
                 spotlightFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
                 spotlightFx.step(fxDt)
