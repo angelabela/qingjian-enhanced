@@ -1024,35 +1024,83 @@ class CandidateBarView(
         notifyAccessibilityContentChanged()
     }
 
-    private fun networkEmojiTerm(): String? {
+    private data class NetworkEmojiHit(val index: Int, val query: String)
+
+    private var lastNetworkEmojiHit: NetworkEmojiHit? = null
+    private var networkEmojiAppearProgress = 1f
+
+    private fun networkEmojiHit(): NetworkEmojiHit? {
         if (lastShownPreedit.isNullOrBlank() || strip.isEmpty) return null
-        val triggers = listOf(
+        val triggers = setOf(
             "哈哈大笑", "哈哈", "微笑", "笑", "打你", "啊", "哭", "大哭",
             "生气", "无语", "惊讶", "震惊", "开心", "高兴", "可爱",
             "亲亲", "么么", "爱你", "再见", "谢谢", "晚安", "加油",
         )
-        return strip.candidates.asSequence()
-            .map { it.text.trim() }
-            .firstOrNull { text -> text in triggers }
+        val ordered = triggers.sortedByDescending { it.length }
+        strip.candidates.forEachIndexed { index, candidate ->
+            val text = candidate.text.trim()
+            if (text in ordered) return NetworkEmojiHit(index, text)
+        }
+        return null
+    }
+
+    private fun candidateDrawRect(index: Int): RectF? {
+        val rect = strip.wordRect(index) ?: return null
+        rect.offset(strip.leftInsetPx(stripWidth) - scrollX, 0f)
+        return rect.takeIf { it.right > 0f && it.left < stripWidth && it.width() > 0f }
     }
 
     private fun drawNetworkEmojiAction(canvas: Canvas, alpha: Int) {
-        val query = networkEmojiTerm() ?: run {
+        val hit = networkEmojiHit() ?: run {
+            networkEmojiBounds.setEmpty()
+            lastNetworkEmojiHit = null
+            return
+        }
+        if (hit != lastNetworkEmojiHit) {
+            lastNetworkEmojiHit = hit
+            networkEmojiAppearProgress = 0f
+            ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 120L
+                addUpdateListener {
+                    networkEmojiAppearProgress = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+        val rect = candidateDrawRect(hit.index) ?: run {
             networkEmojiBounds.setEmpty()
             return
         }
-        val size = 27f * density
-        networkEmojiBounds.set(width - size - 5f * density, 2f * density,
-            width - 5f * density, 2f * density + size)
+        val size = 22f * density
+        val pad = 3f * density
+        networkEmojiBounds.set(
+            rect.right - size - pad, rect.centerY() - size / 2f,
+            rect.right - pad, rect.centerY() + size / 2f,
+        )
+        if (networkEmojiBounds.width() > rect.width() * 0.45f) {
+            networkEmojiBounds.offsetTo(rect.right - size - pad, rect.top + pad)
+        }
+        val progress = networkEmojiAppearProgress.coerceIn(0f, 1f)
+        val cx = networkEmojiBounds.centerX()
+        val cy = networkEmojiBounds.centerY()
         val save = canvas.save()
+        canvas.scale(0.82f + 0.18f * progress, 0.82f + 0.18f * progress, cx, cy)
+        networkEmojiBgPaint.color = palette.surface
+        networkEmojiBgPaint.alpha = (alpha * 0.9f).toInt().coerceIn(0, 255)
+        canvas.drawRoundRect(networkEmojiBounds, 8f * density, 8f * density, networkEmojiBgPaint)
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * density
+            color = palette.brand
+            this.alpha = (alpha * 0.55f).toInt().coerceIn(0, 255)
+        }
+        canvas.drawRoundRect(networkEmojiBounds, 8f * density, 8f * density, stroke)
         networkEmojiPaint.alpha = alpha
         networkEmojiPaint.color = palette.brand
-        networkEmojiPaint.textSize = 20f * density
-        networkEmojiBgPaint.color = palette.surface
-        networkEmojiBgPaint.alpha = (alpha * 0.92f).toInt().coerceIn(0, 255)
-        canvas.drawRoundRect(networkEmojiBounds, 9f * density, 9f * density, networkEmojiBgPaint)
-        canvas.drawText("☺", networkEmojiBounds.centerX(), networkEmojiBounds.centerY() -
-            (networkEmojiPaint.ascent() + networkEmojiPaint.descent()) / 2f, networkEmojiPaint)
+        networkEmojiPaint.textSize = 16f * density
+        networkEmojiPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("☺", cx, cy - (networkEmojiPaint.ascent() + networkEmojiPaint.descent()) / 2f, networkEmojiPaint)
         canvas.restoreToCount(save)
     }
 
@@ -2038,7 +2086,7 @@ class CandidateBarView(
     }
 
     private fun tap(x: Float, y: Float) {
-        networkEmojiTerm()?.takeIf { networkEmojiBounds.contains(x, y) }?.let { query ->
+        networkEmojiHit()?.query?.takeIf { networkEmojiBounds.contains(x, y) }?.let { query ->
             listener.onNetworkEmojiSearch(query)
             return
         }
