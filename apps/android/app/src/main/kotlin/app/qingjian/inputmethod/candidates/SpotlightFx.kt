@@ -48,7 +48,7 @@ class SpotlightFx(private val dp: Float) {
     private var has = false
     private var ax = 0f; private var av = 0f                          // 灯头瞄准的位置（光斑中心的 x）和它的速度
     private var tcx = 0f; private var tcy = 0f; private var tw = 0f; private var th = 0f
-    private var poolW = 0f; private var poolWv = 0f; private var poolH = 0f; private var cy = 0f
+    private var poolWidth = 0f; private var poolWv = 0f; private var poolH = 0f; private var cy = 0f
     private var lamp = 0f                                              // 灯泡亮度 0..1，有热惯性
     private var flash = 0f
     private var time = 0f
@@ -101,7 +101,7 @@ class SpotlightFx(private val dp: Float) {
     /** 选中项的位置：灯头会转过去。第一次出现时灯泡从暗开始升温 */
     fun setTarget(l: Float, r: Float, t: Float, b: Float, jump: Boolean = false) {
         tcx = (l + r) / 2f; tcy = (t + b) / 2f; tw = r - l; th = b - t
-        if (!has) { ax = tcx; av = 0f; poolW = wanted(); poolWv = 0f; poolH = th * 1.2f + 8f * dp; cy = tcy }
+        if (!has) { ax = tcx; av = 0f; poolWidth = wanted(); poolWv = 0f; poolH = th * 1.2f + 8f * dp; cy = tcy }
         has = true
     }
 
@@ -113,7 +113,7 @@ class SpotlightFx(private val dp: Float) {
 
     /** 某个 x 位置被照亮的程度（0 ~ 1）。用来决定这个位置上的候选文字多亮：没被照到的是 ambient，光斑中心是 1 */
     fun lightAt(x: Float): Float {
-        val d = (x - ax) / (max(poolW, 1f) * 0.95f)
+        val d = (x - ax) / (max(poolWidth, 1f) * 0.95f)
         return ambient + (1f - ambient) * lamp * exp(-d * d * 1.6f)
     }
 
@@ -146,8 +146,8 @@ class SpotlightFx(private val dp: Float) {
         speedN = min(1f, abs(av) / (520f * dp))
         // 对焦：转动时稍微失焦（光斑变大），到位后重新收紧；变化用一个略欠阻尼的弹簧，收紧时有极轻微的过冲
         val wT = wanted() * (1f + 0.14f * speedN)
-        poolWv += (160f * (wT - poolW) - 2f * 0.8f * sqrt(160f) * poolWv) * dt
-        poolW += poolWv * dt
+        poolWv += (160f * (wT - poolWidth) - 2f * 0.8f * sqrt(160f) * poolWv) * dt
+        poolWidth += poolWv * dt
         val k = 1f - exp(-dt * 14f)
         poolH += (th * 1.2f + 8f * dp - poolH) * k
         cy += (tcy - cy) * (1f - exp(-dt * 16f))
@@ -189,7 +189,7 @@ class SpotlightFx(private val dp: Float) {
         val srcY = cy - H
         val tanP = (ax - sx) / H
         val cosP = 1f / sqrt(1f + tanP * tanP)                          // 光线与平面法线夹角的余弦
-        val wd = poolW / (0.35f + 0.65f * cosP)                         // 斜着照，光斑被拉长
+        val wd = poolWidth / (0.35f + 0.65f * cosP)                         // 斜着照，光斑被拉长
         val flick = 1f + (1f - lamp) * 0.10f * sin(time * 70f) + 0.008f * sin(time * 53f + 1f)   // 升温阶段灯丝的闪烁
         val e = lamp * intensity * (0.62f + 0.38f * cosP * cosP * cosP) *                          // 余弦定律：斜着照更暗
             (1f - 0.12f * speedN) * (1f + 0.6f * flash) * flick                                  // 转动时能量分散，亮度略降；上屏时闪一下
