@@ -83,6 +83,7 @@ class NetworkEmojiPanel(
     private val worker = Executors.newFixedThreadPool(PREVIEW_PARALLEL)
     private val previewInflight = AtomicInteger(0)
     private val previewPending = java.util.ArrayDeque<ImageResult>()
+    private var lastScheduleScroll = Float.NaN
     private val requestSequence = AtomicInteger()
     private val animationBackingFiles = mutableMapOf<String, File>()
     /** 失败项显示明确占位符，不让下载/解码失败的条目永久停留在加载省略号。 */
