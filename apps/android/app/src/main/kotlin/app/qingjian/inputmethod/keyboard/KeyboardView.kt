@@ -175,6 +175,7 @@ class KeyboardView(
     private var cartoonLastFrame = 0L
     private val keyClickBurst = BurstFx(resources.displayMetrics.density, capacity = 64)
     private var burstLastFrame = 0L
+    private var sideLastFrame = 0L
     private val jellyKeyMotions = java.util.IdentityHashMap<KeySlot, JellyKeyMotion>()
     // 滑动拉伸只作用于键帽绘制矩阵；不改变键位 bounds 和触摸命中。
     private val keyStretchMotions = java.util.IdentityHashMap<KeySlot, KeyStretchMotion>()
@@ -1314,6 +1315,10 @@ class KeyboardView(
         val configuredGlow = keyEffectPrefs.getInt("keyboard_key_press_glow_color", 0)
         val glowColor = configuredGlow.takeIf { it != 0 } ?: palette.brand
         val now = android.os.SystemClock.uptimeMillis()
+        val sideDt = if (sideLastFrame == 0L) 0.016f
+            else ((now - sideLastFrame) / 1000f).coerceIn(0f, 0.05f)
+        sideLastFrame = now
+        val sideAnimating = side.enabled && side.advance(sideDt)
         val backgroundHaloEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_background_halo", false)
         if (backgroundHaloEnabled) backgroundHalo.color = palette.brand else backgroundHalo.clear()
         val clickBurstEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)
@@ -1683,6 +1688,8 @@ class KeyboardView(
         // 底排前沿草丛和花瓣位于按键/虫子前方。
         plantField.drawFront(canvas)
         if (side.enabled) painter.drawSide(canvas, side)
+        if (isShown && sideAnimating) postInvalidateOnAnimation()
+        else if (!sideAnimating) sideLastFrame = 0L
         drawHandwriting(canvas)
         if (clickBurstEnabled) keyClickBurst.draw(canvas)
         if (neonEnabled) neonSparks.draw(canvas)
