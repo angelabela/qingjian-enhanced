@@ -975,6 +975,7 @@ class CandidateBarView(
             activePulseStartedAt = 0L
             selectionFrameMotion.reset()
             selectionFx.clear()
+                selectionFx.spotlight.clear()
             lastSelectionFxIndex = -1
             lastSelectionFxFrameAt = 0L
         }
