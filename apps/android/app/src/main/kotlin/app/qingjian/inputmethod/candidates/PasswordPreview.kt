@@ -301,19 +301,8 @@ internal class PasswordPreview {
         canvas.drawRect(cx - eyeLayerPad, cy - eyeLayerPad, cx + eyeLayerPad, cy + eyeLayerPad, gradientPaint)
         canvas.restoreToCount(eyeLayer)
 
-        // 随机密码入口：骰点圆环，沿用复制/眼睛的线条渐变。
-        val randomCx = width - 160f * density
-        copyPaint.style = Paint.Style.STROKE
-        canvas.drawCircle(randomCx, cy, 8f * density, copyPaint)
-        copyPaint.style = Paint.Style.FILL
-        canvas.drawCircle(randomCx - 2.5f * density, cy - 2f * density, 1.2f * density, copyPaint)
-        canvas.drawCircle(randomCx + 2.8f * density, cy + 2.6f * density, 1.2f * density, copyPaint)
-        copyPaint.style = Paint.Style.STROKE
-
-        // 复制图标与眼睛使用相同线宽、圆角和纵向渐变，位置在显隐图标左侧。
+        // 复制/随机/剪贴板图标共用线条渐变 Paint。
         val copyCx = width - 72f * density
-        val copyWidth = 10f * density
-        val copyHeight = 12f * density
         val copyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1.9f * density
@@ -325,6 +314,18 @@ internal class PasswordPreview {
                 floatArrayOf(0f, 0.48f, 1f), android.graphics.Shader.TileMode.CLAMP,
             )
         }
+        // 随机密码入口：骰点圆环，沿用复制/眼睛的线条渐变。
+        val randomCx = width - 160f * density
+        copyPaint.style = Paint.Style.STROKE
+        canvas.drawCircle(randomCx, cy, 8f * density, copyPaint)
+        copyPaint.style = Paint.Style.FILL
+        canvas.drawCircle(randomCx - 2.5f * density, cy - 2f * density, 1.2f * density, copyPaint)
+        canvas.drawCircle(randomCx + 2.8f * density, cy + 2.6f * density, 1.2f * density, copyPaint)
+        copyPaint.style = Paint.Style.STROKE
+
+        // 复制图标与眼睛使用相同线宽、圆角和纵向渐变，位置在显隐图标左侧。
+        val copyWidth = 10f * density
+        val copyHeight = 12f * density
         val rear = RectF(
             copyCx - copyWidth * 0.30f, cy - copyHeight * 0.62f,
             copyCx + copyWidth * 0.70f, cy + copyHeight * 0.38f,
