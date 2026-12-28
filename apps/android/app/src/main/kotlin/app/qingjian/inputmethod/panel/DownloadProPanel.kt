@@ -3178,6 +3178,12 @@ class DownloadProPanel(
                 if (!ffmpeg.canExecute()) error("FFmpeg 命令程序没有执行权限")
                 val ffmpegLibDir = File(ffmpegRoot, "usr/lib")
                 if (!ffmpegLibDir.isDirectory) error("FFmpeg 运行库未初始化：${ffmpegLibDir.absolutePath}")
+                val packagedCxx = listOf("libc++_shared.so", "libc++.so")
+                    .map { File(nativeDir, it) }
+                    .firstOrNull { it.isFile && it.length() > 0L }
+                // ensureFfmpeg() 已尝试把它复制到 FFmpeg usr/lib；这里独立查找，避免局部变量跨函数作用域。
+                val privateCxx = File(ffmpegLibDir, "libc++_shared.so")
+                val preloadCxx = packagedCxx ?: privateCxx.takeIf { it.isFile && it.length() > 0L }
                 // libc++_shared.so 位于 APK nativeLibraryDir，必须优先于 FFmpeg 私有库目录，
                 // 避免 librubberband.so 先加载到不匹配的 C++ runtime。
                 val libraryPath = listOf(nativeDir.absolutePath, ffmpegLibDir.absolutePath)
@@ -3187,7 +3193,7 @@ class DownloadProPanel(
                         .redirectErrorStream(true)
                         .apply {
                             environment()["LD_LIBRARY_PATH"] = libraryPath
-                            packagedCxx?.let { environment()["LD_PRELOAD"] = it.absolutePath }
+                            preloadCxx?.let { environment()["LD_PRELOAD"] = it.absolutePath }
                             environment()["PATH"] = nativeDir.absolutePath + File.pathSeparator +
                                 (environment()["PATH"] ?: "")
                         }
