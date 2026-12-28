@@ -211,6 +211,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
         for (i in contentHitStart until hits.size) {
             val r = hits[i].first
             r.offset(0f, -contentScroll)
+            if (!r.intersect(scrollRect)) r.setEmpty()
         }
         labelPaint.textSize = dp(10f)
         canvas.drawText("短按骰子生成 · 长按骰子打开设置", cardRect.left + dp(14f),
