@@ -17,9 +17,9 @@ fun adjustCount(which: Int, delta: Int) {
     }
     fun set(i: Int, value: Int) {
         when (i) {
-            0 -> if (useDigits) digitCount = value.coerceAtLeast(0)
-            1 -> if (useLetters) letterCount = value.coerceAtLeast(0)
-            else -> if (useSymbols) symbolCount = value.coerceAtLeast(0)
+            0 -> { if (useDigits) digitCount = value.coerceAtLeast(0) }
+            1 -> { if (useLetters) letterCount = value.coerceAtLeast(0) }
+            else -> { if (useSymbols) symbolCount = value.coerceAtLeast(0) }
         }
     }
     if (!enabled(which)) return
