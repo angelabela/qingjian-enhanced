@@ -42,6 +42,8 @@ import kotlin.random.Random
 enum class SelStyle { LIQUID, NEON, COMET, SPOTLIGHT, HOLOGRAM, GLASS, STARDUST }
 
 class SelectionFx(private val dp: Float) {
+    /** 独立舞台灯物理模拟；SPOTLIGHT 分支交由它绘制。 */
+    val spotlight = SpotlightFx(dp)
     var style = SelStyle.LIQUID
     var fillAlpha = 205                          // 液态、星屑的胶囊不透明度（0~255）。调低一点，里面的文字更清楚
     var underlineGapDp = 3.5f                    // 彗星的尾线离胶囊底边多远
@@ -322,17 +324,7 @@ class SelectionFx(private val dp: Float) {
                 fill.color = Color.WHITE; c.drawCircle(x1, y, 3f * dp, fill)
                 fill.color = withA(colorB, 120); c.drawCircle(x1, y, 7f * dp, fill)
             }
-            SelStyle.SPOTLIGHT -> {
-                val cx = (l + r) / 2f
-                path.reset()
-                path.moveTo(cx - w * 0.12f, t - 38f * dp); path.lineTo(cx + w * 0.12f, t - 38f * dp)
-                path.lineTo(r + 4f * dp, b); path.lineTo(l - 4f * dp, b); path.close()
-                m.reset(); m.setScale(1f, 38f * dp + h); m.postTranslate(0f, t - 38f * dp); beamV.setLocalMatrix(m)
-                fill.shader = beamV; c.drawPath(path, fill)                        // 光束
-                fill.shader = null; fill.color = withA(colorB, 60); capsule(c, l, t, r, b, fill)
-                fill.color = Color.argb(70, 255, 255, 255); capsule(c, l, t + 1f, r, b - 1f, fill)
-                line.shader = null; line.color = Color.argb(200, 255, 255, 255); line.strokeWidth = 1.4f * dp; capsule(c, l, t, r, b, line)
-            }
+            SelStyle.SPOTLIGHT -> { /* 独立 SpotlightFx 负责绘制光束、光斑与尘埃 */ }
             SelStyle.HOLOGRAM -> {
                 // 慢呼吸与柔和往返扫描：避免高频闪烁和扫描位置突跳。
                 val breath = 0.92f + 0.08f * sin(time * 2.2f)
