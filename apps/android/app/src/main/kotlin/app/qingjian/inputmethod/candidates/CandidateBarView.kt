@@ -1465,13 +1465,17 @@ class CandidateBarView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (passwordModeGuard != null) {
-            val randomRange = (width - 181f * density)..(width - 139f * density)
+            val centers = PasswordPreview.iconCenters(width.toFloat(), density)
+            val onDice = PasswordPreview.hitIcon(event.x, centers.dice, density)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    if (event.x in randomRange) {
+                    if (onDice) {
                         randomIconDownAt = SystemClock.uptimeMillis()
                         removeCallbacks(randomIconLongPress)
                         postDelayed(randomIconLongPress, randomIconLongMs)
+                    } else {
+                        randomIconDownAt = 0L
+                        removeCallbacks(randomIconLongPress)
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -1480,12 +1484,13 @@ class CandidateBarView(
                     removeCallbacks(randomIconLongPress)
                     if (event.actionMasked == MotionEvent.ACTION_UP) {
                         when {
-                            wasShortPress && event.x in randomRange -> applyRandomPassword()
-                            event.x >= width - 51f * density -> passwordPreview.cycle()
-                            event.x in (width - 94f * density)..(width - 53f * density) ->
+                            wasShortPress && onDice -> applyRandomPassword()
+                            PasswordPreview.hitIcon(event.x, centers.eye, density) -> passwordPreview.cycle()
+                            PasswordPreview.hitIcon(event.x, centers.copy, density) ->
                                 copyPasswordToClipboard(passwordModeGuard!!)
-                            event.x in (width - 137f * density)..(width - 96f * density) ->
+                            PasswordPreview.hitIcon(event.x, centers.clipboard, density) ->
                                 listener.onPasswordClipboard()
+                            PasswordPreview.hitIcon(event.x, centers.dice, density) -> Unit
                             else -> listener.onPasswordPreviewCommit()
                         }
                     }
