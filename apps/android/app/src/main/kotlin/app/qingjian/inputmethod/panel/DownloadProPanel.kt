@@ -3187,6 +3187,7 @@ class DownloadProPanel(
                         .redirectErrorStream(true)
                         .apply {
                             environment()["LD_LIBRARY_PATH"] = libraryPath
+                            packagedCxx?.let { environment()["LD_PRELOAD"] = it.absolutePath }
                             environment()["PATH"] = nativeDir.absolutePath + File.pathSeparator +
                                 (environment()["PATH"] ?: "")
                         }
@@ -3244,6 +3245,7 @@ class DownloadProPanel(
                 ))
                 val runningProcess = ProcessBuilder(command).redirectErrorStream(true).apply {
                     environment()["LD_LIBRARY_PATH"] = libraryPath
+                    packagedCxx?.let { environment()["LD_PRELOAD"] = it.absolutePath }
                     environment()["PATH"] = nativeDir.absolutePath + File.pathSeparator +
                         (environment()["PATH"] ?: "")
                     environment()["TMPDIR"] = context.cacheDir.absolutePath
@@ -3906,6 +3908,23 @@ private object DownloadProRuntime {
         val nativeDir = File(context.applicationInfo.nativeLibraryDir)
         val ffmpegLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
         if (ffmpegLibDir.isDirectory) {
+            // librubberband.so 位于 FFmpeg 私有目录；除 LD_LIBRARY_PATH 外，再把 APK 中的
+            // libc++ runtime 放入同目录，降低 Android linker 找不到共享 C++ runtime 的概率。
+            val packagedCxx = listOf("libc++_shared.so", "libc++.so")
+                .map { File(nativeDir, it) }
+                .firstOrNull { it.isFile && it.length() > 0L }
+            val runtimeCxx = File(ffmpegLibDir, "libc++_shared.so")
+            if (packagedCxx != null) {
+                if (!runtimeCxx.isFile || runtimeCxx.length() != packagedCxx.length()) {
+                    packagedCxx.copyTo(runtimeCxx, overwrite = true)
+                }
+                android.util.Log.i(
+                    "QJ_FFMPEG",
+                    "staged libc++_shared.so -> ${runtimeCxx.absolutePath} (${runtimeCxx.length()} bytes)",
+                )
+            } else {
+                android.util.Log.e("QJ_FFMPEG", "libc++_shared.so missing in nativeDir=${nativeDir.absolutePath}")
+            }
             listOf(
                 "libexpat.so" to "libexpat.so.1",
                 "libcrypto.so" to "libcrypto.so.3",
