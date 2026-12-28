@@ -399,11 +399,6 @@ internal class PasswordPreview {
             canvas.drawText("1", centers.eye, cy + 17f * density, small)
             small.textAlign = Paint.Align.LEFT
         }
-        if (mode == Mode.LAST_ONLY) {
-            small.textAlign = Paint.Align.CENTER
-            canvas.drawText("1", centers.eye, cy + 17f * density, small)
-            small.textAlign = Paint.Align.LEFT
-        }
         return animating || blink < 0.99f
     }
 }
