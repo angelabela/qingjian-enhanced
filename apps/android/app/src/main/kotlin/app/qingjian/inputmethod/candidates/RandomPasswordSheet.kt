@@ -1,26 +1,318 @@
 package app.qingjian.inputmethod.candidates
+
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.*
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Shader
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
-/** Animated password settings overlay; no Activity or system dialog. */
-class RandomPasswordSheet(context:Context):View(context){
-var config=RandomPasswordConfig();var onChanged:(()->Unit)?=null;var onRequestClose:(()->Unit)?=null;var onGenerate:(()->Unit)?=null
-private var progress=0f;private var anim:ValueAnimator?=null;private val d=resources.displayMetrics.density;private fun dp(v:Float)=v*d
-private val bg=Paint(3);private val card=Paint(3);private val txt=Paint(3).apply{textSize=dp(13f);color=0xFFEEEEEE.toInt()};private val label=Paint(3).apply{textSize=dp(11f);color=0xFFAAAAAA.toInt()};private val chipPaint=Paint(3);private val rect=RectF();private val hit=mutableListOf<Pair<RectF,()->Unit>>()
-fun show(){visibility=VISIBLE;anim?.cancel();anim=ValueAnimator.ofFloat(progress,1f).apply{duration=220;interpolator=DecelerateInterpolator();addUpdateListener{progress=it.animatedValue as Float;invalidate()};start()}}
-fun hide(animated:Boolean=true){if(!animated){progress=0f;visibility=GONE;invalidate();return};anim?.cancel();anim=ValueAnimator.ofFloat(progress,0f).apply{duration=180;interpolator=DecelerateInterpolator();addUpdateListener{progress=it.animatedValue as Float;invalidate();if(progress<=.01f)visibility=GONE};start()}}
-val isOpen get()=visibility==VISIBLE&&progress>.05f
-override fun onDraw(c:Canvas){if(progress<=.001f)return;hit.clear();val w=width.toFloat();val h=height.toFloat();bg.color=Color.argb((140*progress).toInt(),0,0,0);c.drawRect(0f,0f,w,h,bg);val ch=dp(if(config.preciseCounts)288f else 168f);val top=h-ch-dp(8f)+(1-progress)*dp(24f);rect.set(dp(10f),top,w-dp(10f),top+ch);card.color=0xF01C1C1E.toInt();c.drawRoundRect(rect,dp(14f),dp(14f),card)
-var y=rect.top+dp(20f);txt.textSize=dp(14f);txt.color=Color.WHITE;c.drawText("随机密码",rect.left+dp(14f),y,txt);val close=RectF(rect.right-dp(40f),rect.top+dp(8f),rect.right-dp(8f),rect.top+dp(36f));label.textAlign=Paint.Align.CENTER;c.drawText("×",close.centerX(),close.centerY()+dp(4f),label);hit+=close to {onRequestClose?.invoke()};label.textAlign=Paint.Align.LEFT;y+=dp(30f)
-step(c,"长度 "+config.length,y,{config.length=(config.length-1).coerceIn(4,20);change()},{config.length=(config.length+1).coerceIn(4,20);change()});y+=dp(34f);c.drawText("字符",rect.left+dp(14f),y,label);var x=rect.left+dp(52f);x=chip(c,x,y-dp(12f),"数字",config.useDigits){config.useDigits=!config.useDigits;change()};x=chip(c,x,y-dp(12f),"字母",config.useLetters){config.useLetters=!config.useLetters;change()};chip(c,x,y-dp(12f),"符号",config.useSymbols){config.useSymbols=!config.useSymbols;change()};y+=dp(30f)
-if(config.useLetters){c.drawText("大小写",rect.left+dp(14f),y,label);x=rect.left+dp(52f);x=chip(c,x,y-dp(12f),"小写",config.letterCase==0){config.letterCase=0;change()};x=chip(c,x,y-dp(12f),"大写",config.letterCase==1){config.letterCase=1;change()};chip(c,x,y-dp(12f),"混合",config.letterCase==2){config.letterCase=2;change()};y+=dp(30f)}
-chip(c,rect.left+dp(14f),y-dp(12f),"指定各位数量",config.preciseCounts){config.preciseCounts=!config.preciseCounts;change()};y+=dp(28f)
-if(config.preciseCounts){if(config.useDigits){step(c,"数字 "+config.digitCount,y,{config.digitCount=(config.digitCount-1).coerceAtLeast(0);change()},{config.digitCount=(config.digitCount+1).coerceAtMost(config.length);change()});y+=dp(28f)};if(config.useLetters){step(c,"字母 "+config.letterCount,y,{config.letterCount=(config.letterCount-1).coerceAtLeast(0);change()},{config.letterCount=(config.letterCount+1).coerceAtMost(config.length);change()});y+=dp(28f)};if(config.useSymbols)step(c,"符号 "+config.symbolCount,y,{config.symbolCount=(config.symbolCount-1).coerceAtLeast(0);change()},{config.symbolCount=(config.symbolCount+1).coerceAtMost(config.length);change()})}
-val gen=RectF(rect.left+dp(12f),rect.bottom-dp(44f),rect.right-dp(12f),rect.bottom-dp(10f));chipPaint.shader=LinearGradient(gen.left,gen.top,gen.right,gen.bottom,intArrayOf(0xFF3B82F6.toInt(),0xFF2563EB.toInt()),null,Shader.TileMode.CLAMP);c.drawRoundRect(gen,dp(10f),dp(10f),chipPaint);chipPaint.shader=null;txt.color=Color.WHITE;txt.textSize=dp(13f);txt.textAlign=Paint.Align.CENTER;c.drawText("生成并填入密码框",gen.centerX(),gen.centerY()+dp(4f),txt);txt.textAlign=Paint.Align.LEFT;hit+=gen to {onGenerate?.invoke()};label.textSize=dp(10f);c.drawText("短按骰子生成 · 点空白处关闭",rect.left+dp(14f),gen.top-dp(6f),label);label.textSize=dp(11f)}
-private fun change(){config.clamp();onChanged?.invoke();invalidate()}
-private fun step(c:Canvas,title:String,y:Float,minus:()->Unit,plus:()->Unit){txt.color=0xFFEEEEEE.toInt();c.drawText(title,rect.left+dp(14f),y+dp(4f),txt);val m=RectF(rect.right-dp(88f),y-dp(10f),rect.right-dp(56f),y+dp(16f));val p=RectF(rect.right-dp(48f),y-dp(10f),rect.right-dp(16f),y+dp(16f));chipPaint.color=0x33FFFFFF;c.drawRoundRect(m,dp(8f),dp(8f),chipPaint);c.drawRoundRect(p,dp(8f),dp(8f),chipPaint);txt.textAlign=Paint.Align.CENTER;c.drawText("−",m.centerX(),m.centerY()+dp(4f),txt);c.drawText("+",p.centerX(),p.centerY()+dp(4f),txt);txt.textAlign=Paint.Align.LEFT;hit+=m to minus;hit+=p to plus}
-private fun chip(c:Canvas,x:Float,y:Float,t:String,on:Boolean,action:()->Unit):Float{val tw=txt.measureText(t)+dp(20f);val r=RectF(x,y,x+tw,y+dp(26f));chipPaint.color=if(on)0xFF3D7EFF.toInt()else 0x33FFFFFF;c.drawRoundRect(r,dp(13f),dp(13f),chipPaint);txt.color=if(on)Color.WHITE else 0xFFCCCCCC.toInt();txt.textAlign=Paint.Align.CENTER;c.drawText(t,r.centerX(),r.centerY()+dp(4f),txt);txt.textAlign=Paint.Align.LEFT;hit+=r to action;return x+tw+dp(8f)}
-override fun onTouchEvent(e:MotionEvent):Boolean{if(!isOpen)return false;if(e.actionMasked==MotionEvent.ACTION_UP){if(!rect.contains(e.x,e.y)){onRequestClose?.invoke();return true};hit.firstOrNull{it.first.contains(e.x,e.y)}?.second?.invoke()};return true}}
+import kotlin.math.abs
+import kotlin.math.max
+
+/** 键盘四排区域内的随机密码设置浮层；内容可滚动，底部生成按钮固定。 */
+class RandomPasswordSheet(context: Context) : View(context) {
+    var config = RandomPasswordConfig()
+    var onChanged: (() -> Unit)? = null
+    var onRequestClose: (() -> Unit)? = null
+    var onGenerate: (() -> Unit)? = null
+
+    private val density = resources.displayMetrics.density
+    private fun dp(value: Float) = value * density
+    private var progress = 0f
+    private var animator: ValueAnimator? = null
+    private var contentScroll = 0f
+    private var contentHeight = 0f
+    private var cardRect = RectF()
+    private var scrollRect = RectF()
+    private var footerRect = RectF()
+    private val hits = mutableListOf<Pair<RectF, () -> Unit>>()
+    private var downY = 0f
+    private var lastY = 0f
+    private var downX = 0f
+    private var dragging = false
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+
+    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFF2F4F8.toInt()
+        textSize = dp(13f)
+    }
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFADB5C2.toInt()
+        textSize = dp(11f)
+    }
+    private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val buttonPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    val isOpen: Boolean get() = visibility == VISIBLE && progress > 0.05f
+
+    fun show() {
+        visibility = VISIBLE
+        animator?.cancel()
+        animator = ValueAnimator.ofFloat(progress, 1f).apply {
+            duration = 220L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                progress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    fun hide(animated: Boolean = true) {
+        animator?.cancel()
+        if (!animated) {
+            progress = 0f
+            visibility = GONE
+            contentScroll = 0f
+            invalidate()
+            return
+        }
+        animator = ValueAnimator.ofFloat(progress, 0f).apply {
+            duration = 180L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                progress = it.animatedValue as Float
+                invalidate()
+                if (progress <= 0.01f) {
+                    visibility = GONE
+                    contentScroll = 0f
+                }
+            }
+            start()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (progress <= 0.001f) return
+        hits.clear()
+        val w = width.toFloat()
+        val h = height.toFloat()
+        dimPaint.color = Color.argb((142 * progress).toInt(), 0, 0, 0)
+        canvas.drawRect(0f, 0f, w, h, dimPaint)
+
+        val pad = dp(8f)
+        cardRect = RectF(pad, pad, max(pad + dp(180f), w - pad), max(pad + dp(120f), h - pad))
+        cardPaint.color = 0xF01C2028.toInt()
+        cardPaint.setShadowLayer(dp(10f), 0f, dp(3f), 0x66000000)
+        canvas.drawRoundRect(cardRect, dp(16f), dp(16f), cardPaint)
+        cardPaint.clearShadowLayer()
+
+        textPaint.color = Color.WHITE
+        textPaint.textSize = dp(15f)
+        canvas.drawText("随机密码", cardRect.left + dp(16f), cardRect.top + dp(27f), textPaint)
+        textPaint.textSize = dp(18f)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("×", cardRect.right - dp(24f), cardRect.top + dp(27f), textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+        val closeRect = RectF(cardRect.right - dp(44f), cardRect.top + dp(6f),
+            cardRect.right - dp(6f), cardRect.top + dp(42f))
+        addHit(closeRect) { onRequestClose?.invoke() }
+
+        val buttonHeight = dp(42f)
+        footerRect = RectF(cardRect.left + dp(12f), cardRect.bottom - buttonHeight - dp(10f),
+            cardRect.right - dp(12f), cardRect.bottom - dp(10f))
+        buttonPaint.shader = LinearGradient(footerRect.left, footerRect.top, footerRect.right, footerRect.bottom,
+            intArrayOf(0xFF4388F5.toInt(), 0xFF245FD6.toInt()), null, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(footerRect, dp(11f), dp(11f), buttonPaint)
+        buttonPaint.shader = null
+        textPaint.color = Color.WHITE
+        textPaint.textSize = dp(13f)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("生成并填入密码框", footerRect.centerX(), footerRect.centerY() + dp(4.5f), textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+        addHit(footerRect) { onGenerate?.invoke() }
+
+        scrollRect = RectF(cardRect.left + dp(8f), cardRect.top + dp(48f),
+            cardRect.right - dp(8f), footerRect.top - dp(8f))
+        val contentSave = canvas.save()
+        canvas.clipRect(scrollRect)
+        canvas.translate(0f, -contentScroll)
+        var y = scrollRect.top + dp(20f)
+        drawStep(canvas, "密码长度", config.length.toString(), y,
+            { config.length = (config.length - 1).coerceIn(4, 20); changed() },
+            { config.length = (config.length + 1).coerceIn(4, 20); changed() })
+        y += dp(42f)
+
+        drawSectionLabel(canvas, "字符类型", y)
+        var x = cardRect.left + dp(92f)
+        x = drawChip(canvas, x, y - dp(16f), "数字", config.useDigits) {
+            config.useDigits = !config.useDigits; changed()
+        }
+        x = drawChip(canvas, x, y - dp(16f), "字母", config.useLetters) {
+            config.useLetters = !config.useLetters; changed()
+        }
+        drawChip(canvas, x, y - dp(16f), "符号", config.useSymbols) {
+            config.useSymbols = !config.useSymbols; changed()
+        }
+        y += dp(44f)
+
+        if (config.useLetters) {
+            drawSectionLabel(canvas, "字母大小写", y)
+            x = cardRect.left + dp(92f)
+            x = drawChip(canvas, x, y - dp(16f), "小写", config.letterCase == 0) {
+                config.letterCase = 0; changed()
+            }
+            x = drawChip(canvas, x, y - dp(16f), "大写", config.letterCase == 1) {
+                config.letterCase = 1; changed()
+            }
+            drawChip(canvas, x, y - dp(16f), "混合", config.letterCase == 2) {
+                config.letterCase = 2; changed()
+            }
+            y += dp(44f)
+        }
+
+        val preciseY = y
+        drawChip(canvas, cardRect.left + dp(14f), preciseY - dp(16f), "指定各类字符数量", config.preciseCounts) {
+            config.preciseCounts = !config.preciseCounts; changed()
+        }
+        y += dp(44f)
+
+        if (config.preciseCounts) {
+            if (config.useDigits) {
+                drawStep(canvas, "数字数量", config.digitCount.toString(), y,
+                    { config.digitCount = (config.digitCount - 1).coerceAtLeast(0); changed() },
+                    { config.digitCount = (config.digitCount + 1).coerceAtMost(config.length); changed() })
+                y += dp(40f)
+            }
+            if (config.useLetters) {
+                drawStep(canvas, "字母数量", config.letterCount.toString(), y,
+                    { config.letterCount = (config.letterCount - 1).coerceAtLeast(0); changed() },
+                    { config.letterCount = (config.letterCount + 1).coerceAtMost(config.length); changed() })
+                y += dp(40f)
+            }
+            if (config.useSymbols) {
+                drawStep(canvas, "符号数量", config.symbolCount.toString(), y,
+                    { config.symbolCount = (config.symbolCount - 1).coerceAtLeast(0); changed() },
+                    { config.symbolCount = (config.symbolCount + 1).coerceAtMost(config.length); changed() })
+                y += dp(40f)
+            }
+        }
+
+        labelPaint.textSize = dp(10f)
+        canvas.drawText("可上下滑动查看更多设置", cardRect.left + dp(14f), y + dp(4f), labelPaint)
+        y += dp(28f)
+        contentHeight = y - scrollRect.top + dp(12f)
+        val maxScroll = max(0f, contentHeight - scrollRect.height())
+        contentScroll = contentScroll.coerceIn(0f, maxScroll)
+        canvas.restoreToCount(contentSave)
+        // 滚动区域内的点击矩形同步应用滚动偏移。
+        // addHit() 保存的是画布坐标；在下面统一修正本次绘制生成的命中区域。
+        for (i in hitScrollStart until hits.size) {
+            val r = hits[i].first
+            r.offset(0f, -contentScroll)
+        }
+        labelPaint.textSize = dp(10f)
+        canvas.drawText("短按骰子生成 · 长按骰子打开设置", cardRect.left + dp(14f),
+            footerRect.top - dp(3f), labelPaint)
+    }
+
+    private var hitScrollStart = 0
+
+    private fun drawSectionLabel(canvas: Canvas, text: String, y: Float) {
+        labelPaint.textSize = dp(11f)
+        canvas.drawText(text, cardRect.left + dp(14f), y, labelPaint)
+    }
+
+    private fun drawStep(
+        canvas: Canvas, title: String, value: String, y: Float,
+        minus: () -> Unit, plus: () -> Unit,
+    ) {
+        textPaint.color = 0xFFE8ECF2.toInt()
+        textPaint.textSize = dp(12f)
+        canvas.drawText(title, cardRect.left + dp(14f), y + dp(4f), textPaint)
+        val minusRect = RectF(cardRect.right - dp(104f), y - dp(14f),
+            cardRect.right - dp(76f), y + dp(14f))
+        val valueRect = RectF(cardRect.right - dp(72f), y - dp(14f),
+            cardRect.right - dp(40f), y + dp(14f))
+        val plusRect = RectF(cardRect.right - dp(36f), y - dp(14f),
+            cardRect.right - dp(8f), y + dp(14f))
+        chipPaint.color = 0x33FFFFFF
+        canvas.drawRoundRect(minusRect, dp(8f), dp(8f), chipPaint)
+        canvas.drawRoundRect(plusRect, dp(8f), dp(8f), chipPaint)
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.color = Color.WHITE
+        textPaint.textSize = dp(15f)
+        canvas.drawText("−", minusRect.centerX(), minusRect.centerY() + dp(5f), textPaint)
+        canvas.drawText("+", plusRect.centerX(), plusRect.centerY() + dp(5f), textPaint)
+        textPaint.textSize = dp(12f)
+        canvas.drawText(value, valueRect.centerX(), valueRect.centerY() + dp(4f), textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+        addHit(minusRect, minus)
+        addHit(plusRect, plus)
+    }
+
+    private fun drawChip(
+        canvas: Canvas, x: Float, y: Float, title: String, selected: Boolean, action: () -> Unit,
+    ): Float {
+        textPaint.textSize = dp(11f)
+        val width = textPaint.measureText(title) + dp(18f)
+        val rect = RectF(x, y, x + width, y + dp(30f))
+        chipPaint.color = if (selected) 0xFF3979E8.toInt() else 0x33FFFFFF
+        canvas.drawRoundRect(rect, dp(10f), dp(10f), chipPaint)
+        textPaint.color = if (selected) Color.WHITE else 0xFFD1D7E0.toInt()
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(title, rect.centerX(), rect.centerY() + dp(4f), textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+        addHit(rect, action)
+        return rect.right + dp(7f)
+    }
+
+    private fun addHit(rect: RectF, action: () -> Unit) {
+        hits += RectF(rect) to action
+    }
+
+    private fun changed() {
+        config.clamp()
+        contentScroll = 0f
+        onChanged?.invoke()
+        invalidate()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isOpen) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                lastY = event.y
+                dragging = false
+                hitScrollStart = hits.size
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (scrollRect.contains(downX, downY) && abs(event.y - downY) > touchSlop) dragging = true
+                if (dragging) {
+                    contentScroll = (contentScroll + lastY - event.y).coerceIn(
+                        0f, max(0f, contentHeight - scrollRect.height()))
+                    lastY = event.y
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (dragging) return true
+                if (!cardRect.contains(event.x, event.y)) {
+                    onRequestClose?.invoke()
+                    return true
+                }
+                hits.firstOrNull { it.first.contains(event.x, event.y) }?.second?.invoke()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                return true
+            }
+        }
+        return true
+    }
+}
