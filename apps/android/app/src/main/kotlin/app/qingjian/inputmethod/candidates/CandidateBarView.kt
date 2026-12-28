@@ -33,6 +33,7 @@ import kotlin.math.roundToInt
 import kotlin.math.max
 import kotlin.math.min
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.LinearInterpolator
 import android.widget.OverScroller
 import kotlin.math.sin
@@ -112,6 +113,9 @@ class CandidateBarView(
 
         /** 点击密码明文区域：把当前缓冲整段提交到输入框。 */
         fun onPasswordPreviewCommit()
+
+        /** Generate a random password and synchronize the editor/local password echo. */
+        fun onRandomPasswordGenerated(password: String)
     }
 
     private val density = resources.displayMetrics.density
@@ -443,6 +447,16 @@ class CandidateBarView(
     private var lastShownCandidates: List<Candidate>? = null
     private var passwordModeGuard: PasswordGuard? = null
     private val passwordPreview = PasswordPreview()
+    private val randomPasswordConfig = RandomPasswordConfig()
+    private var randomPasswordSheet: RandomPasswordSheet? = null
+    private var randomIconDownAt = 0L
+    private val randomIconLongMs = 380L
+    private val randomIconLongPress = Runnable {
+        if (randomIconDownAt != 0L && passwordModeGuard != null) {
+            randomIconDownAt = 0L
+            openRandomPasswordSheet()
+        }
+    }
     private var passwordPreviewTextColor: Int = Settings.load(context).candidateTextColor.takeIf { it != 0 } ?: palette.text
     private val popup = ChoicePopup(this, palette)
     private val idleHandler = Handler(Looper.getMainLooper())
@@ -1448,16 +1462,32 @@ class CandidateBarView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (passwordModeGuard != null) {
-            if (event.actionMasked == MotionEvent.ACTION_UP) {
-                when {
-                    event.x >= width - 51f * density -> passwordPreview.cycle()
-                    event.x in (width - 94f * density)..(width - 53f * density) ->
-                        copyPasswordToClipboard(passwordModeGuard!!)
-                    event.x in (width - 137f * density)..(width - 96f * density) ->
-                        listener.onPasswordClipboard()
-                    else -> listener.onPasswordPreviewCommit()
+            val randomRange = (width - 181f * density)..(width - 139f * density)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (event.x in randomRange) {
+                        randomIconDownAt = SystemClock.uptimeMillis()
+                        removeCallbacks(randomIconLongPress)
+                        postDelayed(randomIconLongPress, randomIconLongMs)
+                    }
                 }
-                invalidate()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val wasShortPress = randomIconDownAt != 0L
+                    randomIconDownAt = 0L
+                    removeCallbacks(randomIconLongPress)
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        when {
+                            wasShortPress && event.x in randomRange -> applyRandomPassword()
+                            event.x >= width - 51f * density -> passwordPreview.cycle()
+                            event.x in (width - 94f * density)..(width - 53f * density) ->
+                                copyPasswordToClipboard(passwordModeGuard!!)
+                            event.x in (width - 137f * density)..(width - 96f * density) ->
+                                listener.onPasswordClipboard()
+                            else -> listener.onPasswordPreviewCommit()
+                        }
+                    }
+                    invalidate()
+                }
             }
             return true
         }
@@ -1499,6 +1529,26 @@ class CandidateBarView(
             handled || onPreedit
         }
         }
+    }
+
+    private fun applyRandomPassword() {
+        listener.onRandomPasswordGenerated(RandomPasswordGenerator.generate(randomPasswordConfig))
+        invalidate()
+    }
+
+    private fun openRandomPasswordSheet() {
+        val sheet = randomPasswordSheet ?: RandomPasswordSheet(context).also { overlay ->
+            overlay.config = randomPasswordConfig
+            overlay.onChanged = { randomPasswordConfig.clamp() }
+            overlay.onRequestClose = { overlay.hide() }
+            randomPasswordSheet = overlay
+            (parent as? ViewGroup)?.addView(
+                overlay,
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+        }
+        sheet.config = randomPasswordConfig
+        sheet.show()
     }
 
     /** 首选或当前选中词及其释义共用同一套呼吸高亮。 */
