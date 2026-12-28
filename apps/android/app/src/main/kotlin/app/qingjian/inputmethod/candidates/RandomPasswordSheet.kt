@@ -31,6 +31,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
     private var cardRect = RectF()
     private var scrollRect = RectF()
     private var footerRect = RectF()
+    private var contentHitStart = 0
     private val hits = mutableListOf<Pair<RectF, () -> Unit>>()
     private var downY = 0f
     private var lastY = 0f
@@ -38,7 +39,6 @@ class RandomPasswordSheet(context: Context) : View(context) {
     private var dragging = false
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
-    private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFF2F4F8.toInt()
@@ -97,15 +97,18 @@ class RandomPasswordSheet(context: Context) : View(context) {
         hits.clear()
         val w = width.toFloat()
         val h = height.toFloat()
-        dimPaint.color = Color.argb((142 * progress).toInt(), 0, 0, 0)
-        canvas.drawRect(0f, 0f, w, h, dimPaint)
-
         val pad = dp(8f)
-        cardRect = RectF(pad, pad, max(pad + dp(180f), w - pad), max(pad + dp(120f), h - pad))
+        cardRect.set(pad, pad, w - pad, h - pad)
         cardPaint.color = 0xF01C2028.toInt()
         cardPaint.setShadowLayer(dp(10f), 0f, dp(3f), 0x66000000)
         canvas.drawRoundRect(cardRect, dp(16f), dp(16f), cardPaint)
         cardPaint.clearShadowLayer()
+        val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1f)
+            color = 0x33FFFFFF
+        }
+        canvas.drawRoundRect(cardRect, dp(16f), dp(16f), cardStroke)
 
         textPaint.color = Color.WHITE
         textPaint.textSize = dp(15f)
@@ -134,7 +137,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
 
         scrollRect = RectF(cardRect.left + dp(8f), cardRect.top + dp(48f),
             cardRect.right - dp(8f), footerRect.top - dp(8f))
-        val contentHitStart = hits.size
+        contentHitStart = hits.size
         val contentSave = canvas.save()
         canvas.clipRect(scrollRect)
         canvas.translate(0f, -contentScroll)
@@ -181,41 +184,29 @@ class RandomPasswordSheet(context: Context) : View(context) {
         if (config.preciseCounts) {
             if (config.useDigits) {
                 drawStep(canvas, "数字数量", config.digitCount.toString(), y,
-                    { config.digitCount = (config.digitCount - 1).coerceAtLeast(0); changed() },
-                    { config.digitCount = (config.digitCount + 1).coerceAtMost(config.length); changed() })
+                    { config.adjustCount(0, -1); changed(clampConfig = false) },
+                    { config.adjustCount(0, +1); changed(clampConfig = false) })
                 y += dp(40f)
             }
             if (config.useLetters) {
                 drawStep(canvas, "字母数量", config.letterCount.toString(), y,
-                    { config.letterCount = (config.letterCount - 1).coerceAtLeast(0); changed() },
-                    { config.letterCount = (config.letterCount + 1).coerceAtMost(config.length); changed() })
+                    { config.adjustCount(1, -1); changed(clampConfig = false) },
+                    { config.adjustCount(1, +1); changed(clampConfig = false) })
                 y += dp(40f)
             }
             if (config.useSymbols) {
                 drawStep(canvas, "符号数量", config.symbolCount.toString(), y,
-                    { config.symbolCount = (config.symbolCount - 1).coerceAtLeast(0); changed() },
-                    { config.symbolCount = (config.symbolCount + 1).coerceAtMost(config.length); changed() })
+                    { config.adjustCount(2, -1); changed(clampConfig = false) },
+                    { config.adjustCount(2, +1); changed(clampConfig = false) })
                 y += dp(40f)
             }
         }
 
-        labelPaint.textSize = dp(10f)
-        canvas.drawText("可上下滑动查看更多设置", cardRect.left + dp(14f), y + dp(4f), labelPaint)
-        y += dp(28f)
         contentHeight = y - scrollRect.top + dp(12f)
         val maxScroll = max(0f, contentHeight - scrollRect.height())
         contentScroll = contentScroll.coerceIn(0f, maxScroll)
         canvas.restoreToCount(contentSave)
-        // 滚动区域内的点击矩形同步应用滚动偏移。
-        // addHit() 保存的是画布坐标；在下面统一修正本次绘制生成的命中区域。
-        for (i in contentHitStart until hits.size) {
-            val r = hits[i].first
-            r.offset(0f, -contentScroll)
-            if (!r.intersect(scrollRect)) r.setEmpty()
-        }
-        labelPaint.textSize = dp(10f)
-        canvas.drawText("短按骰子生成 · 长按骰子打开设置", cardRect.left + dp(14f),
-            footerRect.top - dp(3f), labelPaint)
+        // 内容 hitRect 保留未滚动的内容坐标；ACTION_UP 时转换触摸坐标进行命中。
     }
 
 
@@ -272,9 +263,8 @@ class RandomPasswordSheet(context: Context) : View(context) {
         hits += RectF(rect) to action
     }
 
-    private fun changed() {
-        config.clamp()
-        contentScroll = 0f
+    private fun changed(clampConfig: Boolean = true) {
+        if (clampConfig) config.clamp()
         onChanged?.invoke()
         invalidate()
     }
@@ -305,7 +295,22 @@ class RandomPasswordSheet(context: Context) : View(context) {
                     onRequestClose?.invoke()
                     return true
                 }
-                hits.firstOrNull { it.first.contains(event.x, event.y) }?.second?.invoke()
+                // 标题关闭和底部生成按钮固定在视口坐标，不随内容滚动。
+                for (i in 0 until contentHitStart) {
+                    val hit = hits[i]
+                    if (hit.first.contains(event.x, event.y)) {
+                        hit.second.invoke()
+                        return true
+                    }
+                }
+                // 内容 hitRect 保持绘制时的内容坐标；先限制在滚动窗口，再把屏幕 Y 转为内容 Y。
+                if (scrollRect.contains(event.x, event.y)) {
+                    val contentY = event.y + contentScroll
+                    hits.firstOrNull { (rect, _) ->
+                        event.x >= rect.left && event.x <= rect.right &&
+                            contentY >= rect.top && contentY <= rect.bottom
+                    }?.second?.invoke()
+                }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
