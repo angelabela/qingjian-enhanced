@@ -719,14 +719,15 @@ class DownloadProPanel(
         }
         watermarkPanel.addView(watermarkClearButton, LinearLayout.LayoutParams(-1, dp(34)))
         watermarkMethodButton = Button(context).apply {
-            text = "处理方式：智能修复（局部补画）"
+            text = "处理方式：时域修复（推荐固定台标）"
             styleSecondary(this)
             setOnClickListener {
-                // 直接在按钮上循环切换，避免输入法窗口内弹出 Activity Dialog 导致宿主面板退出。
-                text = if (text.toString().contains("模糊")) {
-                    "处理方式：智能修复（局部补画）"
-                } else {
-                    "处理方式：柔化模糊遮盖"
+                // 在输入法窗口内直接循环切换，避免 Dialog 把宿主面板关闭。
+                text = when {
+                    text.toString().contains("时域") -> "处理方式：智能修复（局部补画）"
+                    text.toString().contains("智能修复") || text.toString().contains("补画") ->
+                        "处理方式：柔化模糊遮盖"
+                    else -> "处理方式：时域修复（推荐固定台标）"
                 }
             }
         }
@@ -3131,11 +3132,26 @@ class DownloadProPanel(
             val h = ((bottom - top) / contentHeight * videoHeight).toInt().coerceAtMost(videoHeight - y)
             if (w < 2 || h < 2) null else WatermarkRect(x, y, w, h)
         }
-        if (regions.size != selectedRegions.size) {
+        fun WatermarkRect.even(): WatermarkRect {
+            var x = this.x and 1.inv()
+            var y = this.y and 1.inv()
+            var w = this.w and 1.inv()
+            var h = this.h and 1.inv()
+            if (w < 2) w = 2
+            if (h < 2) h = 2
+            if (x + w > videoWidth) w = (videoWidth - x).and(1.inv()).coerceAtLeast(2)
+            if (y + h > videoHeight) h = (videoHeight - y).and(1.inv()).coerceAtLeast(2)
+            return WatermarkRect(x, y, w, h)
+        }
+        val evenRegions = regions.map { it.even() }
+        if (evenRegions.size != selectedRegions.size) {
             Toast.makeText(context, "有选区没有完整落在视频画面内，请调整后重新框选", Toast.LENGTH_LONG).show()
             return
         }
-        val blurMode = watermarkMethodButton.text.toString().contains("模糊")
+        val regions = evenRegions
+        val methodText = watermarkMethodButton.text.toString()
+        val blurMode = methodText.contains("模糊")
+        val temporalMode = methodText.contains("时域")
         val trimMode = watermarkRangeButton.text.toString().contains("当前截取区段")
         val startMs = if (trimMode) rangeSelector.startMs.coerceAtLeast(0L) else 0L
         val endMs = if (trimMode) rangeSelector.endMs else videoView.duration.toLong()
@@ -3220,33 +3236,64 @@ class DownloadProPanel(
                 if (trimMode) command.addAll(listOf("-ss", String.format(java.util.Locale.US, "%.3f", startMs / 1000.0)))
                 command.addAll(listOf("-i", input.absolutePath))
                 if (trimMode) command.addAll(listOf("-t", String.format(java.util.Locale.US, "%.3f", (endMs - startMs) / 1000.0)))
-                if (blurMode) {
-                    val graph = buildString {
-                        regions.forEachIndexed { index, region ->
-                            val baseLabel = if (index == 0) "0:v" else "stage" + (index - 1)
-                            val outputLabel = if (index == regions.lastIndex) "outv" else "stage" + index
-                            append("[" + baseLabel + "]split[base" + index + "][patch" + index + "];")
-                            append("[patch" + index + "]crop=" + region.w + ":" + region.h + ":" + region.x + ":" + region.y)
-                            append(",boxblur=18:2[blur" + index + "];")
-                            append("[base" + index + "][blur" + index + "]overlay=" + region.x + ":" + region.y + "[" + outputLabel + "]")
-                            if (index != regions.lastIndex) append(";")
+                val (filterProbeExit, filterOutput) = runFfmpegProbe("-hide_banner", "-filters")
+                val hasTmix = filterProbeExit == 0 && Regex("""\\btmix\\b""").containsMatchIn(filterOutput)
+                val useTemporal = temporalMode && hasTmix
+                if (temporalMode && !hasTmix) {
+                    post {
+                        watermarkProgressLabel.text = "当前 FFmpeg 无 tmix，已降级为智能修复（delogo）"
+                    }
+                }
+                when {
+                    blurMode -> {
+                        // 柔化遮盖：只模糊 ROI，区外保持原画。
+                        val graph = buildString {
+                            regions.forEachIndexed { index, region ->
+                                val baseLabel = if (index == 0) "0:v" else "stage" + (index - 1)
+                                val outputLabel = if (index == regions.lastIndex) "outv" else "stage" + index
+                                append("[" + baseLabel + "]split[base" + index + "][patch" + index + "];")
+                                append("[patch" + index + "]crop=" + region.w + ":" + region.h + ":" + region.x + ":" + region.y)
+                                append(",boxblur=12:1[blur" + index + "];")
+                                append("[base" + index + "][blur" + index + "]overlay=" + region.x + ":" + region.y + "[" + outputLabel + "]")
+                                if (index != regions.lastIndex) append(";")
+                            }
                         }
+                        command.addAll(listOf("-filter_complex", graph, "-map", "[outv]", "-map", "0:a?"))
                     }
-                    command.addAll(listOf("-filter_complex", graph, "-map", "[outv]", "-map", "0:a?"))
-                } else {
-                    val filters = regions.joinToString(",") { region ->
-                        "delogo=x=" + region.x + ":y=" + region.y + ":w=" + region.w + ":h=" + region.h + ":show=0"
+                    useTemporal -> {
+                        // 固定水印时对 ROI 做 7 帧时间混合，再贴回原画；区外不参与修复。
+                        val tmixFrames = 7
+                        val weights = List(tmixFrames) { "1" }.joinToString(" ")
+                        val graph = buildString {
+                            regions.forEachIndexed { index, region ->
+                                val baseLabel = if (index == 0) "0:v" else "stage" + (index - 1)
+                                val outputLabel = if (index == regions.lastIndex) "outv" else "stage" + index
+                                append("[" + baseLabel + "]split[base" + index + "][patch" + index + "];")
+                                append("[patch" + index + "]crop=" + region.w + ":" + region.h + ":" + region.x + ":" + region.y)
+                                append(",tmix=frames=" + tmixFrames + ":weights='" + weights + "'[fix" + index + "];")
+                                append("[base" + index + "][fix" + index + "]overlay=" + region.x + ":" + region.y + "[" + outputLabel + "]")
+                                if (index != regions.lastIndex) append(";")
+                            }
+                        }
+                        command.addAll(listOf("-filter_complex", graph, "-map", "[outv]", "-map", "0:a?"))
                     }
-                    command.addAll(listOf("-vf", filters, "-map", "0:v:0", "-map", "0:a?"))
+                    else -> {
+                        // 单帧 delogo 局部补画；也是 tmix 不可用时的安全降级。
+                        val filters = regions.joinToString(",") { region ->
+                            "delogo=x=" + region.x + ":y=" + region.y + ":w=" + region.w + ":h=" + region.h + ":show=0"
+                        }
+                        command.addAll(listOf("-vf", filters, "-map", "0:v:0", "-map", "0:a?"))
+                    }
                 }
                 if (hasLibx264) {
-                    command.addAll(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "19"))
+                    // 去水印重编码时降低 CRF，medium 换取更好的压缩效率和画质。
+                    command.addAll(listOf("-c:v", "libx264", "-preset", "medium", "-crf", "17"))
                 } else {
-                    // 精简 FFmpeg 包未编入 x264 时退回内置 MPEG-4 编码器，确保仍可生成 MP4。
-                    command.addAll(listOf("-c:v", "mpeg4", "-q:v", "3"))
+                    // 精简 FFmpeg 包未编入 x264 时退回内置 MPEG-4 编码器。
+                    command.addAll(listOf("-c:v", "mpeg4", "-q:v", "2"))
                 }
                 command.addAll(listOf(
-                    "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                    "-threads", "0", "-pix_fmt", "yuv420p", "-c:a", "copy",
                     "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", output.absolutePath,
                 ))
                 val runningProcess = ProcessBuilder(command).redirectErrorStream(true).apply {
@@ -3267,7 +3314,7 @@ class DownloadProPanel(
                                 post {
                                     progressBar.isIndeterminate = false
                                     progressBar.progress = percent
-                                    progressInfoText.text = "正在" + (if (blurMode) "模糊处理" else "局部修复") + "视频画面… " + percent + "%"
+                                    progressInfoText.text = "正在" + (if (blurMode) "模糊处理" else if (temporalMode && hasTmix) "时域修复" else "局部修复") + "视频画面… " + percent + "%"
                                     watermarkProgressLabel.text = "视频处理进度：" + percent + "%"
                                 }
                             } else {
