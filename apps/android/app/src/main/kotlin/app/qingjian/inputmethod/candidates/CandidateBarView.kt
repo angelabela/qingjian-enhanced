@@ -1466,7 +1466,11 @@ class CandidateBarView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (passwordModeGuard != null) {
             val centers = PasswordPreview.iconCenters(width.toFloat(), density)
-            val onDice = PasswordPreview.hitIcon(event.x, centers.dice, density)
+            // 命中区按最近中心归属，避免相邻 ±14dp 热区重叠时误触另一图标。
+            val nearestCenter = listOf(centers.eye, centers.copy, centers.clipboard, centers.dice)
+                .minByOrNull { kotlin.math.abs(event.x - it) }
+            val hitCenter = nearestCenter?.takeIf { PasswordPreview.hitIcon(event.x, it, density) }
+            val onDice = hitCenter == centers.dice
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     if (onDice) {
@@ -1485,12 +1489,10 @@ class CandidateBarView(
                     if (event.actionMasked == MotionEvent.ACTION_UP) {
                         when {
                             wasShortPress && onDice -> applyRandomPassword()
-                            PasswordPreview.hitIcon(event.x, centers.eye, density) -> passwordPreview.cycle()
-                            PasswordPreview.hitIcon(event.x, centers.copy, density) ->
-                                copyPasswordToClipboard(passwordModeGuard!!)
-                            PasswordPreview.hitIcon(event.x, centers.clipboard, density) ->
-                                listener.onPasswordClipboard()
-                            PasswordPreview.hitIcon(event.x, centers.dice, density) -> Unit
+                            hitCenter == centers.eye -> passwordPreview.cycle()
+                            hitCenter == centers.copy -> copyPasswordToClipboard(passwordModeGuard!!)
+                            hitCenter == centers.clipboard -> listener.onPasswordClipboard()
+                            hitCenter == centers.dice -> Unit
                             else -> listener.onPasswordPreviewCommit()
                         }
                     }
