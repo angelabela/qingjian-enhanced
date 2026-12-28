@@ -15,7 +15,6 @@ import android.graphics.Shader
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
-import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -119,35 +118,6 @@ class SpotlightFx(private val dp: Float) {
     }
 
     private fun wanted() = tw * 1.18f + 14f * dp
-
-    /**
-     * 文字的实体投影：光线从灯头射向候选，投影落在文字背光侧。
-     * 横向方向取光线的反向；文字相当于离开投影面的微小高度，
-     * 斜入射时影子拉长，正上方照射时影子短。不是贴字描边/发光。
-     */
-    fun textCastShadow(centerX: Float, maxOffsetDp: Float = 16f): FloatArray {
-        if (!has && lamp < 0.02f) return floatArrayOf(0f, 0f, 0f)
-        val srcY = if (beamTopY.isNaN()) bounds.top.toFloat() else max(beamTopY, bounds.top.toFloat())
-        val lx = bounds.exactCenterX()
-        val lightHeight = (cy - srcY).coerceAtLeast(24f * dp)
-        val horizontal = centerX - lx
-        // 光线斜率决定投影长度：越靠近侧向照射，阴影越长；正顶光则收短。
-        val incidence = (abs(horizontal) / lightHeight).coerceIn(0f, 1.8f)
-        val textHeight = 20f * dp
-        val projectedLength = (textHeight * incidence * 0.72f + 3.5f * dp)
-            .coerceIn(3.5f * dp, maxOffsetDp * dp)
-        val lit = lightAt(centerX).coerceIn(0f, 1f)
-        val focus = (1f - speedN * 0.35f).coerceIn(0.55f, 1f)
-        val strength = (lit * lamp * focus * intensity).coerceIn(0f, 1f)
-        // 反向于光束横向投射；垂直落在文字下方，形成离开字形的真实 cast shadow。
-        val dx = -kotlin.math.sign(horizontal) * projectedLength
-        val dy = (2.5f + incidence * 5.5f) * dp
-        val alpha = (0.22f + 0.38f * strength).coerceIn(0.12f, 0.62f)
-        return floatArrayOf(dx, dy, alpha)
-    }
-
-    /** 投影边缘自然柔化，灯头转动时略微失焦，但保留字形主体。 */
-    fun textCastShadowBlur(): Float = (1.4f + speedN * 1.2f) * dp
 
     // ───────── 每帧 ─────────
     fun step(dtIn: Float) {
