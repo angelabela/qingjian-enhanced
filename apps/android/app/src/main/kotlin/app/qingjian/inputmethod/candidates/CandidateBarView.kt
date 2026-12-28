@@ -1416,7 +1416,7 @@ class CandidateBarView(
                     selectionTextScale = if (selectionStyle in 4..10) selectionFx.textScale() else 1f,
                     otherCandidatesAlpha = if (selectionStyle in 4..10) selectionFx.othersAlpha() else 1f,
                     spotlightLightAt = if (selectionStyle == 7) selectionFx.spotlight::lightAt else null,
-                    spotlightCastShadow = if (selectionStyle == 7) selectionFx.spotlight::textCastShadow else null,
+                    spotlightCastShadow = if (selectionStyle == 7) { x -> selectionFx.spotlight.textCastShadow(x) } else null,
                     spotlightCastBlur = if (selectionStyle == 7) selectionFx.spotlight.textCastShadowBlur() else 0f,
                     selectedSpotlightIndex = if (selectionStyle == 7) activeHighlightIndex else -1,
                 )
