@@ -3120,7 +3120,7 @@ class DownloadProPanel(
         val contentWidth = viewWidth * scaleX
         val contentHeight = viewHeight * scaleY
         data class WatermarkRect(val x: Int, val y: Int, val w: Int, val h: Int)
-        val regions = selectedRegions.mapNotNull { selected ->
+        val mappedRegions = selectedRegions.mapNotNull { selected ->
             val left = (selected.left - contentLeft).coerceAtLeast(0f)
             val top = (selected.top - contentTop).coerceAtLeast(0f)
             val right = (selected.right - contentLeft).coerceAtMost(contentWidth)
@@ -3143,7 +3143,7 @@ class DownloadProPanel(
             if (y + h > videoHeight) h = (videoHeight - y).and(1.inv()).coerceAtLeast(2)
             return WatermarkRect(x, y, w, h)
         }
-        val evenRegions = regions.map { it.even() }
+        val evenRegions = mappedRegions.map { it.even() }
         if (evenRegions.size != selectedRegions.size) {
             Toast.makeText(context, "有选区没有完整落在视频画面内，请调整后重新框选", Toast.LENGTH_LONG).show()
             return
@@ -3237,7 +3237,7 @@ class DownloadProPanel(
                 command.addAll(listOf("-i", input.absolutePath))
                 if (trimMode) command.addAll(listOf("-t", String.format(java.util.Locale.US, "%.3f", (endMs - startMs) / 1000.0)))
                 val (filterProbeExit, filterOutput) = runFfmpegProbe("-hide_banner", "-filters")
-                val hasTmix = filterProbeExit == 0 && Regex("""\\btmix\\b""").containsMatchIn(filterOutput)
+                val hasTmix = filterProbeExit == 0 && Regex("""\btmix\b""").containsMatchIn(filterOutput)
                 val useTemporal = temporalMode && hasTmix
                 if (temporalMode && !hasTmix) {
                     post {
