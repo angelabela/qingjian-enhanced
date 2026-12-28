@@ -32,6 +32,9 @@ import android.widget.TextView
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import app.qingjian.inputmethod.candidates.CandidateBarView
+import app.qingjian.inputmethod.candidates.RandomPasswordConfig
+import app.qingjian.inputmethod.candidates.RandomPasswordGenerator
+import app.qingjian.inputmethod.candidates.RandomPasswordSheet
 import app.qingjian.inputmethod.mascot.FloatingMascotService
 import app.qingjian.inputmethod.candidates.CandidateGrid
 import app.qingjian.inputmethod.candidates.CloudSuggestionsView
@@ -864,6 +867,41 @@ class InputPanel(
         keyBackgroundAlpha = keyBackgroundAlpha, keyBackgroundFrosted = keyBackgroundFrosted,
         keyMarqueeEnabled = dynamicBackgroundPrefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false))
 
+    // 参数层仅覆盖四排按键区域：不遮挡候选栏，且触摸事件由 Sheet 全面拦截。
+    private val keyboardHost = FrameLayout(context).apply {
+        clipChildren = false
+        clipToPadding = false
+        addView(keyboard, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+    }
+    private val randomPasswordSheet = RandomPasswordSheet(context).apply {
+        visibility = View.GONE
+        elevation = 24f * context.resources.displayMetrics.density
+        onRequestClose = { hide() }
+        onChanged = { config.clamp() }
+        onGenerate = {
+            val password = RandomPasswordGenerator.generate(config)
+            randomPasswordGenerateCallback?.invoke(password)
+            hide()
+        }
+    }
+    private var randomPasswordGenerateCallback: ((String) -> Unit)? = null
+
+
+    /** 在键盘区显示随机密码设置层；候选栏保持可见且不参与覆盖。 */
+    fun showRandomPasswordSheet(config: RandomPasswordConfig, onGenerate: (String) -> Unit) {
+        randomPasswordSheet.config = config
+        randomPasswordGenerateCallback = onGenerate
+        if (randomPasswordSheet.parent == null) {
+            keyboardHost.addView(randomPasswordSheet, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ))
+        }
+        keyboard.isEnabled = false
+        randomPasswordSheet.show()
+    }
+
     /** 开着的面板；null 是键盘。 */
     var openPanel: PanelKind? = null
         private set
@@ -902,7 +940,7 @@ class InputPanel(
         clipToPadding = false
         setBackgroundColor(Color.TRANSPARENT)
         addView(bar)
-        addView(keyboard)
+        addView(keyboardHost)
         bottomActions?.let { addView(it) }
     }
 
