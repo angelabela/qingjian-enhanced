@@ -4,6 +4,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.BlurMaskFilter
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import app.qingjian.inputmethod.service.PasswordGuard
@@ -131,6 +134,52 @@ internal class PasswordPreview {
         transitionStartedAt = if (transitionKind == 0) 0L else SystemClock.uptimeMillis()
     }
 
+
+    private fun drawDiceIcon(canvas: Canvas, cx: Float, cy: Float, density: Float, accent: Int) {
+        val s = 15f * density
+        val r = 3.6f * density
+        val body = RectF(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f)
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x66000000
+            maskFilter = BlurMaskFilter(2.2f * density, BlurMaskFilter.Blur.NORMAL)
+        }
+        canvas.drawRoundRect(body.left + 1.2f * density, body.top + 1.6f * density,
+            body.right + 1.2f * density, body.bottom + 1.6f * density, r, r, shadow)
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(body.left, body.top, body.right, body.bottom,
+                intArrayOf(ColorUtilsBlend(accent, Color.WHITE, 0.55f), accent,
+                    ColorUtilsBlend(accent, Color.BLACK, 0.35f)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(body, r, r, bodyPaint)
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f * density
+            shader = LinearGradient(body.left, body.top, body.right, body.bottom,
+                intArrayOf(0x88FFFFFF.toInt(), 0x22000000), null, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(body, r, r, edge)
+        val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(body.left, body.top, body.left, body.top + s * 0.45f,
+                intArrayOf(0x55FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(RectF(body.left + density, body.top + density,
+            body.right - density, body.top + s * 0.42f), r * 0.7f, r * 0.7f, gloss)
+        val dotR = 1.35f * density
+        val inset = 3.8f * density
+        val dots = floatArrayOf(body.left + inset, body.top + inset,
+            body.right - inset, body.top + inset, body.centerX(), body.centerY(),
+            body.left + inset, body.bottom - inset, body.right - inset, body.bottom - inset)
+        val dotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorUtilsBlend(Color.BLACK, accent, 0.15f); alpha = 200
+        }
+        val dotHi = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
+        for (i in 0 until 5) {
+            val dx = dots[i * 2]; val dy = dots[i * 2 + 1]
+            canvas.drawCircle(dx, dy, dotR, dotFill)
+            canvas.drawCircle(dx - dotR * 0.25f, dy - dotR * 0.3f, dotR * 0.35f, dotHi)
+        }
+    }
+
     /** @return true while the character transition needs another animation frame. */
     fun draw(
         canvas: Canvas,
@@ -166,7 +215,7 @@ internal class PasswordPreview {
         // 右侧依次预留复制与显隐图标；密码文字不会滑入两个按钮的触摸区域。
         val eyeLane = 145f * density
         val textStart = 64f * density
-        val textEnd = width - eyeLane - 43f * density
+        val textEnd = width - eyeLane - 87f * density
         val available = max(0f, textEnd - textStart)
         text.textSize = 18f * density
         val cell = text.measureText("M") + 2f * density
@@ -314,14 +363,9 @@ internal class PasswordPreview {
                 floatArrayOf(0f, 0.48f, 1f), android.graphics.Shader.TileMode.CLAMP,
             )
         }
-        // 随机密码入口：骰点圆环，沿用复制/眼睛的线条渐变。
-        val randomCx = width - 160f * density
-        copyPaint.style = Paint.Style.STROKE
-        canvas.drawCircle(randomCx, cy, 8f * density, copyPaint)
-        copyPaint.style = Paint.Style.FILL
-        canvas.drawCircle(randomCx - 2.5f * density, cy - 2f * density, 1.2f * density, copyPaint)
-        canvas.drawCircle(randomCx + 2.8f * density, cy + 2.6f * density, 1.2f * density, copyPaint)
-        copyPaint.style = Paint.Style.STROKE
+        // 立体圆角色子：短按生成 / 长按打开参数层。
+        val diceCx = width - 160f * density
+        drawDiceIcon(canvas, diceCx, cy, density, candidateTextColor)
 
         // 复制图标与眼睛使用相同线宽、圆角和纵向渐变，位置在显隐图标左侧。
         val copyWidth = 10f * density
