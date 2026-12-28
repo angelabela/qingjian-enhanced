@@ -2839,6 +2839,27 @@ class QingjianInputMethodService :
     override fun onPasswordClipboard() = openPanel(PanelKind.CLIPBOARD)
 
     /** 密码候选栏点击明文：将本地完整缓冲替换当前密码输入内容并提交。 */
+    /** Random password: sync editor text and local password echo buffer in one batch. */
+    override fun onRandomPasswordGenerated(password: String) {
+        if (!passwordEchoEnabled) return
+        val ic = currentInputConnection ?: return
+        passwordCommitted.setLength(0)
+        passwordCommitted.append(password)
+        passwordGuard.mirrorFrom(passwordCommitted)
+        passwordGuard.setCursor(password.length)
+        try {
+            ic.beginBatchEdit()
+            ic.finishComposingText()
+            val before = runCatching { ic.getTextBeforeCursor(2048, 0)?.length ?: 0 }.getOrDefault(0)
+            val after = runCatching { ic.getTextAfterCursor(2048, 0)?.length ?: 0 }.getOrDefault(0)
+            if (before > 0 || after > 0) ic.deleteSurroundingText(before, after)
+            ic.commitText(password, 1)
+        } finally {
+            runCatching { ic.endBatchEdit() }
+        }
+        panel?.bar?.refreshPassword()
+    }
+
     override fun onPasswordPreviewCommit() {
         if (!passwordEchoEnabled) return
         val ic = currentInputConnection ?: return
