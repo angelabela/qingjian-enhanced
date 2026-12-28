@@ -148,7 +148,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
         y += dp(42f)
 
         drawSectionLabel(canvas, "字符类型", y)
-        var x = cardRect.left + dp(92f)
+        var x = controlsLeft()
         x = drawChip(canvas, x, y - dp(16f), "数字", config.useDigits) {
             config.useDigits = !config.useDigits; changed()
         }
@@ -306,10 +306,15 @@ class RandomPasswordSheet(context: Context) : View(context) {
                 // 内容 hitRect 保持绘制时的内容坐标；先限制在滚动窗口，再把屏幕 Y 转为内容 Y。
                 if (scrollRect.contains(event.x, event.y)) {
                     val contentY = event.y + contentScroll
-                    hits.firstOrNull { (rect, _) ->
-                        event.x >= rect.left && event.x <= rect.right &&
+                    for (i in contentHitStart until hits.size) {
+                        val (rect, action) = hits[i]
+                        if (event.x >= rect.left && event.x <= rect.right &&
                             contentY >= rect.top && contentY <= rect.bottom
-                    }?.second?.invoke()
+                        ) {
+                            action.invoke()
+                            return true
+                        }
+                    }
                 }
                 return true
             }
