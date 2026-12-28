@@ -166,7 +166,7 @@ internal class PasswordPreview {
         // 右侧依次预留复制与显隐图标；密码文字不会滑入两个按钮的触摸区域。
         val eyeLane = 145f * density
         val textStart = 64f * density
-        val textEnd = width - eyeLane
+        val textEnd = width - eyeLane - 43f * density
         val available = max(0f, textEnd - textStart)
         text.textSize = 18f * density
         val cell = text.measureText("M") + 2f * density
@@ -300,6 +300,15 @@ internal class PasswordPreview {
         }
         canvas.drawRect(cx - eyeLayerPad, cy - eyeLayerPad, cx + eyeLayerPad, cy + eyeLayerPad, gradientPaint)
         canvas.restoreToCount(eyeLayer)
+
+        // 随机密码入口：骰点圆环，沿用复制/眼睛的线条渐变。
+        val randomCx = width - 160f * density
+        copyPaint.style = Paint.Style.STROKE
+        canvas.drawCircle(randomCx, cy, 8f * density, copyPaint)
+        copyPaint.style = Paint.Style.FILL
+        canvas.drawCircle(randomCx - 2.5f * density, cy - 2f * density, 1.2f * density, copyPaint)
+        canvas.drawCircle(randomCx + 2.8f * density, cy + 2.6f * density, 1.2f * density, copyPaint)
+        copyPaint.style = Paint.Style.STROKE
 
         // 复制图标与眼睛使用相同线宽、圆角和纵向渐变，位置在显隐图标左侧。
         val copyCx = width - 72f * density
