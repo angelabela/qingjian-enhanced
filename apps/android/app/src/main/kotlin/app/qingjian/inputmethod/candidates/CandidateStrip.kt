@@ -1291,9 +1291,6 @@ private fun extraCandidateWidth(index: Int): Float {
         selectionTextScale: Float = 1f,
         otherCandidatesAlpha: Float = 1f,
         spotlightLightAt: ((Float) -> Float)? = null,
-        spotlightCastShadow: ((Float) -> FloatArray)? = null,
-        spotlightCastBlur: Float = 0f,
-        selectedSpotlightIndex: Int = -1,
     ) {
         val frameNow = android.os.SystemClock.uptimeMillis()
         // 动画时钟由 CandidateBarView 在同一帧文字与选中框绘制前统一推进。
@@ -1392,21 +1389,6 @@ private fun extraCandidateWidth(index: Int): Float {
                     now = frameNow,
                 )
                 if (!fused && !transitioned) {
-            if (spotlightCastShadow != null && index == selectedSpotlightIndex && selectedSpotlightIndex >= 0) {
-                val cast = spotlightCastShadow.invoke(candidateRect.centerX())
-                val sdx = cast.getOrElse(0) { 0f }; val sdy = cast.getOrElse(1) { 0f }; val salpha = cast.getOrElse(2) { 0f }
-                if (salpha > 0.02f && (kotlin.math.abs(sdx) + kotlin.math.abs(sdy)) > 0.2f) {
-                    val shadowPaint = textStyles.paint(role)
-                    shadowPaint.color = android.graphics.Color.argb((salpha * 255f * candidateRevealAlpha(index) / 255f).toInt().coerceIn(0, 150), 18, 12, 8)
-                    shadowPaint.clearShadowLayer()
-                    if (spotlightCastBlur > 0f) shadowPaint.setShadowLayer(spotlightCastBlur, 0f, 0f, shadowPaint.color)
-                    val fm = shadowPaint.fontMetrics
-                    val baseline = candidateRect.centerY() - (fm.ascent + fm.descent) / 2f
-                    val tx = candidate.text
-                    canvas.drawText(tx, candidateRect.centerX() - shadowPaint.measureText(tx) / 2f + sdx, baseline + sdy, shadowPaint)
-                    shadowPaint.clearShadowLayer()
-                }
-            }
                     textStyles.drawReplacing(
                         canvas, candidate.text, candidateRect, role,
                         eraseUnderlay = false,
@@ -1579,16 +1561,6 @@ private fun extraCandidateWidth(index: Int): Float {
             val maxTextWidth = candidateMaxTextWidth()
             val wordPaint = textStyles.paint(role)
             val displayText = candidate.text
-            if (spotlightCastShadow != null && index == selectedSpotlightIndex && selectedSpotlightIndex >= 0) {
-                val cast = spotlightCastShadow.invoke(wordRect.centerX())
-                val sdx = cast.getOrElse(0) { 0f }; val sdy = cast.getOrElse(1) { 0f }; val salpha = cast.getOrElse(2) { 0f }
-                if (salpha > 0.02f && (kotlin.math.abs(sdx) + kotlin.math.abs(sdy)) > 0.2f) {
-                    val shadowPaint = textStyles.paint(role); shadowPaint.color = android.graphics.Color.argb((salpha * alpha).toInt().coerceIn(0, 150), 18, 12, 8)
-                    shadowPaint.clearShadowLayer(); if (spotlightCastBlur > 0f) shadowPaint.setShadowLayer(spotlightCastBlur, 0f, 0f, shadowPaint.color)
-                    val fm = shadowPaint.fontMetrics; val baseline = wordRect.centerY() - (fm.ascent + fm.descent) / 2f
-                    canvas.drawText(displayText, wordRect.centerX() - shadowPaint.measureText(displayText) / 2f + sdx, baseline + sdy, shadowPaint); shadowPaint.clearShadowLayer()
-                }
-            }
             textStyles.drawReplacing(
                 canvas, candidate.text, wordRect, role,
                 eraseUnderlay = false,
