@@ -116,6 +116,9 @@ class CandidateBarView(
 
         /** Generate a random password and synchronize the editor/local password echo. */
         fun onRandomPasswordGenerated(password: String)
+
+        /** 长按骰子时由输入面板在键盘按键区域显示参数层。 */
+        fun onRandomPasswordSheetRequested(config: RandomPasswordConfig)
     }
 
     private val density = resources.displayMetrics.density
@@ -1537,18 +1540,8 @@ class CandidateBarView(
     }
 
     private fun openRandomPasswordSheet() {
-        val sheet = randomPasswordSheet ?: RandomPasswordSheet(context).also { overlay ->
-            overlay.config = randomPasswordConfig
-            overlay.onChanged = { randomPasswordConfig.clamp() }
-            overlay.onRequestClose = { overlay.hide() }
-            randomPasswordSheet = overlay
-            (parent as? ViewGroup)?.addView(
-                overlay,
-                ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-            )
-        }
-        sheet.config = randomPasswordConfig
-        sheet.show()
+        randomPasswordConfig.clamp()
+        listener.onRandomPasswordSheetRequested(randomPasswordConfig)
     }
 
     /** 首选或当前选中词及其释义共用同一套呼吸高亮。 */
