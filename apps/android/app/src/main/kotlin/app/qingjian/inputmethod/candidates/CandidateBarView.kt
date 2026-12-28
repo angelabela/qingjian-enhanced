@@ -1415,7 +1415,7 @@ class CandidateBarView(
                     canvas, scrollX, stripWidth, activeHighlightIndex,
                     selectionTextScale = if (selectionStyle in 4..10) selectionFx.textScale() else 1f,
                     otherCandidatesAlpha = if (selectionStyle in 4..10) selectionFx.othersAlpha() else 1f,
-                    spotlightLightAt = if (selectionStyle == 7) spotlightFx::lightAt else null,
+                    spotlightLightAt = if (selectionStyle == 7) selectionFx.spotlight::lightAt else null,
                 )
             } catch (error: Exception) {
                 logCandidateLayoutException("candidate_draw", activeHighlightIndex, error)
@@ -1673,7 +1673,7 @@ class CandidateBarView(
                 selectionFx.colorA = prefsColor
                 selectionFx.colorB = Color.HSVToColor(floatArrayOf((selectionAccentHsv[0] + 120f) % 360f, 0.86f, 1f))
                 selectionFx.colorC = Color.HSVToColor(floatArrayOf((selectionAccentHsv[0] + 240f) % 360f, 0.86f, 1f))
-                spotlightFx.color = prefsColor
+                selectionFx.spotlight.color = prefsColor
                 lastSelectionFxAccent = prefsColor
             }
             selectionFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
@@ -1682,9 +1682,9 @@ class CandidateBarView(
                 ((fxNow - lastSelectionFxFrameAt) / 1000f).coerceIn(0f, 0.033f)
             lastSelectionFxFrameAt = fxNow
             if (effect == 7) {
-                spotlightFx.beamTopY = strip.candidatesTop.toFloat().takeIf { it > 0f } ?: rect.top
-                spotlightFx.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
-                spotlightFx.step(fxDt)
+                selectionFx.spotlight.beamTopY = strip.candidatesTop.toFloat().takeIf { it > 0f } ?: rect.top
+                selectionFx.spotlight.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
+                selectionFx.spotlight.step(fxDt)
             }
             lastSelectionFxIndex = index
             selectionFx.step(fxDt)
@@ -1728,7 +1728,7 @@ class CandidateBarView(
             2 -> drawSolidEmphasisSelection(canvas, rect, accent)
             3 -> drawSimpleBorderSelection(canvas, rect, accent)
             in 4..6, in 8..10 -> selectionFx.draw(canvas)
-            7 -> spotlightFx.draw(canvas)
+            7 -> selectionFx.spotlight.draw(canvas)
             else -> drawElasticCapsuleSelection(canvas, rect, accent, breath)
         }
 
@@ -1769,7 +1769,7 @@ class CandidateBarView(
                 "stage=draw frame=$frameId selected=$index rect=$rect effect=$finalEffectName " +
                     "canvasScroll=$scrollX view=${stripWidth}x$height")
         }
-        if (effect == 7 && spotlightFx.needsFrames) postInvalidateOnAnimation()
+        if (effect == 7 && selectionFx.spotlight.needsFrames) postInvalidateOnAnimation()
         else if ((effect in 4..6 || effect in 8..10) && selectionFx.needsFrames) postInvalidateOnAnimation()
         else if (effect < 4) postInvalidateOnAnimation()
     }
