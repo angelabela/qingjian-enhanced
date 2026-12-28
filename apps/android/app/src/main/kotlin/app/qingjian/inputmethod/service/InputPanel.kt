@@ -878,29 +878,63 @@ class InputPanel(
     private val randomPasswordSheet = RandomPasswordSheet(context).apply {
         visibility = View.GONE
         elevation = 24f * context.resources.displayMetrics.density
-        onRequestClose = { hide(); keyboard.isEnabled = true }
+        onRequestClose = { hideRandomPasswordSheet() }
         onChanged = { config.clamp() }
         onGenerate = {
             val password = RandomPasswordGenerator.generate(config)
             randomPasswordGenerateCallback?.invoke(password)
-            hide()
-            keyboard.isEnabled = true
+            hideRandomPasswordSheet()
         }
     }
     private var randomPasswordGenerateCallback: ((String) -> Unit)? = null
 
-
-    /** 在键盘区显示随机密码设置层；候选栏保持可见且不参与覆盖。 */
+    /** 设置层严格跟随四排键盘的实测高度，不允许 MATCH_PARENT 将输入法窗口扩成全屏。 */
     fun showRandomPasswordSheet(config: RandomPasswordConfig, onGenerate: (String) -> Unit) {
         randomPasswordSheet.config = config
         randomPasswordGenerateCallback = onGenerate
+
+        val measuredWidth = keyboardHost.width.takeIf { it > 0 }
+            ?: keyboard.width.takeIf { it > 0 }
+            ?: context.resources.displayMetrics.widthPixels
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(measuredWidth, View.MeasureSpec.EXACTLY)
+        keyboard.measure(widthSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val keyHeight = keyboard.measuredHeight.coerceAtLeast(1)
+
+        val hostParams = keyboardHost.layoutParams
+        hostParams.height = keyHeight
+        keyboardHost.layoutParams = hostParams
+        keyboard.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, keyHeight,
+        )
+
+        val sheetParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, keyHeight,
+        )
         if (randomPasswordSheet.parent == null) {
-            keyboardHost.addView(randomPasswordSheet, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-            ))
+            keyboardHost.addView(randomPasswordSheet, sheetParams)
+        } else {
+            randomPasswordSheet.layoutParams = sheetParams
         }
+
         keyboard.isEnabled = false
+        randomPasswordSheet.bringToFront()
         randomPasswordSheet.show()
+        keyboardHost.requestLayout()
+        main.requestLayout()
+    }
+
+    /** 关闭浮层并恢复键盘的 WRAP_CONTENT 测量策略，避免固定高度残留。 */
+    fun hideRandomPasswordSheet() {
+        randomPasswordSheet.hide()
+        keyboard.isEnabled = true
+        keyboardHost.layoutParams = keyboardHost.layoutParams.apply {
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        keyboard.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        keyboardHost.requestLayout()
+        main.requestLayout()
     }
 
     /** 开着的面板；null 是键盘。 */
