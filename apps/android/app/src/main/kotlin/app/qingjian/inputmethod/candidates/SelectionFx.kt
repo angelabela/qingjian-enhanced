@@ -107,6 +107,10 @@ class SelectionFx(private val dp: Float) {
     /** 聚光灯：某个 x 位置上的候选文字有多亮（光斑中心 1，越远越暗，平滑过渡）；其他效果恒为 1 */
     fun lightAt(x: Float): Float = if (style == SelStyle.SPOTLIGHT) spotlight.lightAt(x) else 1f
 
+    /** 聚光灯选中文字投影；其他样式返回零偏移。 */
+    fun textCastShadow(centerX: Float): FloatArray = if (style == SelStyle.SPOTLIGHT) spotlight.textCastShadow(centerX) else floatArrayOf(0f, 0f, 0f)
+    fun textCastShadowBlur(): Float = if (style == SelStyle.SPOTLIGHT) spotlight.textCastShadowBlur() else 0f
+
     /** 是否需要持续刷新（流光、扫描线、残影这些在静止时也在动） */
     val needsFrames: Boolean get() = (style == SelStyle.SPOTLIGHT && spotlight.needsFrames) || (has && (moving || pulse > 0.01f || style != SelStyle.LIQUID || particlesAlive()))
 
