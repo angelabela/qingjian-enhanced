@@ -3178,15 +3178,36 @@ class DownloadProPanel(
                 if (!ffmpeg.canExecute()) error("FFmpeg 命令程序没有执行权限")
                 val ffmpegLibDir = File(ffmpegRoot, "usr/lib")
                 if (!ffmpegLibDir.isDirectory) error("FFmpeg 运行库未初始化：${ffmpegLibDir.absolutePath}")
-                val libraryPath = ffmpegLibDir.absolutePath + ":" + nativeDir.absolutePath
-                // 先探测当前 ABI 实际包含的编码器，避免硬编码 libx264 后在不带 x264 的构建上必然失败。
-                val encoderProbe = ProcessBuilder(ffmpeg.absolutePath, "-hide_banner", "-encoders")
-                    .redirectErrorStream(true)
-                    .apply { environment()["LD_LIBRARY_PATH"] = libraryPath }
-                    .start()
-                val encoderOutput = encoderProbe.inputStream.bufferedReader().use { it.readText() }
-                val probeExit = encoderProbe.waitFor()
-                if (probeExit != 0) error("FFmpeg 启动检测失败（退出码 $probeExit）：${encoderOutput.takeLast(500)}")
+                // libc++_shared.so 位于 APK nativeLibraryDir，必须优先于 FFmpeg 私有库目录，
+                // 避免 librubberband.so 先加载到不匹配的 C++ runtime。
+                val libraryPath = listOf(nativeDir.absolutePath, ffmpegLibDir.absolutePath)
+                    .joinToString(File.pathSeparator)
+                fun runFfmpegProbe(vararg args: String): Pair<Int, String> {
+                    val probe = ProcessBuilder(listOf(ffmpeg.absolutePath) + args)
+                        .redirectErrorStream(true)
+                        .apply {
+                            environment()["LD_LIBRARY_PATH"] = libraryPath
+                            environment()["PATH"] = nativeDir.absolutePath + File.pathSeparator +
+                                (environment()["PATH"] ?: "")
+                        }
+                        .start()
+                    val output = probe.inputStream.bufferedReader().use { it.readText() }
+                    return probe.waitFor() to output
+                }
+                // 先跑最轻量的 -version，优先暴露 ELF / libc++ 动态链接错误，再探测编码器。
+                val (versionExit, versionOutput) = runFfmpegProbe("-hide_banner", "-version")
+                if (versionExit != 0) {
+                    val detail = versionOutput.takeLast(700)
+                    val linkerIssue = listOf("CANNOT LINK EXECUTABLE", "ostringstream", "librubberband")
+                        .any { versionOutput.contains(it, ignoreCase = true) }
+                    error(
+                        if (linkerIssue) "FFmpeg 运行库与 C++ runtime 不兼容，检测到 libc++/librubberband 链接异常。请更新或重新安装 App 以重新初始化 FFmpeg package。\n$detail"
+                        else "FFmpeg 版本检测失败（退出码 $versionExit）：\n$detail"
+                    )
+                }
+                // 版本探测通过后再检查编码器，避免链接失败信息被 encoders 输出掩盖。
+                val (probeExit, encoderOutput) = runFfmpegProbe("-hide_banner", "-encoders")
+                if (probeExit != 0) error("FFmpeg 编码器检测失败（退出码 $probeExit）：${encoderOutput.takeLast(500)}")
                 val hasLibx264 = Regex("""\blibx264\b""").containsMatchIn(encoderOutput)
                 val command = mutableListOf(ffmpeg.absolutePath, "-hide_banner", "-loglevel", "warning", "-y")
                 if (trimMode) command.addAll(listOf("-ss", String.format(java.util.Locale.US, "%.3f", startMs / 1000.0)))
@@ -3223,6 +3244,8 @@ class DownloadProPanel(
                 ))
                 val runningProcess = ProcessBuilder(command).redirectErrorStream(true).apply {
                     environment()["LD_LIBRARY_PATH"] = libraryPath
+                    environment()["PATH"] = nativeDir.absolutePath + File.pathSeparator +
+                        (environment()["PATH"] ?: "")
                     environment()["TMPDIR"] = context.cacheDir.absolutePath
                 }.start()
                 process = runningProcess
