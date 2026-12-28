@@ -15,6 +15,7 @@ import android.graphics.Shader
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -118,6 +119,25 @@ class SpotlightFx(private val dp: Float) {
     }
 
     private fun wanted() = tw * 1.18f + 14f * dp
+
+    /** 选中文字的投射阴影偏移（像素），方向由灯头到文字中心决定。 */
+    fun textCastShadow(centerX: Float, maxOffsetDp: Float = 2.8f): FloatArray {
+        if (!has && lamp < 0.02f) return floatArrayOf(0f, 0f, 0f)
+        val srcY = if (beamTopY.isNaN()) bounds.top.toFloat() else max(beamTopY, bounds.top.toFloat())
+        val lx = bounds.exactCenterX(); val ly = srcY
+        val ox = centerX - lx; val oy = (cy - ly).coerceAtLeast(8f * dp)
+        val len = hypot(ox, oy).coerceAtLeast(1f)
+        val lit = lightAt(centerX).coerceIn(0f, 1f)
+        val focus = (1f - speedN * 0.55f).coerceIn(0.35f, 1f)
+        val strength = lit * (0.35f + 0.65f * lamp) * focus * lamp.coerceIn(0f, 1f)
+        val maxPx = maxOffsetDp * dp * (0.75f + 0.55f * strength)
+        val dx = (ox / len) * maxPx; val dy = (oy / len) * maxPx
+        val alpha = (0.18f + 0.32f * strength).coerceIn(0f, 0.55f)
+        return floatArrayOf(dx, dy, alpha)
+    }
+
+    /** 阴影模糊半径随灯头转动失焦程度略增。 */
+    fun textCastShadowBlur(): Float = 1.1f * dp + speedN * 1.6f * dp
 
     // ───────── 每帧 ─────────
     fun step(dtIn: Float) {
