@@ -607,8 +607,6 @@ class CandidateBarView(
     /** 候选选中框沿用工具栏胶囊的双弹簧横向滑动；仅影响绘制，不影响命中。 */
     private val selectionFrameMotion = SlidingSelectionFrame { postInvalidateOnAnimation() }
     private val selectionFx = SelectionFx(density)
-    /** 使用用户提供的完整舞台灯实现，独立处理聚光灯光束/光斑/灰尘。 */
-    private val spotlightFx = SpotlightFx(density)
     private var lastSelectionFxFrameAt = 0L
     private var lastSelectionFxIndex = -1
     private var lastSelectionFxStyle = -1
@@ -1120,7 +1118,7 @@ class CandidateBarView(
     /** 记录被点选词条；若随下一组联想结果移除，弹簧动画会让它放大上浮淡出。 */
     fun animateCandidateCommit(index: Int) {
         if (currentCandidateSelectionStyle() >= 4) selectionFx.pulse()
-        if (currentCandidateSelectionStyle() == 7) spotlightFx.pulse()
+        if (currentCandidateSelectionStyle() == 7) selectionFx.spotlight.pulse()
         strip.markCandidatePicked(index)
         commitFlyText = null
     }
@@ -2223,6 +2221,7 @@ class CandidateBarView(
         neonAnimator?.cancel()
         neonAnimator = null
         selectionFx.clear()
+        selectionFx.spotlight.clear()
         lastSelectionFxIndex = -1
         lastSelectionFxFrameAt = 0L
         super.onDetachedFromWindow()
