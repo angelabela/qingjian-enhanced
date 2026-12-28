@@ -1,4 +1,4 @@
-package com.example.keyboard   // 改成你的包名
+package app.qingjian.inputmethod.candidates
 
 import android.graphics.Canvas
 import android.graphics.Color
