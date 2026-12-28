@@ -134,6 +134,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
 
         scrollRect = RectF(cardRect.left + dp(8f), cardRect.top + dp(48f),
             cardRect.right - dp(8f), footerRect.top - dp(8f))
+        val contentHitStart = hits.size
         val contentSave = canvas.save()
         canvas.clipRect(scrollRect)
         canvas.translate(0f, -contentScroll)
@@ -207,7 +208,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
         canvas.restoreToCount(contentSave)
         // 滚动区域内的点击矩形同步应用滚动偏移。
         // addHit() 保存的是画布坐标；在下面统一修正本次绘制生成的命中区域。
-        for (i in hitScrollStart until hits.size) {
+        for (i in contentHitStart until hits.size) {
             val r = hits[i].first
             r.offset(0f, -contentScroll)
         }
@@ -216,7 +217,6 @@ class RandomPasswordSheet(context: Context) : View(context) {
             footerRect.top - dp(3f), labelPaint)
     }
 
-    private var hitScrollStart = 0
 
     private fun drawSectionLabel(canvas: Canvas, text: String, y: Float) {
         labelPaint.textSize = dp(11f)
@@ -286,7 +286,6 @@ class RandomPasswordSheet(context: Context) : View(context) {
                 downY = event.y
                 lastY = event.y
                 dragging = false
-                hitScrollStart = hits.size
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
