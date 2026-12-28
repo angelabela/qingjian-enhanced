@@ -51,7 +51,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
     private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val buttonPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    val isOpen: Boolean get() = visibility == VISIBLE && progress > 0.05f
+    val isOpen: Boolean get() = visibility == VISIBLE
 
     fun show() {
         visibility = VISIBLE
@@ -93,7 +93,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (progress <= 0.001f) return
+        if (visibility != VISIBLE) return
         hits.clear()
         val w = width.toFloat()
         val h = height.toFloat()
