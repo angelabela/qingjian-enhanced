@@ -1026,6 +1026,13 @@ class QingjianInputMethodService :
         }
         val previousEditorPackage = lastInputEditorPackage
         val previousFieldId = lastInputEditorFieldId
+        // 同应用数字页切换字段：复用现有 Composer/键盘，避免 abandon、语言选择与智能候选重置。
+        // 不包含密码/隐私框；跨应用仍走完整生命周期。
+        val numericInputHandoff = attribute.wantsNumbers() &&
+            previousEditorPackage == attribute.packageName &&
+            composer.page == Composer.Page.NUMBERS &&
+            numberPageOwnerPackage == attribute.packageName &&
+            !attribute.wantsPrivacy() && !attribute.wantsPasswordSuggestions()
         AppLog.info(
             "[NUMERIC_LIFECYCLE] startInputState page=${composer.page} owner=$numberPageOwnerPackage " +
                 "previous=$previousEditorPackage/$previousFieldId next=$nextEditorPackage/$nextFieldId " +
@@ -1117,7 +1124,11 @@ class QingjianInputMethodService :
         val preserveNumberPage = previousEditorPackage != null &&
             previousEditorPackage == nextEditorPackage &&
             composer.page == Composer.Page.NUMBERS
-        if (!(restarting && composer.resume())) composer.abandon(preservePage = preserveNumberPage)
+        if (!numericInputHandoff) {
+            if (!(restarting && composer.resume())) composer.abandon(preservePage = preserveNumberPage)
+        } else {
+            AppLog.info("[NUMERIC_LIFECYCLE] startInput fastHandoff field=$nextFieldId")
+        }
         if (passwordEchoEnabled) {
             if (passwordPreviousLanguage == null) passwordPreviousLanguage = composer.language
             composer.chooseLanguage(Language.ENGLISH)
@@ -1129,10 +1140,12 @@ class QingjianInputMethodService :
             }
         }
         if (attribute.wantsNumbers()) {
-            // 数字/电话输入框不显示任何下一词或 AI 联想，并使旧输入框的迟到结果失效。
-            localAiSuggestionSequence++
-            panel?.showSmartSuggestions(emptyList()) {}
-            composer.showNumbers()
+            // 同应用数字页交接保留原数字布局，不重复清智能候选/重建数字页。
+            if (!numericInputHandoff) {
+                localAiSuggestionSequence++
+                panel?.showSmartSuggestions(emptyList()) {}
+                composer.showNumbers()
+            }
             numberPageOwnerPackage = nextEditorPackage
         } else if (previousEditorPackage != nextEditorPackage) {
             numberPageOwnerPackage = null
@@ -1143,6 +1156,36 @@ class QingjianInputMethodService :
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+
+        // 同应用数字 → 数字字段交接的轻量路径：输入视图仍有效时只同步字段状态，
+        // 保留数字键盘/侧栏，不触发设置、剪贴板、通讯录或云服务初始化。
+        val samePackage = info.packageName == lastInputEditorPackage
+        val numericHandoff = samePackage &&
+            info.wantsNumbers() &&
+            composer.page == Composer.Page.NUMBERS &&
+            numberPageOwnerPackage == info.packageName &&
+            panel != null &&
+            panel?.stale() != true &&
+            !PasswordGuard.isPassword(info)
+        if (numericHandoff) {
+            numberPageOwnerPackage = info.packageName
+            enterLabel = info.enterLabel()
+            panel?.keyboard?.enterLabel = editor?.enterLabel ?: enterLabel
+            passwordEchoEnabled = PasswordGuard.isPassword(info)
+            panel?.bar?.setPasswordMode(if (passwordEchoEnabled) passwordGuard else null)
+            composer.directInput = info.wantsDirectInput() && !info.wantsPasswordSuggestions()
+            composer.privateInput = info.wantsPrivacy() || info.wantsPasswordSuggestions()
+            panel?.retainNumericKeyboard()
+            runCatching {
+                currentInputConnection?.requestCursorUpdates(
+                    InputConnection.CURSOR_UPDATE_MONITOR or InputConnection.CURSOR_UPDATE_IMMEDIATE
+                )
+            }
+            lastInputEditorFieldId = info.fieldId
+            AppLog.info("[NUMERIC_LIFECYCLE] fastHandoff field=${info.fieldId}")
+            return
+        }
+
         // 同一次密码编辑的输入视图重启不能清空本地 commitText 明文。
         val wasPasswordEchoEnabled = passwordEchoEnabled
         val passwordCursorBeforeViewRestart = passwordGuard.cursor
