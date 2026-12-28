@@ -26,6 +26,7 @@ import android.widget.Toast
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.BuildConfig
 import app.qingjian.inputmethod.candidates.CandidateBarView
+import app.qingjian.inputmethod.candidates.RandomPasswordConfig
 import app.qingjian.inputmethod.candidates.NotoEmojiAnimations
 import app.qingjian.inputmethod.cloud.AiChatGenerator
 import app.qingjian.inputmethod.cloud.CandidateContextReranker
@@ -2839,6 +2840,10 @@ class QingjianInputMethodService :
     override fun onPasswordClipboard() = openPanel(PanelKind.CLIPBOARD)
 
     /** 密码候选栏点击明文：将本地完整缓冲替换当前密码输入内容并提交。 */
+    override fun onRandomPasswordSheetRequested(config: RandomPasswordConfig) {
+        panel?.showRandomPasswordSheet(config) { generated -> onRandomPasswordGenerated(generated) }
+    }
+
     /** Random password: sync editor text and local password echo buffer in one batch. */
     override fun onRandomPasswordGenerated(password: String) {
         if (!passwordEchoEnabled) return
