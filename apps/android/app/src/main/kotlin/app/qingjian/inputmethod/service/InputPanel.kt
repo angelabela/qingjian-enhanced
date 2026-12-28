@@ -878,12 +878,13 @@ class InputPanel(
     private val randomPasswordSheet = RandomPasswordSheet(context).apply {
         visibility = View.GONE
         elevation = 24f * context.resources.displayMetrics.density
-        onRequestClose = { hide() }
+        onRequestClose = { hide(); keyboard.isEnabled = true }
         onChanged = { config.clamp() }
         onGenerate = {
             val password = RandomPasswordGenerator.generate(config)
             randomPasswordGenerateCallback?.invoke(password)
             hide()
+            keyboard.isEnabled = true
         }
     }
     private var randomPasswordGenerateCallback: ((String) -> Unit)? = null
