@@ -140,9 +140,9 @@ internal class PasswordPreview {
     companion object {
         /** 密码预览图标的唯一几何来源；绘制和触摸命中必须共用。 */
         fun iconCenters(width: Float, density: Float) : IconCenters {
-            val iconSize = 16f * density
-            val iconGap = 8f * density
-            val rightPad = 18f * density
+            val iconSize = 20f * density
+            val iconGap = 14f * density
+            val rightPad = 20f * density
             val eye = width - rightPad
             val copy = eye - (iconSize + iconGap)
             val clipboard = copy - (iconSize + iconGap)
@@ -151,7 +151,7 @@ internal class PasswordPreview {
         }
 
         fun hitIcon(x: Float, cx: Float, density: Float): Boolean =
-            x >= cx - 14f * density && x <= cx + 14f * density
+            x >= cx - 16f * density && x <= cx + 16f * density
     }
 
     private fun drawRaisedTile(
@@ -279,9 +279,9 @@ internal class PasswordPreview {
 
         // 四个图标从右往左等距排列；文字只截止在骰子左侧 6dp。
         val centers = iconCenters(width, density)
-        val iconSize = 16f * density
+        val iconSize = 20f * density
         val textStart = 64f * density
-        val textEnd = centers.dice - iconSize / 2f - 6f * density
+        val textEnd = centers.dice - iconSize / 2f - 8f * density
         val available = max(0f, textEnd - textStart)
         text.textSize = 18f * density
         val cell = text.measureText("M") + 2f * density
@@ -377,7 +377,7 @@ internal class PasswordPreview {
             val t = (blinkCycle - 0.78f) / 0.06f
             if (t < 0.5f) 1f - t * 1.9f else (t - 0.5f) * 1.9f
         } else 1f
-        val tile = 16f * density
+        val tile = 20f * density
         drawRaisedTile(canvas, centers.eye, cy, tile, density, candidateTextColor) { c, body, paint ->
             val save = c.save()
             c.scale(1f, blink.coerceIn(0.08f, 1f), body.centerX(), body.centerY())
