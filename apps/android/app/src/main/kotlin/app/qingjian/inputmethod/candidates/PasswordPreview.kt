@@ -135,22 +135,44 @@ internal class PasswordPreview {
     }
 
 
-    private fun drawDiceIcon(canvas: Canvas, cx: Float, cy: Float, density: Float, accent: Int) {
-        val s = 15f * density
-        val r = 3.6f * density
-        val body = RectF(cx - s / 2f, cy - s / 2f, cx + s / 2f, cy + s / 2f)
+    internal data class IconCenters(val eye: Float, val copy: Float, val clipboard: Float, val dice: Float)
+
+    companion object {
+        /** 密码预览图标的唯一几何来源；绘制和触摸命中必须共用。 */
+        fun iconCenters(width: Float, density: Float) : IconCenters {
+            val iconSize = 16f * density
+            val iconGap = 8f * density
+            val rightPad = 18f * density
+            val eye = width - rightPad
+            val copy = eye - (iconSize + iconGap)
+            val clipboard = copy - (iconSize + iconGap)
+            val dice = clipboard - (iconSize + iconGap)
+            return IconCenters(eye, copy, clipboard, dice)
+        }
+
+        fun hitIcon(x: Float, cx: Float, density: Float): Boolean =
+            x >= cx - 14f * density && x <= cx + 14f * density
+    }
+
+    private fun drawRaisedTile(
+        canvas: Canvas, cx: Float, cy: Float, size: Float, density: Float, accent: Int,
+        glyph: (Canvas, RectF, Paint) -> Unit,
+    ) {
+        val body = RectF(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
+        val r = size * 0.22f
         val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0x66000000
-            maskFilter = BlurMaskFilter(2.2f * density, BlurMaskFilter.Blur.NORMAL)
+            maskFilter = BlurMaskFilter(2f * density, BlurMaskFilter.Blur.NORMAL)
         }
-        canvas.drawRoundRect(body.left + 1.2f * density, body.top + 1.6f * density,
-            body.right + 1.2f * density, body.bottom + 1.6f * density, r, r, shadow)
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        canvas.drawRoundRect(body.left + density, body.top + 1.4f * density,
+            body.right + density, body.bottom + 1.4f * density, r, r, shadow)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(body.left, body.top, body.right, body.bottom,
                 intArrayOf(ColorUtilsBlend(accent, Color.WHITE, 0.55f), accent,
-                    ColorUtilsBlend(accent, Color.BLACK, 0.35f)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+                    ColorUtilsBlend(accent, Color.BLACK, 0.35f)),
+                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         }
-        canvas.drawRoundRect(body, r, r, bodyPaint)
+        canvas.drawRoundRect(body, r, r, fill)
         val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1.1f * density
@@ -159,25 +181,68 @@ internal class PasswordPreview {
         }
         canvas.drawRoundRect(body, r, r, edge)
         val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(body.left, body.top, body.left, body.top + s * 0.45f,
+            shader = LinearGradient(body.left, body.top, body.left, body.top + size * 0.48f,
                 intArrayOf(0x55FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
         }
         canvas.drawRoundRect(RectF(body.left + density, body.top + density,
-            body.right - density, body.top + s * 0.42f), r * 0.7f, r * 0.7f, gloss)
-        val dotR = 1.35f * density
-        val inset = 3.8f * density
-        val dots = floatArrayOf(body.left + inset, body.top + inset,
-            body.right - inset, body.top + inset, body.centerX(), body.centerY(),
-            body.left + inset, body.bottom - inset, body.right - inset, body.bottom - inset)
-        val dotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ColorUtilsBlend(Color.BLACK, accent, 0.15f); alpha = 200
+            body.right - density, body.top + size * 0.43f), r * 0.7f, r * 0.7f, gloss)
+        val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ColorUtilsBlend(Color.BLACK, accent, 0.12f)
+            style = Paint.Style.STROKE
+            strokeWidth = 1.45f * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
         }
-        val dotHi = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33FFFFFF }
-        for (i in 0 until 5) {
-            val dx = dots[i * 2]; val dy = dots[i * 2 + 1]
-            canvas.drawCircle(dx, dy, dotR, dotFill)
-            canvas.drawCircle(dx - dotR * 0.25f, dy - dotR * 0.3f, dotR * 0.35f, dotHi)
+        glyph(canvas, body, glyphPaint)
+    }
+
+    private fun drawEyeGlyph(canvas: Canvas, body: RectF, paint: Paint, density: Float, visible: Boolean) {
+        val cx = body.centerX(); val cy = body.centerY()
+        val path = android.graphics.Path().apply {
+            moveTo(cx - 5.2f * density, cy)
+            cubicTo(cx - 2.2f * density, cy - 4.0f * density, cx + 2.2f * density, cy - 4.0f * density, cx + 5.2f * density, cy)
+            cubicTo(cx + 2.2f * density, cy + 4.0f * density, cx - 2.2f * density, cy + 4.0f * density, cx - 5.2f * density, cy)
+            close()
         }
+        canvas.drawPath(path, paint)
+        if (visible) {
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(cx, cy, 1.7f * density, paint)
+            paint.style = Paint.Style.STROKE
+        } else {
+            canvas.drawLine(cx - 4f * density, cy + 4f * density, cx + 4f * density, cy - 4f * density, paint)
+        }
+    }
+
+    private fun drawCopyGlyph(canvas: Canvas, body: RectF, paint: Paint, density: Float) {
+        val cx = body.centerX(); val cy = body.centerY()
+        val rear = RectF(cx - 1.4f * density, cy - 5.1f * density, cx + 4.8f * density, cy + 1.7f * density)
+        val front = RectF(cx - 4.8f * density, cy - 1.7f * density, cx + 1.4f * density, cy + 5.1f * density)
+        canvas.drawRoundRect(rear, 1.1f * density, 1.1f * density, paint)
+        canvas.drawRoundRect(front, 1.1f * density, 1.1f * density, paint)
+    }
+
+    private fun drawClipboardGlyph(canvas: Canvas, body: RectF, paint: Paint, density: Float) {
+        val cx = body.centerX(); val cy = body.centerY()
+        val paper = RectF(cx - 4.2f * density, cy - 4.2f * density, cx + 4.2f * density, cy + 5.2f * density)
+        canvas.drawRoundRect(paper, 1.2f * density, 1.2f * density, paint)
+        val clip = RectF(cx - 2.2f * density, cy - 5.5f * density, cx + 2.2f * density, cy - 2.7f * density)
+        canvas.drawRoundRect(clip, 1f * density, 1f * density, paint)
+        canvas.drawLine(cx - 2.2f * density, cy, cx + 2.2f * density, cy, paint)
+        canvas.drawLine(cx - 2.2f * density, cy + 2.8f * density, cx + 2.2f * density, cy + 2.8f * density, paint)
+    }
+
+    private fun drawDiceGlyph(canvas: Canvas, body: RectF, paint: Paint, density: Float) {
+        paint.style = Paint.Style.FILL
+        val r = 1.05f * density
+        val inset = 3.6f * density
+        val points = floatArrayOf(
+            body.left + inset, body.top + inset, body.right - inset, body.top + inset,
+            body.centerX(), body.centerY(),
+            body.left + inset, body.bottom - inset, body.right - inset, body.bottom - inset,
+        )
+        for (i in 0 until 5) canvas.drawCircle(points[i * 2], points[i * 2 + 1], r, paint)
+        paint.style = Paint.Style.STROKE
     }
 
     /** @return true while the character transition needs another animation frame. */
@@ -212,10 +277,11 @@ internal class PasswordPreview {
         small.textAlign = Paint.Align.LEFT
         canvas.drawText(if (count == 0) "密码" else "$count 位", 14f * density, height / 2f + 4f * density, small)
 
-        // 右侧依次预留复制与显隐图标；密码文字不会滑入两个按钮的触摸区域。
-        val eyeLane = 145f * density
+        // 四个图标从右往左等距排列；文字只截止在骰子左侧 6dp。
+        val centers = iconCenters(width, density)
+        val iconSize = 16f * density
         val textStart = 64f * density
-        val textEnd = width - eyeLane - 87f * density
+        val textEnd = centers.dice - iconSize / 2f - 6f * density
         val available = max(0f, textEnd - textStart)
         text.textSize = 18f * density
         val cell = text.measureText("M") + 2f * density
@@ -305,112 +371,37 @@ internal class PasswordPreview {
         canvas.drawLine(caretX, height / 2f - 11f * density, caretX, height / 2f + 11f * density, line)
         canvas.restoreToCount(clip)
 
-        val cx = width - 29f * density
         val cy = height / 2f
-        val eyeSize = 22f * density
-        val eyeLayerPad = eyeSize * 0.72f
         val blinkCycle = (SystemClock.uptimeMillis() % 3600L).toFloat() / 3600f
         val blink = if (blinkCycle in 0.78f..0.84f) {
             val t = (blinkCycle - 0.78f) / 0.06f
             if (t < 0.5f) 1f - t * 1.9f else (t - 0.5f) * 1.9f
         } else 1f
-        val eyeLayer = canvas.saveLayer(cx - eyeLayerPad, cy - eyeLayerPad, cx + eyeLayerPad, cy + eyeLayerPad, null)
-        val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = candidateTextColor
-            style = Paint.Style.STROKE
-            strokeWidth = 1.9f * density
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
+        val tile = 16f * density
+        drawRaisedTile(canvas, centers.eye, cy, tile, density, candidateTextColor) { c, body, paint ->
+            val save = c.save()
+            c.scale(1f, blink.coerceIn(0.08f, 1f), body.centerX(), body.centerY())
+            drawEyeGlyph(c, body, paint, density, mode != Mode.HIDE)
+            c.restoreToCount(save)
         }
-        val eyePath = android.graphics.Path().apply {
-            moveTo(cx - 10f * density, cy)
-            cubicTo(cx - 5.5f * density, cy - 7f * density, cx + 5.5f * density, cy - 7f * density, cx + 10f * density, cy)
-            cubicTo(cx + 5.5f * density, cy + 7f * density, cx - 5.5f * density, cy + 7f * density, cx - 10f * density, cy)
-            close()
+        drawRaisedTile(canvas, centers.copy, cy, tile, density, candidateTextColor) { c, body, paint ->
+            drawCopyGlyph(c, body, paint, density)
         }
-        val eyeSave = canvas.save()
-        canvas.scale(1f, blink.coerceIn(0.08f, 1f), cx, cy)
-        canvas.drawPath(eyePath, eyePaint)
-        if (mode != Mode.HIDE) {
-            eyePaint.style = Paint.Style.FILL
-            canvas.drawCircle(cx, cy, 3f * density, eyePaint)
-            canvas.drawCircle(cx, cy, 1.15f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        } else {
-            eyePaint.style = Paint.Style.STROKE
-            canvas.drawLine(cx - 8f * density, cy + 8f * density, cx + 8f * density, cy - 8f * density, eyePaint)
+        drawRaisedTile(canvas, centers.clipboard, cy, tile, density, candidateTextColor) { c, body, paint ->
+            drawClipboardGlyph(c, body, paint, density)
         }
-        canvas.restoreToCount(eyeSave)
-        val eyeTop = ColorUtilsBlend(candidateTextColor, Color.WHITE, 0.30f)
-        val eyeBottom = ColorUtilsBlend(candidateTextColor, Color.BLACK, 0.24f)
-        val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN)
-            shader = android.graphics.LinearGradient(cx, cy - 11f * density, cx, cy + 11f * density,
-                intArrayOf(eyeTop, candidateTextColor, eyeBottom), floatArrayOf(0f, 0.48f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        drawRaisedTile(canvas, centers.dice, cy, tile, density, candidateTextColor) { c, body, paint ->
+            drawDiceGlyph(c, body, paint, density)
         }
-        canvas.drawRect(cx - eyeLayerPad, cy - eyeLayerPad, cx + eyeLayerPad, cy + eyeLayerPad, gradientPaint)
-        canvas.restoreToCount(eyeLayer)
 
-        // 复制/随机/剪贴板图标共用线条渐变 Paint。
-        val copyCx = width - 72f * density
-        val copyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.9f * density
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            shader = android.graphics.LinearGradient(
-                copyCx, cy - 13f * density, copyCx, cy + 13f * density,
-                intArrayOf(eyeTop, candidateTextColor, eyeBottom),
-                floatArrayOf(0f, 0.48f, 1f), android.graphics.Shader.TileMode.CLAMP,
-            )
-        }
-        // 立体圆角色子：短按生成 / 长按打开参数层。
-        val diceCx = width - 160f * density
-        drawDiceIcon(canvas, diceCx, cy, density, candidateTextColor)
-
-        // 复制图标与眼睛使用相同线宽、圆角和纵向渐变，位置在显隐图标左侧。
-        val copyWidth = 10f * density
-        val copyHeight = 12f * density
-        val rear = RectF(
-            copyCx - copyWidth * 0.30f, cy - copyHeight * 0.62f,
-            copyCx + copyWidth * 0.70f, cy + copyHeight * 0.38f,
-        )
-        val front = RectF(
-            copyCx - copyWidth * 0.70f, cy - copyHeight * 0.38f,
-            copyCx + copyWidth * 0.30f, cy + copyHeight * 0.62f,
-        )
-        canvas.drawRoundRect(rear, 2f * density, 2f * density, copyPaint)
-        canvas.drawRoundRect(front, 2f * density, 2f * density, copyPaint)
-
-        // 剪贴板入口：与眼睛/复制图标共用同一线宽、圆角和纵向渐变。
-        val clipboardCx = width - 116f * density
-        val clipboardWidth = 13f * density
-        val clipboardHeight = 16f * density
-        val clipboardRect = RectF(
-            clipboardCx - clipboardWidth / 2f, cy - clipboardHeight / 2f + 1f * density,
-            clipboardCx + clipboardWidth / 2f, cy + clipboardHeight / 2f + 1f * density,
-        )
-        canvas.drawRoundRect(clipboardRect, 2.2f * density, 2.2f * density, copyPaint)
-        val clipTop = RectF(
-            clipboardCx - 4f * density, clipboardRect.top - 2.2f * density,
-            clipboardCx + 4f * density, clipboardRect.top + 3f * density,
-        )
-        canvas.drawRoundRect(clipTop, 1.8f * density, 1.8f * density, copyPaint)
-        canvas.drawLine(
-            clipboardCx - 3.5f * density, cy - 1f * density,
-            clipboardCx + 3.5f * density, cy - 1f * density, copyPaint,
-        )
-        canvas.drawLine(
-            clipboardCx - 3.5f * density, cy + 3f * density,
-            clipboardCx + 3.5f * density, cy + 3f * density, copyPaint,
-        )
         if (mode == Mode.LAST_ONLY) {
             small.textAlign = Paint.Align.CENTER
-            canvas.drawText("1", cx, cy + 17f * density, small)
+            canvas.drawText("1", centers.eye, cy + 17f * density, small)
             small.textAlign = Paint.Align.LEFT
         }
         if (mode == Mode.LAST_ONLY) {
             small.textAlign = Paint.Align.CENTER
-            canvas.drawText("1", cx, cy + 17f * density, small)
+            canvas.drawText("1", centers.eye, cy + 17f * density, small)
             small.textAlign = Paint.Align.LEFT
         }
         return animating || blink < 0.99f
