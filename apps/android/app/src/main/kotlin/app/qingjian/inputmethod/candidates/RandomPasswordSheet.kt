@@ -110,7 +110,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
         }
         canvas.drawRoundRect(cardRect, dp(16f), dp(16f), cardStroke)
 
-        textPaint.color = Color.WHITE
+        textPaint.color = colors.primaryText
         textPaint.textSize = dp(15f)
         canvas.drawText("随机密码", cardRect.left + dp(16f), cardRect.top + dp(27f), textPaint)
         textPaint.textSize = dp(18f)
@@ -162,7 +162,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
 
         if (config.useLetters) {
             drawSectionLabel(canvas, "字母大小写", y)
-            x = cardRect.left + dp(92f)
+            x = controlsLeft()
             x = drawChip(canvas, x, y - dp(16f), "小写", config.letterCase == 0) {
                 config.letterCase = 0; changed()
             }
@@ -176,7 +176,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
         }
 
         val preciseY = y
-        drawChip(canvas, cardRect.left + dp(14f), preciseY - dp(16f), "指定各类字符数量", config.preciseCounts) {
+        drawChip(canvas, controlsLeft(), preciseY - dp(16f), "指定各类字符数量", config.preciseCounts) {
             config.preciseCounts = !config.preciseCounts; changed()
         }
         y += dp(44f)
@@ -221,16 +221,19 @@ class RandomPasswordSheet(context: Context) : View(context) {
         canvas: Canvas, title: String, value: String, y: Float,
         minus: () -> Unit, plus: () -> Unit,
     ) {
-        textPaint.color = 0xFFE8ECF2.toInt()
+        val colors = resolveColors()
+        textPaint.color = colors.label
         textPaint.textSize = dp(12f)
         canvas.drawText(title, cardRect.left + dp(14f), y + dp(4f), textPaint)
-        val minusRect = RectF(cardRect.right - dp(104f), y - dp(14f),
-            cardRect.right - dp(76f), y + dp(14f))
-        val valueRect = RectF(cardRect.right - dp(72f), y - dp(14f),
-            cardRect.right - dp(40f), y + dp(14f))
-        val plusRect = RectF(cardRect.right - dp(36f), y - dp(14f),
-            cardRect.right - dp(8f), y + dp(14f))
-        chipPaint.color = 0x33FFFFFF
+        val btnW = dp(30f)
+        val gap = dp(6f)
+        val top = y - dp(14f)
+        val bottom = y + dp(14f)
+        val left = controlsLeft()
+        val minusRect = RectF(left, top, left + btnW, bottom)
+        val valueRect = RectF(minusRect.right + gap, top, minusRect.right + gap + dp(36f), bottom)
+        val plusRect = RectF(valueRect.right + gap, top, valueRect.right + gap + btnW, bottom)
+        chipPaint.color = colors.chipOff
         canvas.drawRoundRect(minusRect, dp(8f), dp(8f), chipPaint)
         canvas.drawRoundRect(plusRect, dp(8f), dp(8f), chipPaint)
         textPaint.textAlign = Paint.Align.CENTER
@@ -238,7 +241,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
         textPaint.textSize = dp(15f)
         canvas.drawText("−", minusRect.centerX(), minusRect.centerY() + dp(5f), textPaint)
         canvas.drawText("+", plusRect.centerX(), plusRect.centerY() + dp(5f), textPaint)
-        textPaint.textSize = dp(12f)
+        textPaint.textSize = dp(13f)
         canvas.drawText(value, valueRect.centerX(), valueRect.centerY() + dp(4f), textPaint)
         textPaint.textAlign = Paint.Align.LEFT
         addHit(minusRect, minus)
@@ -248,12 +251,13 @@ class RandomPasswordSheet(context: Context) : View(context) {
     private fun drawChip(
         canvas: Canvas, x: Float, y: Float, title: String, selected: Boolean, action: () -> Unit,
     ): Float {
+        val colors = resolveColors()
         textPaint.textSize = dp(11f)
         val width = textPaint.measureText(title) + dp(18f)
         val rect = RectF(x, y, x + width, y + dp(30f))
-        chipPaint.color = if (selected) 0xFF3979E8.toInt() else 0x33FFFFFF
+        chipPaint.color = if (selected) colors.chipOn else colors.chipOff
         canvas.drawRoundRect(rect, dp(10f), dp(10f), chipPaint)
-        textPaint.color = if (selected) Color.WHITE else 0xFFD1D7E0.toInt()
+        textPaint.color = if (selected) colors.chipOnText else colors.chipOffText
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(title, rect.centerX(), rect.centerY() + dp(4f), textPaint)
         textPaint.textAlign = Paint.Align.LEFT
