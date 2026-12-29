@@ -12,11 +12,38 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.abs
 import kotlin.math.max
 
 /** 键盘四排区域内的随机密码设置浮层；内容可滚动，底部生成按钮固定。 */
-class RandomPasswordSheet(context: Context) : View(context) {
+class RandomPasswordSheet(context: Context, private var palette: Palette) : View(context) {
+    private data class SheetColors(
+        val primaryText: Int, val label: Int, val chipOff: Int,
+        val chipOn: Int, val chipOnText: Int, val chipOffText: Int,
+        val card: Int, val stroke: Int,
+    )
+    private fun resolveColors(): SheetColors {
+        val board = palette.board
+        val accent = palette.brand
+        fun blend(a: Int, b: Int, t: Float): Int = Color.rgb(
+            (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt().coerceIn(0, 255),
+            (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt().coerceIn(0, 255),
+            (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt().coerceIn(0, 255),
+        )
+        val light = !palette.dark
+        return SheetColors(
+            primaryText = palette.text, label = palette.faint,
+            chipOff = blend(board, palette.surface, 0.58f),
+            chipOn = accent, chipOnText = palette.onBrand, chipOffText = palette.text,
+            card = blend(board, Color.BLACK, if (light) 0.08f else 0.22f),
+            stroke = blend(palette.text, board, 0.82f),
+        )
+    }
+    fun applyPalette(p: Palette) {
+        palette = p
+        invalidate()
+    }
     var config = RandomPasswordConfig()
     var onChanged: (() -> Unit)? = null
     var onRequestClose: (() -> Unit)? = null
@@ -99,14 +126,14 @@ class RandomPasswordSheet(context: Context) : View(context) {
         val h = height.toFloat()
         val pad = dp(8f)
         cardRect.set(pad, pad, w - pad, h - pad)
-        cardPaint.color = 0xF01C2028.toInt()
+        cardPaint.color = resolveColors().card
         cardPaint.setShadowLayer(dp(10f), 0f, dp(3f), 0x66000000)
         canvas.drawRoundRect(cardRect, dp(16f), dp(16f), cardPaint)
         cardPaint.clearShadowLayer()
         val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = dp(1f)
-            color = 0x33FFFFFF
+            color = resolveColors().stroke
         }
         canvas.drawRoundRect(cardRect, dp(16f), dp(16f), cardStroke)
 
