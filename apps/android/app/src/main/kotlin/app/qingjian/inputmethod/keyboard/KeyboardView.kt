@@ -1078,6 +1078,7 @@ class KeyboardView(
 
     /** 设置面板广播变更后立即读取颜色/开关并更新同一个 Painter，不需要重建输入法面板。 */
     @Volatile private var effectsSuspendedForTransition = false
+    @Volatile private var keyEffectsRefreshPending = false
     /** 避免 onStartInputView/onWindowShown 等重复回调时反复解码自定义键帽图片、重建 Painter 状态。 */
     private var lastKeyEffectPreferenceSignature: Int? = null
 
@@ -1085,11 +1086,18 @@ class KeyboardView(
     fun suspendEffectsForTransition(suspend: Boolean) {
         if (effectsSuspendedForTransition == suspend) return
         effectsSuspendedForTransition = suspend
-        if (!suspend) refreshKeyEffects()
+        if (!suspend && keyEffectsRefreshPending) {
+            keyEffectsRefreshPending = false
+            refreshKeyEffects()
+        }
         invalidate()
     }
 
     fun refreshKeyEffects() {
+        if (effectsSuspendedForTransition) {
+            keyEffectsRefreshPending = true
+            return
+        }
         val signature = keyEffectPrefs.all.entries
             .sortedBy { it.key }
             .fold(1) { hash, entry -> 31 * hash + entry.key.hashCode() + (entry.value?.hashCode() ?: 0) }
