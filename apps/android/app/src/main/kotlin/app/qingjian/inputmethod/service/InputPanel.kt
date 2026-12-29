@@ -1724,7 +1724,7 @@ class InputPanel(
         private var progress = 0f
         private var disposed = false
         private val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 300L
+            duration = 420L
             interpolator = android.view.animation.AccelerateDecelerateInterpolator()
             addUpdateListener {
                 progress = it.animatedValue as Float
