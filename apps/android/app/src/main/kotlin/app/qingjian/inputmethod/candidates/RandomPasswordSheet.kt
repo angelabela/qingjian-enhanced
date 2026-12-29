@@ -137,7 +137,7 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
         }
         canvas.drawRoundRect(cardRect, dp(16f), dp(16f), cardStroke)
 
-        textPaint.color = colors.primaryText
+        textPaint.color = resolveColors().primaryText
         textPaint.textSize = dp(15f)
         canvas.drawText("随机密码", cardRect.left + dp(16f), cardRect.top + dp(27f), textPaint)
         textPaint.textSize = dp(18f)
