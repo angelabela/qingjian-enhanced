@@ -264,7 +264,8 @@ class VoicePanel(
 
     private fun updateSpectrum(bands: FloatArray) {
         synchronized(spectrumBands) {
-            for (i in 0 until SAMPLE_COUNT) spectrumBands[i] = bands.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+            // 音频频谱每帧更新，直接按索引复制，避免默认值 lambda 与 getOrElse 调用开销。
+            for (i in 0 until SAMPLE_COUNT) spectrumBands[i] = (if (i < bands.size) bands[i] else 0f).coerceIn(0f, 1f)
         }
         // 除独立的镜像辉光视图外，其他语音动效统一由 PhysicsWaveView 使用 65 根中心低频、
         // 两侧高频镜像数据驱动；不再把 48 段频谱压缩成 18 个物理频带。
