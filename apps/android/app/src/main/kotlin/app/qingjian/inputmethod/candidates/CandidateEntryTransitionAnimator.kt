@@ -1,6 +1,7 @@
 package app.qingjian.inputmethod.candidates
 
 import android.graphics.Canvas
+import android.graphics.BlurMaskFilter
 import android.graphics.RectF
 import android.os.SystemClock
 import android.text.TextPaint
@@ -9,6 +10,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.exp
 
 /**
  * Short candidate text transitions. Visual-only: the source layout and all hit rectangles remain untouched.
@@ -58,8 +60,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     fun update(items: List<Item>, now: Long = SystemClock.uptimeMillis()) {
         val gap = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
         val duration = when {
-            activeEffect == EFFECT_SPEED_TICK && gap < FAST_INPUT_SKIP_MS -> SPEED_FAST_DURATION_MS
-            activeEffect == EFFECT_SPEED_TICK -> SPEED_DURATION_MS
+            activeEffect == EFFECT_MORPH_TRANSITION && gap < FAST_INPUT_SKIP_MS -> MORPH_FAST_DURATION_MS
+            activeEffect == EFFECT_SPEED_TICK -> MORPH_DURATION_MS
             gap < FAST_INPUT_SKIP_MS -> FAST_INPUT_DURATION_MS
             else -> DURATION_MS
         }
@@ -198,7 +200,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                 }
             }
             EFFECT_SPEED_TICK -> {
-                drawSpeedTick(canvas, track, text, rect, role, styles, maxTextWidth, progress, raw)
+                drawMorphTransition(canvas, track, text, rect, role, styles, maxTextWidth, raw)
             }
             EFFECT_SHARED_ELEMENT -> {
                 val from = track.fromRect
@@ -228,59 +230,123 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     }
 
     /**
-     * 网速跳动：像实时 HUD 数值翻页。旧候选向上滚出，新候选从下方弹入，
-     * 中段有短促的纵向压缩/回弹，并带一条扫描亮带；不改布局与 hit rect。
+     * 逐字形变转场：按 LCS 保留相同字形并平滑移位，新字从上方模糊淡入，
+     * 被替换字向下淡出。文字由 CandidateTextStyleEngine 提供 Paint，
+     * 因此候选文字面板的颜色、字号、字重/文字预设均实时生效。
      */
-    private fun drawSpeedTick(
-        canvas: Canvas, track: Track, text: String, rect: RectF,
-        role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine,
-        maxTextWidth: Float, progress: Float, raw: Float,
+    private fun drawMorphTransition(
+        canvas: Canvas,
+        track: Track,
+        text: String,
+        rect: RectF,
+        role: CandidateTextStyleEngine.Role,
+        styles: CandidateTextStyleEngine,
+        maxTextWidth: Float,
+        raw: Float,
     ) {
-        val cx = rect.centerX()
-        val cy = rect.centerY()
-        val clip = canvas.save()
+        val paint = styles.paint(role)
+        val current = text.codePoints().toArray().map { String(Character.toChars(it)) }
+        val previous = track.previousText.orEmpty().codePoints().toArray().map { String(Character.toChars(it)) }
+        val oldSize = paint.textSize
+        val oldAlpha = paint.alpha
+        val oldAlign = paint.textAlign
+        val oldMask = paint.maskFilter
+        paint.textAlign = android.graphics.Paint.Align.LEFT
+        paint.maskFilter = null
+
+        // Keep the candidate's configured text size and fit behavior; only animate glyphs.
+        val widths = current.map { paint.measureText(it) }
+        val oldWidths = previous.map { paint.measureText(it) }
+        val currentWidth = widths.sum()
+        val oldWidth = oldWidths.sum()
+        val currentStart = rect.centerX() - currentWidth / 2f
+        val oldStart = rect.centerX() - oldWidth / 2f
+        val metrics = paint.fontMetrics
+        val baseline = rect.centerY() - (metrics.ascent + metrics.descent) / 2f
+        val lcs = Array(previous.size + 1) { IntArray(current.size + 1) }
+        for (i in previous.indices.reversed()) for (j in current.indices.reversed()) {
+            lcs[i][j] = if (previous[i] == current[j]) lcs[i + 1][j + 1] + 1
+                else max(lcs[i + 1][j], lcs[i][j + 1])
+        }
+        val matches = HashMap<Int, Int>()
+        var i = 0
+        var j = 0
+        while (i < previous.size && j < current.size) {
+            if (previous[i] == current[j]) {
+                matches[j] = i
+                i++; j++
+            } else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++ else j++
+        }
+
+        val saveClip = canvas.save()
         canvas.clipRect(rect)
-        val old = track.previousText?.takeIf { it.isNotEmpty() && it != text }
-        if (old != null) {
-            val oldT = smooth((progress / 0.62f).coerceIn(0f, 1f))
-            val oldY = -rect.height() * 0.88f * oldT
-            val oldScaleY = lerp(1f, 0.72f, oldT)
-            val oldAlpha = (255f * (1f - oldT)).roundToInt().coerceIn(0, 255)
-            if (oldAlpha > 2) {
-                val save = canvas.save()
-                canvas.translate(0f, oldY)
-                canvas.scale(1.02f, oldScaleY, cx, cy + oldY)
-                styles.drawReplacing(canvas, old, rect, role, eraseUnderlay = false,
-                    alphaMultiplier = oldAlpha, maxTextWidth = maxTextWidth)
-                canvas.restoreToCount(save)
+        var x = currentStart
+        current.forEachIndexed { index, glyph ->
+            val width = widths[index]
+            val oldIndex = matches[index]
+            val delay = index * 0.03f
+            val t = ((raw * DURATION_MS - delay * 1000f) / (DURATION_MS - delay * 1000f)).coerceIn(0f, 1f)
+            val p = if (t >= 1f) 1f else morphSpring(t)
+            if (oldIndex != null) {
+                val oldX = oldStart + oldWidths.take(oldIndex).sum()
+                val gx = oldX + (x - oldX) * p
+                paint.alpha = oldAlpha
+                canvas.drawText(glyph, gx, baseline, paint)
+            } else {
+                val alpha = p.coerceIn(0f, 1f)
+                if (alpha > 0.01f) {
+                    val blur = (1f - alpha) * oldSize * 0.18f
+                    paint.alpha = (oldAlpha * alpha).toInt()
+                    paint.maskFilter = if (blur > 0.5f) BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL) else null
+                    val dy = -(1f - p) * oldSize * 0.6f
+                    val scale = 0.5f + 0.5f * alpha
+                    val gx = x
+                    canvas.save()
+                    canvas.scale(scale, scale, gx + width / 2f, baseline - oldSize * 0.35f + dy)
+                    canvas.drawText(glyph, gx, baseline + dy, paint)
+                    canvas.restore()
+                    paint.maskFilter = null
+                }
             }
+            x += width
         }
-        val enterT = smooth((progress / 0.78f).coerceIn(0f, 1f))
-        val enterY = rect.height() * 0.82f * (1f - enterT)
-        val squash = when {
-            progress < 0.58f -> lerp(0.68f, 1.13f, smooth(progress / 0.58f))
-            else -> lerp(1.13f, 1f, smooth(((progress - 0.58f) / 0.42f).coerceIn(0f, 1f)))
-        }
-        val enterAlpha = (255f * smooth((progress / 0.55f).coerceIn(0f, 1f))).roundToInt().coerceIn(0, 255)
-        if (enterAlpha > 2) {
-            val save = canvas.save()
-            canvas.translate(0f, enterY)
-            canvas.scale(1f, squash, cx, cy + enterY)
-            styles.drawReplacing(canvas, text, rect, role, eraseUnderlay = false,
-                alphaMultiplier = enterAlpha, maxTextWidth = maxTextWidth,
-                blurRadiusPx = (1f - enterT) * 0.35f * density)
-            canvas.restoreToCount(save)
-        }
-        if (progress in 0.12f..0.88f) {
-            val scanY = rect.top + rect.height() * ((progress - 0.12f) / 0.76f)
-            val scanPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0x66FFFFFF
-                strokeWidth = max(1f, 1.2f * density)
-                style = android.graphics.Paint.Style.STROKE
+
+        // Removed/replaced glyphs continue downward and blur out, staggered just like the uploaded source.
+        var oldX = oldStart
+        previous.forEachIndexed { index, glyph ->
+            if (index !in matches.values) {
+                val delay = index * 0.03f
+                val t = ((raw * DURATION_MS - delay * 1000f) / (DURATION_MS - delay * 1000f)).coerceIn(0f, 1f)
+                val p = if (t >= 1f) 1f else morphSpring(t)
+                val alpha = (1f - p).coerceIn(0f, 1f)
+                if (alpha > 0.01f) {
+                    val blur = p * oldSize * 0.18f
+                    paint.alpha = (oldAlpha * alpha).toInt()
+                    paint.maskFilter = if (blur > 0.5f) BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL) else null
+                    val dy = p * oldSize * 0.6f
+                    val scale = 1f - 0.5f * p
+                    canvas.save()
+                    canvas.scale(scale, scale, oldX + oldWidths[index] / 2f, baseline + dy - oldSize * 0.35f)
+                    canvas.drawText(glyph, oldX, baseline + dy, paint)
+                    canvas.restore()
+                    paint.maskFilter = null
+                }
             }
-            canvas.drawLine(rect.left + 3f * density, scanY, rect.right - 3f * density, scanY, scanPaint)
+            oldX += oldWidths[index]
         }
-        canvas.restoreToCount(clip)
+        canvas.restoreToCount(saveClip)
+        paint.textSize = oldSize
+        paint.alpha = oldAlpha
+        paint.textAlign = oldAlign
+        paint.maskFilter = oldMask
+    }
+
+    private fun morphSpring(t: Float): Float {
+        val zeta = 0.72f
+        val omega = 20f
+        val wd = omega * kotlin.math.sqrt(1f - zeta * zeta)
+        return 1f - exp(-zeta * omega * t) *
+            (cos(wd * t) + zeta * omega / wd * sin(wd * t))
     }
 
     private fun drawCharacterFlip(
