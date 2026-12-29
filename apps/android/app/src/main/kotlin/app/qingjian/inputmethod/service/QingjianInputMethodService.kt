@@ -265,10 +265,10 @@ class QingjianInputMethodService :
     private var lastCopiedSelectionAt = 0L
     private var clipboardNoticeRetryPending = false
     // 输入法启动时的候选栏可见性重试共用一个 Handler；新会话会取消旧会话遗留的回调。
-    private val clipboardNoticeHandler = Handler(mainLooper)
+    private val clipboardNoticeHandler = Handler(Looper.getMainLooper())
     private var clipboardNoticeGeneration = 0L
     // 剪贴板监听器可能在短时间连续触发；用单条可复用轮询任务替代每次事件堆积 5 个 Runnable。
-    private val clipboardEventHandler = Handler(mainLooper)
+    private val clipboardEventHandler = Handler(Looper.getMainLooper())
     private val clipboardEventPollDelays = longArrayOf(120L, 360L, 720L, 1_200L, 1_800L)
     private var clipboardEventPollIndex = 0
     private val clipboardEventPoll = object : Runnable {
@@ -1329,6 +1329,9 @@ class QingjianInputMethodService :
         // 每次输入视图启动只保留当前会话的重试，旧 View 的延迟回调不能在新会话重复更新候选栏。
         clipboardNoticeHandler.removeCallbacksAndMessages(null)
         clipboardNoticeRetryPending = false
+        // 新输入会话不继承上一会话未完成的剪贴板轮询链。
+        clipboardEventHandler.removeCallbacks(clipboardEventPoll)
+        clipboardEventPollIndex = 0
         val noticeGeneration = ++clipboardNoticeGeneration
         listOf(180L, 420L, 800L).forEach { delay ->
             clipboardNoticeHandler.postDelayed({
