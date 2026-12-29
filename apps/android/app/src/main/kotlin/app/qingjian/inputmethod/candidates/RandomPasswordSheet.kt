@@ -2,6 +2,7 @@ package app.qingjian.inputmethod.candidates
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -21,7 +22,7 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
     private data class SheetColors(
         val primaryText: Int, val label: Int, val chipOff: Int,
         val chipOn: Int, val chipOnText: Int, val chipOffText: Int,
-        val card: Int, val stroke: Int,
+        val card: Int, val stroke: Int, val stepBtn: Int, val stepGlyph: Int,
     )
     private fun resolveColors(): SheetColors {
         val board = palette.board
@@ -31,18 +32,42 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
             (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt().coerceIn(0, 255),
             (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt().coerceIn(0, 255),
         )
+        fun luminance(c: Int): Float = (0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)) / 255f
+        val lightBg = luminance(board) > 0.55f
+        val chipOff = if (lightBg) Color.argb(0x24, 0, 0, 0) else Color.argb(0x38, 255, 255, 255)
+        val stepBtn = if (lightBg) Color.argb(0xD9, 255, 255, 255) else Color.argb(0xCC, 40, 44, 52)
+        val stepGlyph = if (luminance(stepBtn) > 0.55f) 0xFF1A1A1A.toInt() else 0xFFF5F5F5.toInt()
         val light = !palette.dark
         return SheetColors(
-            primaryText = palette.text, label = palette.faint,
-            chipOff = blend(board, palette.surface, 0.58f),
+            primaryText = palette.text, label = Color.argb(0xAA, Color.red(palette.text), Color.green(palette.text), Color.blue(palette.text)),
+            chipOff = chipOff,
             chipOn = accent, chipOnText = palette.onBrand, chipOffText = palette.text,
             card = blend(board, Color.BLACK, if (light) 0.08f else 0.22f),
-            stroke = blend(palette.text, board, 0.82f),
+            stroke = blend(palette.text, board, 0.82f), stepBtn = stepBtn, stepGlyph = stepGlyph,
         )
     }
     fun applyPalette(p: Palette) {
         palette = p
         invalidate()
+    }
+    private val prefs: SharedPreferences by lazy { context.getSharedPreferences("random_password_sheet", Context.MODE_PRIVATE) }
+    private fun loadConfig(): RandomPasswordConfig {
+        val p = prefs
+        return RandomPasswordConfig(
+            length = p.getInt("length", 12), useDigits = p.getBoolean("useDigits", true),
+            useLetters = p.getBoolean("useLetters", true), useSymbols = p.getBoolean("useSymbols", true),
+            letterCase = p.getInt("letterCase", 2), preciseCounts = p.getBoolean("preciseCounts", false),
+            digitCount = p.getInt("digitCount", 4), letterCount = p.getInt("letterCount", 6),
+            symbolCount = p.getInt("symbolCount", 2),
+        ).also { it.clamp() }
+    }
+    private fun saveConfig(c: RandomPasswordConfig) {
+        c.clamp()
+        prefs.edit().putInt("length", c.length).putBoolean("useDigits", c.useDigits)
+            .putBoolean("useLetters", c.useLetters).putBoolean("useSymbols", c.useSymbols)
+            .putInt("letterCase", c.letterCase).putBoolean("preciseCounts", c.preciseCounts)
+            .putInt("digitCount", c.digitCount).putInt("letterCount", c.letterCount)
+            .putInt("symbolCount", c.symbolCount).apply()
     }
     var config = RandomPasswordConfig()
     var onChanged: (() -> Unit)? = null
@@ -81,10 +106,13 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
     val isOpen: Boolean get() = visibility == VISIBLE
 
     fun show() {
+        config = loadConfig()
         visibility = VISIBLE
         animator?.cancel()
-        animator = ValueAnimator.ofFloat(progress, 1f).apply {
-            duration = 220L
+        progress = 0f
+        invalidate()
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260L
             interpolator = DecelerateInterpolator()
             addUpdateListener {
                 progress = it.animatedValue as Float
@@ -104,7 +132,7 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
             return
         }
         animator = ValueAnimator.ofFloat(progress, 0f).apply {
-            duration = 180L
+            duration = 220L
             interpolator = DecelerateInterpolator()
             addUpdateListener {
                 progress = it.animatedValue as Float
@@ -120,8 +148,13 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (visibility != VISIBLE) return
+        if (visibility != VISIBLE || progress <= 0.001f) return
         hits.clear()
+        val t = progress.coerceIn(0f, 1f)
+        val slide = (1f - t) * dp(18f)
+        val alpha = (t * 255f).toInt().coerceIn(0, 255)
+        val layer = canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), alpha)
+        canvas.translate(0f, slide)
         val w = width.toFloat()
         val h = height.toFloat()
         val pad = dp(8f)
@@ -233,6 +266,7 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
         val maxScroll = max(0f, contentHeight - scrollRect.height())
         contentScroll = contentScroll.coerceIn(0f, maxScroll)
         canvas.restoreToCount(contentSave)
+        canvas.restoreToCount(layer)
         // 内容 hitRect 保留未滚动的内容坐标；ACTION_UP 时转换触摸坐标进行命中。
     }
 
@@ -261,11 +295,11 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
         val minusRect = RectF(left, top, left + btnW, bottom)
         val valueRect = RectF(minusRect.right + gap, top, minusRect.right + gap + dp(36f), bottom)
         val plusRect = RectF(valueRect.right + gap, top, valueRect.right + gap + btnW, bottom)
-        chipPaint.color = colors.chipOff
+        chipPaint.color = colors.stepBtn
         canvas.drawRoundRect(minusRect, dp(8f), dp(8f), chipPaint)
         canvas.drawRoundRect(plusRect, dp(8f), dp(8f), chipPaint)
         textPaint.textAlign = Paint.Align.CENTER
-        textPaint.color = Color.WHITE
+        textPaint.color = colors.stepGlyph
         textPaint.textSize = dp(15f)
         canvas.drawText("−", minusRect.centerX(), minusRect.centerY() + dp(5f), textPaint)
         canvas.drawText("+", plusRect.centerX(), plusRect.centerY() + dp(5f), textPaint)
@@ -299,12 +333,13 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
 
     private fun changed(clampConfig: Boolean = true) {
         if (clampConfig) config.clamp()
+        saveConfig(config)
         onChanged?.invoke()
         invalidate()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isOpen) return false
+        if (!isOpen || progress < 0.95f) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
