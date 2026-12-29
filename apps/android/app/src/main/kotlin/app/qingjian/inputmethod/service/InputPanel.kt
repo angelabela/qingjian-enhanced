@@ -980,9 +980,13 @@ class InputPanel(
     // 翻译条 / Wi-Fi 编辑层不重建 KeyboardView；布局高度只在动画开始时确定一次。
     // 动画过程仅改变编辑层 clipBounds，避免每帧修改 LinearLayout 高度而反复测量键盘造成闪烁。
     private var editorHeightAnimator: android.animation.ValueAnimator? = null
+    /** 防止快速反向操作时，已取消的旧动画仍执行移除回调。 */
+    private var editorHeightAnimationGeneration = 0
 
     private fun animateFloatingEditorHeight(editor: View, expand: Boolean, removeWhenCollapsed: Boolean = false) {
+        val generation = ++editorHeightAnimationGeneration
         editorHeightAnimator?.cancel()
+        editorHeightAnimator = null
         val params = editor.layoutParams as? LinearLayout.LayoutParams
             ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         val width = main.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
@@ -991,41 +995,43 @@ class InputPanel(
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
         val measuredHeight = editor.measuredHeight.coerceAtLeast(1)
-        // 编辑条只裁剪自身的可见高度，不得在面板切换期间强制显示键盘。
-        // Wi-Fi 打开路径会显式恢复键盘；翻译条从其它面板展开时必须保留键盘当前的隐藏状态。
-
-        // 让 LinearLayout 一次性采用最终高度；展开/收起期间不再逐帧触发键盘 onMeasure。
         params.height = ViewGroup.LayoutParams.WRAP_CONTENT
         editor.layoutParams = params
         val clipWidth = editor.width.takeIf { it > 0 } ?: width
-        val start = if (expand) 0 else (editor.height.takeIf { it > 0 } ?: measuredHeight)
+        // 从当前可见高度续播，快速反向操作不会先跳到全高或零高度。
+        val currentVisibleHeight = (editor.clipBounds?.height()
+            ?: editor.height.takeIf { it > 0 }
+            ?: measuredHeight).coerceIn(0, measuredHeight)
+        val start = currentVisibleHeight
         val end = if (expand) measuredHeight else 0
         editor.clipBounds = android.graphics.Rect(0, 0, clipWidth, start)
-        editorHeightAnimator = android.animation.ValueAnimator.ofInt(start, end).apply {
-            duration = 250L
-            interpolator = android.view.animation.DecelerateInterpolator(1.35f)
-            addUpdateListener { animation ->
-                val visibleHeight = (animation.animatedValue as Int).coerceIn(0, measuredHeight)
-                val currentWidth = editor.width.takeIf { it > 0 } ?: clipWidth
-                editor.clipBounds = android.graphics.Rect(0, 0, currentWidth, visibleHeight)
-            }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (editor.parent === main) {
-                        if (expand) {
-                            editor.clipBounds = null
-                        } else if (removeWhenCollapsed) {
-                            main.removeView(editor)
-                        } else {
-                            // close() 的页面淡出动画会随后移除该 View；在此期间保持裁剪为零。
-                            editor.clipBounds = android.graphics.Rect(0, 0, clipWidth, 0)
-                        }
-                    }
-                    if (editorHeightAnimator === this@apply) editorHeightAnimator = null
-                }
-            })
-            start()
+        val animator = android.animation.ValueAnimator.ofInt(start, end)
+        editorHeightAnimator = animator
+        animator.duration = 250L
+        animator.interpolator = android.view.animation.DecelerateInterpolator(1.35f)
+        animator.addUpdateListener { animation ->
+            if (generation != editorHeightAnimationGeneration || editorHeightAnimator !== animator) return@addUpdateListener
+            val visibleHeight = (animation.animatedValue as Int).coerceIn(0, measuredHeight)
+            val currentWidth = editor.width.takeIf { it > 0 } ?: clipWidth
+            editor.clipBounds = android.graphics.Rect(0, 0, currentWidth, visibleHeight)
         }
+        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                // cancel() 也会触发 end；旧动画不能清理新动画或移除当前编辑条。
+                if (generation != editorHeightAnimationGeneration || editorHeightAnimator !== animator) return
+                if (editor.parent === main) {
+                    if (expand) {
+                        editor.clipBounds = null
+                    } else if (removeWhenCollapsed) {
+                        main.removeView(editor)
+                    } else {
+                        editor.clipBounds = android.graphics.Rect(0, 0, clipWidth, 0)
+                    }
+                }
+                editorHeightAnimator = null
+            }
+        })
+        animator.start()
     }
 
     private val videoBottomExtension = if (!floating && (!settings.fullscreenAdapt ||
