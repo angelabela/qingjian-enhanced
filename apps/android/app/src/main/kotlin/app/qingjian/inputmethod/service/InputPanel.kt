@@ -2118,6 +2118,8 @@ class InputPanel(
         bottomActions?.translationY = 0f
         bottomActions?.alpha = 1f
         root.invalidate()
+        // 数字输入框复用当前键盘视图，不存在面板过渡；在此立即恢复逐键特效。
+        keyboard.suspendEffectsForTransition(false)
     }
 
     /** 删除键优先取消正在进行的 AI 一键生成；返回 true 时不删除输入框文字。 */
