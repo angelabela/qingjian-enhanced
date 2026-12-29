@@ -1668,9 +1668,10 @@ class InputPanel(
         keyboard.scaleX = 1f
         keyboard.scaleY = 1f
         keyboard.alpha = 1f
+        keyboard.suspendEffectsForTransition(true)
         val keyBitmap = runCatching {
             if (keyboard.width <= 0 || keyboard.height <= 0) null else
-                Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.RGB_565).also { bitmap ->
                     keyboard.draw(Canvas(bitmap))
                 }
         }.getOrNull()
@@ -2121,6 +2122,7 @@ class InputPanel(
         if (openPanel != null) return
         keyboardBlendOverlay?.cancelAndRemove()
         keyboardBlendOverlay = null
+        keyboard.suspendEffectsForTransition(true)
         bar.setAiMode(false)
         bar.setActivePanel(null)
         main.visibility = View.VISIBLE
@@ -2183,7 +2185,7 @@ class InputPanel(
         keyboard.translationX = 0f
         if (returningFromPanel && !floatingEditorOpen && keyboard.width > 0 && keyboard.height > 0) {
             val keyBitmap = runCatching {
-                Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.RGB_565).also { bitmap ->
                     keyboard.draw(Canvas(bitmap))
                 }
             }.getOrNull()
@@ -2206,6 +2208,7 @@ class InputPanel(
                     keyboard.translationX = 0f
                     keyboard.translationY = 0f
                     keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
+                    keyboard.suspendEffectsForTransition(false)
                 }
                 keyboardBlendOverlay = entering
                 stack.addView(entering, FrameLayout.LayoutParams(
