@@ -1672,6 +1672,22 @@ class InputPanel(
             bottomActions?.alpha = 1f
         }
 
+        // 普通覆盖式面板必须始终把键盘层淡出；不能只在“键盘直开面板”时执行。
+        // Wi-Fi 浮动编辑条会让键盘保持可见，因此从 Wi-Fi 切到下载等面板时尤其需要这一步。
+        keyboard.animate().cancel()
+        keyboard.suspendEffectsForTransition(true)
+        keyboard.visibility = View.VISIBLE
+        keyboard.translationX = 0f
+        keyboard.translationY = 0f
+        keyboard.scaleX = 1f
+        keyboard.scaleY = 1f
+        keyboard.animate()
+            .alpha(0f)
+            .setDuration(210L)
+            .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+            .withLayer()
+            .start()
+
         if (previousPanel != null) {
             // 页面间只交叠真实 View，不再截屏；旧页面的回调必须检查所有权。
             outgoingPanelView = previousPanel
@@ -1693,15 +1709,8 @@ class InputPanel(
                 }
                 .start()
         } else {
-            // 保留 main 与键盘真实布局，只淡出键帽 View；动态背景/磨砂层不被不透明底色遮挡。
-            keyboard.suspendEffectsForTransition(true)
+            // 键盘直开面板时沿用相同的淡出路径；动态背景/磨砂层不被不透明底色遮挡。
             keyboard.alpha = 1f
-            keyboard.animate()
-                .alpha(0f)
-                .setDuration(210L)
-                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
-                .withLayer()
-                .start()
             stack.addView(panel, params)
         }
 
