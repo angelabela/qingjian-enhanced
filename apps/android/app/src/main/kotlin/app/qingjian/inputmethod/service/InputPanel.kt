@@ -1536,6 +1536,7 @@ class InputPanel(
                 .translationY(0f)
                 .setDuration(240L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                .withLayer()
                 .start()
             overlay?.bringToFront()
             voice.bringToFront()
@@ -1561,6 +1562,7 @@ class InputPanel(
                     .alpha(1f)
                     .setDuration(190L)
                     .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+                    .withLayer()
                     .withEndAction { keyboard.suspendEffectsForTransition(false) }
                     .start()
             } else {
@@ -1662,6 +1664,7 @@ class InputPanel(
                 .alpha(0f)
                 .setDuration(210L)
                 .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withLayer()
                 .start()
             stack.addView(panel, params)
         }
@@ -1674,6 +1677,7 @@ class InputPanel(
             .scaleY(1f)
             .setDuration(if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) 280L else 240L)
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+            .withLayer()
             .start()
         overlay?.bringToFront()
         panel.bringToFront()
