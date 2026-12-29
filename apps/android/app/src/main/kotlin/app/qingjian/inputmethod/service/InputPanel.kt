@@ -1681,6 +1681,7 @@ class InputPanel(
         keyboard.translationY = 0f
         keyboard.scaleX = 1f
         keyboard.scaleY = 1f
+        if (previousPanel == null) keyboard.alpha = 1f
         keyboard.animate()
             .alpha(0f)
             .setDuration(210L)
@@ -1710,7 +1711,6 @@ class InputPanel(
                 .start()
         } else {
             // 键盘直开面板时沿用相同的淡出路径；动态背景/磨砂层不被不透明底色遮挡。
-            keyboard.alpha = 1f
             stack.addView(panel, params)
         }
 
