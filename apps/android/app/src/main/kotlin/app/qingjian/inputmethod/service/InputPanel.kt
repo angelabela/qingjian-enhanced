@@ -1671,7 +1671,9 @@ class InputPanel(
         keyboard.suspendEffectsForTransition(true)
         val keyboardOrigin = keyboardOriginInStack()
         val keyBitmap = if (keyboardOrigin != null) runCatching {
-            Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.RGB_565).also { bitmap ->
+            Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                // Preserve the transparent keyboard surface during the transition snapshot.
+                bitmap.eraseColor(Color.TRANSPARENT)
                 keyboard.draw(Canvas(bitmap))
             }
         }.getOrNull() else null
@@ -2217,8 +2219,10 @@ class InputPanel(
                 keyboard.translationY = 0f
                 val origin = keyboardOriginInStack()
                 val keyBitmap = if (origin != null) runCatching {
-                    Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.RGB_565).also { bitmap ->
-                        keyboard.draw(Canvas(bitmap))
+                    Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                        // Preserve the transparent keyboard surface during the transition snapshot.
+                bitmap.eraseColor(Color.TRANSPARENT)
+                keyboard.draw(Canvas(bitmap))
                     }
                 }.getOrNull() else null
 
