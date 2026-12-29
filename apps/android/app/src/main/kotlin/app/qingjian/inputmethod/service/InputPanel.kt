@@ -1023,7 +1023,6 @@ class InputPanel(
                             editor.clipBounds = android.graphics.Rect(0, 0, clipWidth, 0)
                         }
                     }
-                    if (!expand) keyboard.suspendEffectsForTransition(false)
                     if (editorHeightAnimator === this@apply) editorHeightAnimator = null
                 }
             })
@@ -1488,7 +1487,7 @@ class InputPanel(
 
         // 背景快照完成后暂停底层逐键动效；close() 回场时统一恢复。
         keyboard.suspendEffectsForTransition(true)
-        val leaving = listOfNotNull(panelView, outgoingPanelView).distinct()
+        val leaving = listOfNotNull(panelView, outgoingPanelView, voiceView).distinct()
         keyboardBlendOverlay?.cancelAndRemove()
         keyboardBlendOverlay = null
         leaving.forEach { old ->
