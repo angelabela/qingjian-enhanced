@@ -1582,6 +1582,8 @@ class InputPanel(
 
         // Wi-Fi 是插入 main 的浮动编辑条，不覆盖整块键盘。
         if (kind == PanelKind.WIFI) {
+            // Wi-Fi 是浮动编辑条，仍需要保留顶部工具栏。
+            bar.visibility = View.VISIBLE
             panelView = panel
             openPanel = kind
             bar.setAiMode(false)
@@ -1638,6 +1640,9 @@ class InputPanel(
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION ||
             kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.NETWORK_EMOJI ||
             kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES
+        // AI 工作区/下载页沿用原有顶部工具栏；常用功能、符号及普通功能面板
+        // 隐藏整条候选/工具栏视图，但保留布局高度，避免键盘层与动态背景发生跳动。
+        bar.visibility = if (isAiWorkspace) View.VISIBLE else View.INVISIBLE
         bar.setAiMode(isAiWorkspace)
         bar.setActivePanel(kind)
         val params = FrameLayout.LayoutParams(
@@ -2131,6 +2136,8 @@ class InputPanel(
                 }
                 .start()
         }
+        // 返回键盘时恢复候选/工具栏，VISIBLE 与面板期间的 INVISIBLE 成对管理。
+        bar.visibility = View.VISIBLE
         bar.setAiMode(false)
         bar.setActivePanel(null)
 
