@@ -1076,6 +1076,8 @@ class KeyboardView(
 
     /** 设置面板广播变更后立即读取颜色/开关并更新同一个 Painter，不需要重建输入法面板。 */
     @Volatile private var effectsSuspendedForTransition = false
+    /** 避免 onStartInputView/onWindowShown 等重复回调时反复解码自定义键帽图片、重建 Painter 状态。 */
+    private var lastKeyEffectPreferenceSignature: Int? = null
 
     /** 面板融合时暂停逐键动态特效，保持基础键盘绘制；结束后统一恢复并刷新。 */
     fun suspendEffectsForTransition(suspend: Boolean) {
@@ -1086,6 +1088,14 @@ class KeyboardView(
     }
 
     fun refreshKeyEffects() {
+        val signature = keyEffectPrefs.all.entries
+            .sortedBy { it.key }
+            .fold(1) { hash, entry -> 31 * hash + entry.key.hashCode() + (entry.value?.hashCode() ?: 0) }
+        if (lastKeyEffectPreferenceSignature == signature) {
+            invalidate()
+            return
+        }
+        lastKeyEffectPreferenceSignature = signature
         loadCustomKeyBackgroundImage()
         val border = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
             ?: borderColors[keyEffectPrefs.getInt("keyboard_key_border_index", 0).coerceIn(0, borderColors.lastIndex)]
