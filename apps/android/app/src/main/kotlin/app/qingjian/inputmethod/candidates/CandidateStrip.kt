@@ -44,11 +44,11 @@ class CandidateStrip(
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
-        entryEffect = nextEntryEffect.coerceIn(0, 10)
+        entryEffect = nextEntryEffect.coerceIn(0, 11)
         if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
         if (previousEffect in 6..10 && entryEffect !in 6..10) { candidateAnimator.clear(); steadicamAnimator.clear(); entryAnimator.clear() }
         if (previousEffect != 7 && entryEffect == 7) steadicamAnimator.clear()
-        if (entryEffect in 0..10) {
+        if (entryEffect in 0..11) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         }
@@ -396,7 +396,7 @@ class CandidateStrip(
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
-        get() = when (entryEffect) { in 0..6 -> candidateAnimator.isRunning(); 7 -> steadicamAnimator.isRunning(); in 8..10 -> entryAnimator.isRunning(); else -> false }
+        get() = when (entryEffect) { in 0..6 -> candidateAnimator.isRunning(); in 8..11 -> entryAnimator.isRunning(); else -> false }
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
 
@@ -474,7 +474,7 @@ class CandidateStrip(
             }
         }
         if (changed && entryEffect == 7 && candidates.isEmpty()) steadicamAnimator.clear()
-        if (changed && entryEffect in 8..10 && candidates.isEmpty()) entryAnimator.clear()
+        if (changed && entryEffect in 8..11 && candidates.isEmpty()) entryAnimator.clear()
         if (changed) {
             // 只记录形似输入残片的候选（字母混数字/分隔符），用于定位脏候选来源；
             // 不记录普通中文句子，避免日志收集大量用户输入内容。
@@ -563,8 +563,8 @@ class CandidateStrip(
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
         if (entryEffect in 0..6) return candidateAnimator.advance()
-        if (entryEffect == 7) return steadicamAnimator.advance()
-        if (entryEffect in 8..10) return entryAnimator.advance()
+        if (entryEffect == 7) { steadicamAnimator.clear(); return false }
+        if (entryEffect in 8..11) return entryAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * revealStaggerMs
@@ -707,7 +707,7 @@ class CandidateStrip(
         } else {
             steadicamAnimator.clear()
         }
-        if (entryEffect in 8..10) {
+        if (entryEffect in 8..11) {
             entryAnimator.setEffect(entryEffect)
             val shift = if (image.candidatesTop.coerceIn(0, image.height) == 0) ((barHeight - image.height) / 2f).coerceAtLeast(0f) else 0f
             entryAnimator.update(candidates.mapIndexedNotNull { index, candidate ->
@@ -1400,10 +1400,10 @@ private fun extraCandidateWidth(index: Int): Float {
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
             if (!animated) {
-                val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
+                val fused = false && steadicamAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
                 )
-                val transitioned = entryEffect in 8..10 && entryAnimator.drawCandidate(
+                val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
                     now = frameNow,
                 )
@@ -1697,7 +1697,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 },
             )
         } else steadicamAnimator.clear()
-        if (entryEffect in 8..10) {
+        if (entryEffect in 8..11) {
             entryAnimator.setEffect(entryEffect)
             entryAnimator.update(fallbackCandidateIndices.mapIndexed { slot, index ->
                 CandidateEntryTransitionAnimator.Item(index, candidates[index].text, RectF(fallbackRects[slot]).apply {
@@ -1767,7 +1767,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 canvas, index, candidate.text, wordRect, role, textStyles,
                 Float.MAX_VALUE,
             )
-            val transitioned = entryEffect in 8..10 && entryAnimator.drawCandidate(
+            val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
                 Float.MAX_VALUE, now = frameNow,
             )

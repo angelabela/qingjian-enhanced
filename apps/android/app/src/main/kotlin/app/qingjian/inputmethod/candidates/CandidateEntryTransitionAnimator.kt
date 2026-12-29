@@ -57,7 +57,12 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
 
     fun update(items: List<Item>, now: Long = SystemClock.uptimeMillis()) {
         val gap = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
-        val duration = if (gap < FAST_INPUT_SKIP_MS) FAST_INPUT_DURATION_MS else DURATION_MS
+        val duration = when {
+            activeEffect == EFFECT_SPEED_TICK && gap < FAST_INPUT_SKIP_MS -> SPEED_FAST_DURATION_MS
+            activeEffect == EFFECT_SPEED_TICK -> SPEED_DURATION_MS
+            gap < FAST_INPUT_SKIP_MS -> FAST_INPUT_DURATION_MS
+            else -> DURATION_MS
+        }
         val runningTracks = tracks.toMap()
         tracks.clear()
         if (previousItems.isEmpty() && items.isNotEmpty()) {
@@ -135,7 +140,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     }
 
     fun setEffect(effect: Int) {
-        val next = effect.coerceIn(EFFECT_BLUR_FADE, EFFECT_SHARED_ELEMENT)
+        val next = effect.coerceIn(EFFECT_BLUR_FADE, EFFECT_SPEED_TICK)
         // CandidateStrip.paint 可能因重绘重复设置同一个效果；相同配置不能清空正在播放的轨迹。
         if (activeEffect == next) return
         activeEffect = next
@@ -192,6 +197,9 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                         alphaMultiplier = (255f * progress).roundToInt(), maxTextWidth = maxTextWidth)
                 }
             }
+            EFFECT_SPEED_TICK -> {
+                drawSpeedTick(canvas, track, text, rect, role, styles, maxTextWidth, progress, raw)
+            }
             EFFECT_SHARED_ELEMENT -> {
                 val from = track.fromRect
                 val to = track.toRect
@@ -217,6 +225,44 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
             }
         }
         return true
+    }
+
+    /**
+     * 网速 HUD 式入场：旧词同位淡出放大，新词淡入并轻微缩放过冲。
+     * 只改变绘制，不改变候选布局和 hit rect。
+     */
+    private fun drawSpeedTick(
+        canvas: Canvas, track: Track, text: String, rect: RectF,
+        role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine,
+        maxTextWidth: Float, progress: Float, raw: Float,
+    ) {
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val enterScale = when {
+            progress < 0.72f -> lerp(0.90f, 1.04f, smooth(progress / 0.72f))
+            else -> lerp(1.04f, 1.0f, smooth(((progress - 0.72f) / 0.28f).coerceIn(0f, 1f)))
+        }
+        val enterAlpha = (255f * smooth(progress.coerceIn(0f, 1f))).roundToInt().coerceIn(0, 255)
+        track.previousText?.takeIf { it.isNotEmpty() }?.let { old ->
+            val exitT = smooth(progress)
+            val exitScale = lerp(1f, 1.06f, exitT)
+            val exitAlpha = (255f * (1f - exitT)).roundToInt().coerceIn(0, 255)
+            if (exitAlpha > 4) {
+                val save = canvas.save()
+                canvas.scale(exitScale, exitScale, cx, cy)
+                styles.drawReplacing(canvas, old, rect, role, eraseUnderlay = false,
+                    alphaMultiplier = exitAlpha, maxTextWidth = maxTextWidth)
+                canvas.restoreToCount(save)
+            }
+        }
+        if (enterAlpha > 4) {
+            val save = canvas.save()
+            canvas.scale(enterScale, enterScale, cx, cy)
+            styles.drawReplacing(canvas, text, rect, role, eraseUnderlay = false,
+                alphaMultiplier = enterAlpha, maxTextWidth = maxTextWidth,
+                blurRadiusPx = (1f - progress) * 0.8f * density)
+            canvas.restoreToCount(save)
+        }
     }
 
     private fun drawCharacterFlip(
@@ -358,5 +404,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         const val EFFECT_BLUR_FADE = 8
         const val EFFECT_CHARACTER_FLIP = 9
         const val EFFECT_SHARED_ELEMENT = 10
+        const val EFFECT_SPEED_TICK = 11
+        const val SPEED_DURATION_MS = 220L
+        const val SPEED_FAST_DURATION_MS = 130L
     }
 }
