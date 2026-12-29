@@ -1697,6 +1697,7 @@ class InputPanel(
             ) {
                 if (keyboardBlendOverlay === it) keyboardBlendOverlay = null
                 if (it.parent === stack) stack.removeView(it)
+                keyboard.suspendEffectsForTransition(false)
             }
             keyboardBlendOverlay = blend
             stack.addView(blend, FrameLayout.LayoutParams(
