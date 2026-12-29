@@ -60,8 +60,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     fun update(items: List<Item>, now: Long = SystemClock.uptimeMillis()) {
         val gap = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
         val duration = when {
-            activeEffect == EFFECT_MORPH_TRANSITION && gap < FAST_INPUT_SKIP_MS -> MORPH_FAST_DURATION_MS
-            activeEffect == EFFECT_SPEED_TICK -> MORPH_DURATION_MS
+            activeEffect == EFFECT_SPEED_TICK && gap < FAST_INPUT_SKIP_MS -> SPEED_FAST_DURATION_MS
+            activeEffect == EFFECT_SPEED_TICK -> SPEED_DURATION_MS
             gap < FAST_INPUT_SKIP_MS -> FAST_INPUT_DURATION_MS
             else -> DURATION_MS
         }
@@ -285,7 +285,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
             val width = widths[index]
             val oldIndex = matches[index]
             val delay = index * 0.03f
-            val t = ((raw * DURATION_MS - delay * 1000f) / (DURATION_MS - delay * 1000f)).coerceIn(0f, 1f)
+            val t = ((raw * SPEED_SPEED_DURATION_MS - delay * 1000f) / (DURATION_MS - delay * 1000f)).coerceIn(0f, 1f)
             val p = if (t >= 1f) 1f else morphSpring(t)
             if (oldIndex != null) {
                 val oldX = oldStart + oldWidths.take(oldIndex).sum()
