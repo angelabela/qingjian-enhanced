@@ -270,9 +270,15 @@ private class FlowingKeyboardBackgroundDrawable(
 
     override fun draw(canvas: Canvas) {
         val startedAtNs = SystemClock.elapsedRealtimeNanos()
-        val save = canvas.saveLayer(android.graphics.RectF(bounds), appearancePaint)
-        drawBackgroundContent(canvas)
-        canvas.restoreToCount(save)
+        // 默认外观（不透明、无颜色滤镜）直接绘制，跳过每帧 saveLayer 的离屏缓冲。
+        // 只有透明度/亮度确实需要合成时才创建图层。
+        if (appearancePaint.alpha == 255 && appearancePaint.colorFilter == null) {
+            drawBackgroundContent(canvas)
+        } else {
+            val save = canvas.saveLayer(android.graphics.RectF(bounds), appearancePaint)
+            drawBackgroundContent(canvas)
+            canvas.restoreToCount(save)
+        }
         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startedAtNs) / 1_000_000f
         val nowMs = SystemClock.uptimeMillis()
         if (elapsedMs >= 12f && nowMs - lastPerfLogAtMs >= 2_000L) {
@@ -2200,8 +2206,11 @@ class InputPanel(
             return super.dispatchTouchEvent(event)
         }
         private val contrastVeil = View(context).apply { setBackgroundColor(Color.BLACK); alpha = 0f }
+        private var lastContrastVeilColor = Color.BLACK
+        private var lastContrastVeilAlpha = 0f
         private var effectBackgroundView: View? = initialEffectBackground?.let { makeEffectBackgroundView(context, it, videoBlur) }
-        private var lastVideoMeasureSignature: String? = null
+        // 用固定数组比较度量结果；仅尺寸真正变化时才构造诊断字符串。
+        private val lastVideoMeasureValues = IntArray(8) { Int.MIN_VALUE }
 
         fun refreshEdgeHighlight() {
             // The edge highlight is now owned by the outer IME frame; its preference listener rebuilds it.
@@ -2211,8 +2220,11 @@ class InputPanel(
         /** 视频/光效与内容之间的自适应衬层，统一保护文字、按键字母和图标的对比度。 */
         fun updateBackgroundContrast(luminance: Float?) {
             if (luminance == null) {
-                contrastVeil.alpha = 0f
-                contrastVeil.invalidate()
+                if (lastContrastVeilAlpha > 0f) {
+                    lastContrastVeilAlpha = 0f
+                    contrastVeil.alpha = 0f
+                    contrastVeil.invalidate()
+                }
                 return
             }
             val level = luminance.coerceIn(0f, 1f)
@@ -2222,6 +2234,12 @@ class InputPanel(
             } else {
                 (0.06f + (0.62f - level).coerceAtLeast(0f) * 0.24f).coerceIn(0.06f, 0.22f)
             }
+            // 视频亮度采样可能连续回调；忽略肉眼不可见的微小抖动，减少整层无效重绘。
+            if (veilColor == lastContrastVeilColor &&
+                kotlin.math.abs(amount - lastContrastVeilAlpha) < 0.012f
+            ) return
+            lastContrastVeilColor = veilColor
+            lastContrastVeilAlpha = amount
             contrastVeil.setBackgroundColor(veilColor)
             contrastVeil.alpha = amount
             contrastVeil.invalidate()
@@ -2531,10 +2549,29 @@ private val spiderOverlay = object : View(context) {
                 child.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(childHeight, MeasureSpec.EXACTLY))
             }
             setMeasuredDimension(main.measuredWidth, main.measuredHeight)
-            val signature = "stack=${measuredWidth}x${measuredHeight} main=${main.measuredWidth}x${main.measuredHeight} video=${videoBackground?.measuredWidth ?: 0}x${videoBackground?.measuredHeight ?: 0} tint=${videoTint?.measuredWidth ?: 0}x${videoTint?.measuredHeight ?: 0} bottomExtension=$videoBottomExtension"
-            if (signature != lastVideoMeasureSignature) {
-                lastVideoMeasureSignature = signature
-                AppLog.info("[VIDEO_BG_DIAG] $signature")
+            val values = lastVideoMeasureValues
+            val stackWidth = measuredWidth
+            val stackHeight = measuredHeight
+            val mainWidth = main.measuredWidth
+            val mainHeight = main.measuredHeight
+            val videoWidth = videoBackground?.measuredWidth ?: 0
+            val videoMeasuredHeight = videoBackground?.measuredHeight ?: 0
+            val tintWidth = videoTint?.measuredWidth ?: 0
+            val tintHeight = videoTint?.measuredHeight ?: 0
+            val changed = values[0] != stackWidth || values[1] != stackHeight ||
+                values[2] != mainWidth || values[3] != mainHeight ||
+                values[4] != videoWidth || values[5] != videoMeasuredHeight ||
+                values[6] != tintWidth || values[7] != tintHeight
+            if (changed) {
+                values[0] = stackWidth
+                values[1] = stackHeight
+                values[2] = mainWidth
+                values[3] = mainHeight
+                values[4] = videoWidth
+                values[5] = videoMeasuredHeight
+                values[6] = tintWidth
+                values[7] = tintHeight
+                AppLog.info("[VIDEO_BG_DIAG] stack=${stackWidth}x${stackHeight} main=${mainWidth}x${mainHeight} video=${videoWidth}x${videoMeasuredHeight} tint=${tintWidth}x${tintHeight} bottomExtension=$videoBottomExtension")
             }
         }
     }
