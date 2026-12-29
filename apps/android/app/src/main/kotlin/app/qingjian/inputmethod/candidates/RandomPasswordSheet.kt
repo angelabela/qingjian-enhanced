@@ -339,7 +339,9 @@ class RandomPasswordSheet(context: Context, private var palette: Palette) : View
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isOpen || progress < 0.95f) return false
+        if (!isOpen) return false
+        // 浮层一旦开始出现就接管触摸，避免动画前 95% 的点击穿透到底层键盘。
+        if (progress < 0.95f) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
