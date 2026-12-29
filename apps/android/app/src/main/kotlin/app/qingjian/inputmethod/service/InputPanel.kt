@@ -112,6 +112,8 @@ private class FlowingKeyboardBackgroundDrawable(
     private val cloudAtmosphere = CloudAtmosphereRenderer(density) { invalidateSelf() }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val motionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    // 动态背景的波线路径跨帧复用，避免每帧、每条波线反复分配 Path。
+    private val motionPath = Path()
     private val frost = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x18FFFFFF }
     private val appearancePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var appearanceAlpha = 1f
@@ -199,12 +201,15 @@ private class FlowingKeyboardBackgroundDrawable(
         }
         shaderWidth = w
         shaderHeight = h
+        // 同一效果的渐变色只计算一次，避免重复构建颜色数组和 stop 数组。
+        val gradientColors = colorsForStyle(style)
+        val gradientStops = FloatArray(gradientColors.size) { index ->
+            index.toFloat() / (gradientColors.size - 1).coerceAtLeast(1)
+        }
         shader = LinearGradient(
             -w.toFloat(), 0f, w.toFloat(), h.toFloat(),
-            colorsForStyle(style),
-            FloatArray(colorsForStyle(style).size) { index ->
-                index.toFloat() / (colorsForStyle(style).size - 1).coerceAtLeast(1)
-            },
+            gradientColors,
+            gradientStops,
             Shader.TileMode.MIRROR,
         )
         cloudAtmosphere.setActive(isVisible)
@@ -302,7 +307,7 @@ private class FlowingKeyboardBackgroundDrawable(
         when (style) {
             1 -> { // 深海蓝潮
                 for (layer in 0 until 4) {
-                    val path = Path()
+                    val path = motionPath.apply { reset() }
                     val baseY = h * (0.40f + layer * 0.16f)
                     for (step in 0..48) {
                         val x = w * step / 48f
@@ -366,7 +371,7 @@ private class FlowingKeyboardBackgroundDrawable(
             7 -> { // 霓虹光幕
                 motionPaint.style = Paint.Style.STROKE
                 for (band in 0 until 8) {
-                    val path = Path()
+                    val path = motionPath.apply { reset() }
                     val phase = t * (0.22 + band * 0.012) + band * 0.83
                     for (step in 0..32) {
                         val u = step / 32f
