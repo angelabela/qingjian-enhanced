@@ -264,6 +264,24 @@ class QingjianInputMethodService :
     private var lastCopiedSelection: String? = null
     private var lastCopiedSelectionAt = 0L
     private var clipboardNoticeRetryPending = false
+    // 输入法启动时的候选栏可见性重试共用一个 Handler；新会话会取消旧会话遗留的回调。
+    private val clipboardNoticeHandler = Handler(mainLooper)
+    private var clipboardNoticeGeneration = 0L
+    // 剪贴板监听器可能在短时间连续触发；用单条可复用轮询任务替代每次事件堆积 5 个 Runnable。
+    private val clipboardEventHandler = Handler(mainLooper)
+    private val clipboardEventPollDelays = longArrayOf(120L, 360L, 720L, 1_200L, 1_800L)
+    private var clipboardEventPollIndex = 0
+    private val clipboardEventPoll = object : Runnable {
+        override fun run() {
+            if (!isInputViewShown) return
+            clipboardWatcher.capture()
+            if (shownPreedit.isEmpty()) showLatestClipboardNotice()
+            else clipboardNoticePending = true
+            if (clipboardEventPollIndex < clipboardEventPollDelays.size) {
+                clipboardEventHandler.postDelayed(this, clipboardEventPollDelays[clipboardEventPollIndex++])
+            }
+        }
+    }
     /** 自上次提示显示后是否真的收到过新的系统剪贴板事件；不依赖提示 View 当前是否可见。 */
     private var clipboardNoticeEventPending = false
     /** 输入组合期间收到新剪贴板/验证码事件时，等组合结束再显示。 */
@@ -281,7 +299,7 @@ class QingjianInputMethodService :
                 AppLog.info("[CLIPBOARD_NOTICE] retry exhausted while candidate bar stayed hidden")
                 return
             }
-            Handler(mainLooper).postDelayed({
+            clipboardNoticeHandler.postDelayed({
                 if (!isInputViewShown || shownPreedit.isNotEmpty()) {
                     clipboardNoticeRetryPending = false
                     return@postDelayed
@@ -307,18 +325,16 @@ class QingjianInputMethodService :
         panel?.refreshClipboard()
         if (isInputViewShown && shownPreedit.isEmpty()) {
             showLatestClipboardNotice()
-            val handler = Handler(mainLooper)
-            listOf(120L, 360L, 720L, 1_200L, 1_800L).forEach { delay ->
-                handler.postDelayed({
-                    // 某些 ROM/应用会异步提交 primaryClip，多次读取系统当前剪贴板直到新内容可见。
-                    clipboardWatcher.capture()
-                    if (isInputViewShown && shownPreedit.isEmpty()) showLatestClipboardNotice()
-                    else if (isInputViewShown) clipboardNoticePending = true
-                }, delay)
-            }
+            // 新事件取代旧轮询，避免快速复制时堆积多个延迟任务并重复读取/刷新。
+            clipboardEventHandler.removeCallbacks(clipboardEventPoll)
+            clipboardEventPollIndex = 0
+            clipboardEventHandler.postDelayed(clipboardEventPoll, clipboardEventPollDelays[clipboardEventPollIndex++])
         } else if (isInputViewShown) {
             // 用户正在组句时不覆盖输入内容；记录事件，等 preedit 清空后再显示最新剪贴板。
+            clipboardEventHandler.removeCallbacks(clipboardEventPoll)
             clipboardNoticePending = true
+        } else {
+            clipboardEventHandler.removeCallbacks(clipboardEventPoll)
         }
     }
 
@@ -1308,9 +1324,15 @@ class QingjianInputMethodService :
         if (latestVerifyCode != null) showLatestClipboardNotice(preferredCode = latestVerifyCode.code, preferredVerifyCode = latestVerifyCode)
         else showLatestClipboardNotice()
         // 部分系统在输入法窗口启动的首帧仍返回旧剪贴板；稍后重读一次，避免捕获时序竞态。
+        // 每次输入视图启动只保留当前会话的重试，旧 View 的延迟回调不能在新会话重复更新候选栏。
+        clipboardNoticeHandler.removeCallbacksAndMessages(null)
+        clipboardNoticeRetryPending = false
+        val noticeGeneration = ++clipboardNoticeGeneration
         listOf(180L, 420L, 800L).forEach { delay ->
-            Handler(mainLooper).postDelayed({
-                if (isInputViewShown && shownPreedit.isEmpty()) showLatestClipboardNotice()
+            clipboardNoticeHandler.postDelayed({
+                if (noticeGeneration == clipboardNoticeGeneration &&
+                    isInputViewShown && shownPreedit.isEmpty()
+                ) showLatestClipboardNotice()
             }, delay)
         }
         // 订阅编辑器光标坐标；云 Tips 根据插入光标实时浮在输入框上方。
@@ -1385,6 +1407,10 @@ class QingjianInputMethodService :
         AppLog.info("[NUMERIC_LIFECYCLE] windowHidden page=${composer.page} owner=$numberPageOwnerPackage editor=${currentInputEditorInfo?.packageName}/${currentInputEditorInfo?.fieldId} panelId=${panel?.let { System.identityHashCode(it) }}")
         panel?.cancelVisibilityAnimation()
         panel?.hideFloatingCandidateWindow()
+        clipboardNoticeGeneration++
+        clipboardNoticeHandler.removeCallbacksAndMessages(null)
+        clipboardNoticeRetryPending = false
+        clipboardEventHandler.removeCallbacks(clipboardEventPoll)
         cursorGlowOverlay?.hide()
         AppLog.info("window hidden")
         // 提示只展示一个输入法会话；隐藏窗口时清掉 UI，已显示指纹仍保留在设置中。

@@ -13,7 +13,6 @@ import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.core.Native
 import app.qingjian.inputmethod.core.AppLog
 import app.qingjian.inputmethod.core.frame.Candidate
-import app.qingjian.inputmethod.core.strip.StripHit
 import app.qingjian.inputmethod.core.strip.StripImage
 import app.qingjian.inputmethod.panel.base.PanelIcons
 
