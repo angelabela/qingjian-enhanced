@@ -399,7 +399,7 @@ class CandidateBarView(
             next.candidateFontSize / 20f,
             next.candidateFontWeight,
             CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset),
-            Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 0).coerceIn(0, 10),
+            Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).let { if (it == 7) 5 else it.coerceIn(0, 11) },
         )
         // CandidateStrip 是数据/绘制状态对象而非 View；由外层候选栏触发 Canvas 重绘。
         invalidate()
