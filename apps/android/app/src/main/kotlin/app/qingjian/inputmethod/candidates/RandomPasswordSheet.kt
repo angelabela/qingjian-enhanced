@@ -215,6 +215,8 @@ class RandomPasswordSheet(context: Context) : View(context) {
         canvas.drawText(text, cardRect.left + dp(14f), y, labelPaint)
     }
 
+    private fun controlsLeft(): Float = cardRect.left + dp(92f)
+
     private fun drawStep(
         canvas: Canvas, title: String, value: String, y: Float,
         minus: () -> Unit, plus: () -> Unit,
