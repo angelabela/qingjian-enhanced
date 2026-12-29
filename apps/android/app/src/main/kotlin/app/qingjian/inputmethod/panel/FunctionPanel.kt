@@ -542,8 +542,8 @@ class FunctionPanel(
                 }
                 val entryTop = selectionTop
                 val entrySelected = Settings.preferences(context)
-                    .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
-                result += AccessibilityElement("候选栏文字入场效果，当前 ${CANDIDATE_ENTRY_LABELS[entrySelected]}，点击选择",
+                    .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).let { if (it == 7) 5 else it.coerceIn(0, 11) }
+                result += AccessibilityElement("候选栏文字入场效果，当前 ${CANDIDATE_ENTRY_LABELS.getOrElse(CANDIDATE_ENTRY_IDS.indexOf(entrySelected)) { CANDIDATE_ENTRY_LABELS[5] }}，点击选择",
                     optionHeaderColumnBounds(1, entryTop),
                     selected = true, virtualId = 53000)
             }
@@ -2006,9 +2006,9 @@ class FunctionPanel(
                     val entryBounds = optionHeaderColumnBounds(1, selectionTop)
                     if (entryBounds.contains(x, contentY)) {
                         showTextOptionPopup("选择候选栏文字入场效果", CANDIDATE_ENTRY_LABELS,
-                            entrySelected, entryBounds) { index ->
+                            CANDIDATE_ENTRY_IDS.indexOf(entrySelected).coerceAtLeast(0), entryBounds) { index ->
                             Settings.preferences(context).edit()
-                                .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, index).apply()
+                                .putInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, CANDIDATE_ENTRY_IDS[index]).apply()
                             actions.refreshTextEffects()
                         }
                         return
@@ -2146,7 +2146,8 @@ class FunctionPanel(
     private companion object {
         /** 文字颜色滑块下方的固定预设色。 */
         val CANDIDATE_SELECTION_LABELS = listOf("弹性胶囊", "渐变玻璃胶囊", "实心强调", "简洁边框", "星屑", "液态玻璃", "全息", "聚光灯", "彗星", "霓虹", "液态")
-        val CANDIDATE_ENTRY_LABELS = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "斯坦尼康运镜", "模糊渐变", "逐字翻转", "共享元素过渡")
+        val CANDIDATE_ENTRY_IDS = listOf(0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11)
+        val CANDIDATE_ENTRY_LABELS = listOf("淡入滑入", "上浮淡入", "缩放显现", "左侧滑入", "轻柔缩放", "无效果", "弹簧波浪", "模糊渐变", "逐字翻转", "共享元素过渡", "网速跳动")
         val TEXT_PRESET_COLORS = intArrayOf(
             0xFFD4042D.toInt(), 0xFF9D1F2F.toInt(), 0xFFEB6127.toInt(),
             0xFFDB7A0E.toInt(), 0xFF5A92E5.toInt(), 0xFF5E8034.toInt(),

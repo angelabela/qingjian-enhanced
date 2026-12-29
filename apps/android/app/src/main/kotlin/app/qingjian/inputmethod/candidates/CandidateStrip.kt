@@ -44,10 +44,9 @@ class CandidateStrip(
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
-        entryEffect = nextEntryEffect.coerceIn(0, 11)
+        entryEffect = nextEntryEffect.let { if (it == 7) 5 else it.coerceIn(0, 11) }
         if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
-        if (previousEffect in 6..10 && entryEffect !in 6..10) { candidateAnimator.clear(); steadicamAnimator.clear(); entryAnimator.clear() }
-        if (previousEffect != 7 && entryEffect == 7) steadicamAnimator.clear()
+        if (previousEffect in 6..11 && entryEffect !in 6..11) { candidateAnimator.clear(); entryAnimator.clear() }
         if (entryEffect in 0..11) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
@@ -237,7 +236,7 @@ class CandidateStrip(
 
     /**
      * 将选中框映射到当前文字入场动画的真实视觉位置。
-     * 弹簧、Steadicam、共享元素三类动画必须共用文字绘制的变换，不能再让选中框独立追踪。
+     * 弹簧和入场转场动画共用文字绘制的变换，选中框同步跟随。
      */
     fun selectionVisualRect(index: Int, source: RectF, now: Long = android.os.SystemClock.uptimeMillis()): RectF? {
         val candidate = candidates.getOrNull(index) ?: return null
@@ -252,15 +251,6 @@ class CandidateStrip(
                     anchor.centerY() + transform.offsetY + (source.top - anchor.centerY()) * scale,
                     transform.centerX + (source.right - anchor.centerX()) * scale,
                     anchor.centerY() + transform.offsetY + (source.bottom - anchor.centerY()) * scale,
-                )
-            }
-            7 -> {
-                val transform = steadicamAnimator.selectionTransform(index, candidate.text, now) ?: return null
-                result.set(
-                    anchor.centerX() + transform.translateX + (source.left - anchor.centerX()) * transform.scale,
-                    anchor.centerY() + transform.translateY + (source.top - anchor.centerY()) * transform.scale,
-                    anchor.centerX() + transform.translateX + (source.right - anchor.centerX()) * transform.scale,
-                    anchor.centerY() + transform.translateY + (source.bottom - anchor.centerY()) * transform.scale,
                 )
             }
             10 -> {
@@ -280,7 +270,6 @@ class CandidateStrip(
     }
 
     private val candidateAnimator = CandidateAnimator(density)
-    private val steadicamAnimator = CandidateSteadicamAnimator(density)
     private val entryAnimator = CandidateEntryTransitionAnimator(density)
 
     /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
@@ -473,7 +462,6 @@ class CandidateStrip(
                 candidateAnimator.clear()
             }
         }
-        if (changed && entryEffect == 7 && candidates.isEmpty()) steadicamAnimator.clear()
         if (changed && entryEffect in 8..11 && candidates.isEmpty()) entryAnimator.clear()
         if (changed) {
             // 只记录形似输入残片的候选（字母混数字/分隔符），用于定位脏候选来源；
@@ -563,7 +551,6 @@ class CandidateStrip(
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
         if (entryEffect in 0..6) return candidateAnimator.advance()
-        if (entryEffect == 7) { steadicamAnimator.clear(); return false }
         if (entryEffect in 8..11) return entryAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
