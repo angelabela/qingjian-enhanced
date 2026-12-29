@@ -984,7 +984,7 @@ class QingjianInputMethodService :
     }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
-        AppLog.info("[IME_LIFECYCLE] onStartInput restarting=$restarting next=${attribute.packageName}/${attribute.fieldId} inputType=${attribute.inputType} previous=${lastInputEditorPackage}/${lastInputEditorFieldId} panelId=${panel?.let { System.identityHashCode(it) }} page=${if (::composer.isInitialized) composer.page else \"uninitialized\"}")
+        AppLog.info("[IME_LIFECYCLE] onStartInput restarting=$restarting next=${attribute.packageName}/${attribute.fieldId} inputType=${attribute.inputType} previous=${lastInputEditorPackage}/${lastInputEditorFieldId} panelId=${panel?.let { System.identityHashCode(it) }} page=${if (::composer.isInitialized) composer.page else "uninitialized"}")
         // 输入目标变化时清除旧输入框里的 AI 动画，防止异步结果写入新输入框。
         stopQuickAiLoading(clearText = true)
         // 在系统切换 InputConnection 前取消语音会话，防止迟到 AI 回复写入新输入框。
