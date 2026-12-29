@@ -1520,8 +1520,11 @@ class InputPanel(
                     .setDuration(220L)
                     .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
                     .withEndAction {
-                        if (old.parent === stack) stack.removeView(old)
-                        else if (old.parent === main) main.removeView(old)
+                        // 快速切换后旧页面可能已重新成为当前页，旧回调不能再把它移除。
+                        if (old !== panelView && old !== outgoingPanelView && old !== voiceView) {
+                            if (old.parent === stack) stack.removeView(old)
+                            else if (old.parent === main) main.removeView(old)
+                        }
                     }
                     .start()
             }
@@ -1849,17 +1852,29 @@ class InputPanel(
         keyboardBlendOverlay = null
         main.visibility = View.VISIBLE
         keyboard.animate().cancel()
-        keyboard.alpha = 1f
+        keyboard.alpha = 0f
         keyboard.translationX = 0f
         keyboard.translationY = 0f
         keyboard.visibility = View.VISIBLE
         bottomActions?.animate()?.cancel()
-        bottomActions?.alpha = 1f
+        bottomActions?.alpha = 0f
         bottomActions?.translationX = 0f
         bottomActions?.visibility = View.VISIBLE
         bar.setAiMode(false)
         bar.setActivePanel(null)
         showEditor(editor)
+        // 编辑条接管后让键盘与底部操作栏同步淡入，避免 alpha 从 0 突然跳到 1。
+        keyboard.animate()
+            .alpha(1f)
+            .setDuration(210L)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+            .withEndAction { keyboard.suspendEffectsForTransition(false) }
+            .start()
+        bottomActions?.animate()
+            ?.alpha(1f)
+            ?.setDuration(190L)
+            ?.setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
+            ?.start()
         leaving.forEach { old ->
             old.animate().cancel()
             old.animate()
