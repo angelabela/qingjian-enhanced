@@ -285,7 +285,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
             val width = widths[index]
             val oldIndex = matches[index]
             val delay = index * 0.03f
-            val t = ((raw * SPEED_SPEED_DURATION_MS - delay * 1000f) / (DURATION_MS - delay * 1000f)).coerceIn(0f, 1f)
+            val t = ((raw * SPEED_DURATION_MS - delay * 1000f) / (DURATION_MS - delay * 1000f)).coerceIn(0f, 1f)
             val p = if (t >= 1f) 1f else morphSpring(t)
             if (oldIndex != null) {
                 val oldX = oldStart + oldWidths.take(oldIndex).sum()
