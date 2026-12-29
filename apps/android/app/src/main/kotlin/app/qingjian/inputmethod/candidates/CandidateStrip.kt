@@ -286,10 +286,24 @@ class CandidateStrip(
     private fun springTargets(frame: StripImage): List<CandidateAnimator.Target> {
         val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
         val glossByCandidate = HashMap<Int, MutableList<SpringGlossVisual>>()
-        (if (showGloss) frame.hits.filter { it.sense != null } else emptyList()).groupBy { it.candidate to it.sense!! }
-            .forEach { (key, hits) ->
-                val candidateIndex = key.first
-                val sense = candidates.getOrNull(candidateIndex)?.let { glossesOf(it).getOrNull(key.second) } ?: return@forEach
+        // 保持首次出现顺序；一次扫描完成分组，避免 filter 临时列表、Pair 键和 groupBy 二次遍历。
+        val hitsByCandidateSense = java.util.LinkedHashMap<Long, MutableList<StripHit>>()
+        if (showGloss) {
+            for (hit in frame.hits) {
+                val senseIndex = hit.sense ?: continue
+                val key = (hit.candidate.toLong() shl 32) or (senseIndex.toLong() and 0xFFFFFFFFL)
+                var groupedHits = hitsByCandidateSense[key]
+                if (groupedHits == null) {
+                    groupedHits = ArrayList()
+                    hitsByCandidateSense[key] = groupedHits
+                }
+                groupedHits.add(hit)
+            }
+        }
+        hitsByCandidateSense.forEach { (key, hits) ->
+                val candidateIndex = (key ushr 32).toInt()
+                val senseIndex = key.toInt()
+                val sense = candidates.getOrNull(candidateIndex)?.let { glossesOf(it).getOrNull(senseIndex) } ?: return@forEach
                 val pos = sense.pos?.trim().orEmpty()
                 val gloss = sense.text.trim()
                 if (pos.isEmpty() && gloss.isEmpty()) return@forEach
@@ -312,10 +326,11 @@ class CandidateStrip(
                 }
             }
         val extraIndices = extraCandidates()
-        val extraRectsByIndex = extraIndices.withIndex().associate { it.value to extraRects()[it.index] }
+        val extraCellRects = extraRects()
         return candidates.mapIndexedNotNull { index, candidate ->
             val rawWord = frame.wordRect(index)
-            val extraCell = if (rawWord == null) extraRectsByIndex[index] else null
+            val extraPosition = if (rawWord == null) extraIndices.indexOf(index) else -1
+            val extraCell = if (extraPosition >= 0) extraCellRects.getOrNull(extraPosition) else null
             if (rawWord == null && extraCell == null) return@mapIndexedNotNull null
             val rect = if (rawWord != null) {
                 wordRect(index) ?: return@mapIndexedNotNull null

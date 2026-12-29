@@ -95,15 +95,17 @@ class VoicePanel(
 
     var holding = false
         set(value) {
+            if (field == value) return
             field = value
             overlay.invalidate()
         }
 
     var listening = false
         set(value) {
+            if (field == value) return
             field = value
+            // PhysicsWaveView.listening 自身会请求下一帧，无需再重复 invalidate。
             overlay.listening = value
-            overlay.invalidate()
             if (useSpectrumView) {
                 if (value) spectrumView.resetCollapse() else spectrumView.collapse()
             }
@@ -111,6 +113,7 @@ class VoicePanel(
 
     var recognizing = false
         set(value) {
+            if (field == value) return
             field = value
             overlay.invalidate()
         }

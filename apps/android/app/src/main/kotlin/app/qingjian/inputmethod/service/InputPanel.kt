@@ -125,6 +125,8 @@ private class FlowingKeyboardBackgroundDrawable(
     private var shaderHeight = 0
     var onFrame: (() -> Unit)? = null
     private var sampleBitmap: Bitmap? = null
+    // 与采样位图同尺寸的像素缓冲复用，避免每个图标邻域反复调用 Bitmap.getPixel。
+    private var samplePixels = IntArray(0)
     private var lastFrameAtMs = 0L
     // 限频性能告警，避免慢帧连续写日志反过来加重 UI 卡顿。
     private var lastPerfLogAtMs = 0L
@@ -168,6 +170,9 @@ private class FlowingKeyboardBackgroundDrawable(
         sampleCanvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
         draw(sampleCanvas)
 
+        val pixelCount = sampleWidth * sampleHeight
+        if (samplePixels.size != pixelCount) samplePixels = IntArray(pixelCount)
+        targetBitmap.getPixels(samplePixels, 0, sampleWidth, 0, 0, sampleWidth, sampleHeight)
         return IntArray(xPositions.size) { index ->
             val px = ((xPositions[index] - bounds.left) * sx).toInt().coerceIn(0, sampleWidth - 1)
             val py = ((y - bounds.top) * sy).toInt().coerceIn(0, sampleHeight - 1)
@@ -178,7 +183,7 @@ private class FlowingKeyboardBackgroundDrawable(
             for (dy in -3..3) for (dx in -3..3) {
                 val xx = (px + dx).coerceIn(0, sampleWidth - 1)
                 val yy = (py + dy).coerceIn(0, sampleHeight - 1)
-                val pixel = targetBitmap.getPixel(xx, yy)
+                val pixel = samplePixels[yy * sampleWidth + xx]
                 red += Color.red(pixel)
                 green += Color.green(pixel)
                 blue += Color.blue(pixel)
@@ -196,6 +201,7 @@ private class FlowingKeyboardBackgroundDrawable(
             cloudAtmosphere.setActive(false)
             sampleBitmap?.recycle()
             sampleBitmap = null
+            samplePixels = IntArray(0)
             shader = null
             return
         }
@@ -236,6 +242,7 @@ private class FlowingKeyboardBackgroundDrawable(
         unscheduleSelf(frame)
         sampleBitmap?.takeUnless { it.isRecycled }?.recycle()
         sampleBitmap = null
+        samplePixels = IntArray(0)
         shader = null
         paint.shader = null
         onFrame = null

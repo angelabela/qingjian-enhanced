@@ -101,7 +101,7 @@ class PhysicsWaveView @JvmOverloads constructor(
     }
 
     fun update(values: FloatArray) {
-        for (i in 0 until count) levels[i] = values.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+        for (i in 0 until count) levels[i] = (if (i < values.size) values[i] else 0f).coerceIn(0f, 1f)
         postInvalidateOnAnimation()
     }
 
@@ -113,6 +113,7 @@ class PhysicsWaveView @JvmOverloads constructor(
     fun updateSpectrum(values: FloatArray) {
         if (values.isEmpty()) {
             fft.fill(0f)
+            levels.fill(0f)
             postInvalidateOnAnimation()
             return
         }
