@@ -875,7 +875,7 @@ class InputPanel(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
     }
-    private val randomPasswordSheet = RandomPasswordSheet(context).apply {
+    private val randomPasswordSheet = RandomPasswordSheet(context, palette).apply {
         visibility = View.GONE
         elevation = 24f * context.resources.displayMetrics.density
         onRequestClose = { hideRandomPasswordSheet() }
