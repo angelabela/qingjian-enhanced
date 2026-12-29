@@ -1673,12 +1673,359 @@ class InputPanel(
         panel.bringToFront()
     }
 
+    /** 一直盖在最上面的一层（同步的边缘光）。放进 [stack] 而不是在外面再包一层：输入法的视图外面多包一层，键盘就贴到屏幕顶上去了。 */
+    fun addOverlay(view: View) {
+        overlay = view
+        stack.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private var overlay: View? = null
+
+    private var visibilityAnimationGeneration = 0
+
+    /** 系统显示输入法窗口后执行轻量上浮淡入；不改变键盘内部子 View 的触摸区域。 */
+    fun animateIn() {
+        val generation = ++visibilityAnimationGeneration
+        root.animate().cancel()
+        val distance = 18f * context.resources.displayMetrics.density
+        root.alpha = 0f
+        root.translationY = distance
+        root.scaleY = 0.985f
+        root.pivotY = root.height.toFloat().coerceAtLeast(1f)
+        root.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleY(1f)
+            .setDuration(230L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f))
+            .withEndAction {
+                if (generation == visibilityAnimationGeneration) {
+                    root.alpha = 1f
+                    root.translationY = 0f
+                    root.scaleY = 1f
+                }
+            }
+            .start()
+    }
+
+    /** 主动收起时先做短淡出，再让系统隐藏 IME；取消/重开会使旧回调失效。 */
+    fun animateOut(onEnd: () -> Unit) {
+        val generation = ++visibilityAnimationGeneration
+        root.animate().cancel()
+        root.animate()
+            .alpha(0f)
+            .translationY(14f * context.resources.displayMetrics.density)
+            .scaleY(0.99f)
+            .setDuration(155L)
+            .setInterpolator(android.view.animation.AccelerateInterpolator(1.2f))
+            .withEndAction {
+                if (generation == visibilityAnimationGeneration) onEnd()
+            }
+            .start()
+    }
+
+    /** 系统因切换应用等原因直接隐藏时，清理动画状态供下次展开复用。 */
+    fun cancelVisibilityAnimation() {
+        visibilityAnimationGeneration++
+        root.animate().cancel()
+        root.alpha = 1f
+        root.translationY = 0f
+        root.scaleY = 1f
+    }
+
+    val view: View get() = root
+
+    /** 编辑条（常用语编辑框、快捷翻译、Wi-Fi、网络表情搜索）摆在键盘上方；[editor] 为 null 收起。 */
+    fun showEditor(editor: View?) {
+        // 编辑器显示前同步一次动态/视频背景层，避免关闭功能面板后编辑条与键盘落到黑色衬底。
+        if (editor != null) refreshDynamicBackground()
+        // 编辑条必须放在 Stack 的 main 内容层中；高度动画只改变顶部编辑层，不替换键盘实例。
+        val previous = main.getChildAt(0)?.takeIf { it is FloatingEditor }
+        if (editor == null) {
+            previous?.let { animateFloatingEditorHeight(it, expand = false, removeWhenCollapsed = true) }
+            return
+        }
+        if (previous != null && previous !== editor) {
+            editorHeightAnimator?.cancel()
+            main.removeView(previous)
+        }
+        applyFontWeight(editor)
+        if (editor.parent !== main) {
+            main.addView(
+                editor,
+                0,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            animateFloatingEditorHeight(editor, expand = true)
+        }
+        if (editor is TranslateBar) {
+            val it = editor
+                // 以弹簧位移展开翻译条：先从工具栏上方进入，再自然回到零位；淡入/缩放不参与回弹。
+                it.animate().cancel()
+                it.alpha = 0f
+                it.scaleY = 0.975f
+                it.pivotY = 0f
+                it.translationY = -it.resources.displayMetrics.density * 18f
+                it.animate()
+                    .alpha(1f)
+                    .scaleY(1f)
+                    .setDuration(190L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                    .start()
+                SpringAnimation(it, DynamicAnimation.TRANSLATION_Y, 0f).apply {
+                    spring = SpringForce(0f).apply {
+                        stiffness = SpringForce.STIFFNESS_MEDIUM
+                        dampingRatio = 0.72f
+                    }
+                }.start()
+        }
+    }
+
+    /**
+     * 从功能面板直接切换到快捷翻译编辑条，不经过 close() 的键盘回场动画。
+     * 旧面板在前景淡出，键盘与新编辑条在其下方同步就位，避免先闪出键盘再展开翻译条。
+     */
+    fun replacePanelWithEditor(editor: View) {
+        val leaving = listOfNotNull(panelView, outgoingPanelView).distinct()
+        main.visibility = View.VISIBLE
+        keyboard.animate().cancel()
+        keyboard.alpha = 0f
+        keyboard.translationX = 0f
+        keyboard.translationY = 0f
+        keyboard.visibility = View.VISIBLE
+        bottomActions?.animate()?.cancel()
+        bottomActions?.alpha = 0f
+        bottomActions?.translationX = 0f
+        bottomActions?.visibility = View.VISIBLE
+        bar.setAiMode(false)
+        bar.setActivePanel(null)
+        showEditor(editor)
+        // 编辑条接管后让键盘与底部操作栏同步淡入，避免 alpha 从 0 突然跳到 1。
+        keyboard.animate()
+            .alpha(1f)
+            .setDuration(210L)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+            .withEndAction { keyboard.suspendEffectsForTransition(false) }
+            .start()
+        bottomActions?.animate()
+            ?.alpha(1f)
+            ?.setDuration(190L)
+            ?.setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
+            ?.start()
+        leaving.forEach { old ->
+            old.animate().cancel()
+            old.animate()
+                .alpha(0f)
+                .scaleX(1.012f)
+                .scaleY(1.012f)
+                .setDuration(230L)
+                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    if (old !== panelView && old !== outgoingPanelView && old !== voiceView) {
+                        if (old.parent === stack) stack.removeView(old)
+                        else if (old.parent === main) main.removeView(old)
+                    }
+                }
+                .start()
+        }
+        panelView = null
+        outgoingPanelView = null
+        voiceView = null
+        chatPanel = null
+        expressionPanel = null
+        openPanel = null
+        overlay?.bringToFront()
+    }
+
+    /** 刷新剪贴板管理面板；不重建页面，避免 Excel 连续粘贴时丢失面板状态。 */
+    fun refreshClipboard() {
+        if (openPanel == PanelKind.CLIPBOARD) (panelView as? ClipboardPanel)?.refreshClips()
+    }
+
+    fun refreshFunctions() {
+        (panelView as? FunctionPanel)?.refreshState()
+    }
+
+    /** 文字效果面板实时改色/字号/字重：更新现有绘制器，不重建面板或候选栏。 */
+    /** 图标滑块松手后只重绘候选栏工具栏；不重建当前设置面板。 */
+    fun refreshToolbarIconEffects() {
+        bar.refreshToolbarIconEffects()
+    }
+
+    fun refreshTextEffects(next: Settings) {
+        // 每次选择预设都从最新 Preferences 快照重配键盘与候选栏的绘制引擎，
+        // 并主动请求下一帧重绘，确保效果不只更新设置页预览。
+        settings = next
+        keyboard.refreshTextEffects(next)
+        bar.setAdaptiveToolbarKeyTextColor(keyboard.toolbarKeyTextColor())
+        bar.refreshTextEffects(next)
+        floatingCandidateWindow?.refreshTextEffects(next)
+        keyboard.postInvalidateOnAnimation()
+        bar.postInvalidateOnAnimation()
+        // 不回调整个设置面板 refreshState，避免滑块/选项点击时重置焦点与滚动状态。
+    }
+
+    /** 设置面板修改按键颜色后，立即刷新当前 KeyboardView 的 Painter。 */
+    fun refreshKeyEffects() {
+        keyboard.refreshKeyEffects()
+        bar.setAdaptiveToolbarKeyTextColor(keyboard.toolbarKeyTextColor())
+        // 颜色设置变更后立即按每个图标所在键帽重新采样，避免旧的整排统一色覆盖采样结果。
+        bar.setAdaptiveToolbarColors(keyboard.toolbarIconBackgroundColors(bar.adaptiveToolbarSampleXs(), bar.width))
+    }
+
+    /** 按当前模式把候选帧送到候选栏或光标旁浮动框；工具栏始终留在原位置。 */
+    fun showCompositionCandidates(
+        preedit: String,
+        candidates: List<Candidate>,
+        animateCandidates: Boolean = true,
+        allowed: Boolean = true,
+    ) {
+        if (!allowed) {
+            lastFloatingPreedit = ""
+            lastFloatingCandidates = emptyList()
+            floatingCandidateWindow?.clear()
+            bar.show("", emptyList(), false)
+            return
+        }
+        suppressFloatingRestore = false
+        lastFloatingPreedit = preedit
+        lastFloatingCandidates = candidates.toList()
+        val canUseFloating = settings.floatingCandidateWindow && !floating &&
+            floatingCandidateWindow?.canDisplay == true
+        if (canUseFloating) {
+            // 先缓存候选；若编辑器暂未提供光标坐标，暂时保留原候选栏，避免候选消失。
+            floatingCandidateWindow?.show(preedit, candidates, animateCandidates)
+            if (openPanel == null && floatingCandidateWindow?.hasCursor == true && candidates.isNotEmpty()) {
+                bar.show("", emptyList(), false)
+            } else {
+                bar.show(preedit, candidates, animateCandidates)
+                if (openPanel != null) floatingCandidateWindow?.hide()
+            }
+        } else {
+            floatingCandidateWindow?.hide()
+            bar.show(preedit, candidates, animateCandidates)
+        }
+    }
+
+    fun updateFloatingCandidateAnchor(info: android.view.inputmethod.CursorAnchorInfo, allowed: Boolean = true) {
+        if (allowed && suppressFloatingRestore) {
+            floatingCandidateWindow?.hide()
+            bar.show("", emptyList(), false)
+            return
+        }
+        if (allowed && settings.floatingCandidateWindow && !floating && openPanel == null &&
+            floatingCandidateWindow?.canDisplay == true && lastFloatingCandidates.isNotEmpty()
+        ) {
+            floatingCandidateWindow?.show(lastFloatingPreedit, lastFloatingCandidates, false)
+            floatingCandidateWindow?.updateCursor(info)
+            if (floatingCandidateWindow?.hasCursor == true) {
+                bar.show("", emptyList(), false)
+            } else {
+                bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
+            }
+        } else if (!allowed) {
+            // 私密输入时不保留上一个编辑器的候选快照或光标坐标。
+            lastFloatingPreedit = ""
+            lastFloatingCandidates = emptyList()
+            floatingCandidateWindow?.clear()
+            bar.show("", emptyList(), false)
+        } else {
+            floatingCandidateWindow?.hide()
+            if (openPanel == null) bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
+        }
+    }
+
+    /** 空格/键盘横滑预选同步更新主候选栏与浮动候选栏的选中框。 */
+    fun beginCandidateBrowsing() {
+        bar.beginCandidateBrowsing()
+        floatingCandidateWindow?.beginCandidateBrowsing()
+    }
+
+    fun setCandidateGestureSelection(index: Int) {
+        bar.setGestureSelection(index)
+        floatingCandidateWindow?.setGestureSelection(index)
+    }
+
+    fun hideFloatingCandidateWindow() = floatingCandidateWindow?.hide()
+
+    /** 返回手势或浮窗收起按钮只关闭候选浮窗，不关闭输入法面板。 */
+    fun dismissFloatingCandidateWindow(): Boolean {
+        if (floatingCandidateWindow?.isShowing != true) return false
+        suppressFloatingRestore = true
+        floatingCandidateWindow?.hide()
+        return true
+    }
+
+    fun clearFloatingCandidates() {
+        lastFloatingPreedit = ""
+        lastFloatingCandidates = emptyList()
+        floatingCandidateWindow?.clear()
+        bar.show("", emptyList(), false)
+    }
+
+    fun destroyFloatingCandidateWindow() = floatingCandidateWindow?.destroy()
+
+    fun animateCandidateCommit(index: Int) {
+        if (settings.floatingCandidateWindow && !floating && floatingCandidateWindow?.isShowing == true) {
+            floatingCandidateWindow?.animateCandidateCommit(index)
+        } else {
+            bar.animateCandidateCommit(index)
+        }
+    }
+
+    fun refreshFloatingCandidateWindow(allowed: Boolean = true) {
+        if (!allowed) {
+            lastFloatingPreedit = ""
+            lastFloatingCandidates = emptyList()
+            floatingCandidateWindow?.clear()
+            bar.show("", emptyList(), false)
+            return
+        }
+        if (suppressFloatingRestore || openPanel != null) {
+            floatingCandidateWindow?.hide()
+            return
+        }
+        if (settings.floatingCandidateWindow && !floating &&
+            lastFloatingCandidates.isNotEmpty() && floatingCandidateWindow?.canDisplay == true
+        ) {
+            floatingCandidateWindow?.show(lastFloatingPreedit, lastFloatingCandidates, false)
+            if (floatingCandidateWindow?.hasCursor == true) bar.show("", emptyList(), false)
+            else bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
+        } else {
+            floatingCandidateWindow?.hide()
+            bar.show(lastFloatingPreedit, lastFloatingCandidates, false)
+        }
+    }
+
+    /** 候选展开开着时换上这一帧的拼音与候选。 */
+    fun showCandidates(preedit: String, candidates: List<Candidate>, singleChars: Boolean) {
+        (panelView as? CandidateGrid)?.show(preedit, candidates, singleChars)
+    }
+
+    /**
+     * 将字体粗细统一应用到面板内所有 TextView/EditText/Button，递归覆盖各功能面板的文本控件。
+     * 保留控件原有的粗体语义；键盘键面与候选条由各自绘制器使用同一设置。
+     */
+    private fun applyFontWeight(view: View) {
+        val selected = settings.fontWeight.typeface
+        if (view is TextView) {
+            view.typeface = Typeface.create(selected, if (view.typeface?.isBold == true) Typeface.BOLD else Typeface.NORMAL)
+        }
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) applyFontWeight(view.getChildAt(index))
+        }
+    }
+
     /**
      * 同一宿主页面在多个数字输入框之间切换时，恢复现有数字键盘视图。
      * 不创建 KeyboardView/InputPanel，不重置布局、候选栏或当前九宫格页状态。
      */
     fun retainNumericKeyboard() {
         if (openPanel != null) return
+        keyboard.suspendEffectsForTransition(true)
         bar.setAiMode(false)
         bar.setActivePanel(null)
         main.visibility = View.VISIBLE
