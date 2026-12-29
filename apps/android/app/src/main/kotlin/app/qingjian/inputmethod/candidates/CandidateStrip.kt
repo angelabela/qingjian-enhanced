@@ -127,7 +127,7 @@ class CandidateStrip(
     }
 
     private fun candidateTextOccurrence(index: Int): Int =
-        candidateTextOccurrences.getOrElse(index) { 0 }
+        if (index >= 0 && index < candidateTextOccurrences.size) candidateTextOccurrences[index] else 0
 
     val isEmpty: Boolean get() = preedit.isEmpty() && candidates.isEmpty()
 
@@ -624,7 +624,11 @@ class CandidateStrip(
             AppLog.warn("[QJ_CANDIDATE_DIAG] layout_rejected reason=preedit frame=${image.frameId} expected=$preedit actual=${image.preedit}")
             return false
         }
-        val currentTexts = candidates.filterNot { it.structured || it.fullText }.map { it.text }
+        // 单次遍历构造布局协议需要的本地文本快照，避免 filterNot + map 连续创建两个临时列表。
+        val currentTexts = ArrayList<String>(candidates.size)
+        for (candidate in candidates) {
+            if (!candidate.structured && !candidate.fullText) currentTexts.add(candidate.text)
+        }
         if (image.candidateTexts != currentTexts) {
             // 只记录哈希与位置，不输出候选原文；用于区分同数量下的内容变化与顺序变化。
             val firstDiff = (0 until minOf(currentTexts.size, image.candidateTexts.size))
@@ -704,7 +708,6 @@ class CandidateStrip(
         cachedExtraCandidates = null
         cachedExtraCandidatePositions = null
         cachedExtraWidths = null
-        cachedExtraLayout = null
         cachedExtraLayout = null
         return true
     }
