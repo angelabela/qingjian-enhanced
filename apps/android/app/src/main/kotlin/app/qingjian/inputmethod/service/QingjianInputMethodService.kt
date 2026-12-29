@@ -984,6 +984,7 @@ class QingjianInputMethodService :
     }
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
+        AppLog.info("[IME_LIFECYCLE] onStartInput restarting=$restarting next=${attribute.packageName}/${attribute.fieldId} inputType=${attribute.inputType} previous=${lastInputEditorPackage}/${lastInputEditorFieldId} panelId=${panel?.let { System.identityHashCode(it) }} page=${if (::composer.isInitialized) composer.page else \"uninitialized\"}")
         // 输入目标变化时清除旧输入框里的 AI 动画，防止异步结果写入新输入框。
         stopQuickAiLoading(clearText = true)
         // 在系统切换 InputConnection 前取消语音会话，防止迟到 AI 回复写入新输入框。
@@ -1156,6 +1157,7 @@ class QingjianInputMethodService :
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        AppLog.info("[IME_LIFECYCLE] onStartInputView enter restarting=$restarting editor=${info.packageName}/${info.fieldId} inputType=${info.inputType} panelId=${panel?.let { System.identityHashCode(it) }} page=${if (::composer.isInitialized) composer.page else \"uninitialized\"} activePanel=$activePanelState")
         super.onStartInputView(info, restarting)
 
         // 同应用数字 → 数字字段交接的轻量路径：输入视图仍有效时只同步字段状态，
@@ -1279,6 +1281,7 @@ class QingjianInputMethodService :
         val stalePanelRebuild = !keepActivePanel && inputPanelStale &&
             !keepNumericKeyboardForSameEditor && !sameEditorHandoff
         val gameModeRebuild = gameTarget != game.packageName && !keepNumericKeyboardForSameEditor
+        AppLog.info("[IME_LIFECYCLE] onStartInputView decision editor=${info.packageName}/${info.fieldId} restarting=$restarting panelId=${panel?.let { System.identityHashCode(it) }} keepActive=$keepActivePanel stale=$inputPanelStale numericReuse=$keepNumericKeyboardForSameEditor sameEditorHandoff=$sameEditorHandoff rebuild=${stalePanelRebuild || gameModeRebuild}")
         AppLog.info(
             "[NUMERIC_LIFECYCLE] rebuildCheck page=${composer.page} " +
                 "owner=$numberPageOwnerPackage editor=${info.packageName}/${info.fieldId} " +
