@@ -124,13 +124,18 @@ private class FlowingKeyboardBackgroundDrawable(
     var onFrame: (() -> Unit)? = null
     private var sampleBitmap: Bitmap? = null
     private var lastFrameAtMs = 0L
+    // 限频性能告警，避免慢帧连续写日志反过来加重 UI 卡顿。
+    private var lastPerfLogAtMs = 0L
     private val frame: Runnable = object : Runnable {
         override fun run() {
             if (!isVisible || bounds.isEmpty) return
             val now = SystemClock.uptimeMillis()
             if (lastFrameAtMs > 0L) {
                 val gapMs = now - lastFrameAtMs
-                if (gapMs >= 52L) android.util.Log.w("QJ_INPUT_PERF", "backgroundFrameGap_ms=" + gapMs + " style=" + style)
+                if (gapMs >= 52L && now - lastPerfLogAtMs >= 2_000L) {
+                    lastPerfLogAtMs = now
+                    android.util.Log.w("QJ_INPUT_PERF", "backgroundFrameGap_ms=" + gapMs + " style=" + style)
+                }
             }
             lastFrameAtMs = now
             invalidateSelf()
@@ -214,9 +219,8 @@ private class FlowingKeyboardBackgroundDrawable(
         if (visible) {
             if (!bounds.isEmpty) scheduleSelf(frame, SystemClock.uptimeMillis() + FRAME_DELAY_MS)
         } else {
+            // 隐藏仅暂停动画，保留小尺寸采样缓存供下次复用；永久 dispose/尺寸归零仍释放。
             lastFrameAtMs = 0L
-            sampleBitmap?.takeUnless { it.isRecycled }?.recycle()
-            sampleBitmap = null
         }
         return changed
     }
@@ -258,9 +262,11 @@ private class FlowingKeyboardBackgroundDrawable(
         drawBackgroundContent(canvas)
         canvas.restoreToCount(save)
         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startedAtNs) / 1_000_000f
-        if (elapsedMs >= 12f) {
-            android.util.Log.w("QJ_INPUT_PERF", "backgroundDraw_ms=" +
-                String.format(java.util.Locale.US, "%.2f", elapsedMs) + " style=" + style)
+        val nowMs = SystemClock.uptimeMillis()
+        if (elapsedMs >= 12f && nowMs - lastPerfLogAtMs >= 2_000L) {
+            lastPerfLogAtMs = nowMs
+            // 不再为诊断日志创建格式化字符串；保留整数耗时与效果编号。
+            android.util.Log.w("QJ_INPUT_PERF", "backgroundDraw_ms=" + elapsedMs.toInt() + " style=" + style)
         }
     }
 
