@@ -1461,15 +1461,15 @@ class InputPanel(
         val width = source.width
         val height = source.height
         val scale = 1.2f + (strength.coerceIn(1, 50) - 1) / 49f * 4.8f
-        val reduced = Bitmap.createScaledBitmap(
+        // 保留低分辨率模糊底图，由 VoicePanel 的 FIT_XY 显示拉伸；
+        // 不再把小图重新放大为全尺寸 Bitmap，减少一次大像素缓冲分配。
+        val blurred = Bitmap.createScaledBitmap(
             source,
             (width / scale).toInt().coerceAtLeast(1),
             (height / scale).toInt().coerceAtLeast(1),
             true,
         )
-        val blurred = Bitmap.createScaledBitmap(reduced, width, height, true)
-        if (reduced !== source && !reduced.isRecycled) reduced.recycle()
-        if (!source.isRecycled) source.recycle()
+        if (blurred !== source && !source.isRecycled) source.recycle()
         return blurred
     }
 
