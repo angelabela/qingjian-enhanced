@@ -1540,7 +1540,7 @@ class InputPanel(
     private fun cover(kind: PanelKind, panel: View, previousPanel: View? = null) {
         applyFontWeight(panel)
 
-        // Wi-Fi 作为 FloatingEditor 插入 main 顶部；网络表情使用下方完整内容区，不再扩展浮层。
+        // Wi-Fi 是插入 main 的浮动编辑条，不覆盖整块键盘。
         if (kind == PanelKind.WIFI) {
             panelView = panel
             openPanel = kind
@@ -1548,6 +1548,7 @@ class InputPanel(
             bar.setActivePanel(kind)
             main.visibility = View.VISIBLE
             keyboard.visibility = View.VISIBLE
+            keyboard.alpha = 1f
             bottomActions?.visibility = View.VISIBLE
             (panel as? app.qingjian.inputmethod.panel.base.PanelView)
                 ?.useAnimatedBackground(transparentBackground)
@@ -1556,19 +1557,21 @@ class InputPanel(
             panel.translationY = -12f * context.resources.displayMetrics.density
             panel.animate().alpha(1f).translationY(0f).setDuration(210L)
                 .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
-            if (previousPanel != null) outgoingPanelView = previousPanel
-            previousPanel?.animate()?.cancel()
-            previousPanel?.animate()?.alpha(0f)?.translationX(-context.resources.displayMetrics.widthPixels * 0.08f)
-                ?.setDuration(180L)?.withEndAction {
-                    if (outgoingPanelView === previousPanel) outgoingPanelView = null
-                    if (previousPanel.parent === stack) stack.removeView(previousPanel)
-                    else if (previousPanel.parent === main) main.removeView(previousPanel)
-                }?.start()
+            if (previousPanel != null) {
+                outgoingPanelView = previousPanel
+                previousPanel.animate().cancel()
+                previousPanel.animate().alpha(0f)
+                    .setDuration(180L)
+                    .withEndAction {
+                        if (outgoingPanelView === previousPanel) outgoingPanelView = null
+                        if (previousPanel.parent === stack) stack.removeView(previousPanel)
+                        else if (previousPanel.parent === main) main.removeView(previousPanel)
+                    }.start()
+            }
             overlay?.bringToFront()
             return
         }
 
-        // 键盘选择页始终采用 AI 工作区的透明画布；Wi-Fi 自身保持不透明主题底色。
         (panel as? app.qingjian.inputmethod.panel.base.PanelView)
             ?.useAnimatedBackground(transparentBackground || kind == PanelKind.KEYBOARDS)
         if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) {
@@ -1579,140 +1582,82 @@ class InputPanel(
         val isAiWorkspace = kind == PanelKind.AI_CHAT || kind == PanelKind.AI_EXPRESSION ||
             kind == PanelKind.KEYBOARDS || kind == PanelKind.EMOJI || kind == PanelKind.NETWORK_EMOJI ||
             kind == PanelKind.DOWNLOAD_PRO || kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES
-        // Emoji、剪贴板、常用语和 Wi-Fi 共用输入法实时图标栏，不再绘制重复的面板标题栏。
-        val keepsToolbarVisible = isAiWorkspace
         bar.setAiMode(isAiWorkspace)
         bar.setActivePanel(kind)
-        val flyDistance = context.resources.displayMetrics.widthPixels.toFloat()
         val params = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         ).apply {
-            if (keepsToolbarVisible || kind == PanelKind.DOWNLOAD_PRO) topMargin = bar.barHeight.toInt()
+            if (isAiWorkspace || kind == PanelKind.DOWNLOAD_PRO) topMargin = bar.barHeight.toInt()
         }
-        panel.alpha = 0f
-        panel.translationX = if (previousPanel != null) flyDistance * 0.08f else 0f
         val clipboardEnterOffset = if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) {
             12f * context.resources.displayMetrics.density
         } else 0f
+        panel.alpha = 0f
+        panel.translationX = 0f
         panel.translationY = clipboardEnterOffset
-        panel.scaleX = 0.985f
-        panel.scaleY = 0.985f
+        panel.scaleX = 0.99f
+        panel.scaleY = 0.99f
         panelView = panel
         openPanel = kind
-
-        bottomActions?.visibility = View.VISIBLE
-
-        if (previousPanel != null) {
-            // 面板之间采用交叠溶解：新旧页面短暂共存，透明度与轻微缩放同步融合，不横向推拉。
-            if (keepsToolbarVisible) {
-                main.visibility = View.VISIBLE
-                bottomActions?.visibility = View.VISIBLE
-                keyboard.visibility = View.INVISIBLE
-                keyboard.animate().cancel()
-                keyboard.translationX = 0f
-                keyboard.alpha = 1f
-                bottomActions?.animate()?.cancel()
-                bottomActions?.alpha = 0f
-                bottomActions?.translationX = 0f
-            } else if (previousPanel.parent === main) {
-                // 从 Wi-Fi 浮动编辑条切到完整面板时，先保留旧编辑条所在层淡出；
-                // 同时隐藏键盘和底栏，避免 main 被立即设为 INVISIBLE 而让旧页硬切消失。
-                main.visibility = View.VISIBLE
-                keyboard.visibility = View.INVISIBLE
-                bottomActions?.visibility = View.INVISIBLE
-            } else {
-                main.visibility = View.INVISIBLE
-            }
-            outgoingPanelView = previousPanel
-            previousPanel.translationX = 0f
-            previousPanel.translationY = 0f
-            previousPanel.scaleX = 1f
-            previousPanel.scaleY = 1f
-            panel.translationX = 0f
-            // 剪贴板/常用语从上一面板进入时保留起始下移量，再由宿主动画带回原位。
-            // 之前这里重置为 0，导致 cover 的 340ms 入场动画只有淡入，看起来像没有过渡。
-            panel.translationY = clipboardEnterOffset
-            panel.scaleX = 0.985f
-            panel.scaleY = 0.985f
-            stack.addView(panel, params)
-            previousPanel.animate().cancel()
-            previousPanel.animate()
-                .alpha(0f)
-                .scaleX(1.015f)
-                .scaleY(1.015f)
-                .setDuration(280L)
-                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
-                .withEndAction {
-                    if (outgoingPanelView === previousPanel) outgoingPanelView = null
-                    if (previousPanel.parent === stack) stack.removeView(previousPanel)
-                    else if (previousPanel.parent === main) main.removeView(previousPanel)
-                    if (!keepsToolbarVisible && panelView === panel && openPanel == kind) {
-                        main.visibility = View.INVISIBLE
-                    }
-                    previousPanel.scaleX = 1f
-                    previousPanel.scaleY = 1f
-                }
-                .start()
-            panel.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setDuration(if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) 340L else 300L)
-                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
-            overlay?.bringToFront()
-            return
-        }
-
-        // 从普通键盘进入任意功能页：先把键帽逐个拆出，按错开时序坠落；工具栏不参与这段动画。
         main.visibility = View.VISIBLE
         keyboard.animate().cancel()
+        keyboard.visibility = View.VISIBLE
         keyboard.translationX = 0f
+        keyboard.translationY = 0f
         keyboard.scaleX = 1f
         keyboard.scaleY = 1f
-        keyboard.alpha = 1f
-        keyboard.suspendEffectsForTransition(true)
-        val keyboardOrigin = keyboardOriginInStack()
-        val keyBitmap = if (keyboardOrigin != null) runCatching {
-            Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
-                // Preserve the transparent keyboard surface during the transition snapshot.
-                bitmap.eraseColor(Color.TRANSPARENT)
-                keyboard.draw(Canvas(bitmap))
-            }
-        }.getOrNull() else null
-        keyboard.visibility = View.INVISIBLE
+
+        bottomActions?.visibility = View.VISIBLE
         bottomActions?.animate()?.cancel()
-        bottomActions?.alpha = 1f
-        bottomActions?.translationX = 0f
         if (isAiWorkspace) {
-            // AI 页面保留固定 APP 工具栏；底部操作键随键盘一起淡出。
-            bottomActions?.animate()?.alpha(0f)?.setDuration(220L)?.start()
-        }
-
-        stack.addView(panel, params)
-        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-            .setDuration(if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) 340L else 300L)
-            .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
-
-        if (keyBitmap != null) {
-            val blend = KeyboardBlendOverlay(
-                context, keyBitmap,
-                keyboardOrigin!!.first, keyboardOrigin.second,
-                entering = false,
-            ) {
-                if (keyboardBlendOverlay === it) keyboardBlendOverlay = null
-                if (it.parent === stack) stack.removeView(it)
-                keyboard.suspendEffectsForTransition(false)
-            }
-            keyboardBlendOverlay = blend
-            stack.addView(blend, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ))
-            blend.start()
+            bottomActions?.animate()?.alpha(0f)?.setDuration(180L)?.start()
         } else {
-            keyBitmap?.takeUnless { it.isRecycled }?.recycle()
+            bottomActions?.alpha = 1f
         }
-        if (!keepsToolbarVisible) main.visibility = View.INVISIBLE
+
+        if (previousPanel != null) {
+            // 页面间只交叠真实 View，不再截屏；旧页面的回调必须检查所有权。
+            outgoingPanelView = previousPanel
+            previousPanel.animate().cancel()
+            stack.addView(panel, params)
+            previousPanel.animate()
+                .alpha(0f)
+                .scaleX(1.008f)
+                .scaleY(1.008f)
+                .setDuration(220L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction {
+                    if (outgoingPanelView === previousPanel) outgoingPanelView = null
+                    if (previousPanel !== panelView && previousPanel !== voiceView) {
+                        if (previousPanel.parent === stack) stack.removeView(previousPanel)
+                        else if (previousPanel.parent === main) main.removeView(previousPanel)
+                    }
+                }
+                .start()
+        } else {
+            // 保留 main 与键盘真实布局，只淡出键帽 View；动态背景/磨砂层不被不透明底色遮挡。
+            keyboard.suspendEffectsForTransition(true)
+            keyboard.alpha = 1f
+            keyboard.animate()
+                .alpha(0f)
+                .setDuration(210L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .start()
+            stack.addView(panel, params)
+        }
+
+        panel.animate().cancel()
+        panel.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(if (kind == PanelKind.CLIPBOARD || kind == PanelKind.PHRASES) 280L else 240L)
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+            .start()
         overlay?.bringToFront()
-        keyboardBlendOverlay?.bringToFront()
+        panel.bringToFront()
     }
 
     /** 键盘整页快照与功能面板交叠淡入淡出，所有按键作为一个连续表面轻微缩放融合。 */
@@ -2171,27 +2116,21 @@ class InputPanel(
     /** 回到键盘；页面淡出与键盘淡入同步执行，避免直接移除造成闪断。 */
     fun close() {
         val floatingEditorOpen = openPanel == PanelKind.WIFI
-        if (floatingEditorOpen) {
-            main.visibility = View.VISIBLE
-            keyboard.visibility = View.VISIBLE
-            bottomActions?.visibility = View.VISIBLE
-            (main.getChildAt(0)?.takeIf { it is FloatingEditor })?.let {
-                animateFloatingEditorHeight(it, expand = false)
-            }
-            main.requestLayout()
-        }
         val leaving = listOfNotNull(panelView, outgoingPanelView, voiceView).distinct()
         leaving.forEach { view ->
             view.animate().cancel()
             view.animate()
                 .alpha(0f)
-                .scaleX(1.015f)
-                .scaleY(1.015f)
-                .setDuration(300L)
-                .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+                .scaleX(1.008f)
+                .scaleY(1.008f)
+                .setDuration(190L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
                 .withEndAction {
-                    if (view.parent === stack) stack.removeView(view)
-                    else if (view.parent === main) main.removeView(view)
+                    // 旧页面的结束回调不得移除后来重新打开的同一个 View。
+                    if (view !== panelView && view !== outgoingPanelView && view !== voiceView) {
+                        if (view.parent === stack) stack.removeView(view)
+                        else if (view.parent === main) main.removeView(view)
+                    }
                 }
                 .start()
         }
@@ -2200,89 +2139,45 @@ class InputPanel(
         bar.setAiMode(false)
         bar.setActivePanel(null)
 
-        val returningFromPanel = panelView != null || outgoingPanelView != null || voiceView != null
         main.visibility = View.VISIBLE
         keyboard.animate().cancel()
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
         keyboard.translationY = 0f
-
-        if (returningFromPanel && !floatingEditorOpen) {
-            // INVISIBLE 不影响测量；等 main/keyboardHost 完成新一轮布局后再截图和取坐标。
-            keyboard.alpha = 1f
-            keyboard.scaleX = 1f
-            keyboard.scaleY = 1f
-            keyboard.visibility = View.INVISIBLE
-            main.requestLayout()
-            main.post {
-                keyboard.translationX = 0f
-                keyboard.translationY = 0f
-                val origin = keyboardOriginInStack()
-                val keyBitmap = if (origin != null) runCatching {
-                    Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.ARGB_8888).also { bitmap ->
-                        // Preserve the transparent keyboard surface during the transition snapshot.
-                bitmap.eraseColor(Color.TRANSPARENT)
-                keyboard.draw(Canvas(bitmap))
-                    }
-                }.getOrNull() else null
-
-                if (keyBitmap != null && origin != null) {
-                    val entering = KeyboardBlendOverlay(
-                        context, keyBitmap,
-                        origin.first, origin.second,
-                        entering = true,
-                    ) {
-                        if (keyboardBlendOverlay === it) keyboardBlendOverlay = null
-                        if (it.parent === stack) stack.removeView(it)
-                        keyboard.translationX = 0f
-                        keyboard.translationY = 0f
-                        keyboard.alpha = 1f
-                        keyboard.scaleX = 1f
-                        keyboard.scaleY = 1f
-                        keyboard.visibility = View.VISIBLE
-                        keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
-                        keyboard.suspendEffectsForTransition(false)
-                    }
-                    keyboardBlendOverlay = entering
-                    stack.addView(entering, FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    ))
-                    entering.start()
-                    overlay?.bringToFront()
-                    entering.bringToFront()
-                } else {
-                    keyBitmap?.takeUnless { it.isRecycled }?.recycle()
-                    // 尺寸或坐标不可靠时不做错误位置的快照动画，直接显示真实键盘。
-                    keyboard.translationX = 0f
-                    keyboard.translationY = 0f
-                    keyboard.alpha = 1f
-                    keyboard.scaleX = 1f
-                    keyboard.scaleY = 1f
-                    keyboard.visibility = View.VISIBLE
-                    keyboard.suspendEffectsForTransition(false)
-                }
+        keyboard.scaleX = 1f
+        keyboard.scaleY = 1f
+        keyboard.visibility = View.VISIBLE
+        if (floatingEditorOpen) {
+            (main.getChildAt(0)?.takeIf { it is FloatingEditor })?.let {
+                animateFloatingEditorHeight(it, expand = false)
             }
         } else {
-            keyboard.alpha = 1f
-            keyboard.scaleX = 1f
-            keyboard.scaleY = 1f
-            keyboard.translationX = 0f
-            keyboard.translationY = 0f
-            keyboard.visibility = View.VISIBLE
+            keyboard.alpha = 0f
+            keyboard.animate()
+                .alpha(1f)
+                .setDuration(if (leaving.isEmpty()) 0L else 220L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+                .withEndAction { keyboard.suspendEffectsForTransition(false) }
+                .start()
         }
 
         bottomActions?.animate()?.cancel()
-        bottomActions?.alpha = 0f
+        bottomActions?.visibility = View.VISIBLE
+        bottomActions?.alpha = if (floatingEditorOpen) 1f else 0f
         bottomActions?.translationX = 0f
         bottomActions?.translationY = 0f
-        bottomActions?.animate()?.alpha(1f)?.setDuration(220L)?.start()
+        if (!floatingEditorOpen) {
+            bottomActions?.animate()?.alpha(1f)?.setDuration(190L)?.start()
+        }
+
+        // 关闭动作会立即释放页面所有权；动画结束回调只负责移除已失去所有权的旧页。
         panelView = null
         outgoingPanelView = null
         voiceView = null
         chatPanel = null
         expressionPanel = null
         openPanel = null
+        main.requestLayout()
         refreshFloatingCandidateWindow()
     }
 
