@@ -1582,8 +1582,10 @@ class InputPanel(
                     .setDuration(180L)
                     .withEndAction {
                         if (outgoingPanelView === previousPanel) outgoingPanelView = null
-                        if (previousPanel.parent === stack) stack.removeView(previousPanel)
-                        else if (previousPanel.parent === main) main.removeView(previousPanel)
+                        if (previousPanel !== panelView && previousPanel !== voiceView) {
+                            if (previousPanel.parent === stack) stack.removeView(previousPanel)
+                            else if (previousPanel.parent === main) main.removeView(previousPanel)
+                        }
                     }.start()
             }
             overlay?.bringToFront()
@@ -1899,8 +1901,10 @@ class InputPanel(
                 .setDuration(230L)
                 .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
                 .withEndAction {
-                    if (old.parent === stack) stack.removeView(old)
-                    else if (old.parent === main) main.removeView(old)
+                    if (old !== panelView && old !== outgoingPanelView && old !== voiceView) {
+                        if (old.parent === stack) stack.removeView(old)
+                        else if (old.parent === main) main.removeView(old)
+                    }
                 }
                 .start()
         }
