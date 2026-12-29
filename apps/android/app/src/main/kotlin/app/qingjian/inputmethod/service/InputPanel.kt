@@ -1648,6 +1648,7 @@ class InputPanel(
                 .scaleY(1.008f)
                 .setDuration(220L)
                 .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withLayer()
                 .withEndAction {
                     if (outgoingPanelView === previousPanel) outgoingPanelView = null
                     if (previousPanel !== panelView && previousPanel !== voiceView) {
@@ -2073,6 +2074,7 @@ class InputPanel(
                 .scaleY(1.008f)
                 .setDuration(190L)
                 .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withLayer()
                 .withEndAction {
                     // 旧页面的结束回调不得移除后来重新打开的同一个 View。
                     if (view !== panelView && view !== outgoingPanelView && view !== voiceView) {
