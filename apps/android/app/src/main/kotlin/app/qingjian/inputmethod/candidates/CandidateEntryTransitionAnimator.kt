@@ -228,8 +228,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     }
 
     /**
-     * 网速 HUD 式入场：旧词同位淡出放大，新词淡入并轻微缩放过冲。
-     * 只改变绘制，不改变候选布局和 hit rect。
+     * 网速跳动：像实时 HUD 数值翻页。旧候选向上滚出，新候选从下方弹入，
+     * 中段有短促的纵向压缩/回弹，并带一条扫描亮带；不改布局与 hit rect。
      */
     private fun drawSpeedTick(
         canvas: Canvas, track: Track, text: String, rect: RectF,
@@ -238,31 +238,49 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     ) {
         val cx = rect.centerX()
         val cy = rect.centerY()
-        val enterScale = when {
-            progress < 0.72f -> lerp(0.90f, 1.04f, smooth(progress / 0.72f))
-            else -> lerp(1.04f, 1.0f, smooth(((progress - 0.72f) / 0.28f).coerceIn(0f, 1f)))
-        }
-        val enterAlpha = (255f * smooth(progress.coerceIn(0f, 1f))).roundToInt().coerceIn(0, 255)
-        track.previousText?.takeIf { it.isNotEmpty() }?.let { old ->
-            val exitT = smooth(progress)
-            val exitScale = lerp(1f, 1.06f, exitT)
-            val exitAlpha = (255f * (1f - exitT)).roundToInt().coerceIn(0, 255)
-            if (exitAlpha > 4) {
+        val clip = canvas.save()
+        canvas.clipRect(rect)
+        val old = track.previousText?.takeIf { it.isNotEmpty() && it != text }
+        if (old != null) {
+            val oldT = smooth((progress / 0.62f).coerceIn(0f, 1f))
+            val oldY = -rect.height() * 0.88f * oldT
+            val oldScaleY = lerp(1f, 0.72f, oldT)
+            val oldAlpha = (255f * (1f - oldT)).roundToInt().coerceIn(0, 255)
+            if (oldAlpha > 2) {
                 val save = canvas.save()
-                canvas.scale(exitScale, exitScale, cx, cy)
+                canvas.translate(0f, oldY)
+                canvas.scale(1.02f, oldScaleY, cx, cy + oldY)
                 styles.drawReplacing(canvas, old, rect, role, eraseUnderlay = false,
-                    alphaMultiplier = exitAlpha, maxTextWidth = maxTextWidth)
+                    alphaMultiplier = oldAlpha, maxTextWidth = maxTextWidth)
                 canvas.restoreToCount(save)
             }
         }
-        if (enterAlpha > 4) {
+        val enterT = smooth((progress / 0.78f).coerceIn(0f, 1f))
+        val enterY = rect.height() * 0.82f * (1f - enterT)
+        val squash = when {
+            progress < 0.58f -> lerp(0.68f, 1.13f, smooth(progress / 0.58f))
+            else -> lerp(1.13f, 1f, smooth(((progress - 0.58f) / 0.42f).coerceIn(0f, 1f)))
+        }
+        val enterAlpha = (255f * smooth((progress / 0.55f).coerceIn(0f, 1f))).roundToInt().coerceIn(0, 255)
+        if (enterAlpha > 2) {
             val save = canvas.save()
-            canvas.scale(enterScale, enterScale, cx, cy)
+            canvas.translate(0f, enterY)
+            canvas.scale(1f, squash, cx, cy + enterY)
             styles.drawReplacing(canvas, text, rect, role, eraseUnderlay = false,
                 alphaMultiplier = enterAlpha, maxTextWidth = maxTextWidth,
-                blurRadiusPx = (1f - progress) * 0.8f * density)
+                blurRadiusPx = (1f - enterT) * 0.35f * density)
             canvas.restoreToCount(save)
         }
+        if (progress in 0.12f..0.88f) {
+            val scanY = rect.top + rect.height() * ((progress - 0.12f) / 0.76f)
+            val scanPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0x66FFFFFF
+                strokeWidth = max(1f, 1.2f * density)
+                style = android.graphics.Paint.Style.STROKE
+            }
+            canvas.drawLine(rect.left + 3f * density, scanY, rect.right - 3f * density, scanY, scanPaint)
+        }
+        canvas.restoreToCount(clip)
     }
 
     private fun drawCharacterFlip(
