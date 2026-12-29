@@ -1669,12 +1669,12 @@ class InputPanel(
         keyboard.scaleY = 1f
         keyboard.alpha = 1f
         keyboard.suspendEffectsForTransition(true)
-        val keyBitmap = runCatching {
-            if (keyboard.width <= 0 || keyboard.height <= 0) null else
-                Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.RGB_565).also { bitmap ->
-                    keyboard.draw(Canvas(bitmap))
-                }
-        }.getOrNull()
+        val keyboardOrigin = keyboardOriginInStack()
+        val keyBitmap = if (keyboardOrigin != null) runCatching {
+            Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.RGB_565).also { bitmap ->
+                keyboard.draw(Canvas(bitmap))
+            }
+        }.getOrNull() else null
         keyboard.visibility = View.INVISIBLE
         bottomActions?.animate()?.cancel()
         bottomActions?.alpha = 1f
@@ -1692,7 +1692,7 @@ class InputPanel(
         if (keyBitmap != null) {
             val blend = KeyboardBlendOverlay(
                 context, keyBitmap,
-                keyboard.left + main.left, keyboard.top + main.top,
+                keyboardOrigin!!.first, keyboardOrigin.second,
                 entering = false,
             ) {
                 if (keyboardBlendOverlay === it) keyboardBlendOverlay = null
@@ -2147,9 +2147,27 @@ class InputPanel(
         else -> false
     }
 
+    /**
+     * KeyboardBlendOverlay 是 Stack 的直接子 View，锚点必须使用 Stack 的窗口坐标系。
+     * keyboard.left/main.left 只分别属于各自父容器，不能直接相加当作 Stack 坐标。
+     */
+    private fun keyboardOriginInStack(): Pair<Int, Int>? {
+        if (keyboard.width <= 0 || keyboard.height <= 0 || stack.width <= 0 || stack.height <= 0) {
+            return null
+        }
+        val stackLocation = IntArray(2)
+        val keyboardLocation = IntArray(2)
+        stack.getLocationInWindow(stackLocation)
+        keyboard.getLocationInWindow(keyboardLocation)
+        val x = keyboardLocation[0] - stackLocation[0]
+        val y = keyboardLocation[1] - stackLocation[1]
+        // 键盘正常位于候选栏下方；(0, 0) 通常表示布局尚未完成或坐标不可用。
+        if (x == 0 && y == 0) return null
+        return x to y
+    }
+
     /** 回到键盘；页面淡出与键盘淡入同步执行，避免直接移除造成闪断。 */
     fun close() {
-        val density = context.resources.displayMetrics.density
         val floatingEditorOpen = openPanel == PanelKind.WIFI
         if (floatingEditorOpen) {
             main.visibility = View.VISIBLE
@@ -2179,63 +2197,81 @@ class InputPanel(
         keyboardBlendOverlay = null
         bar.setAiMode(false)
         bar.setActivePanel(null)
+
         val returningFromPanel = panelView != null || outgoingPanelView != null || voiceView != null
         main.visibility = View.VISIBLE
         keyboard.animate().cancel()
         keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
         keyboard.translationX = 0f
-        if (returningFromPanel && !floatingEditorOpen && keyboard.width > 0 && keyboard.height > 0) {
-            val keyBitmap = runCatching {
-                Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.RGB_565).also { bitmap ->
-                    keyboard.draw(Canvas(bitmap))
-                }
-            }.getOrNull()
-            if (keyBitmap != null) {
-                keyboard.alpha = 1f
-                keyboard.scaleX = 1f
-                keyboard.scaleY = 1f
-                keyboard.visibility = View.INVISIBLE
-                val entering = KeyboardBlendOverlay(
-                    context, keyBitmap,
-                    keyboard.left + main.left, keyboard.top + main.top,
-                    entering = true,
-                ) {
-                    if (keyboardBlendOverlay === it) keyboardBlendOverlay = null
-                    if (it.parent === stack) stack.removeView(it)
-                    keyboard.visibility = View.VISIBLE
+        keyboard.translationY = 0f
+
+        if (returningFromPanel && !floatingEditorOpen) {
+            // INVISIBLE 不影响测量；等 main/keyboardHost 完成新一轮布局后再截图和取坐标。
+            keyboard.alpha = 1f
+            keyboard.scaleX = 1f
+            keyboard.scaleY = 1f
+            keyboard.visibility = View.INVISIBLE
+            main.requestLayout()
+            main.post {
+                keyboard.translationX = 0f
+                keyboard.translationY = 0f
+                val origin = keyboardOriginInStack()
+                val keyBitmap = if (origin != null) runCatching {
+                    Bitmap.createBitmap(keyboard.width, keyboard.height, Bitmap.Config.RGB_565).also { bitmap ->
+                        keyboard.draw(Canvas(bitmap))
+                    }
+                }.getOrNull() else null
+
+                if (keyBitmap != null && origin != null) {
+                    val entering = KeyboardBlendOverlay(
+                        context, keyBitmap,
+                        origin.first, origin.second,
+                        entering = true,
+                    ) {
+                        if (keyboardBlendOverlay === it) keyboardBlendOverlay = null
+                        if (it.parent === stack) stack.removeView(it)
+                        keyboard.translationX = 0f
+                        keyboard.translationY = 0f
+                        keyboard.alpha = 1f
+                        keyboard.scaleX = 1f
+                        keyboard.scaleY = 1f
+                        keyboard.visibility = View.VISIBLE
+                        keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
+                        keyboard.suspendEffectsForTransition(false)
+                    }
+                    keyboardBlendOverlay = entering
+                    stack.addView(entering, FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ))
+                    entering.start()
+                    overlay?.bringToFront()
+                    entering.bringToFront()
+                } else {
+                    keyBitmap?.takeUnless { it.isRecycled }?.recycle()
+                    // 尺寸或坐标不可靠时不做错误位置的快照动画，直接显示真实键盘。
+                    keyboard.translationX = 0f
+                    keyboard.translationY = 0f
                     keyboard.alpha = 1f
                     keyboard.scaleX = 1f
                     keyboard.scaleY = 1f
-                    keyboard.translationX = 0f
-                    keyboard.translationY = 0f
-                    keyboard.setLayerType(View.LAYER_TYPE_NONE, null)
+                    keyboard.visibility = View.VISIBLE
                     keyboard.suspendEffectsForTransition(false)
                 }
-                keyboardBlendOverlay = entering
-                stack.addView(entering, FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                ))
-                entering.start()
-                overlay?.bringToFront()
-                entering.bringToFront()
-            } else {
-                keyBitmap?.takeUnless { it.isRecycled }?.recycle()
-                keyboard.alpha = 0f
-                keyboard.scaleX = 0.985f
-                keyboard.scaleY = 0.985f
-                keyboard.translationY = 0f
-                keyboard.visibility = View.VISIBLE
-                keyboard.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300L)
-                    .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
             }
         } else {
             keyboard.alpha = 1f
+            keyboard.scaleX = 1f
+            keyboard.scaleY = 1f
+            keyboard.translationX = 0f
             keyboard.translationY = 0f
             keyboard.visibility = View.VISIBLE
         }
+
         bottomActions?.animate()?.cancel()
         bottomActions?.alpha = 0f
         bottomActions?.translationX = 0f
+        bottomActions?.translationY = 0f
         bottomActions?.animate()?.alpha(1f)?.setDuration(220L)?.start()
         panelView = null
         outgoingPanelView = null
