@@ -1157,7 +1157,7 @@ class QingjianInputMethodService :
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
-        AppLog.info("[IME_LIFECYCLE] onStartInputView enter restarting=$restarting editor=${info.packageName}/${info.fieldId} inputType=${info.inputType} panelId=${panel?.let { System.identityHashCode(it) }} page=${if (::composer.isInitialized) composer.page else \"uninitialized\"} activePanel=$activePanelState")
+        AppLog.info("[IME_LIFECYCLE] onStartInputView enter restarting=$restarting editor=${info.packageName}/${info.fieldId} inputType=${info.inputType} panelId=${panel?.let { System.identityHashCode(it) }} page=${if (::composer.isInitialized) composer.page else "uninitialized"} activePanel=$activePanelState")
         super.onStartInputView(info, restarting)
 
         // 同应用数字 → 数字字段交接的轻量路径：输入视图仍有效时只同步字段状态，
