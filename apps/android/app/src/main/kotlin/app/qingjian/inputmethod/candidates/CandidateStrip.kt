@@ -681,19 +681,6 @@ class CandidateStrip(
                 restartReused = preedit.isEmpty() && !hadFallbackAnimations,
             )
         } else candidateAnimator.clear()
-        if (entryEffect == 7) {
-            steadicamAnimator.update(
-                texts = candidates.mapIndexed { index, candidate -> index to candidate.text }.toMap(),
-                measurePaint = { candidateIndex ->
-                    textStyles.paint(
-                        if (candidateIndex == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
-                        else CandidateTextStyleEngine.Role.CANDIDATE,
-                    )
-                },
-            )
-        } else {
-            steadicamAnimator.clear()
-        }
         if (entryEffect in 8..11) {
             entryAnimator.setEffect(entryEffect)
             val shift = if (image.candidatesTop.coerceIn(0, image.height) == 0) ((barHeight - image.height) / 2f).coerceAtLeast(0f) else 0f
@@ -1387,14 +1374,11 @@ private fun extraCandidateWidth(index: Int): Float {
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
             if (!animated) {
-                val fused = false && steadicamAnimator.drawCandidate(
-                    canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
-                )
                 val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
                     now = frameNow,
                 )
-                if (!fused && !transitioned) {
+                if (!transitioned) {
                     textStyles.drawReplacing(
                         canvas, candidate.text, candidateRect, role,
                         eraseUnderlay = false,
@@ -1673,17 +1657,6 @@ private fun extraCandidateWidth(index: Int): Float {
                 restartReused = preedit.isEmpty(),
             )
         } else candidateAnimator.clear()
-        if (entryEffect == 7) {
-            steadicamAnimator.update(
-                texts = candidates.mapIndexed { index, candidate -> index to candidate.text }.toMap(),
-                measurePaint = { index ->
-                    textStyles.paint(
-                        if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
-                        else CandidateTextStyleEngine.Role.CANDIDATE,
-                    )
-                },
-            )
-        } else steadicamAnimator.clear()
         if (entryEffect in 8..11) {
             entryAnimator.setEffect(entryEffect)
             entryAnimator.update(fallbackCandidateIndices.mapIndexed { slot, index ->
@@ -1758,7 +1731,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 canvas, index, candidate.text, wordRect, role, textStyles,
                 Float.MAX_VALUE, now = frameNow,
             )
-            if (!fused && !transitioned) {
+            if (!transitioned) {
                 textStyles.drawReplacing(
                     canvas, candidate.text, wordRect, role,
                     eraseUnderlay = false, alphaMultiplier = alpha,
