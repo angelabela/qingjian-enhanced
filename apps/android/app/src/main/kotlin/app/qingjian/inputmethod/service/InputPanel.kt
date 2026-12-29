@@ -1023,6 +1023,7 @@ class InputPanel(
                             editor.clipBounds = android.graphics.Rect(0, 0, clipWidth, 0)
                         }
                     }
+                    if (!expand) keyboard.suspendEffectsForTransition(false)
                     if (editorHeightAnimator === this@apply) editorHeightAnimator = null
                 }
             })
@@ -1485,6 +1486,8 @@ class InputPanel(
             }
         }
 
+        // 背景快照完成后暂停底层逐键动效；close() 回场时统一恢复。
+        keyboard.suspendEffectsForTransition(true)
         val leaving = listOfNotNull(panelView, outgoingPanelView).distinct()
         keyboardBlendOverlay?.cancelAndRemove()
         keyboardBlendOverlay = null
@@ -1550,8 +1553,20 @@ class InputPanel(
             bar.setAiMode(false)
             bar.setActivePanel(kind)
             main.visibility = View.VISIBLE
+            keyboard.animate().cancel()
             keyboard.visibility = View.VISIBLE
-            keyboard.alpha = 1f
+            if (previousPanel != null) {
+                // 从覆盖式面板切到 Wi-Fi 浮动编辑条时，键盘在面板下方同步淡入。
+                keyboard.alpha = 0f
+                keyboard.animate()
+                    .alpha(1f)
+                    .setDuration(190L)
+                    .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+                    .withEndAction { keyboard.suspendEffectsForTransition(false) }
+                    .start()
+            } else {
+                keyboard.alpha = 1f
+            }
             bottomActions?.visibility = View.VISIBLE
             (panel as? app.qingjian.inputmethod.panel.base.PanelView)
                 ?.useAnimatedBackground(transparentBackground)
@@ -2163,8 +2178,11 @@ class InputPanel(
         keyboard.scaleY = 1f
         keyboard.visibility = View.VISIBLE
         if (floatingEditorOpen) {
-            (main.getChildAt(0)?.takeIf { it is FloatingEditor })?.let {
-                animateFloatingEditorHeight(it, expand = false)
+            val floatingEditor = main.getChildAt(0)?.takeIf { it is FloatingEditor }
+            if (floatingEditor != null) {
+                animateFloatingEditorHeight(floatingEditor, expand = false)
+            } else {
+                keyboard.suspendEffectsForTransition(false)
             }
         } else {
             keyboard.alpha = 0f
