@@ -211,6 +211,7 @@ class RandomPasswordSheet(context: Context) : View(context) {
 
 
     private fun drawSectionLabel(canvas: Canvas, text: String, y: Float) {
+        labelPaint.color = resolveColors().label
         labelPaint.textSize = dp(11f)
         canvas.drawText(text, cardRect.left + dp(14f), y, labelPaint)
     }
