@@ -123,6 +123,8 @@ class KeyboardView(
     private val backgroundHaloDirty = Rect()
     @Volatile private var keyImageLoadSequence = 0
     private var loadedKeyImage: Bitmap? = null
+    /** 仅在自定义键背景 URI 变化时重新解码；调色/动画等其他参数切换复用已加载位图。 */
+    private var lastLoadedKeyImageUri: String? = null
     private val borderColors = intArrayOf(0, 0xFF5B8CFF.toInt(), 0xFF28D7C5.toInt(), 0xFFFFB45B.toInt(), 0xFFFF6B9A.toInt())
     private val backgroundColors = intArrayOf(0, 0x403B82F6, 0x4030CDB8, 0x40FFB45B, 0x40A78BFA)
     private val borderColor = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
@@ -1096,7 +1098,11 @@ class KeyboardView(
             return
         }
         lastKeyEffectPreferenceSignature = signature
-        loadCustomKeyBackgroundImage()
+        val customImageUri = keyEffectPrefs.getString("keyboard_key_custom_image_uri", null)
+        if (customImageUri != lastLoadedKeyImageUri) {
+            lastLoadedKeyImageUri = customImageUri
+            loadCustomKeyBackgroundImage()
+        }
         val border = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
             ?: borderColors[keyEffectPrefs.getInt("keyboard_key_border_index", 0).coerceIn(0, borderColors.lastIndex)]
         val background = keyEffectPrefs.getInt("keyboard_key_background_color", 0).takeIf { it != 0 }
