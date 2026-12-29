@@ -3163,6 +3163,20 @@ class QingjianInputMethodService :
         Handler(mainLooper).postDelayed({ pollClipboardTranslation(engine, target, attempt + 1) }, 100L)
     }
 
+/** 剪贴板上屏前移除双向控制符、零宽字符与 BOM；不改变正常空格/标点/国际号码前缀。 */
+private fun sanitizeClipboardForCommit(raw: String): String = buildString(raw.length) {
+    raw.forEach { ch ->
+        val code = ch.code
+        val invisible = code == 0x061C ||
+            code in 0x200B..0x200F ||
+            code in 0x202A..0x202E ||
+            code in 0x2060..0x206F ||
+            code == 0xFEFF ||
+            code in 0xFE00..0xFE0F
+        if (!invisible) append(ch)
+    }
+}
+
     override fun commitClipboardText(text: String) {
         val prefs = Settings.preferences(this)
         val connection = currentInputConnection
@@ -3170,7 +3184,7 @@ class QingjianInputMethodService :
         // 点击项目只执行粘贴与可选的 Enter/Tab；绝不主动关闭剪贴板面板。
         // 剪贴板面板保持当前状态，用户只有点击面板返回键才会回到键盘。
         suppressSuggestionsUntilTyping()
-        composer.commitPanelText(text, learn = false)
+        composer.commitPanelText(sanitizeClipboardForCommit(text), learn = false)
         if (connection != null) {
             when {
                 prefs.getBoolean(Settings.KEY_CLIPBOARD_PASTE_NEXT_CELL, false) -> {
