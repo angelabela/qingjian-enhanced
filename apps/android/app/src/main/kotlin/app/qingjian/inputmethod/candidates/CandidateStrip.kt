@@ -1723,10 +1723,6 @@ private fun extraCandidateWidth(index: Int): Float {
             if (springTransform != null) applySpringTransform(canvas, wordRect, springTransform)
             else applyCandidateReveal(canvas, index, wordRect)
             val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
-            val fused = entryEffect == 7 && steadicamAnimator.drawCandidate(
-                canvas, index, candidate.text, wordRect, role, textStyles,
-                Float.MAX_VALUE,
-            )
             val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
                 Float.MAX_VALUE, now = frameNow,

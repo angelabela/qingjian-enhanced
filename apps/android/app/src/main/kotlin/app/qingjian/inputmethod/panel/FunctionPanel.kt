@@ -1414,8 +1414,8 @@ class FunctionPanel(
             }
 
             val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5)
-                .let { if (it == 7) 5 else it.coerceIn(0, 11) }
-            val entryLabel = CANDIDATE_ENTRY_LABELS.getOrElse(CANDIDATE_ENTRY_IDS.indexOf(selectedEntry)) { CANDIDATE_ENTRY_LABELS[5] }
+                .coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
+            val entryLabel = CANDIDATE_ENTRY_LABELS[selectedEntry]
             val entryBounds = optionHeaderColumnBounds(1, entryTop)
             drawOptionHeaderColumn(canvas, "候选栏文字入场效果", entryLabel, entryBounds)
         }
@@ -2002,7 +2002,7 @@ class FunctionPanel(
                         return
                     }
                     val entrySelected = Settings.preferences(context)
-                        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).let { if (it == 7) 5 else it.coerceIn(0, 11) }
+                        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).coerceIn(0, CANDIDATE_ENTRY_LABELS.lastIndex)
                     val entryBounds = optionHeaderColumnBounds(1, selectionTop)
                     if (entryBounds.contains(x, contentY)) {
                         showTextOptionPopup("选择候选栏文字入场效果", CANDIDATE_ENTRY_LABELS,
