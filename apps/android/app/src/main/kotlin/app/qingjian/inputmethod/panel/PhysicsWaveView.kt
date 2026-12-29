@@ -142,7 +142,8 @@ class PhysicsWaveView @JvmOverloads constructor(
     }
 
     fun updateWaveform(samples: FloatArray, rms: Float, peak: Float) {
-        for (i in waveform.indices) waveform[i] = samples.getOrElse(i) { 0f }.coerceIn(-1f, 1f)
+        // 音频回调频繁执行，直接做数组边界判断，避免 getOrElse 的默认 lambda 路径。
+        for (i in waveform.indices) waveform[i] = (if (i < samples.size) samples[i] else 0f).coerceIn(-1f, 1f)
         waveRms = rms.coerceIn(0f, 1f)
         wavePeak = peak.coerceIn(0f, 1f)
         postInvalidateOnAnimation()
