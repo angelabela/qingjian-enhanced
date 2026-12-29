@@ -1075,6 +1075,16 @@ class KeyboardView(
     }
 
     /** 设置面板广播变更后立即读取颜色/开关并更新同一个 Painter，不需要重建输入法面板。 */
+    @Volatile private var effectsSuspendedForTransition = false
+
+    /** 面板融合时暂停逐键动态特效，保持基础键盘绘制；结束后统一恢复并刷新。 */
+    fun suspendEffectsForTransition(suspend: Boolean) {
+        if (effectsSuspendedForTransition == suspend) return
+        effectsSuspendedForTransition = suspend
+        if (!suspend) refreshKeyEffects()
+        invalidate()
+    }
+
     fun refreshKeyEffects() {
         loadCustomKeyBackgroundImage()
         val border = keyEffectPrefs.getInt("keyboard_key_border_color", 0).takeIf { it != 0 }
@@ -1307,10 +1317,11 @@ class KeyboardView(
 
     override fun onDraw(canvas: Canvas) {
         val drawStartedAtNs = android.os.SystemClock.elapsedRealtimeNanos()
+        val transitionSuspended = effectsSuspendedForTransition
         painter.setChristmasEnabled(
-            keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_christmas_theme", false)
+            !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_christmas_theme", false)
         )
-        val glowEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_press_glow", false)
+        val glowEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_press_glow", false)
         if (!glowEnabled) pressGlowStates.clear()
         val configuredGlow = keyEffectPrefs.getInt("keyboard_key_press_glow_color", 0)
         val glowColor = configuredGlow.takeIf { it != 0 } ?: palette.brand
@@ -1319,9 +1330,9 @@ class KeyboardView(
             else ((now - sideLastFrame) / 1000f).coerceIn(0f, 0.05f)
         sideLastFrame = now
         val sideAnimating = side.enabled && side.advance(sideDt)
-        val backgroundHaloEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_background_halo", false)
+        val backgroundHaloEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_background_halo", false)
         if (backgroundHaloEnabled) backgroundHalo.color = palette.brand else backgroundHalo.clear()
-        val clickBurstEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)
+        val clickBurstEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)
         keyClickBurst.enabled = clickBurstEnabled
         var clickBurstMoving = false
         if (clickBurstEnabled) {
@@ -1333,8 +1344,8 @@ class KeyboardView(
             burstLastFrame = 0L
             keyClickBurst.clear()
         }
-        val fireflyEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
-        val keyStretchEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_stretch", false)
+        val fireflyEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_firefly", false)
+        val keyStretchEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_stretch", false)
         var keyStretchMoving = false
         if (keyStretchEnabled) {
             val dt = if (keyStretchLastFrame == 0L) 0.016f
@@ -1372,7 +1383,7 @@ class KeyboardView(
             if (fireflyWasEnabled) fireflyField.clear()
             fireflyWasEnabled = false
         }
-        val crittersEnabled = keyEffectPrefs.getBoolean("keyboard_garden_enabled", false) && keyEffectPrefs.getBoolean("keyboard_key_critters", false)
+        val crittersEnabled = !transitionSuspended && keyEffectPrefs.getBoolean("keyboard_garden_enabled", false) && keyEffectPrefs.getBoolean("keyboard_key_critters", false)
         syncCritterSettings()
         critterField.active = crittersEnabled
         extraCentipedeFields.forEach { it.active = crittersEnabled }
@@ -1381,7 +1392,7 @@ class KeyboardView(
         critterLastFrame = now
         var crittersMoving = critterField.update(critterDt)
         for (field in extraCentipedeFields) crittersMoving = field.update(critterDt) || crittersMoving
-        val gardenEnabled = keyEffectPrefs.getBoolean("keyboard_garden_enabled", false)
+        val gardenEnabled = !transitionSuspended && keyEffectPrefs.getBoolean("keyboard_garden_enabled", false)
         plantField.density = keyEffectPrefs.getInt("keyboard_garden_plant_density", 14).coerceIn(2, 40)
         plantField.windStrength = keyEffectPrefs.getInt("keyboard_garden_plant_wind", 100).coerceIn(0, 200) / 100f
         plantField.flowerShare = keyEffectPrefs.getInt("keyboard_garden_flower_share", 45).coerceIn(0, 100) / 100f
@@ -1420,7 +1431,7 @@ class KeyboardView(
         }
         val jellyEnabled = keyVisualStyle == 6
         val dropEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
-        val neonEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_neon", false)
+        val neonEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_neon", false)
         var neonMoving = false
         var neonSparksMoving = false
         if (neonEnabled) {
@@ -1487,7 +1498,7 @@ class KeyboardView(
             cartoonLastFrame = 0L
             cartoonKeyMotions.clear()
         }
-        val waterRippleEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
+        val waterRippleEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_water_ripple", false)
         waterSurface.enabled = waterRippleEnabled
         val waterDt = if (waterLastFrame == 0L) 0.016f
             else ((now - waterLastFrame) / 1000f).coerceIn(0f, 0.05f)
