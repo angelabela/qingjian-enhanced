@@ -1477,11 +1477,19 @@ class InputPanel(
     fun openVoice(actionLabel: String, actions: VoicePanel.Actions): VoicePanel {
         // 不再先调用 close()：close 会先把键盘动画带回前景，再叠加语音页，
         // 快速切入时容易露出一帧键盘。直接以当前 Stack 作为磨砂过渡底图。
+        // 语音背景本身会二次模糊，直接以约 1/3 分辨率绘制快照，避免
+        // 全尺寸截图 + 缩小图 + 全尺寸模糊图短时间同时驻留造成内存峰值。
         val backdrop = runCatching {
             val w = stack.width
             val h = stack.height
-            if (w <= 0 || h <= 0) null else Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bitmap ->
-                stack.draw(Canvas(bitmap))
+            if (w <= 0 || h <= 0) null else {
+                val sampleW = (w / 3).coerceAtLeast(1)
+                val sampleH = (h / 3).coerceAtLeast(1)
+                Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888).also { bitmap ->
+                    val canvas = Canvas(bitmap)
+                    canvas.scale(sampleW.toFloat() / w, sampleH.toFloat() / h)
+                    stack.draw(canvas)
+                }
             }
         }.getOrNull()
         val voicePrefs = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
