@@ -854,6 +854,8 @@ class QingjianInputMethodService :
         panel?.destroyFloatingCandidateWindow()
         ngramPredictionSequence++
         clipboardWatcher.stop()
+        clipboardNoticeHandler.removeCallbacksAndMessages(null)
+        clipboardEventHandler.removeCallbacks(clipboardEventPoll)
         getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipboardPhoneListener)
         contacts.stop()
         ClipboardSync.removeListener(syncListener)
