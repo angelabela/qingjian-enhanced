@@ -479,8 +479,8 @@ class CandidateStrip(
         cachedExtraWidths = null
         cachedExtraLayout = null
         cachedExtraLayout = null
-        if (entryEffect in 0..10) {
-            // 0–6 由候选差异弹簧负责；7–10 各自的文字效果负责，避免两套透明度/缩放叠加。
+        if (entryEffect in 0..6 || entryEffect in 8..11) {
+            // 0–6 由候选差异弹簧负责；8–11 各自的文字效果负责，避免两套透明度/缩放叠加。
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
         } else if (animateReveal && changed && (entryEffect != 5 || samePreeditCandidateSwap) && (preedit.isNotEmpty() || candidates.isNotEmpty())) {
@@ -510,7 +510,7 @@ class CandidateStrip(
     }
 
     private fun candidateRevealAlpha(index: Int): Int {
-        if (entryEffect in 6..10) return 255
+        if (entryEffect in 6..11) return 255
         val progress = candidateRevealProgress(index)
         return (progress * 255f).roundToInt().coerceIn(0, 255)
     }
