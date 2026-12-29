@@ -450,7 +450,18 @@ class CandidateBarView(
     private var lastShownCandidates: List<Candidate>? = null
     private var passwordModeGuard: PasswordGuard? = null
     private val passwordPreview = PasswordPreview()
-    private val randomPasswordConfig = RandomPasswordConfig()
+    private val randomPasswordPrefs by lazy { context.getSharedPreferences("random_password_sheet", Context.MODE_PRIVATE) }
+    private fun loadRandomPasswordConfig(): RandomPasswordConfig {
+        val p = randomPasswordPrefs
+        return RandomPasswordConfig(
+            length = p.getInt("length", 12), useDigits = p.getBoolean("useDigits", true),
+            useLetters = p.getBoolean("useLetters", true), useSymbols = p.getBoolean("useSymbols", true),
+            letterCase = p.getInt("letterCase", 2), preciseCounts = p.getBoolean("preciseCounts", false),
+            digitCount = p.getInt("digitCount", 4), letterCount = p.getInt("letterCount", 6),
+            symbolCount = p.getInt("symbolCount", 2),
+        ).also { it.clamp() }
+    }
+    private val randomPasswordConfig = loadRandomPasswordConfig()
     private var randomPasswordSheet: RandomPasswordSheet? = null
     private var randomIconDownAt = 0L
     private val randomIconLongMs = 380L
@@ -1547,6 +1558,16 @@ class CandidateBarView(
     }
 
     private fun openRandomPasswordSheet() {
+        val saved = loadRandomPasswordConfig()
+        randomPasswordConfig.length = saved.length
+        randomPasswordConfig.useDigits = saved.useDigits
+        randomPasswordConfig.useLetters = saved.useLetters
+        randomPasswordConfig.useSymbols = saved.useSymbols
+        randomPasswordConfig.letterCase = saved.letterCase
+        randomPasswordConfig.preciseCounts = saved.preciseCounts
+        randomPasswordConfig.digitCount = saved.digitCount
+        randomPasswordConfig.letterCount = saved.letterCount
+        randomPasswordConfig.symbolCount = saved.symbolCount
         randomPasswordConfig.clamp()
         listener.onRandomPasswordSheetRequested(randomPasswordConfig)
     }
