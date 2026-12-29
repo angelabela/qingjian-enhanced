@@ -1575,12 +1575,13 @@ class InputPanel(
             panel.alpha = 0f
             panel.translationY = -12f * context.resources.displayMetrics.density
             panel.animate().alpha(1f).translationY(0f).setDuration(210L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).start()
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.5f)).withLayer().start()
             if (previousPanel != null) {
                 outgoingPanelView = previousPanel
                 previousPanel.animate().cancel()
                 previousPanel.animate().alpha(0f)
                     .setDuration(180L)
+                    .withLayer()
                     .withEndAction {
                         if (outgoingPanelView === previousPanel) outgoingPanelView = null
                         if (previousPanel !== panelView && previousPanel !== voiceView) {
@@ -1729,6 +1730,7 @@ class InputPanel(
             .scaleY(0.99f)
             .setDuration(155L)
             .setInterpolator(android.view.animation.AccelerateInterpolator(1.2f))
+            .withLayer()
             .withEndAction {
                 if (generation == visibilityAnimationGeneration) onEnd()
             }
@@ -1819,12 +1821,14 @@ class InputPanel(
             .alpha(1f)
             .setDuration(210L)
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
+            .withLayer()
             .withEndAction { keyboard.suspendEffectsForTransition(false) }
             .start()
         bottomActions?.animate()
             ?.alpha(1f)
             ?.setDuration(190L)
             ?.setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
+            ?.withLayer()
             ?.start()
         leaving.forEach { old ->
             old.animate().cancel()
