@@ -45,6 +45,8 @@ class CandidateStrip(
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
         entryEffect = nextEntryEffect.let { if (it == 7) 5 else it.coerceIn(0, 11) }
+        // Apply the selected transition immediately; waiting for the next candidate frame left the animator on its previous effect.
+        entryAnimator.setEffect(entryEffect)
         if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
         if (previousEffect in 6..11 && entryEffect !in 6..11) { candidateAnimator.clear(); entryAnimator.clear() }
         if (entryEffect in 0..11) {
