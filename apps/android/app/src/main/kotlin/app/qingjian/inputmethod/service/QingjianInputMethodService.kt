@@ -3168,7 +3168,7 @@ private fun sanitizeClipboardForCommit(raw: String): String = buildString(raw.le
     raw.forEach { ch ->
         val code = ch.code
         val invisible = code == 0x061C ||
-            code == 0x200B || code == 0x200E || code == 0x200F ||
+            code in 0x200B..0x200F && code != 0x200D ||
             code in 0x202A..0x202E ||
             code in 0x2060..0x206F ||
             code == 0xFEFF
