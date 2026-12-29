@@ -1483,8 +1483,10 @@ class InputPanel(
             val w = stack.width
             val h = stack.height
             if (w <= 0 || h <= 0) null else {
-                val sampleW = (w / 3).coerceAtLeast(1)
-                val sampleH = (h / 3).coerceAtLeast(1)
+                // 除固定缩小外再限制最长边，避免超高分辨率设备仍生成过大的采样图。
+                val sampleScale = minOf(1f / 3f, 720f / maxOf(w, h).toFloat())
+                val sampleW = (w * sampleScale).toInt().coerceAtLeast(1)
+                val sampleH = (h * sampleScale).toInt().coerceAtLeast(1)
                 Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888).also { bitmap ->
                     val canvas = Canvas(bitmap)
                     canvas.scale(sampleW.toFloat() / w, sampleH.toFloat() / h)
