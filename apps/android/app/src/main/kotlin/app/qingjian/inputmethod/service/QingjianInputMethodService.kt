@@ -2984,7 +2984,7 @@ class QingjianInputMethodService :
         // 表情面板点击不能只提交 Unicode 字符；有本地动画资源时导出 GIF 并交给宿主应用发送。
         if (panel?.openPanel == PanelKind.EMOJI && trySendAnimatedEmojiText(text)) return
         // 其他面板（符号、颜文字等）维持原有提交逻辑。
-        composer.commitPanelText(text)
+        composer.commitPanelText(sanitizeClipboardForCommit(text))
     }
 
     /** 表情面板的格子点击入口。候选栏选择由 trySendAnimatedEmoji(index) 处理。 */
