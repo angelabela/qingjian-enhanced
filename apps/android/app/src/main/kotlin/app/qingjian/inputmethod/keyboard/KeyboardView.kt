@@ -1439,6 +1439,7 @@ class KeyboardView(
         val keyVisualStyle = if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0) else 0
         val cartoonSpringEnabled = keyVisualStyle == 5
         val styleOneEnabled = keyVisualStyle == 7
+        val animatedNewTheme = keyVisualStyle in 8..10
         val styleOneTimeSec = now / 1000f
         var styleOneMoving = false
         if (styleOneEnabled) {
@@ -1782,7 +1783,10 @@ class KeyboardView(
         }
         if (isShown && (marqueeEnabled || (glowEnabled && pressGlowStates.isNotEmpty()))) postInvalidateDelayed(32L)
         val waveAnimating = activeWaveKey?.wave?.isAnimating == true
-        if (isShown && (waveAnimating || styleOneMoving || styleOneEnabled)) {
+        if (isShown && animatedNewTheme) {
+            // Water-glass sheen, star twinkle and neon trace pulse animate only for these selected skins.
+            postInvalidateDelayed(33L)
+        } else if (isShown && (waveAnimating || styleOneMoving || styleOneEnabled)) {
             postInvalidateOnAnimation()
         } else if (!waveAnimating && activeWaveKey != null) {
             activeWaveKey = null
