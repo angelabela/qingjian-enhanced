@@ -1413,9 +1413,9 @@ class FunctionPanel(
                 }
             }
 
-            val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5)
-                .let { if (it == 7) 5 else it.coerceIn(0, 11) }
-            val entryLabel = CANDIDATE_ENTRY_LABELS.getOrElse(CANDIDATE_ENTRY_IDS.indexOf(selectedEntry)) { CANDIDATE_ENTRY_LABELS[5] }
+            val selectedEntry = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12)
+                .let { if (it == 7) 5 else it.coerceIn(0, 14) }
+            val entryLabel = CANDIDATE_ENTRY_LABELS.getOrElse(CANDIDATE_ENTRY_IDS.indexOf(selectedEntry)) { CANDIDATE_ENTRY_LABELS[11] }
             val entryBounds = optionHeaderColumnBounds(1, entryTop)
             drawOptionHeaderColumn(canvas, "候选栏文字入场效果", entryLabel, entryBounds)
         }
