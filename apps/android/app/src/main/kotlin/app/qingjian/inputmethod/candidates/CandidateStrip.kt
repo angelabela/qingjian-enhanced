@@ -454,7 +454,10 @@ class CandidateStrip(
         // 每次从空输入进入新一轮拼写时重置文字入场动画的候选基线。否则 animator 会把上一轮
         // 已经展示过的同槽位/同文本候选当成静态旧项，后续即使重新出现也不再播放 BOUNCY 等入场效果。
         if (this.preedit.isEmpty() && preedit.isNotEmpty() && entryEffect in 8..14) {
+            // A new composing session is a new glyph entrance, not a continuation of the
+            // previous session's settled glyph cache.
             entryAnimator.clear()
+            if (entryEffect in 12..14) glyphMotion.clear()
         }
         // 同一拼音串下切换候选组时，即使选择了「无效果」，也保留轻柔渐入，避免整组字词闪现。
         val samePreeditCandidateSwap = this.preedit == preedit && this.candidates != candidates
@@ -477,7 +480,6 @@ class CandidateStrip(
             cachedExtraCandidatePositions = null
             cachedExtraWidths = null
             cachedExtraLayout = null
-            cachedExtraLayout = null
         }
         if (this.preedit != preedit) pinyinHintFader.set(preedit)
         this.preedit = preedit
@@ -493,7 +495,10 @@ class CandidateStrip(
                 candidateAnimator.clear()
             }
         }
-        if (changed && entryEffect in 8..14 && candidates.isEmpty()) entryAnimator.clear()
+        if (changed && entryEffect in 8..14 && candidates.isEmpty()) {
+            entryAnimator.clear()
+            glyphMotion.clear()
+        }
         if (changed) {
             // 只记录形似输入残片的候选（字母混数字/分隔符），用于定位脏候选来源；
             // 不记录普通中文句子，避免日志收集大量用户输入内容。
@@ -508,7 +513,6 @@ class CandidateStrip(
         cachedExtraCandidates = null
         cachedExtraCandidatePositions = null
         cachedExtraWidths = null
-        cachedExtraLayout = null
         cachedExtraLayout = null
         if (entryEffect in 0..6 || entryEffect in 8..14) {
             // 0–6 由候选差异弹簧负责；8–11 各自的文字效果负责，避免两套透明度/缩放叠加。
@@ -1800,7 +1804,7 @@ private fun extraCandidateWidth(index: Int): Float {
             else applyCandidateReveal(canvas, index, wordRect)
             val spotlightAlpha = if (selectedIndex >= 0 && index != selectedIndex) spotlightLightAt?.invoke(wordRect.centerX()) ?: 1f else 1f
             val alpha = ((springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)) * spotlightAlpha.coerceIn(0f, 1f)).roundToInt()
-            val transitioned = entryEffect in 8..14 && entryAnimator.drawCandidate(
+            val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
                 Float.MAX_VALUE, selectedIndex = selectedIndex, now = frameNow,
             )
