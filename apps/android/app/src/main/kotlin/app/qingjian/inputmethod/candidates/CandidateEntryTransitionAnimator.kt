@@ -11,6 +11,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.exp
+import kotlin.math.abs
 
 /**
  * Short candidate text transitions. Visual-only: the source layout and all hit rectangles remain untouched.
@@ -62,6 +63,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         val duration = when {
             activeEffect == EFFECT_SPEED_TICK && gap < FAST_INPUT_SKIP_MS -> SPEED_FAST_DURATION_MS
             activeEffect == EFFECT_SPEED_TICK -> SPEED_DURATION_MS
+            activeEffect in EFFECT_CRISP..EFFECT_FLUID && gap < FAST_INPUT_SKIP_MS -> STYLE_FAST_DURATION_MS
+            activeEffect in EFFECT_CRISP..EFFECT_FLUID -> STYLE_DURATION_MS
             gap < FAST_INPUT_SKIP_MS -> FAST_INPUT_DURATION_MS
             else -> DURATION_MS
         }
@@ -168,7 +171,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     }
 
     fun setEffect(effect: Int) {
-        val next = effect.coerceIn(EFFECT_BLUR_FADE, EFFECT_SPEED_TICK)
+        val next = effect.coerceIn(EFFECT_BLUR_FADE, EFFECT_FLUID)
         // CandidateStrip.paint 可能因重绘重复设置同一个效果；相同配置不能清空正在播放的轨迹。
         if (activeEffect == next) return
         activeEffect = next
@@ -183,6 +186,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         role: CandidateTextStyleEngine.Role,
         styles: CandidateTextStyleEngine,
         maxTextWidth: Float,
+        selectedIndex: Int = 0,
         now: Long = SystemClock.uptimeMillis(),
     ): Boolean {
         val track = tracks[index] ?: return false
@@ -191,6 +195,9 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         if (raw >= 1f) return false
         val progress = smooth(raw)
         when (activeEffect) {
+            EFFECT_CRISP -> drawWaterfallFlip(canvas, track, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
+            EFFECT_BOUNCY -> drawWaterfallJelly(canvas, track, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
+            EFFECT_FLUID -> drawFluidEntry(canvas, track, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
             EFFECT_BLUR_FADE -> {
                 val blur = 1.25f * density
                 if (index == 0) {
@@ -260,6 +267,69 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
      * 被替换字向下淡出。文字由 CandidateTextStyleEngine 提供 Paint，
      * 因此候选文字面板的颜色、字号、字重/文字预设均实时生效。
      */
+    /** CRISP: staggered waterfall entrance with vertical 3D-style flip. */
+    private fun drawWaterfallFlip(canvas: Canvas, track: Track, text: String, rect: RectF,
+        role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
+        val p = staggered(raw, track.index, selectedIndex, STYLE_DURATION_MS, 38f)
+        val old = track.previousText.orEmpty()
+        if (old.isNotEmpty()) drawTransformed(canvas, rect, old, role, styles, maxTextWidth,
+            (255f * (1f - smooth(p))).roundToInt(), sy = abs(cos(smooth(p) * Math.PI / 2.0)).toFloat().coerceAtLeast(0.025f))
+        val enter = smooth(p)
+        drawTransformed(canvas, rect, text, role, styles, maxTextWidth, (255f * enter).roundToInt(),
+            sy = abs(cos((1f - enter) * Math.PI / 2.0)).toFloat().coerceAtLeast(0.025f))
+    }
+
+    /** BOUNCY: waterfall stagger with elastic jelly overshoot; hit rectangles remain fixed. */
+    private fun drawWaterfallJelly(canvas: Canvas, track: Track, text: String, rect: RectF,
+        role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
+        val p = staggered(raw, track.index, selectedIndex, STYLE_DURATION_MS, 42f)
+        val spring = jellySpring(p)
+        val alpha = smooth((p / 0.28f).coerceIn(0f, 1f))
+        val wobble = if (p >= 1f) 0f else 0.22f * exp(-7f * p) * sin(23f * p)
+        drawTransformed(canvas, rect, text, role, styles, maxTextWidth, (255f * alpha).roundToInt(),
+            sx = (0.72f + 0.28f * spring) * (1f + wobble),
+            sy = (0.55f + 0.45f * spring) * (1f - wobble),
+            dy = (1f - spring) * rect.height() * 0.35f)
+    }
+
+    /** FLUID: selected candidate unfolds first, others diffuse and sharpen from blur. */
+    private fun drawFluidEntry(canvas: Canvas, track: Track, text: String, rect: RectF,
+        role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
+        val primary = track.index == selectedIndex
+        val p = staggered(raw, track.index, selectedIndex, STYLE_DURATION_MS + 90L, if (primary) 95f else 58f)
+        val alpha = smooth((p / 0.42f).coerceIn(0f, 1f))
+        val sx = if (primary) 0.62f + 0.38f * smooth(p) else 0.68f + 0.32f * smooth(p)
+        val paint = styles.paint(role)
+        val previousMask = paint.maskFilter
+        val blur = (1f - alpha) * 1.15f * density
+        paint.maskFilter = if (blur > 0.5f) BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL) else null
+        drawTransformed(canvas, rect, text, role, styles, maxTextWidth, (255f * alpha).roundToInt(), sx = sx, sy = 0.88f + 0.12f * smooth(p))
+        paint.maskFilter = previousMask
+    }
+
+    private fun staggered(raw: Float, index: Int, selectedIndex: Int, duration: Long, staggerMs: Float): Float {
+        val order = if (index == selectedIndex) 0 else index + 1
+        val delay = (order.coerceAtLeast(0) * staggerMs).coerceAtMost(duration * 0.72f)
+        return ((raw * duration - delay) / (duration - delay).coerceAtLeast(1f)).coerceIn(0f, 1f)
+    }
+
+    private fun drawTransformed(canvas: Canvas, rect: RectF, text: String, role: CandidateTextStyleEngine.Role,
+        styles: CandidateTextStyleEngine, maxTextWidth: Float, alpha: Int,
+        sx: Float = 1f, sy: Float = 1f, dy: Float = 0f) {
+        if (alpha <= 0) return
+        val save = canvas.save()
+        canvas.translate(rect.centerX(), rect.centerY() + dy)
+        canvas.scale(sx, sy)
+        canvas.translate(-rect.centerX(), -rect.centerY())
+        styles.drawReplacing(canvas, text, rect, role, eraseUnderlay = false, alphaMultiplier = alpha, maxTextWidth = maxTextWidth)
+        canvas.restoreToCount(save)
+    }
+
+    private fun jellySpring(t: Float): Float {
+        val u = t.coerceIn(0f, 1f)
+        return if (u >= 1f) 1f else 1f - exp(-8f * u) * cos(18f * u)
+    }
+
     private fun drawMorphTransition(
         canvas: Canvas,
         track: Track,
@@ -524,6 +594,11 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         const val EFFECT_CHARACTER_FLIP = 9
         const val EFFECT_SHARED_ELEMENT = 10
         const val EFFECT_SPEED_TICK = 11
+        const val EFFECT_CRISP = 12
+        const val EFFECT_BOUNCY = 13
+        const val EFFECT_FLUID = 14
+        const val STYLE_DURATION_MS = 560L
+        const val STYLE_FAST_DURATION_MS = 320L
         const val SPEED_DURATION_MS = 220L
         const val SPEED_FAST_DURATION_MS = 130L
         const val MORPH_DURATION_MS = 650f

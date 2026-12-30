@@ -44,7 +44,7 @@ class CandidateStrip(
     /** 更新字号、字重与特效配置；不替换候选帧、滚动状态或动画状态。 */
     fun updateTextStyle(textScale: Float, fontWeight: Settings.FontWeight, styleConfig: CandidateTextStyleEngine.Config, nextEntryEffect: Int) {
         val previousEffect = entryEffect
-        entryEffect = nextEntryEffect.let { if (it == 7) 5 else it.coerceIn(0, 11) }
+        entryEffect = nextEntryEffect.let { if (it == 7) 5 else it.coerceIn(0, 14) }
         // Apply the selected transition immediately; waiting for the next candidate frame left the animator on its previous effect.
         entryAnimator.setEffect(entryEffect)
         if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
@@ -464,7 +464,7 @@ class CandidateStrip(
                 candidateAnimator.clear()
             }
         }
-        if (changed && entryEffect in 8..11 && candidates.isEmpty()) entryAnimator.clear()
+        if (changed && entryEffect in 8..14 && candidates.isEmpty()) entryAnimator.clear()
         if (changed) {
             // 只记录形似输入残片的候选（字母混数字/分隔符），用于定位脏候选来源；
             // 不记录普通中文句子，避免日志收集大量用户输入内容。
@@ -1378,7 +1378,7 @@ private fun extraCandidateWidth(index: Int): Float {
             if (!animated) {
                 val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
-                    now = frameNow,
+                    selectedIndex = selectedIndex, now = frameNow,
                 )
                 if (!transitioned) {
                     textStyles.drawReplacing(
@@ -1729,7 +1729,7 @@ private fun extraCandidateWidth(index: Int): Float {
             val alpha = ((springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)) * spotlightAlpha.coerceIn(0f, 1f)).roundToInt()
             val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
-                Float.MAX_VALUE, now = frameNow,
+                Float.MAX_VALUE, selectedIndex = selectedIndex, now = frameNow,
             )
             if (!transitioned) {
                 textStyles.drawReplacing(
