@@ -17,44 +17,68 @@
                  )
 --- a/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateStrip.kt
 +++ b/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateStrip.kt
-@@ -733,13 +733,22 @@
+@@ -733,13 +733,55 @@
              glyphMotion.setTextSize(textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).textSize)
              glyphMotion.setTypeface(textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).typeface)
              glyphMotion.setBarSize(image.width.toFloat(), barHeight)
 -            val origins = candidates.mapIndexed { index, candidate ->
 -                val rect = image.wordRect(index)?.let { RectF(it).apply { offset(0f, shift) } }
-+            val origins = ArrayList<Float>(candidates.size)
-+            val baselines = ArrayList<Float>(candidates.size)
-+            candidates.forEachIndexed { index, candidate ->
-+                val raw = image.wordRect(index)?.let { RectF(it).apply { offset(0f, shift) } }
-                 val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE
-                 val p = textStyles.paint(role)
+-                val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE
+-                val p = textStyles.paint(role)
 -                rect?.let { it.centerX() - p.measureText(candidate.text) / 2f } ?: 0f
-+                val textRect = raw?.let { r ->
-+                    if (glossesOf(candidate).isNotEmpty()) {
-+                        RectF(r.left, r.top, r.right, r.top + r.height() * 0.62f)
-+                    } else r
-+                }
-+                origins += textRect?.let { it.centerX() - p.measureText(candidate.text) / 2f } ?: 0f
++            val texts = ArrayList<String>()
++            val origins = ArrayList<Float>()
++            val baselines = ArrayList<Float>()
++            val clipRects = ArrayList<RectF>()
++            val indexMap = ArrayList<Int>()
++            candidates.forEachIndexed { index, candidate ->
++                // Emoji 只由 emojiAnimations 绘制，避免与 glyphMotion 叠成双层。
++                if (isEmojiCandidate(index)) return@forEachIndexed
++                val raw = image.wordRect(index)?.let { RectF(it).apply { offset(0f, shift) } } ?: return@forEachIndexed
++                val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
++                    else CandidateTextStyleEngine.Role.CANDIDATE
++                val p = textStyles.paint(role)
++                val textRect = if (glossesOf(candidate).isNotEmpty()) {
++                    RectF(raw.left, raw.top, raw.right, raw.top + raw.height() * 0.62f)
++                } else raw
++                // 使用与格子一致的省略文本，禁止全文动画撑破邻格。
++                val maxW = (textRect.width() - 2f * density).coerceAtLeast(1f)
++                val display = android.text.TextUtils.ellipsize(
++                    candidate.text, p, maxW, android.text.TextUtils.TruncateAt.END,
++                ).toString()
++                val origin = textRect.centerX() - p.measureText(display) / 2f
 +                val fm = p.fontMetrics
-+                baselines += textRect?.let { it.centerY() - (fm.ascent + fm.descent) / 2f } ?: 0f
++                val baseline = textRect.centerY() - (fm.ascent + fm.descent) / 2f
++                texts += display
++                origins += origin
++                baselines += baseline
++                val pad = 3f * density
++                clipRects += RectF(raw.left - pad, raw.top, raw.right + pad, raw.bottom)
++                indexMap += index
              }
 -            glyphMotion.setCandidates(candidates.map { it.text }, origins)
-+            glyphMotion.setCandidates(candidates.map { it.text }, origins, baselines)
++            // 英文/拉丁候选：强制相邻词最小间距，避免贴死与覆盖。
++            val minGap = 8f * density
++            val measureP = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE)
++            for (i in 1 until origins.size) {
++                val prevRight = origins[i - 1] + measureP.measureText(texts[i - 1])
++                val need = prevRight + minGap
++                if (origins[i] < need) origins[i] = need
++            }
++            glyphMotion.setCandidates(texts, origins, baselines, clipRects, indexMap)
              entryAnimator.clear()
          } else if (entryEffect in 8..11) {
              entryAnimator.setEffect(entryEffect)
-@@ -1401,7 +1410,8 @@
+@@ -1401,7 +1443,7 @@
                      (candidateAlpha.coerceIn(0f, 1f) * 255f).roundToInt(),
                  )
              }
 -            if (index == selectedIndex && selectionTextScale != 1f) {
-+            // 12–14：选中不加粗放大，避免选中框与字形尺度不一致。
 +            if (index == selectedIndex && selectionTextScale != 1f && entryEffect !in 12..14) {
                  canvas.translate(candidateRect.centerX(), candidateRect.centerY())
                  canvas.scale(selectionTextScale, selectionTextScale)
                  canvas.translate(-candidateRect.centerX(), -candidateRect.centerY())
-@@ -1462,11 +1472,8 @@
+@@ -1462,11 +1504,8 @@
                  glyphMotion.setTypeface(p.typeface)
                  glyphMotion.setBarSize(contentWidth.toFloat(), barHeight.toFloat())
                  glyphMotion.draw(canvas, baseline, paintProvider = { i ->
@@ -68,15 +92,18 @@
                      textStyles.paint(role)
                  })
              }
-@@ -1742,7 +1749,23 @@
-         } else candidateAnimator.clear()
+@@ -1742,7 +1781,40 @@
          if (entryEffect in 12..14) {
              glyphMotion.setTextSize(candidateText.textSize); glyphMotion.setBarSize(fallbackWidth(), barHeight)
 -            glyphMotion.setCandidates(candidates.map { it.text }, fallbackCandidateIndices.mapIndexed { slot, _ -> fallbackRects[slot].left })
 +            run {
-+                val fbOrigins = ArrayList<Float>()
-+                val fbBaselines = ArrayList<Float>()
++                val texts = ArrayList<String>()
++                val origins = ArrayList<Float>()
++                val baselines = ArrayList<Float>()
++                val clipRects = ArrayList<RectF>()
++                val indexMap = ArrayList<Int>()
 +                fallbackCandidateIndices.forEachIndexed { slot, candIndex ->
++                    if (isEmojiCandidate(candIndex)) return@forEachIndexed
 +                    val cell = fallbackRects[slot]
 +                    val candidate = candidates[candIndex]
 +                    val role = if (candIndex == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE
@@ -84,17 +111,30 @@
 +                    val textRect = if (glossesOf(candidate).isNotEmpty()) {
 +                        RectF(cell.left, cell.top, cell.right, cell.top + cell.height() * 0.62f)
 +                    } else RectF(cell)
-+                    fbOrigins += textRect.centerX() - p.measureText(candidate.text) / 2f
++                    val maxW = (textRect.width() - 2f * density).coerceAtLeast(1f)
++                    val display = android.text.TextUtils.ellipsize(
++                        candidate.text, p, maxW, android.text.TextUtils.TruncateAt.END,
++                    ).toString()
++                    texts += display
++                    origins += textRect.centerX() - p.measureText(display) / 2f
 +                    val fm = p.fontMetrics
-+                    fbBaselines += textRect.centerY() - (fm.ascent + fm.descent) / 2f
++                    baselines += textRect.centerY() - (fm.ascent + fm.descent) / 2f
++                    val pad = 3f * density
++                    clipRects += RectF(cell.left - pad, cell.top, cell.right + pad, cell.bottom)
++                    indexMap += candIndex
 +                }
-+                glyphMotion.setCandidates(candidates.map { it.text }, fbOrigins, fbBaselines)
++                val minGap = 8f * density
++                val measureP = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE)
++                for (i in 1 until origins.size) {
++                    val prevRight = origins[i - 1] + measureP.measureText(texts[i - 1])
++                    val need = prevRight + minGap
++                    if (origins[i] < need) origins[i] = need
++                }
++                glyphMotion.setCandidates(texts, origins, baselines, clipRects, indexMap)
 +            }
-             entryAnimator.clear()
          } else if (entryEffect in 8..11) {
              entryAnimator.setEffect(entryEffect)
-@@ -1846,11 +1869,8 @@
-                 val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE); val fm=p.fontMetrics
+@@ -1846,11 +1918,8 @@
                  val baseline=first.centerY()-(fm.ascent+fm.descent)/2f
                  glyphMotion.draw(canvas, baseline, paintProvider = { i ->
 -                    val role = when {
@@ -107,3 +147,11 @@
                      textStyles.paint(role)
                  })
              }
+@@ -1873,7 +1942,7 @@
+         const val GLOSS_GAP_DP = 2f
+         const val EXTRA_START_GAP_DP = 12f
+-        const val EXTRA_GAP_DP = 4f
++        const val EXTRA_GAP_DP = 8f
+         const val EXTRA_SIDE_PADDING_DP = 4f
+         const val EXTRA_HORIZONTAL_PADDING_DP = EXTRA_SIDE_PADDING_DP * 2f
+         const val EXTRA_MIN_WIDTH_DP = 42f
