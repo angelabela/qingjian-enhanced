@@ -1838,7 +1838,7 @@ private fun extraCandidateWidth(index: Int): Float {
                         else -> CandidateTextStyleEngine.Role.CANDIDATE
                     }
                     textStyles.paint(role)
-                } })
+                })
             }
         }
         // 布局暂缺时也保留通讯录标记；使用与触摸命中相同的回退候选矩形。
