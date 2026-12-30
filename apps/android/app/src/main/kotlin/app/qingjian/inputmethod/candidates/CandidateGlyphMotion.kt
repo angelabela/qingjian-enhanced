@@ -103,12 +103,12 @@ internal class CandidateGlyphMotion(private val density: Float) {
     private fun drawEnter(c:Canvas,g:Glyph,b:Float,t:Float,p:Paint){val sec=t*enterTime/1000f;val size=p.textSize
         when(effect){Effect.FLIP->{val s=max(0f,sec-.1f);val v=if(t>=1)1f else spring(s);drawGlyph(c,g.ch,g.x,b,p,smooth(s/.15f),1f,1f,-90f*(1-v))}
             Effect.LIQUID->{val v=smooth(sec/.45f);drawGlyph(c,g.ch,g.x,b,p,v,.7f+.3f*v,1f,(1-v)*size*.10f)}
-            Effect.JELLY->{val v=smooth(sec/.18f);val wob=if(t>=1)0f else .38f*exp(-7.0*sec).toFloat()*sin(22.0*sec).toFloat();drawGlyph(c,g.ch,g.x,b,p,v,v*(1+wob),v*(1-wob),0f,true)}
+            Effect.JELLY->{val v=smooth(sec/.18f);val wob=if(t>=1)0f else .38f*exp(-7.0*sec).toFloat()*sin(22.0*sec).toFloat();drawGlyph(c,g.ch,g.x,b,p,v,v*(1+wob),v*(1-wob),blur=0f,pivotBottom=true)}
         }}
     private fun drawLeave(c:Canvas,g:Glyph,b:Float,t:Float,p:Paint){val e=smooth(t);when(effect){
         Effect.FLIP->drawGlyph(c,g.ch,g.x,b,p,1-e,1f,1f,90f*e)
         Effect.LIQUID->drawGlyph(c,g.ch,g.x,b,p,1-e,1f-.3f*e,1f,e*p.textSize*.10f)
-        Effect.JELLY->drawGlyph(c,g.ch,g.x,b,p,1-e,1f+.3f*e,1f-e,0f,true)}}
+        Effect.JELLY->drawGlyph(c,g.ch,g.x,b,p,1-e,1f+.3f*e,1f-e,blur=0f,pivotBottom=true)}}
     private fun drawGlyph(c:Canvas,ch:String,x:Float,b:Float,p:Paint,a:Float=1f,sx:Float=1f,sy:Float=sx,blur:Float=0f,rotateX:Float=0f,pivotBottom:Boolean=false){
         if(a<=.01f)return;val oa=p.alpha;val om=p.maskFilter;val align=p.textAlign;p.alpha=(oa*a).toInt().coerceIn(0,255)
         p.maskFilter=if(blur>.5f)BlurMaskFilter(blur,BlurMaskFilter.Blur.NORMAL)else null;p.textAlign=Paint.Align.LEFT
