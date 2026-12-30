@@ -1676,13 +1676,16 @@ private fun extraCandidateWidth(index: Int): Float {
         } else candidateAnimator.clear()
         if (entryEffect in 8..14) {
             entryAnimator.setEffect(entryEffect)
-            entryAnimator.update(fallbackCandidateIndices.mapIndexed { slot, index ->
-                CandidateEntryTransitionAnimator.Item(index, candidates[index].text, RectF(fallbackRects[slot]).apply {
-                    if (glossesOf(candidates[index]).firstOrNull() != null) {
-                        bottom = top + height() * 0.62f
-                    }
-                })
-            })
+            entryAnimator.update(
+                fallbackCandidateIndices.mapIndexed { slot, index ->
+                    CandidateEntryTransitionAnimator.Item(index, candidates[index].text, RectF(fallbackRects[slot]).apply {
+                        if (glossesOf(candidates[index]).firstOrNull() != null) {
+                            bottom = top + height() * 0.62f
+                        }
+                    })
+                },
+                composingInput = preedit.isNotEmpty(),
+            )
         } else entryAnimator.clear()
         fallbackAnimationsPrepared = true
     }
