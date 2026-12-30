@@ -276,18 +276,29 @@ class CandidateStrip(
                 )
             }
             in 12..14 -> {
-                // 逐字引擎：选中框跟随当前视觉字位（含瀑布偏移），相对布局矩形等比映射。
-                val rest = glyphMotion.restWordRect(index) ?: return null
-                val moving = glyphMotion.visualWordRect(index) ?: return null
+                // 以布局选中框 source 为基准，只叠加逐字动画相对静止位的位移/缩放。
+                val word = wordRect(index) ?: return null
+                val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                    else CandidateTextStyleEngine.Role.CANDIDATE
+                val paint = textStyles.paint(role)
+                val fm = paint.fontMetrics
+                val baseline = word.centerY() - (fm.ascent + fm.descent) / 2f
+                val rest = glyphMotion.restWordRect(index, baseline) ?: return null
+                val moving = glyphMotion.visualWordRect(index, baseline) ?: return null
                 if (rest.width() < 1f || rest.height() < 1f) return null
-                val scaleX = (moving.width() / rest.width()).coerceIn(0.5f, 2f)
-                val scaleY = (moving.height() / rest.height()).coerceIn(0.5f, 2f)
-                result.set(
-                    moving.centerX() + (source.left - rest.centerX()) * scaleX,
-                    moving.centerY() + (source.top - rest.centerY()) * scaleY,
-                    moving.centerX() + (source.right - rest.centerX()) * scaleX,
-                    moving.centerY() + (source.bottom - rest.centerY()) * scaleY,
-                )
+                val dx = moving.centerX() - rest.centerX()
+                val dy = moving.centerY() - rest.centerY()
+                val scaleX = (moving.width() / rest.width()).coerceIn(0.75f, 1.35f)
+                val scaleY = (moving.height() / rest.height()).coerceIn(0.75f, 1.35f)
+                result.set(source)
+                result.offset(dx, dy)
+                if (scaleX != 1f || scaleY != 1f) {
+                    val cx = result.centerX()
+                    val cy = result.centerY()
+                    val w = result.width() * scaleX
+                    val h = result.height() * scaleY
+                    result.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+                }
             }
             else -> return null
         }
