@@ -1,3 +1,106 @@
-Apply with: git apply patches/fix-association-selection-12-14.patch
+--- a/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateStrip.kt
++++ b/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateStrip.kt
+@@ -733,13 +733,22 @@
+             glyphMotion.setTextSize(textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).textSize)
+             glyphMotion.setTypeface(textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).typeface)
+             glyphMotion.setBarSize(image.width.toFloat(), barHeight)
+-            val origins = candidates.mapIndexed { index, candidate ->
+-                val rect = image.wordRect(index)?.let { RectF(it).apply { offset(0f, shift) } }
++            val origins = ArrayList<Float>(candidates.size)
++            val baselines = ArrayList<Float>(candidates.size)
++            candidates.forEachIndexed { index, candidate ->
++                val raw = image.wordRect(index)?.let { RectF(it).apply { offset(0f, shift) } }
+                 val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE
+                 val p = textStyles.paint(role)
+-                rect?.let { it.centerX() - p.measureText(candidate.text) / 2f } ?: 0f
++                val textRect = raw?.let { r ->
++                    if (glossesOf(candidate).isNotEmpty()) {
++                        RectF(r.left, r.top, r.right, r.top + r.height() * 0.62f)
++                    } else r
++                }
++                origins += textRect?.let { it.centerX() - p.measureText(candidate.text) / 2f } ?: 0f
++                val fm = p.fontMetrics
++                baselines += textRect?.let { it.centerY() - (fm.ascent + fm.descent) / 2f } ?: 0f
+             }
+-            glyphMotion.setCandidates(candidates.map { it.text }, origins)
++            glyphMotion.setCandidates(candidates.map { it.text }, origins, baselines)
+             entryAnimator.clear()
+         } else if (entryEffect in 8..11) {
+             entryAnimator.setEffect(entryEffect)
+@@ -1401,7 +1410,8 @@
+                     (candidateAlpha.coerceIn(0f, 1f) * 255f).roundToInt(),
+                 )
+             }
+-            if (index == selectedIndex && selectionTextScale != 1f) {
++            // 12–14：选中不加粗放大，避免选中框与字形尺度不一致。
++            if (index == selectedIndex && selectionTextScale != 1f && entryEffect !in 12..14) {
+                 canvas.translate(candidateRect.centerX(), candidateRect.centerY())
+                 canvas.scale(selectionTextScale, selectionTextScale)
+                 canvas.translate(-candidateRect.centerX(), -candidateRect.centerY())
+@@ -1460,12 +1470,10 @@
+                 glyphMotion.setTypeface(p.typeface)
+                 glyphMotion.setBarSize(contentWidth.toFloat(), barHeight.toFloat())
+                 glyphMotion.draw(canvas, baseline, paintProvider = { i ->
+-                    val role = when {
+-                        i == selectedIndex -> CandidateTextStyleEngine.Role.SELECTED
+-                        i == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+-                        else -> CandidateTextStyleEngine.Role.CANDIDATE
+-                    }
++                    val role = if (i == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
++                        else CandidateTextStyleEngine.Role.CANDIDATE
+                     textStyles.paint(role)
+                 })
+             }
+         }
+@@ -1742,7 +1750,23 @@
+         if (entryEffect in 12..14) {
+             glyphMotion.setTextSize(candidateText.textSize); glyphMotion.setBarSize(fallbackWidth(), barHeight)
+-            glyphMotion.setCandidates(candidates.map { it.text }, fallbackCandidateIndices.mapIndexed { slot, _ -> fallbackRects[slot].left })
++            run {
++                val fbOrigins = ArrayList<Float>()
++                val fbBaselines = ArrayList<Float>()
++                fallbackCandidateIndices.forEachIndexed { slot, candIndex ->
++                    val cell = fallbackRects[slot]
++                    val candidate = candidates[candIndex]
++                    val role = if (candIndex == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE
++                    val p = textStyles.paint(role)
++                    val textRect = if (glossesOf(candidate).isNotEmpty()) {
++                        RectF(cell.left, cell.top, cell.right, cell.top + cell.height() * 0.62f)
++                    } else RectF(cell)
++                    fbOrigins += textRect.centerX() - p.measureText(candidate.text) / 2f
++                    val fm = p.fontMetrics
++                    fbBaselines += textRect.centerY() - (fm.ascent + fm.descent) / 2f
++                }
++                glyphMotion.setCandidates(candidates.map { it.text }, fbOrigins, fbBaselines)
++            }
+         } else if (entryEffect in 8..11) {
+             entryAnimator.setEffect(entryEffect)
+             entryAnimator.update(
+@@ -1835,12 +1859,10 @@
+                 val baseline=first.centerY()-(fm.ascent+fm.descent)/2f
+                 glyphMotion.draw(canvas, baseline, paintProvider = { i ->
+-                    val role = when {
+-                        i == selectedIndex -> CandidateTextStyleEngine.Role.SELECTED
+-                        i == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+-                        else -> CandidateTextStyleEngine.Role.CANDIDATE
+-                    }
++                    val role = if (i == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
++                        else CandidateTextStyleEngine.Role.CANDIDATE
+                     textStyles.paint(role)
+                 })
+             }
+         }
 
-Requires CandidateGlyphMotion with baselines param (already on branch).
+--- a/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateBarView.kt
++++ b/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateBarView.kt
+@@ -1447,7 +1447,13 @@
+                 canvas, scrollX, stripWidth, activeHighlightIndex,
+-                    selectionTextScale = if (selectionStyle in 4..10) selectionFx.textScale() else 1f,
++                    selectionTextScale = when {
++                        Settings.preferences(context)
++                            .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12)
++                            .let { if (it == 7) 5 else it.coerceIn(0, 14) } in 12..14 -> 1f
++                        selectionStyle in 4..10 -> selectionFx.textScale()
++                        else -> 1f
++                    },
+                     otherCandidatesAlpha = if (selectionStyle in 4..10) selectionFx.otherCandidatesAlpha() else 1f,
