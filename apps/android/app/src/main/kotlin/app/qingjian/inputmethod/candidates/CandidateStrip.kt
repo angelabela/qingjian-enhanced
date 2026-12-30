@@ -481,7 +481,7 @@ class CandidateStrip(
         cachedExtraWidths = null
         cachedExtraLayout = null
         cachedExtraLayout = null
-        if (entryEffect in 0..6 || entryEffect in 8..11) {
+        if (entryEffect in 0..6 || entryEffect in 8..14) {
             // 0–6 由候选差异弹簧负责；8–11 各自的文字效果负责，避免两套透明度/缩放叠加。
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
@@ -553,7 +553,7 @@ class CandidateStrip(
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
         if (entryEffect in 0..6) return candidateAnimator.advance()
-        if (entryEffect in 8..11) return entryAnimator.advance()
+        if (entryEffect in 8..14) return entryAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * revealStaggerMs
@@ -683,7 +683,7 @@ class CandidateStrip(
                 restartReused = preedit.isEmpty() && !hadFallbackAnimations,
             )
         } else candidateAnimator.clear()
-        if (entryEffect in 8..11) {
+        if (entryEffect in 8..14) {
             entryAnimator.setEffect(entryEffect)
             val shift = if (image.candidatesTop.coerceIn(0, image.height) == 0) ((barHeight - image.height) / 2f).coerceAtLeast(0f) else 0f
             entryAnimator.update(candidates.mapIndexedNotNull { index, candidate ->
@@ -1376,7 +1376,7 @@ private fun extraCandidateWidth(index: Int): Float {
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
             if (!animated) {
-                val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
+                val transitioned = entryEffect in 8..14 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
                     selectedIndex = selectedIndex, now = frameNow,
                 )
@@ -1660,7 +1660,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 restartReused = preedit.isEmpty(),
             )
         } else candidateAnimator.clear()
-        if (entryEffect in 8..11) {
+        if (entryEffect in 8..14) {
             entryAnimator.setEffect(entryEffect)
             entryAnimator.update(fallbackCandidateIndices.mapIndexed { slot, index ->
                 CandidateEntryTransitionAnimator.Item(index, candidates[index].text, RectF(fallbackRects[slot]).apply {
@@ -1727,7 +1727,7 @@ private fun extraCandidateWidth(index: Int): Float {
             else applyCandidateReveal(canvas, index, wordRect)
             val spotlightAlpha = if (selectedIndex >= 0 && index != selectedIndex) spotlightLightAt?.invoke(wordRect.centerX()) ?: 1f else 1f
             val alpha = ((springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)) * spotlightAlpha.coerceIn(0f, 1f)).roundToInt()
-            val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
+            val transitioned = entryEffect in 8..14 && entryAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
                 Float.MAX_VALUE, selectedIndex = selectedIndex, now = frameNow,
             )

@@ -2002,7 +2002,7 @@ class FunctionPanel(
                         return
                     }
                     val entrySelected = Settings.preferences(context)
-                        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 5).let { if (it == 7) 5 else it.coerceIn(0, 11) }
+                        .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12).let { if (it == 7) 5 else it.coerceIn(0, 14) }
                     val entryBounds = optionHeaderColumnBounds(1, selectionTop)
                     if (entryBounds.contains(x, contentY)) {
                         showTextOptionPopup("选择候选栏文字入场效果", CANDIDATE_ENTRY_LABELS,
