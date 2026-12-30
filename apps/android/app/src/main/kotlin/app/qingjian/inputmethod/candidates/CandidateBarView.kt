@@ -388,6 +388,9 @@ class CandidateBarView(
         scaledDensity = resources.displayMetrics.scaledDensity, entryEffect = candidateEntryEffect,
         compactInsets = compactFloating,
     )
+    init {
+        setLayerType(if (candidateEntryEffect == 14) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_HARDWARE, null)
+    }
     /** 扩展候选面板直接复用候选栏的样式引擎，保证颜色、字重、字号和特效配置完全一致。 */
     val candidateTextStyleEngine: CandidateTextStyleEngine get() = strip.textStyles
 
