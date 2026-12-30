@@ -1428,9 +1428,10 @@ private fun extraCandidateWidth(index: Int): Float {
                 val fm = p.fontMetrics
                 val baseline = firstRect.centerY() - (fm.ascent + fm.descent) / 2f
                 glyphMotion.setTextSize(p.textSize); glyphMotion.setTypeface(p.typeface); glyphMotion.setBarSize(contentWidth.toFloat(), barHeight)
-                if (glyphMotion.draw(canvas, baseline) { i ->
+                if (glyphMotion.setTextSize(p.textSize); glyphMotion.setTypeface(p.typeface); glyphMotion.setBarSize(contentWidth, barHeight)
+                glyphMotion.draw(canvas, baseline, paintProvider = { i ->
                     textStyles.paint(if (i == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE)
-                }) (animationCallback as? android.view.View)?.postInvalidateOnAnimation()
+                })
             }
         }
         // 拼音数据可能比上一帧短或字符宽度发生变化。先清理整条旧拼音绘制带，
@@ -1807,7 +1808,7 @@ private fun extraCandidateWidth(index: Int): Float {
             if (first != null) {
                 val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE); val fm=p.fontMetrics
                 val baseline=first.centerY()-(fm.ascent+fm.descent)/2f
-                glyphMotion.draw(canvas,baseline) { i -> textStyles.paint(if(i==0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE) }
+                glyphMotion.draw(canvas, baseline, paintProvider = { i -> textStyles.paint(if (i == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE) })
             }
         }
         // 布局暂缺时也保留通讯录标记；使用与触摸命中相同的回退候选矩形。
