@@ -144,6 +144,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                         )
                     }
                 } else if (atIndex?.text != item.text) {
+                    // 新文本启动一次入场；旧文本作为淡出/翻牌底层。
                     tracks[item.index] = Track(
                         previousText = atIndex?.text,
                         fromRect = RectF(atIndex?.rect ?: item.rect),
@@ -152,6 +153,14 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                         duration = duration,
                         matchedElement = false,
                     )
+                } else {
+                    // 候选布局会在输入过程中高频更新（光标、测量、滚动、选中态等）。
+                    // update() 每帧先清空 tracks；若只保留“文字刚变化”的轨迹，
+                    // 下一次相同候选布局更新就会把仍在播放的入场动画抹掉。
+                    // 同一槽位、同一文本时延续尚未完成的轨迹，直到自然结束。
+                    runningTracks[item.index]?.takeIf { it.rawProgress(now) < 1f }?.let { running ->
+                        tracks[item.index] = running
+                    }
                 }
             }
         }
