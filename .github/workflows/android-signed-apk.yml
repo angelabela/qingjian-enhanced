@@ -23,9 +23,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  android-signed-apk:
+  android:
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 40
+    env:
+      NDK_VERSION: 29.0.13599879
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,16 +60,20 @@ jobs:
 
       - name: Install NDK and cargo-ndk
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13599879" "platforms;android-36" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" > /dev/null
+          cargo install cargo-ndk --version 4.1.2 --locked
           echo "sdk.dir=$ANDROID_HOME" > apps/android/local.properties
-          cargo install cargo-ndk --locked
 
       - name: Resolve Rust workspace lockfile
         run: |
-          cargo fetch --locked
+          cargo test -p qingjian-lm
+          cargo test -p qingjian-core
+          cargo test -p qingjian-android
 
       - name: Fetch product data
-        run: bash tools/release/product-data-fetch.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release/data-fetch.sh
 
       - name: Fetch repository-owned Android runtime assets
         env:
