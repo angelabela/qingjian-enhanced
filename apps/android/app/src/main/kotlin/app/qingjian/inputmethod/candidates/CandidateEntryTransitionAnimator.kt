@@ -74,9 +74,9 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         // 否则前面的候选已经结束、后面的还没弹完时，Animator 会提前回收轨迹，
         // 绘制循环中断，用户看到逐字/逐段静态与残影交替。
         val staggerStepMs = when (activeEffect) {
-            EFFECT_CRISP -> 38L
-            EFFECT_BOUNCY -> 42L
-            EFFECT_FLUID -> 95L
+            EFFECT_CRISP -> 28L
+            EFFECT_BOUNCY -> 30L
+            EFFECT_FLUID -> 45L
             else -> 0L
         }
         val staggerPad = if (activeEffect in EFFECT_CRISP..EFFECT_FLUID) {
@@ -304,7 +304,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     /** CRISP: staggered waterfall entrance with vertical 3D-style flip. */
     private fun drawWaterfallFlip(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
-        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 38f)
+        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 28f)
         val old = track.previousText.orEmpty()
         if (old.isNotEmpty()) drawTransformed(canvas, rect, old, role, styles, maxTextWidth,
             (255f * (1f - smooth(p))).roundToInt(), sy = abs(cos(smooth(p) * Math.PI / 2.0)).toFloat().coerceAtLeast(0.025f))
@@ -316,7 +316,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     /** BOUNCY: waterfall stagger with elastic jelly overshoot; hit rectangles remain fixed. */
     private fun drawWaterfallJelly(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
-        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 42f)
+        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 30f)
         val spring = jellySpring(p)
         val alpha = smooth((p / 0.28f).coerceIn(0f, 1f))
         val wobble = if (p >= 1f) 0f else 0.22f * exp(-7f * p) * sin(23f * p)
@@ -330,7 +330,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     private fun drawFluidEntry(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
         val primary = index == selectedIndex
-        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS + 90L, if (primary) 95f else 58f)
+        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS + 45L, if (primary) 45f else 28f)
         val alpha = smooth((p / 0.42f).coerceIn(0f, 1f))
         val sx = if (primary) 0.62f + 0.38f * smooth(p) else 0.68f + 0.32f * smooth(p)
         val paint = styles.paint(role)
@@ -631,8 +631,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         const val EFFECT_CRISP = 12
         const val EFFECT_BOUNCY = 13
         const val EFFECT_FLUID = 14
-        const val STYLE_DURATION_MS = 560L
-        const val STYLE_FAST_DURATION_MS = 320L
+        const val STYLE_DURATION_MS = 420L
+        const val STYLE_FAST_DURATION_MS = 260L
         const val PREFIX_REFRESH_WINDOW_MS = 100L
         const val PREFIX_REFRESH_DURATION_MS = 115L
         const val SPEED_DURATION_MS = 220L
