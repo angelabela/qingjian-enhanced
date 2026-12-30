@@ -60,7 +60,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
 
     fun update(items: List<Item>, now: Long = SystemClock.uptimeMillis()) {
         val gap = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
-        val duration = when {
+        val baseDuration = when {
             activeEffect == EFFECT_SPEED_TICK && gap < FAST_INPUT_SKIP_MS -> SPEED_FAST_DURATION_MS
             activeEffect == EFFECT_SPEED_TICK -> SPEED_DURATION_MS
             activeEffect in EFFECT_CRISP..EFFECT_FLUID && gap < FAST_INPUT_SKIP_MS -> STYLE_FAST_DURATION_MS
@@ -68,6 +68,19 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
             gap < FAST_INPUT_SKIP_MS -> FAST_INPUT_DURATION_MS
             else -> DURATION_MS
         }
+        // CRISP/BOUNCY/FLUID 按候选序号错峰，track 生命周期也要覆盖最后一项的入场延迟。
+        // 否则前面的候选已经结束、后面的还没弹完时，Animator 会提前回收轨迹，
+        // 绘制循环中断，用户看到逐字/逐段静态与残影交替。
+        val staggerStepMs = when (activeEffect) {
+            EFFECT_CRISP -> 38L
+            EFFECT_BOUNCY -> 42L
+            EFFECT_FLUID -> 95L
+            else -> 0L
+        }
+        val staggerPad = if (activeEffect in EFFECT_CRISP..EFFECT_FLUID) {
+            (items.size - 1).coerceAtLeast(0) * staggerStepMs
+        } else 0L
+        val duration = baseDuration + staggerPad
         val runningTracks = tracks.toMap()
         tracks.clear()
         if (previousItems.isEmpty() && items.isNotEmpty()) {
