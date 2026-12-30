@@ -697,11 +697,14 @@ class CandidateStrip(
         if (entryEffect in 8..14) {
             entryAnimator.setEffect(entryEffect)
             val shift = if (image.candidatesTop.coerceIn(0, image.height) == 0) ((barHeight - image.height) / 2f).coerceAtLeast(0f) else 0f
-            entryAnimator.update(candidates.mapIndexedNotNull { index, candidate ->
-                image.wordRect(index)?.let { rect ->
-                    CandidateEntryTransitionAnimator.Item(index, candidate.text, RectF(rect).apply { offset(0f, shift) })
-                }
-            })
+            entryAnimator.update(
+                candidates.mapIndexedNotNull { index, candidate ->
+                    image.wordRect(index)?.let { rect ->
+                        CandidateEntryTransitionAnimator.Item(index, candidate.text, RectF(rect).apply { offset(0f, shift) })
+                    }
+                },
+                composingInput = preedit.isNotEmpty(),
+            )
         } else {
             entryAnimator.clear()
         }
