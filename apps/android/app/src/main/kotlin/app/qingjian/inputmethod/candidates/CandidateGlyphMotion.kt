@@ -18,7 +18,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** CRISP/BOUNCY/FLUID glyph motion with per-word baselines for association align. */
+/** CRISP/BOUNCY/FLUID with per-word baselines, clipRects, and candidateIndices. */
 internal class CandidateGlyphMotion(private val density: Float) {
     enum class Effect { FLIP, LIQUID, JELLY }
     enum class Intro { CASCADE, UNFOLD }
@@ -36,11 +36,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
     private val gooPaint = Paint().apply {
         colorFilter = ColorMatrixColorFilter(floatArrayOf(1f,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f,0f,0f, 0f,0f,0f,12f,-1200f))
     }
-    private val staggerBase = 50L
-    private val enterBase = 650L
-    private val leaveBase = 280L
-    private val moveBase = 450L
-    private val introBase = 500L
+    private val staggerBase = 50L; private val enterBase = 650L; private val leaveBase = 280L; private val moveBase = 450L; private val introBase = 500L
     private fun scaled(ms: Long): Long = (ms * timeScale).toLong().coerceAtLeast(1L)
     private val stagger get() = scaled(staggerBase)
     private val enterTime get() = scaled(enterBase)
@@ -51,7 +47,10 @@ internal class CandidateGlyphMotion(private val density: Float) {
         var fromX=0f; var toX=0f; var x=0f; var moveAt=0L; var enterAt=0L; var leaveAt=0L
         var introAt=0L; var introDx=0f; var clipLeft=0f; var wordIndex=0; var lastAlpha=1f
     }
-    private class Word(val text: String, val glyphs: List<Glyph>, val index: Int) { var baseline = 0f }
+    private class Word(val text: String, val glyphs: List<Glyph>, val index: Int) {
+        var baseline = 0f
+        var clipRect: RectF? = null
+    }
     private var words = listOf<Word>()
     private val leaving = mutableListOf<Glyph>()
     private var barHeight = 48f * density
@@ -64,9 +63,17 @@ internal class CandidateGlyphMotion(private val density: Float) {
     fun setTypeface(typeface: Typeface?) { measurePaint.typeface = typeface }
     fun setBarSize(width: Float, height: Float) { barWidth = width; barHeight = height }
     fun clear() { words = emptyList(); leaving.clear() }
-    fun setCandidates(list: List<String>, origins: List<Float>? = null, baselines: List<Float>? = null, gap: Float = 24f * density) {
+    fun setCandidates(
+        list: List<String>,
+        origins: List<Float>? = null,
+        baselines: List<Float>? = null,
+        clipRects: List<RectF>? = null,
+        candidateIndices: List<Int>? = null,
+        gap: Float = 24f * density,
+    ) {
         if (list == words.map { it.text } && origins == null) {
             baselines?.forEachIndexed { i, b -> words.getOrNull(i)?.let { it.baseline = b } }
+            clipRects?.forEachIndexed { i, r -> words.getOrNull(i)?.let { it.clipRect = RectF(r) } }
             return
         }
         val now = clock(); val old = words; val used = BooleanArray(old.size); val match = IntArray(list.size) { -1 }
@@ -82,6 +89,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
         list.indices.forEach { i -> if (match[i] < 0 && i < old.size && !used[i]) claim(i, i) }
         var autoX = gap / 2
         val result = list.mapIndexed { i, s ->
+            val candIndex = candidateIndices?.getOrNull(i) ?: i
             val chars = split(s)
             val before = if (match[i] >= 0) old[match[i]].glyphs else emptyList()
             val kept = common(before.map { it.ch }, chars)
@@ -91,12 +99,15 @@ internal class CandidateGlyphMotion(private val density: Float) {
                 val g = kept[k]?.let { before[it] }?.also { existing ->
                     if (abs(existing.toX - targetX) > 0.5f) { existing.fromX = existing.x; existing.moveAt = now }
                 } ?: Glyph(ch).also { it.fromX = targetX; it.x = targetX; it.enterAt = now + inN++ * stagger }
-                g.toX = targetX; g.wordIndex = i; x += measurePaint.measureText(ch); g
+                g.toX = targetX; g.wordIndex = candIndex; x += measurePaint.measureText(ch); g
             }
             var outN = 0
             before.forEachIndexed { k, g -> if (k !in kept.values) leave(g, now + outN++ * stagger) }
             if (origins == null) autoX = x + gap
-            Word(s, glyphs, i).also { it.baseline = baselines?.getOrNull(i) ?: 0f }
+            Word(s, glyphs, candIndex).also {
+                it.baseline = baselines?.getOrNull(i) ?: 0f
+                clipRects?.getOrNull(i)?.let { r -> it.clipRect = RectF(r) }
+            }
         }
         old.indices.filter { !used[it] }.forEach { j -> old[j].glyphs.forEachIndexed { k, g -> leave(g, now + k * stagger) } }
         words = result
@@ -120,7 +131,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
         leaving.any { now - it.leaveAt < leaveTime } ||
             words.any { w -> w.glyphs.any { g -> now - g.moveAt < moveTime || (g.introAt > 0 && now < g.introAt + introTime) || (g.enterAt > 0 && now - g.enterAt < enterTime) } }
     fun restWordRect(wordIndex: Int, baseline: Float = lastBaseline): RectF? {
-        val w = words.getOrNull(wordIndex) ?: return null
+        val w = words.firstOrNull { it.index == wordIndex } ?: words.getOrNull(wordIndex) ?: return null
         if (w.glyphs.isEmpty()) return null
         val b = if (w.baseline != 0f) w.baseline else baseline
         val left = w.glyphs.minOf { it.toX }
@@ -129,7 +140,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
         return RectF(left, b - size * 0.85f, right, b + size * 0.25f)
     }
     fun visualWordRect(wordIndex: Int, baseline: Float = lastBaseline): RectF? {
-        val w = words.getOrNull(wordIndex) ?: return null
+        val w = words.firstOrNull { it.index == wordIndex } ?: words.getOrNull(wordIndex) ?: return null
         if (w.glyphs.isEmpty()) return null
         val baseline = if (w.baseline != 0f) w.baseline else baseline
         val left = w.glyphs.minOf { it.x }
@@ -152,6 +163,8 @@ internal class CandidateGlyphMotion(private val density: Float) {
         words.forEach { w ->
             val p = paintProvider(w.index)
             val wordBaseline = if (w.baseline != 0f) w.baseline else baseline
+            val clip = w.clipRect
+            val clipSave = if (clip != null) canvas.save().also { canvas.clipRect(clip) } else -1
             w.glyphs.forEach { g ->
                 if (now - g.moveAt < moveTime) running = true
                 val m = progress(now, g.moveAt, moveTime) * moveTime / 1000f
@@ -163,6 +176,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
                     else -> { g.lastAlpha = 1f; drawGlyph(canvas, g.ch, g.x, wordBaseline, p) }
                 }
             }
+            if (clipSave >= 0) canvas.restoreToCount(clipSave)
         }
         val liquid = effect == Effect.LIQUID && (entering.isNotEmpty() || leaving.isNotEmpty())
         val save = canvas.save()
@@ -172,11 +186,18 @@ internal class CandidateGlyphMotion(private val density: Float) {
             val owner = words.firstOrNull { it.index == g.wordIndex }
             val leaveBaseline = owner?.takeIf { it.baseline != 0f }?.baseline ?: baseline
             val p = owner?.let { paintProvider(it.index) } ?: measurePaint
+            val clip = owner?.clipRect
+            val cs = if (clip != null) canvas.save().also { canvas.clipRect(clip) } else -1
             drawLeave(canvas, g, leaveBaseline, progress(now, g.leaveAt, leaveTime), p)
+            if (cs >= 0) canvas.restoreToCount(cs)
         }
         entering.forEach { (g, p, wordBaseline) ->
             running = true
+            val owner = words.firstOrNull { it.index == g.wordIndex }
+            val clip = owner?.clipRect
+            val cs = if (clip != null) canvas.save().also { canvas.clipRect(clip) } else -1
             drawEnter(canvas, g, wordBaseline, progress(now, g.enterAt, enterTime), p)
+            if (cs >= 0) canvas.restoreToCount(cs)
         }
         canvas.restoreToCount(save)
         return running || isRunning(now)
@@ -196,7 +217,11 @@ internal class CandidateGlyphMotion(private val density: Float) {
         when (effect) {
             Effect.FLIP -> { val s = max(0f, sec - 0.1f); val v = if (t >= 1) 1f else spring(s); g.lastAlpha = smooth(s / 0.15f); drawGlyph(c, g.ch, g.x, b, p, g.lastAlpha, 1f, 1f, rotateX = -90f * (1 - v)) }
             Effect.LIQUID -> { val v = smooth(sec / 0.45f); g.lastAlpha = v; drawGlyph(c, g.ch, g.x, b, p, v, 0.7f + 0.3f * v, 1f, blur = (1 - v) * size * 0.10f) }
-            Effect.JELLY -> { val v = smooth(sec / 0.18f); g.lastAlpha = v; val wob = if (t >= 1) 0f else 0.38f * exp(-7.0 * sec).toFloat() * sin(22.0 * sec).toFloat(); drawGlyph(c, g.ch, g.x, b, p, v, v * (1 + wob), v * (1 - wob), pivotBottom = true) }
+            Effect.JELLY -> {
+                val v = smooth(sec / 0.18f); g.lastAlpha = v
+                val wob = if (t >= 1) 0f else 0.22f * exp(-7.0 * sec).toFloat() * sin(22.0 * sec).toFloat()
+                drawGlyph(c, g.ch, g.x, b, p, v, v * (1 + wob), v * (1 - wob), pivotBottom = true)
+            }
         }
     }
     private fun drawLeave(c: Canvas, g: Glyph, b: Float, t: Float, p: Paint) {
@@ -204,7 +229,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
         when (effect) {
             Effect.FLIP -> drawGlyph(c, g.ch, g.x, b, p, 1 - e, 1f, 1f, rotateX = 90f * e)
             Effect.LIQUID -> drawGlyph(c, g.ch, g.x, b, p, 1 - e, 1f - 0.3f * e, 1f, blur = e * p.textSize * 0.10f)
-            Effect.JELLY -> drawGlyph(c, g.ch, g.x, b, p, 1 - e, 1f + 0.3f * e, 1f - e, pivotBottom = true)
+            Effect.JELLY -> drawGlyph(c, g.ch, g.x, b, p, 1 - e, 1f + 0.2f * e, 1f - e, pivotBottom = true)
         }
     }
     private fun drawGlyph(c: Canvas, ch: String, x: Float, b: Float, p: Paint, a: Float = 1f, sx: Float = 1f, sy: Float = sx, blur: Float = 0f, rotateX: Float = 0f, pivotBottom: Boolean = false) {
