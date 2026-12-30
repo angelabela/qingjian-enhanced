@@ -270,7 +270,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     /** CRISP: staggered waterfall entrance with vertical 3D-style flip. */
     private fun drawWaterfallFlip(canvas: Canvas, track: Track, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
-        val p = staggered(raw, track.index, selectedIndex, STYLE_DURATION_MS, 38f)
+        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 38f)
         val old = track.previousText.orEmpty()
         if (old.isNotEmpty()) drawTransformed(canvas, rect, old, role, styles, maxTextWidth,
             (255f * (1f - smooth(p))).roundToInt(), sy = abs(cos(smooth(p) * Math.PI / 2.0)).toFloat().coerceAtLeast(0.025f))
@@ -282,7 +282,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     /** BOUNCY: waterfall stagger with elastic jelly overshoot; hit rectangles remain fixed. */
     private fun drawWaterfallJelly(canvas: Canvas, track: Track, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
-        val p = staggered(raw, track.index, selectedIndex, STYLE_DURATION_MS, 42f)
+        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 42f)
         val spring = jellySpring(p)
         val alpha = smooth((p / 0.28f).coerceIn(0f, 1f))
         val wobble = if (p >= 1f) 0f else 0.22f * exp(-7f * p) * sin(23f * p)
@@ -295,8 +295,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     /** FLUID: selected candidate unfolds first, others diffuse and sharpen from blur. */
     private fun drawFluidEntry(canvas: Canvas, track: Track, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
-        val primary = track.index == selectedIndex
-        val p = staggered(raw, track.index, selectedIndex, STYLE_DURATION_MS + 90L, if (primary) 95f else 58f)
+        val primary = index == selectedIndex
+        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS + 90L, if (primary) 95f else 58f)
         val alpha = smooth((p / 0.42f).coerceIn(0f, 1f))
         val sx = if (primary) 0.62f + 0.38f * smooth(p) else 0.68f + 0.32f * smooth(p)
         val paint = styles.paint(role)
