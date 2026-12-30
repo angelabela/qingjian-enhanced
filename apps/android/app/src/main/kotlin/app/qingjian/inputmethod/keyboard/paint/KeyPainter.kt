@@ -1050,6 +1050,52 @@ class KeyPainter(
                 canvas.drawLine(face.left + 3f * density, face.top + density, face.right - 3f * density, face.top + density, fill)
             }
             7 -> drawStyleOnePlate(canvas, bounds, down, styleOneTimeSec, styleOnePress)
+            8 -> {
+                val phase = (styleOneTimeSec * 0.38f) % 1f
+                fill.shader = LinearGradient(bounds.left, bounds.top + bounds.height() * phase, bounds.right, bounds.bottom - bounds.height() * phase, intArrayOf(0x5522DDF5, 0x884C7BFF.toInt(), 0x6678E8D5), null, Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius + 2f * density, radius + 2f * density, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = (1.2f + styleOnePress) * density
+                fill.color = scaleAlpha(0xCCB9F8FF.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius + 2f * density, radius + 2f * density, fill)
+                fill.style = Paint.Style.FILL
+                fill.color = scaleAlpha(0x66FFFFFF, keyBackgroundAlpha)
+                canvas.drawRoundRect(RectF(bounds.left + 2*density, bounds.top + 2*density, bounds.right - 2*density, bounds.top + bounds.height()*0.32f), radius, radius, fill)
+            }
+            9 -> {
+                fill.shader = LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom, scaleSurfaceAlpha(0xFF050818.toInt(), keyBackgroundAlpha), scaleSurfaceAlpha(0xFF1A1D4A.toInt(), keyBackgroundAlpha), Shader.TileMode.CLAMP)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.shader = null
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = density
+                fill.color = scaleAlpha(0xFF9AB8FF.toInt(), keyBackgroundAlpha * (0.45f + 0.45f * abs(sin(styleOneTimeSec * 1.8f + seed))))
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.style = Paint.Style.FILL
+                repeat(5) { n ->
+                    val px = bounds.left + bounds.width() * (((seed * 13 + n * 37) % 97) / 100f)
+                    val py = bounds.top + bounds.height() * (((seed * 7 + n * 19) % 89) / 100f)
+                    fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * (0.2f + 0.8f * abs(sin(styleOneTimeSec * (1.2f + n * 0.13f) + seed + n))))
+                    canvas.drawCircle(px, py, (0.7f + (n % 3) * 0.4f) * density, fill)
+                }
+            }
+            10 -> {
+                fill.color = scaleAlpha(0xFF07060F.toInt(), keyBackgroundAlpha)
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                val neon = if (seed % 2 == 0) 0xFF00E5FF.toInt() else 0xFFB44CFF.toInt()
+                fill.style = Paint.Style.STROKE
+                fill.strokeWidth = (2.4f + styleOnePress) * density
+                fill.color = scaleAlpha(neon, keyBackgroundAlpha * (0.5f + 0.5f * abs(sin(styleOneTimeSec * 2.2f + seed))))
+                canvas.drawRoundRect(bounds, radius, radius, fill)
+                fill.strokeWidth = 0.8f * density
+                fill.color = scaleAlpha(0xFFEAFBFF.toInt(), keyBackgroundAlpha * 0.8f)
+                val mid = bounds.centerY()
+                canvas.drawLine(bounds.left + radius, mid, bounds.centerX() - 3*density, mid, fill)
+                canvas.drawLine(bounds.centerX() + 3*density, mid, bounds.right - radius, mid, fill)
+                canvas.drawLine(bounds.centerX(), bounds.top + radius, bounds.centerX(), mid - 3*density, fill)
+                canvas.drawLine(bounds.centerX(), mid + 3*density, bounds.centerX(), bounds.bottom - radius, fill)
+                fill.style = Paint.Style.FILL
+            }
         }
         if (keyBackgroundFrosted) {
             fill.shader = null
