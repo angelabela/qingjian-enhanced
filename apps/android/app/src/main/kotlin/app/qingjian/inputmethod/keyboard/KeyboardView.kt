@@ -1671,13 +1671,14 @@ class KeyboardView(
                     canvas.scale(scale, scale, slot.bounds.centerX(), slot.bounds.centerY())
                 }
             }
-            canvas.restore() // showcase scale matrix
+            // 主题缩放与浮动/拉伸共用同一矩阵栈；中途 restore 会清掉这些变换。
+            val showcaseScale = themeShowcaseFx.keyScale(keyVisualStyle, keyIndex)
+            if (showcaseScale != 1f) {
+                canvas.scale(showcaseScale, showcaseScale, slot.bounds.centerX(), slot.bounds.centerY())
+            }
             // 在当前键帽及其动态变换下绘制对应植物，随后由该键帽遮住根部。
             plantField.drawBackForKey(canvas, keyIndex)
             if (neonState != null) neonPainter.drawGlow(canvas, slot.bounds, neonState, comboState)
-            val showcaseScale = themeShowcaseFx.keyScale(keyVisualStyle, keyIndex)
-            canvas.save()
-            if (showcaseScale != 1f) canvas.scale(showcaseScale, showcaseScale, slot.bounds.centerX(), slot.bounds.centerY())
             if (slotWave != null) {
                 slotWave.wave.draw(canvas) { waveCanvas ->
                     painter.drawKey(
