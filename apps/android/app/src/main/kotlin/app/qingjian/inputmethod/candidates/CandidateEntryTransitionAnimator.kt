@@ -27,6 +27,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         var startedAt: Long,
         val duration: Long,
         val matchedElement: Boolean,
+        /** BOUNCY 输入过程中同槽位的前缀增长：短淡入，避免每个拼音中间态整词重新弹跳。 */
+        val prefixRefresh: Boolean = false,
     ) {
         fun startIfNeeded(now: Long) {
             if (startedAt == 0L) startedAt = now
@@ -157,14 +159,20 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                         )
                     }
                 } else if (atIndex?.text != item.text) {
-                    // 新文本启动一次入场；旧文本作为淡出/翻牌底层。
+                    val oldText = atIndex?.text.orEmpty()
+                    val rapidPrefixGrowth = activeEffect == EFFECT_BOUNCY &&
+                        gap < PREFIX_REFRESH_WINDOW_MS &&
+                        oldText.isNotEmpty() && item.text.startsWith(oldText)
+                    // BOUNCY 连续拼写时，ni→nin→ning 等中间态不再每次从 0 整词果冻弹跳；
+                    // 只做短淡入。真正候选组变化/新词仍走完整错峰果冻入场。
                     tracks[item.index] = Track(
-                        previousText = atIndex?.text,
+                        previousText = if (rapidPrefixGrowth) null else atIndex?.text,
                         fromRect = RectF(atIndex?.rect ?: item.rect),
                         toRect = RectF(item.rect),
                         startedAt = 0L,
-                        duration = duration,
+                        duration = if (rapidPrefixGrowth) PREFIX_REFRESH_DURATION_MS else duration,
                         matchedElement = false,
+                        prefixRefresh = rapidPrefixGrowth,
                     )
                 } else {
                     // 候选布局会在输入过程中高频更新（光标、测量、滚动、选中态等）。
@@ -218,7 +226,11 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         val progress = smooth(raw)
         when (activeEffect) {
             EFFECT_CRISP -> drawWaterfallFlip(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
-            EFFECT_BOUNCY -> drawWaterfallJelly(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
+            EFFECT_BOUNCY -> if (track.prefixRefresh) {
+                // 同槽位快速前缀增长只淡入新候选，避免输入过程中的每个字符都引发整词形变。
+                styles.drawReplacing(canvas, text, rect, role, eraseUnderlay = false,
+                    alphaMultiplier = (255f * smooth(raw)).roundToInt(), maxTextWidth = maxTextWidth)
+            } else drawWaterfallJelly(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
             EFFECT_FLUID -> drawFluidEntry(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
             EFFECT_BLUR_FADE -> {
                 val blur = 1.25f * density
@@ -621,6 +633,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         const val EFFECT_FLUID = 14
         const val STYLE_DURATION_MS = 560L
         const val STYLE_FAST_DURATION_MS = 320L
+        const val PREFIX_REFRESH_WINDOW_MS = 100L
+        const val PREFIX_REFRESH_DURATION_MS = 115L
         const val SPEED_DURATION_MS = 220L
         const val SPEED_FAST_DURATION_MS = 130L
         const val MORPH_DURATION_MS = 650f
