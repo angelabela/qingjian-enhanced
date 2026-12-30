@@ -80,6 +80,32 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                     matchedElement = false,
                 )
             }
+        } else if (previousItems.isNotEmpty() && activeEffect == EFFECT_SPEED_TICK) {
+            // 先按整词匹配：词序变化只沿用旧词，不触发逐字重播。
+            val claimed = BooleanArray(previousItems.size)
+            val matchedOld = IntArray(items.size) { -1 }
+            items.forEachIndexed { i, item ->
+                val j = previousItems.indices.firstOrNull { !claimed[it] && previousItems[it].text == item.text }
+                if (j != null) { matchedOld[i] = j; claimed[j] = true }
+            }
+            // 剩余候选按字形公共度匹配，给部分替换的词提供旧字基线。
+            items.forEachIndexed { i, item ->
+                if (matchedOld[i] >= 0) return@forEachIndexed
+                val newChars = splitGlyphs(item.text)
+                val j = previousItems.indices.filter { !claimed[it] }
+                    .maxByOrNull { commonGlyphCount(splitGlyphs(previousItems[it].text), newChars) * 100 - kotlin.math.abs(it - i) }
+                if (j != null && commonGlyphCount(splitGlyphs(previousItems[j].text), newChars) > 0) {
+                    matchedOld[i] = j; claimed[j] = true
+                }
+            }
+            items.forEachIndexed { i, item ->
+                val j = matchedOld[i]
+                if (j < 0) {
+                    tracks[item.index] = Track(null, RectF(item.rect), RectF(item.rect), 0L, duration, false)
+                } else if (previousItems[j].text != item.text) {
+                    tracks[item.index] = Track(previousItems[j].text, RectF(previousItems[j].rect), RectF(item.rect), 0L, duration, false)
+                }
+            }
         } else if (previousItems.isNotEmpty()) {
             items.forEach { item ->
                 val atIndex = previousItems.firstOrNull { it.index == item.index }
@@ -284,22 +310,23 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         current.forEachIndexed { index, glyph ->
             val width = widths[index]
             val oldIndex = matches[index]
-            val delay = index * 0.03f
-            val t = ((raw * SPEED_DURATION_MS - delay * 1000f) / (DURATION_MS - delay * 1000f)).coerceIn(0f, 1f)
+            val delay = index * 50f
+            val t = ((raw * MORPH_DURATION_MS - delay) / (MORPH_DURATION_MS - delay)).coerceIn(0f, 1f)
             val p = if (t >= 1f) 1f else morphSpring(t)
+            val clarity = ((t * MORPH_CLARITY_MS / 380f).coerceIn(0f, 1f)).let { it * it * (3f - 2f * it) }
             if (oldIndex != null) {
                 val oldX = oldStart + oldWidths.take(oldIndex).sum()
                 val gx = oldX + (x - oldX) * p
                 paint.alpha = oldAlpha
                 canvas.drawText(glyph, gx, baseline, paint)
             } else {
-                val alpha = p.coerceIn(0f, 1f)
+                val alpha = clarity.coerceIn(0f, 1f)
                 if (alpha > 0.01f) {
-                    val blur = (1f - alpha) * oldSize * 0.18f
+                    val blur = (1f - alpha) * oldSize * 0.22f
                     paint.alpha = (oldAlpha * alpha).toInt()
                     paint.maskFilter = if (blur > 0.5f) BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL) else null
-                    val dy = -(1f - p) * oldSize * 0.6f
-                    val scale = 0.5f + 0.5f * alpha
+                    val dy = -(1f - p) * oldSize * 0.55f
+                    val scale = 0.4f + 0.6f * p
                     val gx = x
                     canvas.save()
                     canvas.scale(scale, scale, gx + width / 2f, baseline - oldSize * 0.35f + dy)
@@ -315,8 +342,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         var oldX = oldStart
         previous.forEachIndexed { index, glyph ->
             if (index !in matches.values) {
-                val delay = index * 0.03f
-                val t = ((raw * DURATION_MS - delay * 1000f) / (DURATION_MS - delay * 1000f)).coerceIn(0f, 1f)
+                val delay = index * 50f
+                val t = ((raw * LEAVE_DURATION_MS - delay) / (LEAVE_DURATION_MS - delay)).coerceIn(0f, 1f)
                 val p = if (t >= 1f) 1f else morphSpring(t)
                 val alpha = (1f - p).coerceIn(0f, 1f)
                 if (alpha > 0.01f) {
@@ -474,6 +501,14 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         return i
     }
 
+    private fun splitGlyphs(text: String): List<String> = text.codePoints().toArray().map { String(Character.toChars(it)) }
+    private fun commonGlyphCount(a: List<String>, b: List<String>): Int {
+        val dp = Array(a.size + 1) { IntArray(b.size + 1) }
+        for (i in a.indices.reversed()) for (j in b.indices.reversed()) {
+            dp[i][j] = if (a[i] == b[j]) dp[i + 1][j + 1] + 1 else max(dp[i + 1][j], dp[i][j + 1])
+        }
+        return dp[0][0]
+    }
     private fun smooth(value: Float): Float = value * value * (3f - 2f * value)
     private fun ease(value: Float): Float {
         val u = 1f - value
@@ -491,5 +526,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         const val EFFECT_SPEED_TICK = 11
         const val SPEED_DURATION_MS = 220L
         const val SPEED_FAST_DURATION_MS = 130L
+        const val MORPH_DURATION_MS = 650f
+        const val MORPH_CLARITY_MS = 380f
+        const val LEAVE_DURATION_MS = 280f
     }
 }
