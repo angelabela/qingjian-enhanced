@@ -119,6 +119,7 @@ class KeyboardView(
     var christmasKeyEffect: ((Float, Float) -> Unit)? = null
     private fun dispatchKey(key: Key) { snowfallGust?.invoke(); listener.onKey(key) }
     private val keyEffectsMasterEnabled get() = keyEffectPrefs.getBoolean("keyboard_key_effects_master", true)
+    private val themeShowcaseFx = ThemeShowcaseFx(metrics.density)
     private val backgroundHalo = BackgroundHalo(metrics.density)
     private val backgroundHaloDirty = Rect()
     @Volatile private var keyImageLoadSequence = 0
@@ -315,6 +316,9 @@ class KeyboardView(
         }
         val released = pressed.remove(pointer)
         if (released != null) {
+            val style = if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0) else 0
+            val fxIndex = slots.indexOf(released)
+            if (style in 8..10 && fxIndex >= 0) { themeShowcaseFx.onKeyUp(style, fxIndex); postInvalidateOnAnimation() }
             cartoonKeyMotions[released]?.up()
             styleOnePressMotions[released]?.target = 0f
             jellyKeyMotions[released]?.up()
@@ -1317,11 +1321,13 @@ class KeyboardView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        themeShowcaseFx.onSizeChanged(w, h)
         // 动态背景由 InputPanel 根容器统一绘制；键盘只绘制按键，避免上下两套动画重复刷新。
         relayout()
     }
 
     private fun relayout() {
+        themeShowcaseFx.clear()
         neonKeyStates.clear()
         neonLastFrame = 0L
         slots = metrics.layout(rows, side.enabled, width)
@@ -1456,7 +1462,7 @@ class KeyboardView(
         }
         val jellyEnabled = keyVisualStyle == 6
         val dropEnabled = keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_gravity_drop", false)
-        val neonEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_neon", false)
+        val neonEnabled = !transitionSuspended && keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_neon", false) && keyVisualStyle != 10
         var neonMoving = false
         var neonSparksMoving = false
         if (neonEnabled) {
@@ -1728,6 +1734,9 @@ class KeyboardView(
         else if (!sideAnimating) sideLastFrame = 0L
         drawHandwriting(canvas)
         if (clickBurstEnabled) keyClickBurst.draw(canvas)
+        if (keyVisualStyle in 8..10) {
+            if (themeShowcaseFx.drawOverlay(canvas, keyVisualStyle)) postInvalidateOnAnimation()
+        }
         if (neonEnabled) neonSparks.draw(canvas)
         if (isShown && neonEnabled && (neonMoving || neonSparksMoving)) {
             postInvalidateOnAnimation()
@@ -1973,6 +1982,11 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                val showcaseStyle = if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0) else 0
+                if (showcaseStyle in 8..10) {
+                    val fxIndex = slots.indexOf(slot)
+                    if (fxIndex >= 0) { themeShowcaseFx.onKeyDown(showcaseStyle, fxIndex, event.getX(index), event.getY(index), slot.bounds, slots.map { it.bounds }); postInvalidateOnAnimation() }
+                }
                 if (keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_background_halo", false) &&
                     slot.bounds.contains(event.getX(index), event.getY(index))
                 ) {
