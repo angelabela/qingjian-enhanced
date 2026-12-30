@@ -131,12 +131,20 @@ internal class CandidateGlyphMotion(private val density: Float) {
             var inN = 0
             var x = origins?.getOrNull(i) ?: autoX
             val glyphs = chars.mapIndexed { k, ch ->
-                val g = kept[k]?.let { before[it] }?.also {
-                    it.fromX = it.x; it.moveAt = now
+                val targetX = x
+                val g = kept[k]?.let { before[it] }?.also { existing ->
+                    // Repeated layout snapshots often carry identical origins. Only restart
+                    // the position spring when the target actually moved; otherwise the
+                    // per-frame update would keep resetting moveAt and the motion never settles.
+                    if (abs(existing.toX - targetX) > 0.5f) {
+                        existing.fromX = existing.x
+                        existing.moveAt = now
+                    }
                 } ?: Glyph(ch).also {
-                    it.fromX = x; it.x = x; it.enterAt = now + inN++ * stagger
+                    it.fromX = targetX; it.x = targetX; it.enterAt = now + inN++ * stagger
                 }
-                g.toX = x; g.wordIndex = i
+                g.toX = targetX
+                g.wordIndex = i
                 x += measurePaint.measureText(ch)
                 g
             }
