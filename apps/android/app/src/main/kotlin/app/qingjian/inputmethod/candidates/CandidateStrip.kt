@@ -1447,7 +1447,6 @@ private fun extraCandidateWidth(index: Int): Float {
                 glyphMotion.setTypeface(p.typeface)
                 glyphMotion.setBarSize(contentWidth.toFloat(), barHeight.toFloat())
                 glyphMotion.draw(canvas, baseline, paintProvider = { i ->
-                    {
                     val role = when {
                         i == selectedIndex -> CandidateTextStyleEngine.Role.SELECTED
                         i == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
@@ -1832,7 +1831,7 @@ private fun extraCandidateWidth(index: Int): Float {
             if (first != null) {
                 val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE); val fm=p.fontMetrics
                 val baseline=first.centerY()-(fm.ascent+fm.descent)/2f
-                glyphMotion.draw(canvas, baseline, paintProvider = { i -> {
+                glyphMotion.draw(canvas, baseline, paintProvider = { i ->
                     val role = when {
                         i == selectedIndex -> CandidateTextStyleEngine.Role.SELECTED
                         i == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
