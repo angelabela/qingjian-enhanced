@@ -29,6 +29,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         val matchedElement: Boolean,
         /** BOUNCY 输入过程中同槽位的前缀增长：短淡入，避免每个拼音中间态整词重新弹跳。 */
         val prefixRefresh: Boolean = false,
+        val animationDuration: Long = duration,
+        val staggerStepMs: Float = 0f,
     ) {
         fun startIfNeeded(now: Long) {
             if (startedAt == 0L) startedAt = now
@@ -65,6 +67,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         val baseDuration = when {
             activeEffect == EFFECT_SPEED_TICK && gap < FAST_INPUT_SKIP_MS -> SPEED_FAST_DURATION_MS
             activeEffect == EFFECT_SPEED_TICK -> SPEED_DURATION_MS
+            activeEffect in EFFECT_CRISP..EFFECT_FLUID && composingInput -> STYLE_COMPOSING_DURATION_MS
             activeEffect in EFFECT_CRISP..EFFECT_FLUID && gap < FAST_INPUT_SKIP_MS -> STYLE_FAST_DURATION_MS
             activeEffect in EFFECT_CRISP..EFFECT_FLUID -> STYLE_DURATION_MS
             gap < FAST_INPUT_SKIP_MS -> FAST_INPUT_DURATION_MS
@@ -74,15 +77,18 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         // 否则前面的候选已经结束、后面的还没弹完时，Animator 会提前回收轨迹，
         // 绘制循环中断，用户看到逐字/逐段静态与残影交替。
         val staggerStepMs = when (activeEffect) {
-            EFFECT_CRISP -> 28L
-            EFFECT_BOUNCY -> 30L
-            EFFECT_FLUID -> 45L
+            EFFECT_CRISP -> if (composingInput) 20L else 28L
+            EFFECT_BOUNCY -> if (composingInput) 22L else 30L
+            EFFECT_FLUID -> if (composingInput) 32L else 45L
             else -> 0L
         }
+        val animationDuration = baseDuration + if (activeEffect == EFFECT_FLUID) {
+            if (composingInput) 35L else 45L
+        } else 0L
         val staggerPad = if (activeEffect in EFFECT_CRISP..EFFECT_FLUID) {
             (items.size - 1).coerceAtLeast(0) * staggerStepMs
         } else 0L
-        val duration = baseDuration + staggerPad
+        val duration = animationDuration + staggerPad
         val runningTracks = tracks.toMap()
         tracks.clear()
         if (previousItems.isEmpty() && items.isNotEmpty()) {
@@ -96,6 +102,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                     startedAt = 0L,
                     duration = duration,
                     matchedElement = false,
+                    animationDuration = animationDuration,
+                    staggerStepMs = staggerStepMs.toFloat(),
                 )
             }
         } else if (previousItems.isNotEmpty() && activeEffect == EFFECT_SPEED_TICK) {
@@ -119,9 +127,9 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
             items.forEachIndexed { i, item ->
                 val j = matchedOld[i]
                 if (j < 0) {
-                    tracks[item.index] = Track(null, RectF(item.rect), RectF(item.rect), 0L, duration, false)
+                    tracks[item.index] = Track(null, RectF(item.rect), RectF(item.rect), 0L, duration, false, animationDuration = animationDuration, staggerStepMs = staggerStepMs.toFloat())
                 } else if (previousItems[j].text != item.text) {
-                    tracks[item.index] = Track(previousItems[j].text, RectF(previousItems[j].rect), RectF(item.rect), 0L, duration, false)
+                    tracks[item.index] = Track(previousItems[j].text, RectF(previousItems[j].rect), RectF(item.rect), 0L, duration, false, animationDuration = animationDuration, staggerStepMs = staggerStepMs.toFloat())
                 }
             }
         } else if (previousItems.isNotEmpty()) {
@@ -173,6 +181,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
                         duration = if (rapidPrefixGrowth) PREFIX_REFRESH_DURATION_MS else duration,
                         matchedElement = false,
                         prefixRefresh = rapidPrefixGrowth,
+                        animationDuration = if (rapidPrefixGrowth) PREFIX_REFRESH_DURATION_MS else animationDuration,
+                        staggerStepMs = staggerStepMs.toFloat(),
                     )
                 } else {
                     // 候选布局会在输入过程中高频更新（光标、测量、滚动、选中态等）。
@@ -304,7 +314,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     /** CRISP: staggered waterfall entrance with vertical 3D-style flip. */
     private fun drawWaterfallFlip(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
-        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 28f)
+        val p = staggered(raw, index, selectedIndex, track.animationDuration, track.staggerStepMs)
         val old = track.previousText.orEmpty()
         if (old.isNotEmpty()) drawTransformed(canvas, rect, old, role, styles, maxTextWidth,
             (255f * (1f - smooth(p))).roundToInt(), sy = abs(cos(smooth(p) * Math.PI / 2.0)).toFloat().coerceAtLeast(0.025f))
@@ -316,7 +326,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     /** BOUNCY: waterfall stagger with elastic jelly overshoot; hit rectangles remain fixed. */
     private fun drawWaterfallJelly(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
-        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 30f)
+        val p = staggered(raw, index, selectedIndex, track.animationDuration, track.staggerStepMs)
         val spring = jellySpring(p)
         val alpha = smooth((p / 0.28f).coerceIn(0f, 1f))
         val wobble = if (p >= 1f) 0f else 0.22f * exp(-7f * p) * sin(23f * p)
@@ -330,7 +340,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     private fun drawFluidEntry(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
         val primary = index == selectedIndex
-        val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS + 45L, if (primary) 45f else 28f)
+        val p = staggered(raw, index, selectedIndex, track.animationDuration, track.staggerStepMs)
         val alpha = smooth((p / 0.42f).coerceIn(0f, 1f))
         val sx = if (primary) 0.62f + 0.38f * smooth(p) else 0.68f + 0.32f * smooth(p)
         val paint = styles.paint(role)
@@ -633,6 +643,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         const val EFFECT_FLUID = 14
         const val STYLE_DURATION_MS = 420L
         const val STYLE_FAST_DURATION_MS = 260L
+        const val STYLE_COMPOSING_DURATION_MS = 330L
         const val PREFIX_REFRESH_WINDOW_MS = 100L
         const val PREFIX_REFRESH_DURATION_MS = 115L
         const val SPEED_DURATION_MS = 220L
