@@ -712,8 +712,11 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         if (contentY >= keyStyleTop() && contentY < styleOnePresetTop()) {
             val step = (card.width() - ink.dp(28f)) / 4f
             val col = ((x - card.left - ink.dp(14f)) / step.coerceAtLeast(1f)).toInt().coerceIn(0, 3)
-            val row = ((contentY - keyStyleTop() - ink.dp(25f)) / ink.dp(36f)).toInt().coerceIn(0, 1)
-            val index = (row * 4 + col).coerceIn(0, KEY_STYLE_VALUES.lastIndex)
+            val rowCount = (KEY_STYLE_LABELS.size + 3) / 4
+            val row = ((contentY - keyStyleTop() - ink.dp(25f)) / ink.dp(36f))
+                .toInt().coerceIn(0, rowCount - 1)
+            val index = row * 4 + col
+            if (index !in KEY_STYLE_VALUES.indices) return
             prefs.edit().putInt(KEY_VISUAL_STYLE, KEY_STYLE_VALUES[index]).apply()
             notifyChanged()
         } else if (keyVisualStyle == 7 && contentY >= styleOnePresetTop() && contentY < frostedTop()) {
