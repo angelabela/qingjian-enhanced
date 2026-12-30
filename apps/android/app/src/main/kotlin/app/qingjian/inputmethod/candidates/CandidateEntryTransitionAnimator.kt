@@ -195,9 +195,9 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         if (raw >= 1f) return false
         val progress = smooth(raw)
         when (activeEffect) {
-            EFFECT_CRISP -> drawWaterfallFlip(canvas, track, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
-            EFFECT_BOUNCY -> drawWaterfallJelly(canvas, track, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
-            EFFECT_FLUID -> drawFluidEntry(canvas, track, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
+            EFFECT_CRISP -> drawWaterfallFlip(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
+            EFFECT_BOUNCY -> drawWaterfallJelly(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
+            EFFECT_FLUID -> drawFluidEntry(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
             EFFECT_BLUR_FADE -> {
                 val blur = 1.25f * density
                 if (index == 0) {
@@ -268,7 +268,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
      * 因此候选文字面板的颜色、字号、字重/文字预设均实时生效。
      */
     /** CRISP: staggered waterfall entrance with vertical 3D-style flip. */
-    private fun drawWaterfallFlip(canvas: Canvas, track: Track, text: String, rect: RectF,
+    private fun drawWaterfallFlip(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
         val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 38f)
         val old = track.previousText.orEmpty()
@@ -280,7 +280,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     }
 
     /** BOUNCY: waterfall stagger with elastic jelly overshoot; hit rectangles remain fixed. */
-    private fun drawWaterfallJelly(canvas: Canvas, track: Track, text: String, rect: RectF,
+    private fun drawWaterfallJelly(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
         val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS, 42f)
         val spring = jellySpring(p)
@@ -293,7 +293,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
     }
 
     /** FLUID: selected candidate unfolds first, others diffuse and sharpen from blur. */
-    private fun drawFluidEntry(canvas: Canvas, track: Track, text: String, rect: RectF,
+    private fun drawFluidEntry(canvas: Canvas, track: Track, index: Int, text: String, rect: RectF,
         role: CandidateTextStyleEngine.Role, styles: CandidateTextStyleEngine, maxTextWidth: Float, raw: Float, selectedIndex: Int) {
         val primary = index == selectedIndex
         val p = staggered(raw, index, selectedIndex, STYLE_DURATION_MS + 90L, if (primary) 95f else 58f)
