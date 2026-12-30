@@ -93,7 +93,8 @@ internal class ThemeShowcaseFx(private val density: Float) {
         val now=clock(); var running=false
         if(style==9) {
             for(i in 0 until stars.size-2 step 3) {
-                fill.color=Color.WHITE; fill.alpha=(40+stars[i+2]*110).toInt()
+                fill.color=Color.WHITE
+                fill.alpha=(35+stars[i+2]*100+sin(now*0.003f+stars[i]*PI.toFloat())*45f).toInt().coerceIn(18,180)
                 canvas.drawCircle(stars[i]*keyboardW,stars[i+1]*keyboardH,stars[i+2]*1.5f*density,fill)
             }; running=true
         }
