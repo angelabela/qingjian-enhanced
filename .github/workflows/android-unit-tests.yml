@@ -51,10 +51,6 @@ jobs:
       - name: Install emulator and API 35 system image
         run: |
           set -Eeuo pipefail
-
-          # sdkmanager exits successfully after consuming enough license input;
-          # the upstream yes process may then receive SIGPIPE (141). Keep the
-          # sdkmanager exit code authoritative instead of pipefail's yes status.
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
           SDKMANAGER_STATUS=$?
@@ -63,45 +59,44 @@ jobs:
             echo "ERROR: sdkmanager failed with exit code $SDKMANAGER_STATUS" >&2
             exit "$SDKMANAGER_STATUS"
           fi
-
-          # Pin AVD creation and emulator lookup to the same directory.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name qingjian-test --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
-
-          echo "AVD directory: $ANDROID_AVD_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
           if [[ ! -f "$ANDROID_AVD_HOME/qingjian-test.ini" ]]; then
-            echo "ERROR: AVD creation did not produce qingjian-test.ini in $ANDROID_AVD_HOME" >&2
-            find "$HOME/.android" -maxdepth 4 -type f -print >&2 || true
+            echo "ERROR: AVD creation did not produce qingjian-test.ini" >&2
             exit 1
           fi
 
-      - name: Start Android emulator
+      - name: Boot Android emulator
+        timeout-minutes: 8
         run: |
           set -Eeuo pipefail
           export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd qingjian-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/qingjian-emulator.log 2>&1 &
+          if [[ -e /dev/kvm ]]; then
+            sudo chmod 666 /dev/kvm
+          else
+            echo "ERROR: /dev/kvm unavailable" >&2
+            exit 1
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd qingjian-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel auto > /tmp/qingjian-emulator.log 2>&1 &
           EMULATOR_PID=$!
-          echo "EMULATOR_PID=$EMULATOR_PID" >> "$GITHUB_ENV"
+          if ! timeout 120s adb wait-for-device; then
+            tail -n 200 /tmp/qingjian-emulator.log || true
+            exit 1
+          fi
           for attempt in $(seq 1 120); do
             BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
             if [[ "$BOOT_COMPLETED" == "1" ]]; then
-              echo "Android emulator boot completed."
               adb shell input keyevent 82 || true
-              adb shell getprop ro.build.version.sdk
               exit 0
             fi
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "ERROR: Emulator process exited before boot completed." >&2
               break
             fi
             sleep 2
           done
-          echo "ERROR: Android emulator did not finish booting within 240 seconds." >&2
-          adb devices -l >&2 || true
           tail -n 300 /tmp/qingjian-emulator.log >&2 || true
           exit 1
 
