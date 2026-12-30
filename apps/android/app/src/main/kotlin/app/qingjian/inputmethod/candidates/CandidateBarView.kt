@@ -401,6 +401,9 @@ class CandidateBarView(
             CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset),
             Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12).let { if (it == 7) 5 else it.coerceIn(0, 14) },
         )
+        val entryEffect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12)
+        // FLUID 的 Goo 模糊/融合需要软件层；其余效果恢复硬件层以减少 GPU/CPU 开销。
+        setLayerType(if (entryEffect == 14) View.LAYER_TYPE_SOFTWARE else View.LAYER_TYPE_HARDWARE, null)
         // CandidateStrip 是数据/绘制状态对象而非 View；由外层候选栏触发 Canvas 重绘。
         invalidate()
         postInvalidateOnAnimation()
