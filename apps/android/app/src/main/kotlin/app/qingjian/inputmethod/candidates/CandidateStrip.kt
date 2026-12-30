@@ -47,6 +47,7 @@ class CandidateStrip(
         entryEffect = nextEntryEffect.let { if (it == 7) 5 else it.coerceIn(0, 14) }
         // Apply the selected transition immediately; waiting for the next candidate frame left the animator on its previous effect.
         entryAnimator.setEffect(entryEffect)
+        glyphMotion.style = when (entryEffect) { 12 -> CandidateGlyphMotion.Style.CRISP; 13 -> CandidateGlyphMotion.Style.BOUNCY; 14 -> CandidateGlyphMotion.Style.FLUID; else -> CandidateGlyphMotion.Style.CRISP }
         if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
         // 8–14 共用入场 animator，但每个效果有不同绘制语义；切换时连同旧候选基线一起清除，
         // 防止旧 track / previousText 被新效果拿来继续翻牌或形变。
@@ -279,6 +280,7 @@ class CandidateStrip(
 
     private val candidateAnimator = CandidateAnimator(density)
     private val entryAnimator = CandidateEntryTransitionAnimator(density)
+    private val glyphMotion = CandidateGlyphMotion(density)
 
     /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
     private fun springTargets(frame: StripImage): List<CandidateAnimator.Target> {
@@ -393,7 +395,7 @@ class CandidateStrip(
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
-        get() = when (entryEffect) { in 0..6 -> candidateAnimator.isRunning(); in 8..14 -> entryAnimator.isRunning(); else -> false }
+        get() = when (entryEffect) { in 0..6 -> candidateAnimator.isRunning(); in 12..14 -> glyphMotion.isRunning(); in 8..11 -> entryAnimator.isRunning(); else -> false }
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
 
@@ -564,7 +566,8 @@ class CandidateStrip(
     /** 供外层 View 检查普通候选入场动画是否仍在运行；不再包含原地淡变状态机。 */
     fun advanceTextFade(): Boolean {
         if (entryEffect in 0..6) return candidateAnimator.advance()
-        if (entryEffect in 8..14) return entryAnimator.advance()
+        if (entryEffect in 12..14) return glyphMotion.isRunning()
+        if (entryEffect in 8..11) return entryAnimator.advance()
         if (!textFadeActive) return false
         val elapsed = android.os.SystemClock.uptimeMillis() - textFadeStartedAt
         val staggerEnd = (candidates.size.coerceAtLeast(1) - 1) * revealStaggerMs
@@ -694,7 +697,20 @@ class CandidateStrip(
                 restartReused = preedit.isEmpty() && !hadFallbackAnimations,
             )
         } else candidateAnimator.clear()
-        if (entryEffect in 8..14) {
+        if (entryEffect in 12..14) {
+            val shift = if (image.candidatesTop.coerceIn(0, image.height) == 0) ((barHeight - image.height) / 2f).coerceAtLeast(0f) else 0f
+            glyphMotion.setTextSize(textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).textSize)
+            glyphMotion.setTypeface(textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).typeface)
+            glyphMotion.setBarSize(image.width.toFloat(), barHeight)
+            val origins = candidates.mapIndexed { index, candidate ->
+                val rect = image.wordRect(index)?.let { RectF(it).apply { offset(0f, shift) } }
+                val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE
+                val p = textStyles.paint(role)
+                rect?.let { it.centerX() - p.measureText(candidate.text) / 2f } ?: 0f
+            }
+            glyphMotion.setCandidates(candidates.map { it.text }, origins)
+            entryAnimator.clear()
+        } else if (entryEffect in 8..11) {
             entryAnimator.setEffect(entryEffect)
             val shift = if (image.candidatesTop.coerceIn(0, image.height) == 0) ((barHeight - image.height) / 2f).coerceAtLeast(0f) else 0f
             entryAnimator.update(
@@ -706,7 +722,7 @@ class CandidateStrip(
                 composingInput = preedit.isNotEmpty(),
             )
         } else {
-            entryAnimator.clear()
+            entryAnimator.clear(); glyphMotion.clear()
         }
         fallbackAnimationsPrepared = false
         lastAcceptedFrameId = image.frameId
@@ -1390,11 +1406,11 @@ private fun extraCandidateWidth(index: Int): Float {
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
             if (!animated) {
-                val transitioned = entryEffect in 8..14 && entryAnimator.drawCandidate(
+                val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
                     selectedIndex = selectedIndex, now = frameNow,
                 )
-                if (!transitioned) {
+                if (!transitioned && entryEffect !in 12..14) {
                     textStyles.drawReplacing(
                         canvas, candidate.text, candidateRect, role,
                         eraseUnderlay = false,
@@ -1404,6 +1420,18 @@ private fun extraCandidateWidth(index: Int): Float {
                 }
             }
             canvas.restoreToCount(revealSave)
+        }
+        if (entryEffect in 12..14 && candidates.isNotEmpty()) {
+            val firstRect = candidates.indices.firstNotNullOfOrNull { wordRect(it) }
+            if (firstRect != null) {
+                val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE)
+                val fm = p.fontMetrics
+                val baseline = firstRect.centerY() - (fm.ascent + fm.descent) / 2f
+                glyphMotion.setTextSize(p.textSize); glyphMotion.setTypeface(p.typeface); glyphMotion.setBarSize(contentWidth.toFloat(), barHeight)
+                if (glyphMotion.draw(canvas, baseline) { i ->
+                    textStyles.paint(if (i == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE)
+                }) (animationCallback as? android.view.View)?.postInvalidateOnAnimation()
+            }
         }
         // 拼音数据可能比上一帧短或字符宽度发生变化。先清理整条旧拼音绘制带，
         // 再按当前 preeditEdges 重绘，避免旧字母/拼音残影留在新字符之间。
@@ -1674,7 +1702,11 @@ private fun extraCandidateWidth(index: Int): Float {
                 restartReused = preedit.isEmpty(),
             )
         } else candidateAnimator.clear()
-        if (entryEffect in 8..14) {
+        if (entryEffect in 12..14) {
+            glyphMotion.setTextSize(candidateText.textSize); glyphMotion.setBarSize(fallbackWidth(), barHeight)
+            glyphMotion.setCandidates(candidates.map { it.text }, fallbackCandidateIndices.mapIndexed { slot, _ -> fallbackRects[slot].left })
+            entryAnimator.clear()
+        } else if (entryEffect in 8..11) {
             entryAnimator.setEffect(entryEffect)
             entryAnimator.update(
                 fallbackCandidateIndices.mapIndexed { slot, index ->
@@ -1748,7 +1780,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 canvas, index, candidate.text, wordRect, role, textStyles,
                 Float.MAX_VALUE, selectedIndex = selectedIndex, now = frameNow,
             )
-            if (!transitioned) {
+            if (!transitioned && entryEffect !in 12..14) {
                 textStyles.drawReplacing(
                     canvas, candidate.text, wordRect, role,
                     eraseUnderlay = false, alphaMultiplier = alpha,
@@ -1769,6 +1801,14 @@ private fun extraCandidateWidth(index: Int): Float {
                 }
             }
             canvas.restoreToCount(revealSave)
+        }
+        if (entryEffect in 12..14 && fallbackCandidateIndices.isNotEmpty()) {
+            val first = fallbackRects.firstOrNull()
+            if (first != null) {
+                val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE); val fm=p.fontMetrics
+                val baseline=first.centerY()-(fm.ascent+fm.descent)/2f
+                glyphMotion.draw(canvas,baseline) { i -> textStyles.paint(if(i==0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE) }
+            }
         }
         // 布局暂缺时也保留通讯录标记；使用与触摸命中相同的回退候选矩形。
         val markerSize = CONTACT_MARK_DP * density
