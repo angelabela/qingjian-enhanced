@@ -240,7 +240,7 @@ class KeyboardView(
 
     /** 根据所有当前按下的键重新叠加排斥目标，支持快速多点触控。 */
     private fun updateFloatingTargets() {
-        if (!keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) return
+        if (!keyEffectsMasterEnabled || !keyEffectPrefs.getBoolean("keyboard_key_simulated_float", false)) return
         val active = pressed.values.distinct()
         val push = metrics.density * 10f
         val range = metrics.density * 140f
@@ -294,7 +294,7 @@ class KeyboardView(
     private val pressGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun emitKeyClickBurst(x: Float, y: Float) {
-        if (!keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)) return
+        if (!keyEffectsMasterEnabled || !keyEffectPrefs.getBoolean("keyboard_key_click_burst", false)) return
         val shape = when (keyEffectPrefs.getInt("keyboard_key_click_burst_shape", 0).coerceIn(0, 4)) {
             1 -> BurstShape.HEART
             2 -> BurstShape.PETAL
@@ -1022,7 +1022,7 @@ class KeyboardView(
 
     /** 由覆盖整个输入面板的透明 View 绘制；粒子与键帽共享 Stack 坐标。 */
     fun drawFireflyOverlay(canvas: Canvas) {
-        if (!isShown || !keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_firefly", false)) return
+        if (!isShown || !keyEffectsMasterEnabled || !keyEffectPrefs.getBoolean("keyboard_key_firefly", false)) return
         for (keyIndex in slots.indices) {
             fireflyField.drawKeyLit(canvas, keyIndex, 8f * metrics.density)
         }
@@ -2370,7 +2370,7 @@ class KeyboardView(
 
     /** 将当前触点相对按下点的位移转换为橡皮筋拉伸，不参与任何输入手势判定。 */
     private fun trackKeyStretch(event: MotionEvent) {
-        if (!keyEffectsMasterEnabled && keyEffectPrefs.getBoolean("keyboard_key_stretch", false)) return
+        if (!keyEffectsMasterEnabled || !keyEffectPrefs.getBoolean("keyboard_key_stretch", false)) return
         var changed = false
         for (index in 0 until event.pointerCount) {
             val pointer = event.getPointerId(index)
