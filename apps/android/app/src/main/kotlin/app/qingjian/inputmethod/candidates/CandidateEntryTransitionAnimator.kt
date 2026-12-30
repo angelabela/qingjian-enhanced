@@ -73,9 +73,8 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
             gap < FAST_INPUT_SKIP_MS -> FAST_INPUT_DURATION_MS
             else -> DURATION_MS
         }
-        // CRISP/BOUNCY/FLUID 按候选序号错峰，track 生命周期也要覆盖最后一项的入场延迟。
-        // 否则前面的候选已经结束、后面的还没弹完时，Animator 会提前回收轨迹，
-        // 绘制循环中断，用户看到逐字/逐段静态与残影交替。
+        // 错峰只影响各候选的局部进度，不再额外延长 Track 生命周期；
+        // 保留原动画总时长，避免错峰补偿引入新的动画时序问题。
         val staggerStepMs = when (activeEffect) {
             EFFECT_CRISP -> if (composingInput) 20L else 28L
             EFFECT_BOUNCY -> if (composingInput) 22L else 30L
@@ -85,10 +84,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         val animationDuration = baseDuration + if (activeEffect == EFFECT_FLUID) {
             if (composingInput) 35L else 45L
         } else 0L
-        val staggerPad = if (activeEffect in EFFECT_CRISP..EFFECT_FLUID) {
-            (items.size - 1).coerceAtLeast(0) * staggerStepMs
-        } else 0L
-        val duration = animationDuration + staggerPad
+        val duration = animationDuration
         val runningTracks = tracks.toMap()
         tracks.clear()
         if (previousItems.isEmpty() && items.isNotEmpty()) {
