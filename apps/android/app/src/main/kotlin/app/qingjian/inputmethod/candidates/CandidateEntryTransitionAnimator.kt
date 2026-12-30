@@ -62,7 +62,7 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         return dx * dx + dy * dy
     }
 
-    fun update(items: List<Item>, now: Long = SystemClock.uptimeMillis()) {
+    fun update(items: List<Item>, now: Long = SystemClock.uptimeMillis(), composingInput: Boolean = false) {
         val gap = if (lastUpdateAt == 0L) Long.MAX_VALUE else now - lastUpdateAt
         val baseDuration = when {
             activeEffect == EFFECT_SPEED_TICK && gap < FAST_INPUT_SKIP_MS -> SPEED_FAST_DURATION_MS
