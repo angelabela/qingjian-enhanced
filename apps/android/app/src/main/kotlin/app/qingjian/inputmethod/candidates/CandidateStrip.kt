@@ -1299,7 +1299,7 @@ private fun extraCandidateWidth(index: Int): Float {
         if (image == null) {
             // 布局帧尚未抵达或校验失败时，必须立即绘制当前候选快照。
             // 旧快照不能代替新候选：那会出现“画面还是旧词、点击却上屏新词”的错位。
-            drawFallback(canvas, scrollX, contentWidth)
+            drawFallback(canvas, scrollX, contentWidth, selectedIndex, spotlightLightAt)
             if (entryEffect in 0..6) drawSpringExiting(canvas, scrollX, contentWidth)
             applyLeftFade(canvas, scrollX, contentWidth)
             canvas.restoreToCount(layer)
@@ -1543,8 +1543,9 @@ private fun extraCandidateWidth(index: Int): Float {
             val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) applySpringTransform(canvas, wordRect, springTransform)
             else applyCandidateReveal(canvas, index, wordRect)
+            val spotlightAlpha = if (selectedIndex >= 0 && index != selectedIndex) spotlightLightAt?.invoke(wordRect.centerX()) ?: otherCandidatesAlpha else 1f
             val alpha = ((springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)) *
-                (spotlightLightAt?.invoke(wordRect.centerX()) ?: 1f).coerceIn(0f, 1f)).roundToInt()
+                spotlightAlpha.coerceIn(0f, 1f)).roundToInt()
             val role = when {
                 image.emoji.contains(index) -> CandidateTextStyleEngine.Role.EMOJI
                 index == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
@@ -1673,7 +1674,7 @@ private fun extraCandidateWidth(index: Int): Float {
     }
 
     /** 布局快照暂不可用时，仍绘制当前候选；文字、动画、选中框共用同一组回退矩形。 */
-    private fun drawFallback(canvas: Canvas, scrollX: Int, viewWidth: Int) {
+    private fun drawFallback(canvas: Canvas, scrollX: Int, viewWidth: Int, selectedIndex: Int, spotlightLightAt: ((Float) -> Float)?) {
         if (!transparentBackground) {
             fill.color = fallbackBackgroundColor
             canvas.drawRect(scrollX.toFloat(), 0f, (scrollX + viewWidth).toFloat(), barHeight, fill)
@@ -1724,7 +1725,8 @@ private fun extraCandidateWidth(index: Int): Float {
             val springTransform = if (entryEffect in 0..6) candidateAnimator.transform(candidate.text, occurrence) else null
             if (springTransform != null) applySpringTransform(canvas, wordRect, springTransform)
             else applyCandidateReveal(canvas, index, wordRect)
-            val alpha = springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)
+            val spotlightAlpha = if (selectedIndex >= 0 && index != selectedIndex) spotlightLightAt?.invoke(wordRect.centerX()) ?: 1f else 1f
+            val alpha = ((springTransform?.let { (it.alpha * 255f).roundToInt() } ?: candidateRevealAlpha(index)) * spotlightAlpha.coerceIn(0f, 1f)).roundToInt()
             val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                 canvas, index, candidate.text, wordRect, role, textStyles,
                 Float.MAX_VALUE, now = frameNow,

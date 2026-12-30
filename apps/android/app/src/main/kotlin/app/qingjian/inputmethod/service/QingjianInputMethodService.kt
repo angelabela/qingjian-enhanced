@@ -1298,7 +1298,7 @@ class QingjianInputMethodService :
         // 不需要为了短暂的 inset 差异重新 setInputView，否则整套键盘会闪退再闪入。
         val stalePanelRebuild = !keepActivePanel && inputPanelStale &&
             !keepNumericKeyboardForSameEditor && !sameEditorHandoff
-        val gameModeRebuild = gameTarget != game.packageName && !keepNumericKeyboardForSameEditor
+        val gameModeRebuild = gameTarget != game.packageName && !keepNumericKeyboardForSameEditor && !sameEditorHandoff
         AppLog.info("[IME_LIFECYCLE] onStartInputView decision editor=${info.packageName}/${info.fieldId} restarting=$restarting panelId=${panel?.let { System.identityHashCode(it) }} keepActive=$keepActivePanel stale=$inputPanelStale numericReuse=$keepNumericKeyboardForSameEditor sameEditorHandoff=$sameEditorHandoff rebuild=${stalePanelRebuild || gameModeRebuild}")
         AppLog.info(
             "[NUMERIC_LIFECYCLE] rebuildCheck page=${composer.page} " +
