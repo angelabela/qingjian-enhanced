@@ -202,17 +202,67 @@ internal class CandidateGlyphMotion(private val density: Float) {
     fun visualWordRect(wordIndex: Int, baseline: Float = lastBaseline): RectF? {
         val w = words.getOrNull(wordIndex) ?: return null
         if (w.glyphs.isEmpty()) return null
-        val left = w.glyphs.minOf { it.x }
-        val right = w.glyphs.maxOf { it.x + measurePaint.measureText(it.ch) }
-        val size = measurePaint.textSize
-        var offsetY = 0f
         val now = clock()
-        val sample = w.glyphs.first()
-        if (sample.introAt > 0 && now < sample.introAt + introTime && intro == Intro.CASCADE) {
-            val sec = progress(now, sample.introAt, introTime) * introTime / 1000f
-            offsetY = (1f - spring(sec)) * size * 0.6f
+        val size = measurePaint.textSize
+        var result: RectF? = null
+        w.glyphs.forEach { g ->
+            val glyphWidth = measurePaint.measureText(g.ch).coerceAtLeast(0.1f)
+            var left = g.x
+            var right = g.x + glyphWidth
+            var top = baseline - size * 0.85f
+            var bottom = baseline + size * 0.25f
+
+            // 逐字同步瀑布/展开位移；不能只取首字的动画进度代表整词。
+            if (g.introAt > 0L && now >= g.introAt && now < g.introAt + introTime) {
+                val sec = progress(now, g.introAt, introTime) * introTime / 1000f
+                if (intro == Intro.CASCADE) {
+                    val dy = (1f - spring(sec)) * size * 0.6f
+                    top += dy
+                    bottom += dy
+                } else {
+                    val q = 1f - (1f - min(1f, sec / 0.35f)).pow(3)
+                    val dx = g.introDx * (1f - q)
+                    left += dx
+                    right += dx
+                }
+            }
+
+            // 选中框使用与字形绘制相同的缩放/翻转支点，避免三种新效果下框体滞后。
+            if (g.enterAt > 0L && now >= g.enterAt && now < g.enterAt + enterTime) {
+                val t = progress(now, g.enterAt, enterTime)
+                val sec = t * enterTime / 1000f
+                val cx = (left + right) * 0.5f
+                when (effect) {
+                    Effect.FLIP -> {
+                        val s = max(0f, sec - 0.1f)
+                        val v = if (t >= 1f) 1f else spring(s)
+                        val projected = abs(cos(Math.toRadians((90f * (1f - v)).toDouble()).toDouble()).toFloat())
+                        val pivotY = baseline - size * 0.35f
+                        top = pivotY + (top - pivotY) * projected
+                        bottom = pivotY + (bottom - pivotY) * projected
+                    }
+                    Effect.LIQUID -> {
+                        val v = smooth(sec / 0.45f)
+                        val sx = 0.7f + 0.3f * v
+                        left = cx + (left - cx) * sx
+                        right = cx + (right - cx) * sx
+                    }
+                    Effect.JELLY -> {
+                        val v = smooth(sec / 0.18f)
+                        val wob = if (t >= 1f) 0f else 0.38f * exp(-7.0 * sec).toFloat() * sin(22.0 * sec).toFloat()
+                        val sx = v * (1f + wob)
+                        val sy = v * (1f - wob)
+                        left = cx + (left - cx) * sx
+                        right = cx + (right - cx) * sx
+                        top = baseline + (top - baseline) * sy
+                        bottom = baseline + (bottom - baseline) * sy
+                    }
+                }
+            }
+            val glyphRect = RectF(left, top, right, bottom)
+            if (result == null) result = glyphRect else result!!.union(glyphRect)
         }
-        return RectF(left, baseline - size * 0.85f + offsetY, right, baseline + size * 0.25f + offsetY)
+        return result
     }
 
     fun draw(
