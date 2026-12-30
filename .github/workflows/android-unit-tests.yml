@@ -51,6 +51,10 @@ jobs:
       - name: Install emulator and API 35 system image
         run: |
           set -Eeuo pipefail
+
+          # sdkmanager exits successfully after consuming enough license input;
+          # the upstream yes process may then receive SIGPIPE (141). Keep the
+          # sdkmanager exit code authoritative instead of pipefail's yes status.
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
           SDKMANAGER_STATUS=$?
@@ -59,10 +63,14 @@ jobs:
             echo "ERROR: sdkmanager failed with exit code $SDKMANAGER_STATUS" >&2
             exit "$SDKMANAGER_STATUS"
           fi
+
+          # Pin AVD creation and emulator lookup to the same directory.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name qingjian-test --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+
           echo "AVD directory: $ANDROID_AVD_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
           if [[ ! -f "$ANDROID_AVD_HOME/qingjian-test.ini" ]]; then
@@ -71,7 +79,33 @@ jobs:
             exit 1
           fi
 
-      - name: Run Android unit tests
+      - name: Start Android emulator
         run: |
           set -Eeuo pipefail
-          (cd apps/android && ./gradlew testDebugUnitTest --no-daemon --console=plain)
+          export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd qingjian-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/qingjian-emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          echo "EMULATOR_PID=$EMULATOR_PID" >> "$GITHUB_ENV"
+          for attempt in $(seq 1 120); do
+            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$BOOT_COMPLETED" == "1" ]]; then
+              echo "Android emulator boot completed."
+              adb shell input keyevent 82 || true
+              adb shell getprop ro.build.version.sdk
+              exit 0
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "ERROR: Emulator process exited before boot completed." >&2
+              break
+            fi
+            sleep 2
+          done
+          echo "ERROR: Android emulator did not finish booting within 240 seconds." >&2
+          adb devices -l >&2 || true
+          tail -n 300 /tmp/qingjian-emulator.log >&2 || true
+          exit 1
+
+      - name: Run Android unit and codec instrumentation tests
+        working-directory: apps/android
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest -x :app:cargoNdk --no-daemon --console=plain
