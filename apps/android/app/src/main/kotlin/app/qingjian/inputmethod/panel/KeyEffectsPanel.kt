@@ -75,7 +75,8 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
     private fun alphaTop() = top() + ink.dp(4f)
     private fun alphaTrackY() = alphaTop() + ink.dp(40f)
     private fun keyStyleTop() = alphaTop() + ink.dp(60f)
-    private fun styleOnePresetTop() = keyStyleTop() + ink.dp(112f)
+    private fun keyStyleGridHeight() = ink.dp(((KEY_STYLE_LABELS.size + 3) / 4) * 36f + 32f)
+    private fun styleOnePresetTop() = keyStyleTop() + keyStyleGridHeight()
     private fun styleOnePresetHeight() = if (keyVisualStyle == 7) ink.dp(110f) else 0f
     private fun frostedTop() = styleOnePresetTop() + styleOnePresetHeight()
     private fun floatingKeysTop() = frostedTop() + ink.dp(PanelMetrics.CONTROL_ROW_DP)
