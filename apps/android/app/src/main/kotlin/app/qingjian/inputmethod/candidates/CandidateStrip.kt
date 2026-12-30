@@ -48,7 +48,13 @@ class CandidateStrip(
         // Apply the selected transition immediately; waiting for the next candidate frame left the animator on its previous effect.
         entryAnimator.setEffect(entryEffect)
         if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
-        if (previousEffect in 6..11 && entryEffect !in 6..11) { candidateAnimator.clear(); entryAnimator.clear() }
+        // 8–14 共用入场 animator，但每个效果有不同绘制语义；切换时连同旧候选基线一起清除，
+        // 防止旧 track / previousText 被新效果拿来继续翻牌或形变。
+        val previousUsesEntryAnimator = previousEffect in 8..14
+        val nextUsesEntryAnimator = entryEffect in 8..14
+        if (previousEffect != entryEffect && (previousUsesEntryAnimator || nextUsesEntryAnimator)) {
+            entryAnimator.clear()
+        }
         if (entryEffect in 0..11) {
             textFadeActive = false
             textStyles.setTransitionAlpha(255)
@@ -387,7 +393,7 @@ class CandidateStrip(
 
     /** 原地淡变已移除；候选布局更新时由新帧校验保护命中区域。 */
     val isEntryTransitionActive: Boolean
-        get() = when (entryEffect) { in 0..6 -> candidateAnimator.isRunning(); in 8..11 -> entryAnimator.isRunning(); else -> false }
+        get() = when (entryEffect) { in 0..6 -> candidateAnimator.isRunning(); in 8..14 -> entryAnimator.isRunning(); else -> false }
 
     fun onCandidatesChanged() = emojiAnimations.onCandidatesChanged()
 
