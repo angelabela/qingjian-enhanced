@@ -1,3 +1,20 @@
+--- a/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateBarView.kt
++++ b/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateBarView.kt
+@@ -1447,7 +1447,13 @@
+                 val selectionStyle = currentCandidateSelectionStyle()
+                 strip.draw(
+                     canvas, scrollX, stripWidth, activeHighlightIndex,
+-                    selectionTextScale = if (selectionStyle in 4..10) selectionFx.textScale() else 1f,
++                    selectionTextScale = when {
++                        Settings.preferences(context)
++                            .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12)
++                            .let { if (it == 7) 5 else it.coerceIn(0, 14) } in 12..14 -> 1f
++                        selectionStyle in 4..10 -> selectionFx.textScale()
++                        else -> 1f
++                    },
+                     otherCandidatesAlpha = if (selectionStyle in 4..10) selectionFx.othersAlpha() else 1f,
+                     spotlightLightAt = if (selectionStyle == 7) selectionFx.spotlight::lightAt else null,
+                 )
 --- a/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateStrip.kt
 +++ b/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateStrip.kt
 @@ -733,13 +733,22 @@
@@ -37,7 +54,7 @@
                  canvas.translate(candidateRect.centerX(), candidateRect.centerY())
                  canvas.scale(selectionTextScale, selectionTextScale)
                  canvas.translate(-candidateRect.centerX(), -candidateRect.centerY())
-@@ -1460,12 +1470,10 @@
+@@ -1462,11 +1472,8 @@
                  glyphMotion.setTypeface(p.typeface)
                  glyphMotion.setBarSize(contentWidth.toFloat(), barHeight.toFloat())
                  glyphMotion.draw(canvas, baseline, paintProvider = { i ->
@@ -51,8 +68,8 @@
                      textStyles.paint(role)
                  })
              }
-         }
-@@ -1742,7 +1750,23 @@
+@@ -1742,7 +1749,23 @@
+         } else candidateAnimator.clear()
          if (entryEffect in 12..14) {
              glyphMotion.setTextSize(candidateText.textSize); glyphMotion.setBarSize(fallbackWidth(), barHeight)
 -            glyphMotion.setCandidates(candidates.map { it.text }, fallbackCandidateIndices.mapIndexed { slot, _ -> fallbackRects[slot].left })
@@ -73,10 +90,11 @@
 +                }
 +                glyphMotion.setCandidates(candidates.map { it.text }, fbOrigins, fbBaselines)
 +            }
+             entryAnimator.clear()
          } else if (entryEffect in 8..11) {
              entryAnimator.setEffect(entryEffect)
-             entryAnimator.update(
-@@ -1835,12 +1859,10 @@
+@@ -1846,11 +1869,8 @@
+                 val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE); val fm=p.fontMetrics
                  val baseline=first.centerY()-(fm.ascent+fm.descent)/2f
                  glyphMotion.draw(canvas, baseline, paintProvider = { i ->
 -                    val role = when {
@@ -89,18 +107,3 @@
                      textStyles.paint(role)
                  })
              }
-         }
-
---- a/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateBarView.kt
-+++ b/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateBarView.kt
-@@ -1447,7 +1447,13 @@
-                 canvas, scrollX, stripWidth, activeHighlightIndex,
--                    selectionTextScale = if (selectionStyle in 4..10) selectionFx.textScale() else 1f,
-+                    selectionTextScale = when {
-+                        Settings.preferences(context)
-+                            .getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12)
-+                            .let { if (it == 7) 5 else it.coerceIn(0, 14) } in 12..14 -> 1f
-+                        selectionStyle in 4..10 -> selectionFx.textScale()
-+                        else -> 1f
-+                    },
-                     otherCandidatesAlpha = if (selectionStyle in 4..10) selectionFx.otherCandidatesAlpha() else 1f,

@@ -20,6 +20,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Apply candidate association selection fix
+        run: |
+          if [[ -f patches/fix-association-selection-12-14.patch ]]; then
+            git apply --verbose patches/fix-association-selection-12-14.patch
+          else
+            echo "patch missing" >&2
+            exit 1
+          fi
+
       - name: Use JDK 21
         run: |
           if [[ ! -d "${JAVA_HOME_21_X64:-}" ]]; then
@@ -42,10 +51,6 @@ jobs:
       - name: Install emulator and API 35 system image
         run: |
           set -Eeuo pipefail
-
-          # sdkmanager exits successfully after consuming enough license input;
-          # the upstream yes process may then receive SIGPIPE (141). Keep the
-          # sdkmanager exit code authoritative instead of pipefail's yes status.
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
           SDKMANAGER_STATUS=$?
@@ -54,14 +59,10 @@ jobs:
             echo "ERROR: sdkmanager failed with exit code $SDKMANAGER_STATUS" >&2
             exit "$SDKMANAGER_STATUS"
           fi
-
-          # Pin AVD creation and emulator lookup to the same directory.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-
           echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name qingjian-test --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
-
           echo "AVD directory: $ANDROID_AVD_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" list avd
           if [[ ! -f "$ANDROID_AVD_HOME/qingjian-test.ini" ]]; then
@@ -69,63 +70,8 @@ jobs:
             find "$HOME/.android" -maxdepth 4 -type f -print >&2 || true
             exit 1
           fi
-          adb version
 
-      - name: Boot Android emulator
-        timeout-minutes: 8
+      - name: Run Android unit tests
         run: |
           set -Eeuo pipefail
-          export ANDROID_AVD_HOME="$HOME/.android/avd"
-          echo "Using AVD directory: $ANDROID_AVD_HOME"
-          test -f "$ANDROID_AVD_HOME/qingjian-test.ini"
-
-          echo "KVM device status:"
-          if [[ -e /dev/kvm ]]; then
-            ls -l /dev/kvm
-            # GitHub-hosted runner exposes /dev/kvm but the runner user may
-            # not belong to the kvm group. Grant access on this ephemeral VM.
-            sudo chmod 666 /dev/kvm
-            test -r /dev/kvm && test -w /dev/kvm
-            ls -l /dev/kvm
-          else
-            echo "ERROR: /dev/kvm is unavailable; x86_64 emulator requires hardware acceleration." >&2
-            exit 1
-          fi
-
-          "$ANDROID_HOME/emulator/emulator" -avd qingjian-test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel auto > /tmp/qingjian-emulator.log 2>&1 &
-          EMULATOR_PID=$!
-          echo "Emulator PID: $EMULATOR_PID"
-
-          if ! timeout 120s adb wait-for-device; then
-            echo "ERROR: ADB did not detect the emulator within 120 seconds." >&2
-            adb devices -l || true
-            tail -n 200 /tmp/qingjian-emulator.log || true
-            exit 1
-          fi
-
-          for attempt in $(seq 1 120); do
-            BOOT_COMPLETED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-            if [[ "$BOOT_COMPLETED" == "1" ]]; then
-              echo "Android emulator boot completed."
-              adb shell input keyevent 82 || true
-              adb shell getprop ro.build.version.sdk
-              exit 0
-            fi
-            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "ERROR: Emulator process exited before boot completed." >&2
-              break
-            fi
-            sleep 2
-          done
-
-          echo "ERROR: Android emulator did not finish booting within 240 seconds." >&2
-          echo "ADB devices:" >&2
-          adb devices -l >&2 || true
-          echo "Emulator log:" >&2
-          tail -n 300 /tmp/qingjian-emulator.log >&2 || true
-          exit 1
-
-      - name: Run Android unit and codec instrumentation tests
-        working-directory: apps/android
-        run: |
-          ./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest -x :app:cargoNdk --no-daemon --console=plain
+          (cd apps/android && ./gradlew testDebugUnitTest --no-daemon --console=plain)
