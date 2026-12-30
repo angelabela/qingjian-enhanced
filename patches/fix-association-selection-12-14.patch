@@ -1,0 +1,3 @@
+Apply with: git apply patches/fix-association-selection-12-14.patch
+
+Requires CandidateGlyphMotion with baselines param (already on branch).
