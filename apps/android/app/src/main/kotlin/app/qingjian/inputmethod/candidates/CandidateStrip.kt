@@ -48,6 +48,7 @@ class CandidateStrip(
         // Apply the selected transition immediately; waiting for the next candidate frame left the animator on its previous effect.
         entryAnimator.setEffect(entryEffect)
         glyphMotion.style = when (entryEffect) { 12 -> CandidateGlyphMotion.Style.CRISP; 13 -> CandidateGlyphMotion.Style.BOUNCY; 14 -> CandidateGlyphMotion.Style.FLUID; else -> CandidateGlyphMotion.Style.CRISP }
+        glyphMotion.timeScale = if (entryEffect in 12..14) 1f else glyphMotion.timeScale
         if (previousEffect in 0..6 && entryEffect !in 0..6) candidateAnimator.clear()
         // 8–14 共用入场 animator，但每个效果有不同绘制语义；切换时连同旧候选基线一起清除，
         // 防止旧 track / previousText 被新效果拿来继续翻牌或形变。
@@ -249,10 +250,10 @@ class CandidateStrip(
      */
     fun selectionVisualRect(index: Int, source: RectF, now: Long = android.os.SystemClock.uptimeMillis()): RectF? {
         val candidate = candidates.getOrNull(index) ?: return null
-        val anchor = springSelectionAnchorRect(index) ?: return null
         val result = RectF(source)
         when (entryEffect) {
             in 0..6 -> {
+                val anchor = springSelectionAnchorRect(index) ?: return null
                 val transform = springSelectionTransform(index) ?: return null
                 val scale = transform.scale.coerceIn(0.5f, 1.15f)
                 result.set(
@@ -263,6 +264,7 @@ class CandidateStrip(
                 )
             }
             10 -> {
+                val anchor = springSelectionAnchorRect(index) ?: return null
                 val moving = entryAnimator.visualRect(index, now) ?: return null
                 val scaleX = (moving.width() / anchor.width().coerceAtLeast(1f)).coerceIn(0.5f, 2f)
                 val scaleY = (moving.height() / anchor.height().coerceAtLeast(1f)).coerceIn(0.5f, 2f)
@@ -271,6 +273,20 @@ class CandidateStrip(
                     moving.centerY() + (source.top - anchor.centerY()) * scaleY,
                     moving.centerX() + (source.right - anchor.centerX()) * scaleX,
                     moving.centerY() + (source.bottom - anchor.centerY()) * scaleY,
+                )
+            }
+            in 12..14 -> {
+                // 逐字引擎：选中框跟随当前视觉字位（含瀑布偏移），相对布局矩形等比映射。
+                val rest = glyphMotion.restWordRect(index) ?: return null
+                val moving = glyphMotion.visualWordRect(index) ?: return null
+                if (rest.width() < 1f || rest.height() < 1f) return null
+                val scaleX = (moving.width() / rest.width()).coerceIn(0.5f, 2f)
+                val scaleY = (moving.height() / rest.height()).coerceIn(0.5f, 2f)
+                result.set(
+                    moving.centerX() + (source.left - rest.centerX()) * scaleX,
+                    moving.centerY() + (source.top - rest.centerY()) * scaleY,
+                    moving.centerX() + (source.right - rest.centerX()) * scaleX,
+                    moving.centerY() + (source.bottom - rest.centerY()) * scaleY,
                 )
             }
             else -> return null
@@ -1431,7 +1447,14 @@ private fun extraCandidateWidth(index: Int): Float {
                 glyphMotion.setTypeface(p.typeface)
                 glyphMotion.setBarSize(contentWidth.toFloat(), barHeight.toFloat())
                 glyphMotion.draw(canvas, baseline, paintProvider = { i ->
-                    textStyles.paint(if (i == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE)
+                    {
+                    val role = when {
+                        i == selectedIndex -> CandidateTextStyleEngine.Role.SELECTED
+                        i == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                        else -> CandidateTextStyleEngine.Role.CANDIDATE
+                    }
+                    textStyles.paint(role)
+                }
                 })
             }
         }
@@ -1809,7 +1832,14 @@ private fun extraCandidateWidth(index: Int): Float {
             if (first != null) {
                 val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE); val fm=p.fontMetrics
                 val baseline=first.centerY()-(fm.ascent+fm.descent)/2f
-                glyphMotion.draw(canvas, baseline, paintProvider = { i -> textStyles.paint(if (i == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE else CandidateTextStyleEngine.Role.CANDIDATE) })
+                glyphMotion.draw(canvas, baseline, paintProvider = { i -> {
+                    val role = when {
+                        i == selectedIndex -> CandidateTextStyleEngine.Role.SELECTED
+                        i == 0 -> CandidateTextStyleEngine.Role.FIRST_CANDIDATE
+                        else -> CandidateTextStyleEngine.Role.CANDIDATE
+                    }
+                    textStyles.paint(role)
+                } })
             }
         }
         // 布局暂缺时也保留通讯录标记；使用与触摸命中相同的回退候选矩形。
