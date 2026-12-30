@@ -427,6 +427,11 @@ class CandidateStrip(
     fun show(preedit: String, candidates: List<Candidate>, animateReveal: Boolean = true, passwordEcho: Boolean = false) {
         this.passwordEcho = passwordEcho
         val changed = this.preedit != preedit || this.candidates != candidates
+        // 每次从空输入进入新一轮拼写时重置文字入场动画的候选基线。否则 animator 会把上一轮
+        // 已经展示过的同槽位/同文本候选当成静态旧项，后续即使重新出现也不再播放 BOUNCY 等入场效果。
+        if (this.preedit.isEmpty() && preedit.isNotEmpty() && entryEffect in 8..14) {
+            entryAnimator.clear()
+        }
         // 同一拼音串下切换候选组时，即使选择了「无效果」，也保留轻柔渐入，避免整组字词闪现。
         val samePreeditCandidateSwap = this.preedit == preedit && this.candidates != candidates
 
