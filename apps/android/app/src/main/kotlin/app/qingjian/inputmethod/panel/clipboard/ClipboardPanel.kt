@@ -439,11 +439,15 @@ class ClipboardPanel(
 
     /** 条目背景：半透明磨砂底色+柔和边缘描线，让面板背景透出。 */
     /** 剪贴板专用玻璃卡片：局部柔化色块 + 白膜 + 双层边缘高光。旧 Android 使用软件绘制，不依赖 RenderEffect。 */
-    private fun drawGlassClipboardSurface(canvas: Canvas, rect: RectF, itemIndex: Int) {
+    private fun drawGlassClipboardSurface(
+        canvas: Canvas,
+        rect: RectF,
+        itemIndex: Int,
+        enterOffset: Float,
+    ) {
         val save = canvas.save()
         val radius = ink.dp(18f)
         val bounds = RectF(rect)
-        canvas.clipRect(bounds)
 
         // 三层柔和投影，完整保留上传文件的悬浮厚度。
         glassShadowPaint.shader = null
@@ -459,7 +463,8 @@ class ClipboardPanel(
         val shader = glassBackdropShader
         if (bitmap != null && shader != null && !bitmap.isRecycled && width > 0 && height > 0) {
             glassBackdropMatrix.setScale(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
-            glassBackdropMatrix.postTranslate(0f, -listScroll.offset)
+            // 卡片处于内容坐标；补偿滚动与当前入场平移，背景固定在列表视口中。
+            glassBackdropMatrix.postTranslate(0f, listScroll.offset - enterOffset)
             shader.setLocalMatrix(glassBackdropMatrix)
             glassBackdropPaint.shader = shader
             canvas.drawRoundRect(bounds, radius, radius, glassBackdropPaint)
@@ -477,14 +482,17 @@ class ClipboardPanel(
 
         // 手指按压光斑。长按删除的既有手势负责命中条目，这里只叠加视觉反馈。
         if (swipeTracking && swipeClipIndex == itemIndex) {
-            val px = (swipeDownX - bounds.left).coerceIn(0f, bounds.width())
-            val py = (swipeDownY - bounds.top + listScroll.offset).coerceIn(0f, bounds.height())
+            // RadialGradient 使用当前画布坐标，不再把触点错误地转换成卡片局部坐标。
+            val px = swipeDownX
+            val py = swipeDownY + listScroll.offset - enterOffset
             glassPressPaint.shader = RadialGradient(px, py, ink.dp(110f),
                 0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
             canvas.drawRoundRect(bounds, radius, radius, glassPressPaint)
         }
 
         // 折射边缘高光：左上亮、中间暗、右下微亮。
+        glassRimPaint.color = Color.WHITE
+        glassRimPaint.strokeWidth = ink.dp(1.2f)
         glassRimPaint.shader = LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom,
             intArrayOf(0xCCFFFFFF.toInt(), 0x18FFFFFF, 0x66FFFFFF),
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
@@ -896,6 +904,10 @@ class ClipboardPanel(
     private var swipeDownY = 0f
     private var swipeOffsetX = 0f
     private var swipeClipIndex = -1
+    /** 卡片按压缩放独立于滑动删除状态，抬手后保留到回弹动画结束。 */
+    private var pressScale = 1f
+    private var pressedIndex = -1
+    private var pressAnim: ValueAnimator? = null
     private var deleteRepeatStarted = false
     private var deletingTimelineIndex = -1
     private var deleteProgress = 0f
@@ -2086,20 +2098,30 @@ class ClipboardPanel(
         val entryDelay = if (showingPhrases) 0f else minOf(i, 6) * 0.055f
         val itemTransition = ((transition - entryDelay) / (1f - entryDelay))
             .coerceIn(0f, 1f)
-        val enterOffset = ink.dp(24f) * (1f - itemTransition)
+        val eased = 1f - (1f - itemTransition).toDouble().pow(4.0).toFloat()
+        val enterOffset = ink.dp(24f) * (1f - eased)
         canvas.translate(0f, enterOffset)
-        val transitionBounds = RectF(0f, top, width.toFloat(), bottom + enterOffset)
-        val transitionLayer = canvas.saveLayerAlpha(transitionBounds, (255f * itemTransition).toInt().coerceIn(0, 255))
+        val transitionBounds = RectF(
+            0f,
+            top,
+            width.toFloat(),
+            bottom + enterOffset + ink.dp(4f),
+        )
+        val transitionLayer = canvas.saveLayerAlpha(
+            transitionBounds,
+            (255f * eased).toInt().coerceIn(0, 255),
+        )
         val margin = ink.dp(CARD_MARGIN_DP)
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
         // 按压缩放沿用 GlassItem 的 0.96f 回弹反馈，不改变原有长按/滑动删除命中逻辑。
         val pressScaleSave = canvas.save()
-        if (!showingPhrases && swipeTracking && swipeClipIndex == i) {
-            canvas.scale(0.96f, 0.96f, card.centerX(), card.centerY())
+        if (!showingPhrases && i == pressedIndex) {
+            canvas.scale(pressScale, pressScale, card.centerX(), card.centerY())
         }
         // 剪贴板条目接入独立玻璃材质；常用语保持原卡片外观，避免改动其既有视觉。
-        if (showingPhrases) drawFrostedClipCard(canvas, card) else drawGlassClipboardSurface(canvas, card, i)
+        if (showingPhrases) drawFrostedClipCard(canvas, card)
+        else drawGlassClipboardSurface(canvas, card, i, enterOffset)
         val clip = if (showingPhrases) null else clipAt(i)
         val image = clip?.image
         val open = i == expanded
@@ -2582,10 +2604,35 @@ class ClipboardPanel(
                 swipeDownX = event.x
                 swipeDownY = event.y
                 swipeClipIndex = index
+                pressedIndex = index
+                animatePress(0.96f)
                 postDelayed(activateSwipeRunnable, android.view.ViewConfiguration.getLongPressTimeout().toLong())
             }
         }
         return super.dispatchTouchEvent(event)
+    }
+
+    private fun animatePress(to: Float) {
+        pressAnim?.cancel()
+        pressAnim = ValueAnimator.ofFloat(pressScale, to).apply {
+            duration = 220L
+            interpolator = android.view.animation.OvershootInterpolator(2.5f)
+            addUpdateListener {
+                pressScale = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (to >= 0.999f) {
+                        pressScale = 1f
+                        pressedIndex = -1
+                        pressAnim = null
+                        invalidate()
+                    }
+                }
+            })
+            start()
+        }
     }
 
     private fun resetSwipeTracking() {
@@ -2594,6 +2641,7 @@ class ClipboardPanel(
         swipeLongPressed = false
         swipeOffsetX = 0f
         swipeClipIndex = -1
+        if (pressedIndex >= 0) animatePress(1f)
     }
 
     private fun animateSwipeDelete(index: Int, direction: Float, startOffsetX: Float) {
