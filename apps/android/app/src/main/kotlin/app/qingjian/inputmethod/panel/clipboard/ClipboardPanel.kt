@@ -1599,6 +1599,7 @@ class ClipboardPanel(
                 val dx = if (draggingThisCard) swipeOffsetX else 0f
                 if (draggingThisCard) canvas.translate(dx, 0f)
                 // 列表外层已有 listClipBounds；这里给卡片留出 4dp 绘制余量，避免逐项裁掉投影。
+                val shadowBleed = ink.dp(4f)
                 canvas.clipRect(
                     cardBounds.left - shadowBleed,
                     cardBounds.top - shadowBleed,
@@ -1609,7 +1610,6 @@ class ClipboardPanel(
                 val revealProgress = dateKey?.let { key -> dateItemProgress(key, i) } ?: 1f
                 val dragAlpha = if (draggingThisCard) (1f - kotlin.math.abs(swipeOffsetX) / (width * 0.92f).coerceAtLeast(1f) * 0.78f).coerceIn(0.18f, 1f) else 1f
                 val layerAlpha = (255f * dragAlpha * revealProgress).toInt().coerceIn(0, 255)
-                val shadowBleed = ink.dp(4f)
                 revealLayerBounds.set(
                     cardBounds.left - shadowBleed, cardBounds.top - shadowBleed,
                     cardBounds.right + shadowBleed, cardBounds.bottom + shadowBleed,
