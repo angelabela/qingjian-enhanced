@@ -40,7 +40,7 @@ def main() -> None:
             val clipRects = ArrayList<RectF>()
             val indexMap = ArrayList<Int>()
             candidates.forEachIndexed { index, candidate ->
-                # 动态/静态 emoji 都不进 glyphMotion：动态走 Noto，静态走 drawReplacing。
+                // 动态/静态 emoji 都不进 glyphMotion：动态走 Noto，静态走 drawReplacing。
                 if (isEmojiCandidate(index)) return@forEachIndexed
                 val raw = image.wordRect(index)?.let { RectF(it).apply { offset(0f, shift) } } ?: return@forEachIndexed
                 val role = if (index == 0) CandidateTextStyleEngine.Role.FIRST_CANDIDATE
