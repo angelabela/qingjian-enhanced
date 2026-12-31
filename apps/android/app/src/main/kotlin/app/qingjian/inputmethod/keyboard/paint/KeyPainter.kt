@@ -962,89 +962,44 @@ class KeyPainter(
         jellyPath.close()
     }
 
-    private fun blockThemeColor(key: Key): Int = when {
-        key == Key.Shift -> 0xFF7440D8.toInt()
-        key is Key.Enter -> 0xFFFFD028.toInt()
-        key is Key.Letter && label(key).uppercase() in setOf("E", "T", "O", "D", "X", "C") -> 0xFF55DDB6.toInt()
-        else -> 0xFFF2EFE2.toInt()
-    }
-
-    private fun blockThemeSideColorForColor(color: Int): Int = when (color) {
-        0xFF55DDB6.toInt() -> 0xFF2FA887.toInt()
-        0xFF7440D8.toInt() -> 0xFF4C249A.toInt()
-        0xFFFFD028.toInt() -> 0xFFC89406.toInt()
-        else -> 0xFFC9C3B0.toInt()
-    }
-
-    private fun blockThemeTextColor(key: Key): Int = when {
-        key == Key.Shift -> Color.WHITE
-        key is Key.Enter -> 0xFF2A2000.toInt()
-        key is Key.Letter && label(key).uppercase() in setOf("E", "T", "O", "D", "X", "C") -> 0xFF0B1F19.toInt()
-        else -> 0xFF111111.toInt()
-    }
-
-    /** BlockKeyboardView 原版双层深色托盘；由 KeyboardView 在全键盘透视矩阵内绘制。 */
-    fun drawBlockThemeTray(canvas: Canvas, width: Int, height: Int) {
-        fill.shader = null
-        fill.style = Paint.Style.FILL
-        fill.color = 0xFF17181C.toInt()
-        val outer = RectF(2f * density, 5f * density, width - 2f * density, height.toFloat())
-        canvas.drawRoundRect(outer, 12f * density, 12f * density, fill)
-        fill.color = 0xFF34363D.toInt()
-        val inner = RectF(4f * density, 3f * density, width - 4f * density, height - 7f * density)
-        canvas.drawRoundRect(inner, 10f * density, 10f * density, fill)
-    }
-
-    /** BlockKeyboardView 原主题的立体键帽：投影、厚侧壁、凸边与顶面纵向渐变。 */
+    /** Block 单键立体键帽：投影、侧壁、凸边与顶面渐变。 */
     private fun drawBlockThemePlate(canvas: Canvas, bounds: RectF, color: Int, press: Float) {
         val radius = 6f * density
-        val amount = press.coerceIn(-0.25f, 1f)
-        // 原版 depth = rowH * 0.2；native slot bounds 已扣掉深度与底边间隙，
-        // 反推同一比例，避免固定 5dp 在不同键盘高度/缩放下失真。
-        val depth = (bounds.height() + 3f * density) * 0.25f
-        val dy = amount * depth * 0.75f
-        val shadow = RectF(bounds.left + 2f * density, bounds.top + depth,
-            bounds.right + 2f * density, bounds.bottom + depth + 3f * density)
+        val depth = bounds.height() * 0.17f
+        val dy = press.coerceIn(-0.25f, 1f) * depth * 0.75f
+        val face = RectF(bounds.left + 1.5f * density, bounds.top + dy,
+            bounds.right - 1.5f * density, bounds.bottom - depth + dy)
+
+        // 往白/黑混色，保留自定义颜色的透明度
+        fun tone(target: Int, k: Float) = Color.argb(
+            Color.alpha(color),
+            (Color.red(color) + (Color.red(target) - Color.red(color)) * k).toInt(),
+            (Color.green(color) + (Color.green(target) - Color.green(color)) * k).toInt(),
+            (Color.blue(color) + (Color.blue(target) - Color.blue(color)) * k).toInt())
+
         fill.shader = null
         fill.style = Paint.Style.FILL
+        fun block(l: Float, t: Float, r: Float, b: Float, c: Int) {
+            fill.color = scaleSurfaceAlpha(c, keyBackgroundAlpha)
+            canvas.drawRoundRect(l, t, r, b, radius, radius, fill)
+        }
+
+        // 投影、深色侧壁、中间凸边
         fill.color = scaleAlpha(0x66000000, keyBackgroundAlpha)
-        canvas.drawRoundRect(shadow, radius, radius, fill)
-        fill.color = scaleSurfaceAlpha(blockThemeSideColorForColor(color), keyBackgroundAlpha)
-        val side = RectF(bounds.left, bounds.top + dy + depth * 0.4f,
-            bounds.right, bounds.bottom + depth)
-        canvas.drawRoundRect(side, radius, radius, fill)
-        fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
-        val seamTop = max(bounds.bottom + dy, bounds.bottom + depth * 0.35f)
-        val seam = RectF(bounds.left, seamTop - radius,
-            bounds.right, seamTop + depth * 0.3f)
-        canvas.drawRoundRect(seam, radius, radius, fill)
-        val face = RectF(bounds.left, bounds.top + dy, bounds.right, bounds.bottom + dy)
-        val top = when (color) {
-            0xFF55DDB6.toInt() -> 0xFF7CF2D0.toInt()
-            0xFF7440D8.toInt() -> 0xFF9466F0.toInt()
-            0xFFFFD028.toInt() -> 0xFFFFE468.toInt()
-            else -> 0xFFFFFDF4.toInt()
-        }
-        val bottom = when (color) {
-            0xFF55DDB6.toInt() -> 0xFF55DDB6.toInt()
-            0xFF7440D8.toInt() -> 0xFF7440D8.toInt()
-            0xFFFFD028.toInt() -> 0xFFFFD028.toInt()
-            else -> 0xFFF2EFE2.toInt()
-        }
-        fill.shader = LinearGradient(face.left, face.top, face.left, face.bottom,
-            scaleSurfaceAlpha(top, keyBackgroundAlpha), scaleSurfaceAlpha(bottom, keyBackgroundAlpha), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(bounds.left + 2 * density, bounds.top + depth,
+            bounds.right + 3 * density, bounds.bottom + 3 * density, radius, radius, fill)
+        block(bounds.left, face.top + depth * 0.4f, bounds.right, bounds.bottom,
+            tone(Color.BLACK, 0.42f))
+        block(bounds.left, face.bottom - radius, bounds.right,
+            face.bottom + depth * 0.45f, tone(Color.BLACK, 0.12f))
+
+        // 顶面：上亮下实
+        fill.color = Color.WHITE
+        fill.shader = LinearGradient(0f, face.top, 0f, face.bottom,
+            scaleSurfaceAlpha(tone(Color.WHITE, 0.35f), keyBackgroundAlpha),
+            scaleSurfaceAlpha(color, keyBackgroundAlpha), Shader.TileMode.CLAMP)
         canvas.drawRoundRect(face, radius, radius, fill)
         fill.shader = null
-        fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.42f)
-        canvas.drawRoundRect(RectF(face.left + density, face.top + density, face.right - density,
-            face.top + face.height() * 0.28f), (radius - density).coerceAtLeast(1f), (radius - density).coerceAtLeast(1f), fill)
-        if (!borderlessKeys) {
-            fill.style = Paint.Style.STROKE
-            fill.strokeWidth = 0.75f * density
-            fill.color = scaleAlpha(0x55333333, keyBackgroundAlpha)
-            canvas.drawRoundRect(face, radius, radius, fill)
-            fill.style = Paint.Style.FILL
-        }
     }
 
     private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int, down: Boolean, styleOneTimeSec: Float = 0f, styleOnePress: Float = if (down) 1f else 0f, blockThemePress: Float = if (down) 1f else 0f) {
