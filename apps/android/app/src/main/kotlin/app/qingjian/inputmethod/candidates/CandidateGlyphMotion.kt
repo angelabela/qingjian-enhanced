@@ -138,7 +138,8 @@ internal class CandidateGlyphMotion(private val density: Float) {
                 // 对 BOUNCY：词文本变化，或入场动画结束后仍被复用，都强制重新入场。
                 val wordChanged = oldWordIndex >= 0 && old[oldWordIndex].text != s
                 val enterFinished = resolved.enterAt > 0L && now - resolved.enterAt >= enterTime
-                if (g != null && style == Style.BOUNCY && (wordChanged || enterFinished)) {
+                val neverEntered = resolved.enterAt == 0L && resolved.introAt == 0L
+                if (g != null && style == Style.BOUNCY && (wordChanged || enterFinished || neverEntered)) {
                     resolved.enterAt = now + inN++ * stagger
                     resolved.introAt = 0L
                     resolved.leaveAt = 0L
