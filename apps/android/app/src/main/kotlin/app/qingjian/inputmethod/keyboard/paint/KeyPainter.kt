@@ -294,6 +294,7 @@ class KeyPainter(
         cartoonPress: Float = if (down) 1f else 0f,
         styleOneTimeSec: Float = 0f,
         styleOnePress: Float = 0f,
+        blockThemePress: Float = if (down) 1f else 0f,
     ) {
         val key = slot.key
         val bounds = slot.bounds
@@ -308,7 +309,7 @@ class KeyPainter(
         } else keyFillColor(key, down, brand)
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         if (christmasEnabled) drawChristmasPlate(canvas, bounds, baseFill)
-        else drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f))
+        else drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f), blockThemePress.coerceIn(-0.25f, 1f))
         if (!christmasEnabled && keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (neonTextColor != 0) {
@@ -360,10 +361,13 @@ class KeyPainter(
         val labelColor = if (neonTextColor != 0) blendNeonText(baseLabelColor, neonTextColor, (neonTextBoost - 0.45f).coerceIn(0f, 1f)) else baseLabelColor
         val previousTypeface = ink.typeface
         if (keyVisualStyle == 7) ink.typeface = styleOneTypeface()
+        else if (keyVisualStyle == 11) ink.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
         ink.color = labelColor
         val label = label(key)
         when {
-            key is Key.Space -> Unit
+            key is Key.Space -> if (keyVisualStyle == 11) {
+                text(canvas, label(key), 14f, labelColor, bounds.centerX(), bounds.centerY())
+            } else Unit
             label.isEmpty() ->
                 KeyIcons.draw(canvas, key, bounds.centerX(), bounds.centerY(), 24 * density, ink, shift)
             // 兼作大写的 `;`：上方小 Shift 图标（上滑出它），中间 `;`，下方韵母
@@ -405,7 +409,9 @@ class KeyPainter(
             }
 
             else -> {
-                val size = when (key) {
+                val size = if (keyVisualStyle == 11) {
+                    (bounds.height() / density * 0.55f).coerceIn(12f, 30f)
+                } else when (key) {
                     is Key.Letter -> 22f
                     is Key.Zhuyin -> 20f
                     is Key.Text -> 20f
@@ -856,8 +862,8 @@ class KeyPainter(
         if (keySkin == Settings.KeySkin.ORIGINAL) palette.onBrand else keySkin.foreground
 
     /** 带底影与顶部柔和高光的圆角键帽；不改变原有按键形状。 */
-    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int, down: Boolean = false, styleOneTimeSec: Float = 0f, styleOnePress: Float = if (down) 1f else 0f) {
-        if (keyVisualStyle != 0) { drawStyledPlate(canvas, bounds, color, styleSeed, down, styleOneTimeSec, styleOnePress); return }
+    private fun drawPlate(canvas: Canvas, bounds: RectF, color: Int, styleSeed: Int, down: Boolean = false, styleOneTimeSec: Float = 0f, styleOnePress: Float = if (down) 1f else 0f, blockThemePress: Float = if (down) 1f else 0f) {
+        if (keyVisualStyle != 0) { drawStyledPlate(canvas, bounds, color, styleSeed, down, styleOneTimeSec, styleOnePress, blockThemePress); return }
         // Paint.color 会覆盖 Paint.alpha；之前先设置 alpha、再设置 color，导致滑块值
         // 被颜色赋值重置为 255，按键透明度看起来完全没有变化。
         fill.shader = null
@@ -956,6 +962,13 @@ class KeyPainter(
         else -> 0xFFF2EFE2.toInt()
     }
 
+    private fun blockThemeSideColorForColor(color: Int): Int = when (color) {
+        0xFF55DDB6.toInt() -> 0xFF2FA887.toInt()
+        0xFF7440D8.toInt() -> 0xFF4C249A.toInt()
+        0xFFFFD028.toInt() -> 0xFFC89406.toInt()
+        else -> 0xFFC9C3B0.toInt()
+    }
+
     private fun blockThemeTextColor(key: Key): Int = when {
         key == Key.Shift -> Color.WHITE
         key is Key.Enter -> 0xFF2A2000.toInt()
@@ -976,17 +989,18 @@ class KeyPainter(
     }
 
     /** BlockKeyboardView 原主题的立体键帽：投影、厚侧壁、凸边与顶面纵向渐变。 */
-    private fun drawBlockThemePlate(canvas: Canvas, bounds: RectF, color: Int, down: Boolean) {
+    private fun drawBlockThemePlate(canvas: Canvas, bounds: RectF, color: Int, press: Float) {
         val radius = metrics.radius
-        val depth = 5f * density * if (down) 0.35f else 1f
-        val dy = if (down) 1.8f * density else 0f
+        val amount = press.coerceIn(-0.25f, 1f)
+        val depth = 5f * density * (1f - 0.65f * amount)
+        val dy = 1.8f * density * amount
         val shadow = RectF(bounds.left + 2f * density, bounds.top + depth + 2f * density,
             bounds.right + 2f * density, bounds.bottom + depth + 4f * density)
         fill.shader = null
         fill.style = Paint.Style.FILL
         fill.color = scaleAlpha(0x66000000, keyBackgroundAlpha)
         canvas.drawRoundRect(shadow, radius, radius, fill)
-        fill.color = scaleSurfaceAlpha(0xFFC9C3B0.toInt(), keyBackgroundAlpha)
+        fill.color = scaleSurfaceAlpha(blockThemeSideColorForColor(color), keyBackgroundAlpha)
         val side = RectF(bounds.left, bounds.top + dy + depth * 0.4f,
             bounds.right, bounds.bottom + depth)
         canvas.drawRoundRect(side, radius, radius, fill)
@@ -1023,7 +1037,7 @@ class KeyPainter(
         }
     }
 
-    private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int, down: Boolean, styleOneTimeSec: Float = 0f, styleOnePress: Float = if (down) 1f else 0f) {
+    private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int, down: Boolean, styleOneTimeSec: Float = 0f, styleOnePress: Float = if (down) 1f else 0f, blockThemePress: Float = if (down) 1f else 0f) {
         fill.shader = null
         fill.style = Paint.Style.FILL
         val radius = metrics.radius
@@ -1125,7 +1139,7 @@ class KeyPainter(
                 canvas.drawLine(face.left + 3f * density, face.top + density, face.right - 3f * density, face.top + density, fill)
             }
             7 -> drawStyleOnePlate(canvas, bounds, down, styleOneTimeSec, styleOnePress)
-            11 -> drawBlockThemePlate(canvas, bounds, color, down)
+            11 -> drawBlockThemePlate(canvas, bounds, color, blockThemePress)
             8 -> {
                 val phase = (styleOneTimeSec * 0.38f) % 1f
                 fill.shader = LinearGradient(bounds.left, bounds.top + bounds.height() * phase, bounds.right, bounds.bottom - bounds.height() * phase, intArrayOf(0x5522DDF5, 0x884C7BFF.toInt(), 0x6678E8D5), null, Shader.TileMode.CLAMP)
