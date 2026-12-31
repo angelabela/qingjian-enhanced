@@ -500,11 +500,6 @@ class ClipboardPanel(
         startGlassBackdropAnimation()
     }
 
-    override fun onDetachedFromWindow() {
-        stopGlassBackdropAnimation()
-        super.onDetachedFromWindow()
-    }
-
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
@@ -1394,6 +1389,7 @@ class ClipboardPanel(
     }
 
     override fun onDetachedFromWindow() {
+        stopGlassBackdropAnimation()
         stopCategoryFloatAnimation()
         categoryExpandAnimator?.cancel()
         categoryExpandAnimator = null
