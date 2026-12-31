@@ -166,7 +166,7 @@ class GlassClipboardPanel(
             }
             if (index == activeIndex && longPressed) {
                 val progress = (swipeX / dp(100f)).coerceIn(0f, 1f)
-                val deletePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDFFF5A68.toInt(); alpha = (progress * 210).toInt() }
+                val deletePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xDFFF5A68.toInt(); setAlpha((progress * 210).toInt()) }
                 canvas.drawRoundRect(RectF(rect.right - dp(58f), rect.top, rect.right, rect.bottom), dp(15f), dp(15f), deletePaint)
                 val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = dp(18f); textAlign = Paint.Align.CENTER }
                 canvas.drawText("×", rect.right - dp(29f), rect.centerY() + dp(6f), iconPaint)
@@ -232,7 +232,7 @@ class GlassClipboardPanel(
     private fun hitIndex(x: Float, y: Float): Int {
         val contentY = y + scrollYpx - dp(10f)
         val stride = rowHeight + dp(8f)
-        return (contentY / stride).toInt().takeIf { it in items.indices }
+        return (contentY / stride).toInt().takeIf { it in items.indices } ?: -1
     }
 
     override fun onDetachedFromWindow() {
