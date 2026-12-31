@@ -1615,7 +1615,7 @@ class KeyboardView(
             val keySave = canvas.save()
             if (keyEffectsMasterEnabled && keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11) {
                 val b = slot.bounds
-                val topInset = width * 0.045f * (1f - (b.centerY() / height.toFloat()).coerceIn(0f, 1f))
+                val topInset = b.width() * 0.045f * (1f - (b.centerY() / height.toFloat()).coerceIn(0f, 1f))
                 blockThemePerspectiveSrc[0] = b.left; blockThemePerspectiveSrc[1] = b.top
                 blockThemePerspectiveSrc[2] = b.right; blockThemePerspectiveSrc[3] = b.top
                 blockThemePerspectiveSrc[4] = b.right; blockThemePerspectiveSrc[5] = b.bottom
