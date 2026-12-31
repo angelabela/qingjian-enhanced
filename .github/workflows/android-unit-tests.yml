@@ -23,6 +23,9 @@ jobs:
       - name: Apply candidate spacing/emoji fix
         run: python3 tools/ci/apply_candidate_spacing_fix.py
 
+      - name: Apply IME stability fix
+        run: python3 tools/ci/apply_ime_stability_fix.py
+
       - name: Use JDK 21
         run: |
           if [[ ! -d "${JAVA_HOME_21_X64:-}" ]]; then

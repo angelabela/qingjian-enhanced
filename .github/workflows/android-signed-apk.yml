@@ -36,6 +36,9 @@ jobs:
       - name: Apply candidate spacing/emoji fix
         run: python3 tools/ci/apply_candidate_spacing_fix.py
 
+      - name: Apply IME stability fix
+        run: python3 tools/ci/apply_ime_stability_fix.py
+
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: 1.96.0
