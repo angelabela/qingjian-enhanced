@@ -309,6 +309,17 @@ class CandidateStrip(
     private val entryAnimator = CandidateEntryTransitionAnimator(density)
     private val glyphMotion = CandidateGlyphMotion(density)
 
+    // 构造时立即同步两套动画器，避免首帧候选到来前 glyphMotion 仍停留在 CRISP 默认值。
+    init {
+        entryAnimator.setEffect(entryEffect)
+        glyphMotion.style = when (entryEffect) {
+            12 -> CandidateGlyphMotion.Style.CRISP
+            13 -> CandidateGlyphMotion.Style.BOUNCY
+            14 -> CandidateGlyphMotion.Style.FLUID
+            else -> CandidateGlyphMotion.Style.CRISP
+        }
+    }
+
     /** 只从已通过候选快照校验的布局帧提取视觉数据；绝不改动 Rust 命中矩形。 */
     private fun springTargets(frame: StripImage): List<CandidateAnimator.Target> {
         val shift = if (frame.candidatesTop == 0) ((barHeight - frame.height) / 2).coerceAtLeast(0f) else 0f
