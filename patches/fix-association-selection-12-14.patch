@@ -17,7 +17,7 @@
                  )
 --- a/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateStrip.kt
 +++ b/apps/android/app/src/main/kotlin/app/qingjian/inputmethod/candidates/CandidateStrip.kt
-@@ -733,13 +733,55 @@
+@@ -733,13 +733,45 @@
              glyphMotion.setTextSize(textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).textSize)
              glyphMotion.setTypeface(textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).typeface)
              glyphMotion.setBarSize(image.width.toFloat(), barHeight)
@@ -69,7 +69,7 @@
              entryAnimator.clear()
          } else if (entryEffect in 8..11) {
              entryAnimator.setEffect(entryEffect)
-@@ -1401,7 +1443,7 @@
+@@ -1401,7 +1433,7 @@
                      (candidateAlpha.coerceIn(0f, 1f) * 255f).roundToInt(),
                  )
              }
@@ -78,7 +78,7 @@
                  canvas.translate(candidateRect.centerX(), candidateRect.centerY())
                  canvas.scale(selectionTextScale, selectionTextScale)
                  canvas.translate(-candidateRect.centerX(), -candidateRect.centerY())
-@@ -1462,11 +1504,8 @@
+@@ -1462,11 +1494,8 @@
                  glyphMotion.setTypeface(p.typeface)
                  glyphMotion.setBarSize(contentWidth.toFloat(), barHeight.toFloat())
                  glyphMotion.draw(canvas, baseline, paintProvider = { i ->
@@ -92,7 +92,8 @@
                      textStyles.paint(role)
                  })
              }
-@@ -1742,7 +1781,40 @@
+@@ -1742,7 +1771,40 @@
+         } else candidateAnimator.clear()
          if (entryEffect in 12..14) {
              glyphMotion.setTextSize(candidateText.textSize); glyphMotion.setBarSize(fallbackWidth(), barHeight)
 -            glyphMotion.setCandidates(candidates.map { it.text }, fallbackCandidateIndices.mapIndexed { slot, _ -> fallbackRects[slot].left })
@@ -132,9 +133,11 @@
 +                }
 +                glyphMotion.setCandidates(texts, origins, baselines, clipRects, indexMap)
 +            }
+             entryAnimator.clear()
          } else if (entryEffect in 8..11) {
              entryAnimator.setEffect(entryEffect)
-@@ -1846,11 +1918,8 @@
+@@ -1846,11 +1908,8 @@
+                 val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE); val fm=p.fontMetrics
                  val baseline=first.centerY()-(fm.ascent+fm.descent)/2f
                  glyphMotion.draw(canvas, baseline, paintProvider = { i ->
 -                    val role = when {
@@ -147,7 +150,8 @@
                      textStyles.paint(role)
                  })
              }
-@@ -1873,7 +1942,7 @@
+@@ -1870,7 +1929,7 @@
+     private companion object {
          const val GLOSS_GAP_DP = 2f
          const val EXTRA_START_GAP_DP = 12f
 -        const val EXTRA_GAP_DP = 4f
