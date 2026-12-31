@@ -233,9 +233,13 @@ internal class CandidateEntryTransitionAnimator(private val density: Float) {
         when (activeEffect) {
             EFFECT_CRISP -> drawWaterfallFlip(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
             EFFECT_BOUNCY -> if (track.prefixRefresh) {
-                // 同槽位快速前缀增长只淡入新候选，避免输入过程中的每个字符都引发整词形变。
-                styles.drawReplacing(canvas, text, rect, role, eraseUnderlay = false,
-                    alphaMultiplier = (255f * smooth(raw)).roundToInt(), maxTextWidth = maxTextWidth)
+                // 同槽位快速前缀增长：轻量果冻，避免整词大弹跳，同时不退化成 CRISP 翻牌/纯淡入。
+                val spring = jellySpring(smooth(raw))
+                val alpha = (255f * smooth((raw / 0.45f).coerceIn(0f, 1f))).roundToInt()
+                drawTransformed(canvas, rect, text, role, styles, maxTextWidth, alpha,
+                    sx = 0.88f + 0.12f * spring,
+                    sy = 0.82f + 0.18f * spring,
+                    dy = (1f - spring) * rect.height() * 0.12f)
             } else drawWaterfallJelly(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
             EFFECT_FLUID -> drawFluidEntry(canvas, track, index, text, rect, role, styles, maxTextWidth, raw, selectedIndex)
             EFFECT_BLUR_FADE -> {
