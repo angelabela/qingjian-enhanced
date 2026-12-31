@@ -77,6 +77,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.pow
 
 /**
  * 剪贴板与常用语：表头三个页签，下面一张张圆角卡片，点卡片上屏，点右边 ⌄ 展开。
@@ -1522,7 +1523,14 @@ class ClipboardPanel(
             } else {
                 val draggingThisCard = !showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f
                 if (draggingThisCard) canvas.translate(swipeOffsetX, 0f)
-                canvas.clipRect(cardBounds)
+                // 列表外层已有 listClipBounds；这里给卡片留出 4dp 绘制余量，避免逐项裁掉投影。
+                val shadowBleed = ink.dp(4f)
+                canvas.clipRect(
+                    cardBounds.left - shadowBleed,
+                    cardBounds.top - shadowBleed,
+                    cardBounds.right + shadowBleed,
+                    cardBounds.bottom + shadowBleed,
+                )
                 val dateKey = if (showingPhrases) null else dateKeyOf(i)
                 val revealProgress = dateKey?.let { key -> dateItemProgress(key, i) } ?: 1f
                 val dragAlpha = if (draggingThisCard) (1f - kotlin.math.abs(swipeOffsetX) / (width * 0.92f).coerceAtLeast(1f) * 0.78f).coerceIn(0.18f, 1f) else 1f
