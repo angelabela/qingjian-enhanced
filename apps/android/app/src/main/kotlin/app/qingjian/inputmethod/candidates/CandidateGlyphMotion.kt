@@ -78,15 +78,10 @@ internal class CandidateGlyphMotion(private val density: Float) {
         }
         val now = clock(); val old = words; val used = BooleanArray(old.size); val match = IntArray(list.size) { -1 }
         fun claim(i: Int, j: Int) { match[i] = j; used[j] = true }
-        list.forEachIndexed { i, s -> old.indices.firstOrNull { !used[it] && old[it].text == s }?.let { claim(i, it) } }
+        // 只按整词完全相同复用；禁止跨词 LCS，否则用着用着会变成“逐字形变”。
         list.forEachIndexed { i, s ->
-            if (match[i] < 0) {
-                val j = old.indices.filter { !used[it] && common(split(old[it].text), split(s)).isNotEmpty() }
-                    .maxByOrNull { common(split(old[it].text), split(s)).size * 100 - abs(it - i) }
-                if (j != null) claim(i, j)
-            }
+            old.indices.firstOrNull { !used[it] && old[it].text == s }?.let { claim(i, it) }
         }
-        list.indices.forEach { i -> if (match[i] < 0 && i < old.size && !used[i]) claim(i, i) }
         var autoX = gap / 2
         val result = list.mapIndexed { i, s ->
             val candIndex = candidateIndices?.getOrNull(i) ?: i
