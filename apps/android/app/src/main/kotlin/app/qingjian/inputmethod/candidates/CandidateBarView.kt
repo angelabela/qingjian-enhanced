@@ -1153,7 +1153,6 @@ class CandidateBarView(
     /** 记录被点选词条；若随下一组联想结果移除，弹簧动画会让它放大上浮淡出。 */
     fun animateCandidateCommit(index: Int) {
         if (currentCandidateSelectionStyle() >= 4) selectionFx.pulse()
-        if (currentCandidateSelectionStyle() == 7) selectionFx.spotlight.pulse()
         strip.markCandidatePicked(index)
         commitFlyText = null
     }
@@ -1759,9 +1758,9 @@ class CandidateBarView(
                 ((fxNow - lastSelectionFxFrameAt) / 1000f).coerceIn(0f, 0.033f)
             lastSelectionFxFrameAt = fxNow
             if (effect == 7) {
+                // 聚光灯目标已由上面的 selectionFx.setTarget() 统一更新；
+                // 这里只同步光束起点，动画统一交给 selectionFx.step() 每帧推进一次。
                 selectionFx.spotlight.beamTopY = strip.candidatesTop.toFloat().takeIf { it > 0f } ?: rect.top
-                selectionFx.spotlight.setTarget(rect.left, rect.right, rect.top, rect.bottom, jump = lastSelectionFxIndex == -1)
-                selectionFx.spotlight.step(fxDt)
             }
             lastSelectionFxIndex = index
             selectionFx.step(fxDt)
