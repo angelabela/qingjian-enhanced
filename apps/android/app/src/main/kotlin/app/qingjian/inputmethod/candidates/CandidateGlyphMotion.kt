@@ -135,11 +135,10 @@ internal class CandidateGlyphMotion(private val density: Float) {
                     it.x = targetX
                     it.enterAt = now + inN++ * stagger
                 }
-                // 完全相同的候选保留稳定状态；若词本身发生替换/重组，复用字形也必须重新进入。
-                // 旧实现只给新建 Glyph 写 enterAt，匹配复用的旧字一直沿用已完成时间戳，
-                // 所以连续候选刷新时 BOUNCY 只剩静态文字，看起来像退回 CRISP。
-                if (g != null && oldWordIndex >= 0 && old[oldWordIndex].text != s &&
-                    style == Style.BOUNCY && resolved.enterAt > 0L) {
+                // 对 BOUNCY：词文本变化，或入场动画结束后仍被复用，都强制重新入场。
+                val wordChanged = oldWordIndex >= 0 && old[oldWordIndex].text != s
+                val enterFinished = resolved.enterAt > 0L && now - resolved.enterAt >= enterTime
+                if (g != null && style == Style.BOUNCY && (wordChanged || enterFinished)) {
                     resolved.enterAt = now + inN++ * stagger
                     resolved.introAt = 0L
                     resolved.leaveAt = 0L
