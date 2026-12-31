@@ -75,35 +75,56 @@ internal class CandidateGlyphMotion(private val density: Float) {
             clipRects?.forEachIndexed { i, r -> words.getOrNull(i)?.let { it.clipRect = RectF(r) } }
             return
         }
-        val now = clock(); val old = words; val used = BooleanArray(old.size); val match = IntArray(list.size) { -1 }
-        fun claim(i: Int, j: Int) { match[i] = j; used[j] = true }
-        // 只按整词完全相同复用；禁止跨词 LCS，否则用着用着会变成“逐字形变”。
-        list.forEachIndexed { i, s ->
-            old.indices.firstOrNull { !used[it] && old[it].text == s }?.let { claim(i, it) }
-        }
+        val now = clock()
+        val old = words
+        val oldGlyphs = old.flatMap { it.glyphs }
+        val used = BooleanArray(oldGlyphs.size)
+        val oldChars = oldGlyphs.map { it.ch }
+        // 跨候选词池做一次全局 LCS：同一字形即使从旧词移动到新词，也能沿用原 glyph 的位置与动画状态。
+        val newChars = list.flatMap { split(it) }
+        val globalKeep = common(oldChars, newChars)
+        var newOffset = 0
         var autoX = gap / 2
         val result = list.mapIndexed { i, s ->
             val candIndex = candidateIndices?.getOrNull(i) ?: i
             val chars = split(s)
-            val before = if (match[i] >= 0) old[match[i]].glyphs else emptyList()
-            val kept = common(before.map { it.ch }, chars)
-            var inN = 0; var x = origins?.getOrNull(i) ?: autoX
-            val glyphs = chars.mapIndexed { k, ch ->
+            var inN = 0
+            var x = origins?.getOrNull(i) ?: autoX
+            val glyphs = chars.map { ch ->
+                val globalIndex = newOffset++
                 val targetX = x
-                val g = kept[k]?.let { before[it] }?.also { existing ->
-                    if (abs(existing.toX - targetX) > 0.5f) { existing.fromX = existing.x; existing.moveAt = now }
-                } ?: Glyph(ch).also { it.fromX = targetX; it.x = targetX; it.enterAt = now + inN++ * stagger }
-                g.toX = targetX; g.wordIndex = candIndex; x += measurePaint.measureText(ch); g
+                val oldIndex = globalKeep[globalIndex]
+                val g = oldIndex?.takeIf { it in oldGlyphs.indices && !used[it] }?.let { oi ->
+                    used[oi] = true
+                    oldGlyphs[oi].also { existing ->
+                        if (existing.ch != ch) {
+                            // LCS 理应只匹配相同字符；防御性校验避免错误复用。
+                            used[oi] = false
+                            null
+                        } else if (abs(existing.toX - targetX) > 0.5f) {
+                            existing.fromX = existing.x
+                            existing.moveAt = now
+                        }
+                    }
+                } ?: Glyph(ch).also {
+                    it.fromX = targetX
+                    it.x = targetX
+                    it.enterAt = now + inN++ * stagger
+                }
+                g.toX = targetX
+                g.wordIndex = candIndex
+                x += measurePaint.measureText(ch)
+                g
             }
-            var outN = 0
-            before.forEachIndexed { k, g -> if (k !in kept.values) leave(g, now + outN++ * stagger) }
             if (origins == null) autoX = x + gap
             Word(s, glyphs, candIndex).also {
                 it.baseline = baselines?.getOrNull(i) ?: 0f
                 clipRects?.getOrNull(i)?.let { r -> it.clipRect = RectF(r) }
             }
         }
-        old.indices.filter { !used[it] }.forEach { j -> old[j].glyphs.forEachIndexed { k, g -> leave(g, now + k * stagger) } }
+        oldGlyphs.forEachIndexed { index, glyph ->
+            if (!used[index]) leave(glyph, now)
+        }
         words = result
         if (old.isEmpty() && list.isNotEmpty()) startIntro(now, gap)
     }
