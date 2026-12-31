@@ -20,7 +20,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Candidate spacing/emoji fixes are applied in-tree; skip git apply.
+      - name: Apply candidate spacing/emoji fix
+        run: python3 tools/ci/apply_candidate_spacing_fix.py
 
       - name: Use JDK 21
         run: |
