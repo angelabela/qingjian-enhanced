@@ -130,6 +130,16 @@ private class FlowingKeyboardBackgroundDrawable(
     private var lastFrameAtMs = 0L
     // 限频性能告警，避免慢帧连续写日志反过来加重 UI 卡顿。
     private var lastPerfLogAtMs = 0L
+    private var frameTimeOverrideMs: Long? = null
+    fun <T> withFrameTime(timeMs: Long, block: () -> T): T {
+        val previous = frameTimeOverrideMs
+        frameTimeOverrideMs = timeMs
+        return try {
+            block()
+        } finally {
+            frameTimeOverrideMs = previous
+        }
+    }
     private val frame: Runnable = object : Runnable {
         override fun run() {
             if (!isVisible || bounds.isEmpty) return
@@ -273,10 +283,10 @@ private class FlowingKeyboardBackgroundDrawable(
         // 默认外观（不透明、无颜色滤镜）直接绘制，跳过每帧 saveLayer 的离屏缓冲。
         // 只有透明度/亮度确实需要合成时才创建图层。
         if (appearancePaint.alpha == 255 && appearancePaint.colorFilter == null) {
-            drawBackgroundContent(canvas)
+            drawBackgroundContent(canvas, frameTimeOverrideMs ?: SystemClock.uptimeMillis())
         } else {
             val save = canvas.saveLayer(android.graphics.RectF(bounds), appearancePaint)
-            drawBackgroundContent(canvas)
+            drawBackgroundContent(canvas, frameTimeOverrideMs ?: SystemClock.uptimeMillis())
             canvas.restoreToCount(save)
         }
         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startedAtNs) / 1_000_000f
@@ -288,12 +298,11 @@ private class FlowingKeyboardBackgroundDrawable(
         }
     }
 
-    private fun drawBackgroundContent(canvas: Canvas) {
+    private fun drawBackgroundContent(canvas: Canvas, now: Long) {
         val bounds = bounds
         val activeShader = shader ?: return
         if (bounds.isEmpty || bounds.width() != shaderWidth || bounds.height() != shaderHeight) return
-        // 多个不同周期叠加，连续运动；比上一版明显加快，同时避免短周期机械回跳。
-        val now = SystemClock.uptimeMillis()
+        // 多个不同周期叠加，连续运动；宿主绘制与剪贴板采样共用同一帧时间。
         fun phase(period: Long, shift: Double = 0.0): Double =
             (now % period).toDouble() / period.toDouble() * (Math.PI * 2.0) + shift
         val p = phase(BACKGROUND_CYCLE_MS)
@@ -1461,7 +1470,36 @@ class InputPanel(
             PanelKind.AI_EXPRESSION -> AiExpressionPanel(
                 context, palette, header, text, onGenerateAiExpression, onCancelAiExpression, actions::replaceInputText, actions::undoInputReplacement, actions::closePanel, transparentBackground,
             )
-            PanelKind.CLIPBOARD, PanelKind.PHRASES -> ClipboardPanel(context, palette, actions, header, phrasesFirst = kind == PanelKind.PHRASES)
+            PanelKind.CLIPBOARD, PanelKind.PHRASES -> ClipboardPanel(
+                context, palette, actions, header,
+                phrasesFirst = kind == PanelKind.PHRASES,
+                backdropRenderer = { canvas, frameTimeMs, panelScreenX, panelScreenY, scale ->
+                    val rootLocation = IntArray(2)
+                    val stackLocation = IntArray(2)
+                    root.getLocationInWindow(rootLocation)
+                    stack.getLocationInWindow(stackLocation)
+
+                    // 先绘制根视图底色，再按面板屏幕坐标裁取 Stack 的真实动态背景层。
+                    canvas.save()
+                    canvas.translate(
+                        rootLocation[0] - panelScreenX,
+                        rootLocation[1] - panelScreenY,
+                    )
+                    root.background?.let { background ->
+                        background.setBounds(0, 0, root.width, root.height)
+                        background.draw(canvas)
+                    }
+                    canvas.restore()
+
+                    canvas.save()
+                    canvas.translate(
+                        stackLocation[0] - panelScreenX,
+                        stackLocation[1] - panelScreenY,
+                    )
+                    stack.drawBackdropLayers(canvas, scale, frameTimeMs)
+                    canvas.restore()
+                },
+            )
             PanelKind.DOWNLOAD_PRO -> DownloadProPanel(context, palette, actions::closePanel) {
                 bottomActions?.let { actions ->
                     if (actions.height > 0) actions.height else actions.measuredHeight
@@ -2410,8 +2448,19 @@ private val spiderOverlay = object : View(context) {
         private var videoTint: View? = makeVideoTint(context, currentVideoUri, videoBrightness)
 
         /** 只绘制底层视频、色调与对比度衬层，跳过 main，避免递归采样工具栏自身。 */
-        fun drawBackdropLayers(canvas: Canvas, scale: Float) {
-            effectBackgroundView?.let { drawChild(canvas, it, drawingTime) }
+        fun drawBackdropLayers(
+            canvas: Canvas,
+            scale: Float,
+            frameTimeMs: Long = SystemClock.uptimeMillis(),
+        ) {
+            effectBackgroundView?.let { effectView ->
+                val drawable = effectView.background as? FlowingKeyboardBackgroundDrawable
+                if (drawable != null) {
+                    drawable.withFrameTime(frameTimeMs) { drawChild(canvas, effectView, drawingTime) }
+                } else {
+                    drawChild(canvas, effectView, drawingTime)
+                }
+            }
             val video = videoBackground
             if (video != null && video.isAvailable) {
                 val snapshotWidth = (width * scale).toInt().coerceAtLeast(1)
