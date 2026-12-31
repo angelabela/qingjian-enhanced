@@ -389,6 +389,60 @@ class ClipboardPanel(
      * 分类在本机完成，不上传剪贴板原文。
      */
     /** 条目背景：半透明磨砂底色+柔和边缘描线，让面板背景透出。 */
+    /** 剪贴板专用玻璃卡片：局部柔化色块 + 白膜 + 双层边缘高光。旧 Android 使用软件绘制，不依赖 RenderEffect。 */
+    private fun drawGlassClipboardSurface(canvas: Canvas, rect: RectF) {
+        val save = canvas.save()
+        canvas.clipRect(rect)
+        val radius = ink.dp(16f)
+        val base = palette.surface
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(
+                    Color.argb(238, Color.red(base), Color.green(base), Color.blue(base)),
+                    0xE5DDEAF5.toInt(),
+                    0xE8E4EAF4.toInt()
+                ), null, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(rect, radius, radius, bg)
+        // 颜色块在卡片内部模拟背景透色；不会采样键盘外的应用内容，低版本也一致。
+        val bloom = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            maskFilter = BlurMaskFilter(ink.dp(22f), BlurMaskFilter.Blur.NORMAL)
+            color = 0x42FFFFFF
+        }
+        canvas.drawCircle(rect.left + rect.width() * .20f, rect.top + rect.height() * .18f, ink.dp(48f), bloom)
+        bloom.color = 0x363D9DCC
+        canvas.drawCircle(rect.right - rect.width() * .12f, rect.top + rect.height() * .72f, ink.dp(55f), bloom)
+        bloom.color = 0x32B18BCC
+        canvas.drawCircle(rect.centerX(), rect.bottom + ink.dp(8f), ink.dp(42f), bloom)
+        val film = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(rect.left, rect.top, rect.left, rect.bottom,
+                intArrayOf(0xAFFFFFFF.toInt(), 0x62FFFFFF, 0x34FFFFFF),
+                floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(rect, radius, radius, film)
+        val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x16FFFFFF
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(RectF(rect.left + ink.dp(1f), rect.top + ink.dp(1f),
+            rect.right - ink.dp(1f), rect.bottom - ink.dp(1f)), radius - ink.dp(1f), radius - ink.dp(1f), inner)
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = ink.dp(1f)
+            shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(0xCFFFFFFF.toInt(), 0x44FFFFFF, 0x70FFFFFF), null, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRoundRect(rect, radius, radius, edge)
+        val lowerEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = ink.dp(.65f)
+            color = 0x226B829B
+        }
+        canvas.drawRoundRect(RectF(rect.left + ink.dp(1.4f), rect.top + ink.dp(1.4f),
+            rect.right - ink.dp(1.4f), rect.bottom - ink.dp(1.4f)), radius - ink.dp(1.4f), radius - ink.dp(1.4f), lowerEdge)
+        canvas.restoreToCount(save)
+    }
+
     private fun drawFrostedClipCard(canvas: Canvas, rect: RectF) {
         val base = palette.surface
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1977,8 +2031,8 @@ class ClipboardPanel(
         val margin = ink.dp(CARD_MARGIN_DP)
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
-        // 常用语与剪贴板使用完全相同的卡片底色、圆角和留白；每条仍独立成卡。
-        drawFrostedClipCard(canvas, card)
+        // 剪贴板条目接入独立玻璃材质；常用语保持原卡片外观，避免改动其既有视觉。
+        if (showingPhrases) drawFrostedClipCard(canvas, card) else drawGlassClipboardSurface(canvas, card)
         val clip = if (showingPhrases) null else clipAt(i)
         val image = clip?.image
         val open = i == expanded
