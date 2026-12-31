@@ -963,6 +963,18 @@ class KeyPainter(
         else -> 0xFF111111.toInt()
     }
 
+    /** BlockKeyboardView 原版双层深色托盘；由 KeyboardView 在全键盘透视矩阵内绘制。 */
+    fun drawBlockThemeTray(canvas: Canvas, width: Int, height: Int) {
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        fill.color = 0xFF17181C.toInt()
+        val outer = RectF(2f * density, 5f * density, width - 2f * density, height.toFloat())
+        canvas.drawRoundRect(outer, 12f * density, 12f * density, fill)
+        fill.color = 0xFF34363D.toInt()
+        val inner = RectF(4f * density, 3f * density, width - 4f * density, height - 7f * density)
+        canvas.drawRoundRect(inner, 10f * density, 10f * density, fill)
+    }
+
     /** BlockKeyboardView 原主题的立体键帽：投影、厚侧壁、凸边与顶面纵向渐变。 */
     private fun drawBlockThemePlate(canvas: Canvas, bounds: RectF, color: Int, down: Boolean) {
         val radius = metrics.radius
