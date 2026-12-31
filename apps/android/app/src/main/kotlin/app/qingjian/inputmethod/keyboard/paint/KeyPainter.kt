@@ -299,7 +299,7 @@ class KeyPainter(
         val bounds = slot.bounds
         val brand = key is Key.Enter
         cartoonPressAmount = cartoonPress.coerceIn(0f, 1.15f)
-        val baseFill = if (christmasEnabled) {
+        val baseFill = if (keyVisualStyle == 11) blockThemeColor(key) else if (christmasEnabled) {
             when (key) {
                 Key.Shift, Key.Backspace -> ChristmasPalette.GREEN
                 is Key.Enter -> ChristmasPalette.RED
@@ -351,7 +351,7 @@ class KeyPainter(
         }
 
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
-        val baseLabelColor = if (christmasEnabled) ChristmasPalette.LABEL else if (keyVisualStyle == 7) styleOnePrimaryColor() else if (keyVisualStyle == 6) {
+        val baseLabelColor = if (keyVisualStyle == 11) blockThemeTextColor(key) else if (christmasEnabled) ChristmasPalette.LABEL else if (keyVisualStyle == 7) styleOnePrimaryColor() else if (keyVisualStyle == 6) {
             0xFF5A3420.toInt()
         } else {
             // 回车主文字与字母键统一走普通键文字色；回车键帽仍保留 brand 底色。
@@ -949,6 +949,68 @@ class KeyPainter(
         jellyPath.close()
     }
 
+    private fun blockThemeColor(key: Key): Int = when {
+        key == Key.Shift -> 0xFF7440D8.toInt()
+        key is Key.Enter -> 0xFFFFD028.toInt()
+        key is Key.Letter && label(key).uppercase() in setOf("E", "T", "O", "D", "X", "C") -> 0xFF55DDB6.toInt()
+        else -> 0xFFF2EFE2.toInt()
+    }
+
+    private fun blockThemeTextColor(key: Key): Int = when {
+        key == Key.Shift -> Color.WHITE
+        key is Key.Enter -> 0xFF2A2000.toInt()
+        key is Key.Letter && label(key).uppercase() in setOf("E", "T", "O", "D", "X", "C") -> 0xFF0B1F19.toInt()
+        else -> 0xFF111111.toInt()
+    }
+
+    /** BlockKeyboardView 原主题的立体键帽：投影、厚侧壁、凸边与顶面纵向渐变。 */
+    private fun drawBlockThemePlate(canvas: Canvas, bounds: RectF, color: Int, down: Boolean) {
+        val radius = metrics.radius
+        val depth = 5f * density * if (down) 0.35f else 1f
+        val dy = if (down) 1.8f * density else 0f
+        val shadow = RectF(bounds.left + 2f * density, bounds.top + depth + 2f * density,
+            bounds.right + 2f * density, bounds.bottom + depth + 4f * density)
+        fill.shader = null
+        fill.style = Paint.Style.FILL
+        fill.color = scaleAlpha(0x66000000, keyBackgroundAlpha)
+        canvas.drawRoundRect(shadow, radius, radius, fill)
+        fill.color = scaleSurfaceAlpha(0xFFC9C3B0.toInt(), keyBackgroundAlpha)
+        val side = RectF(bounds.left, bounds.top + dy + depth * 0.4f,
+            bounds.right, bounds.bottom + depth)
+        canvas.drawRoundRect(side, radius, radius, fill)
+        fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
+        val seam = RectF(bounds.left, bounds.bottom + dy - radius * 0.35f,
+            bounds.right, bounds.bottom + dy + depth * 0.3f)
+        canvas.drawRoundRect(seam, radius, radius, fill)
+        val face = RectF(bounds.left, bounds.top + dy, bounds.right, bounds.bottom + dy)
+        val top = when (color) {
+            0xFF55DDB6.toInt() -> 0xFF7CF2D0.toInt()
+            0xFF7440D8.toInt() -> 0xFF9466F0.toInt()
+            0xFFFFD028.toInt() -> 0xFFFFE468.toInt()
+            else -> 0xFFFFFDF4.toInt()
+        }
+        val bottom = when (color) {
+            0xFF55DDB6.toInt() -> 0xFF55DDB6.toInt()
+            0xFF7440D8.toInt() -> 0xFF7440D8.toInt()
+            0xFFFFD028.toInt() -> 0xFFFFD028.toInt()
+            else -> 0xFFF2EFE2.toInt()
+        }
+        fill.shader = LinearGradient(face.left, face.top, face.left, face.bottom,
+            scaleSurfaceAlpha(top, keyBackgroundAlpha), scaleSurfaceAlpha(bottom, keyBackgroundAlpha), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(face, radius, radius, fill)
+        fill.shader = null
+        fill.color = scaleAlpha(Color.WHITE, keyBackgroundAlpha * 0.42f)
+        canvas.drawRoundRect(RectF(face.left + density, face.top + density, face.right - density,
+            face.top + face.height() * 0.28f), (radius - density).coerceAtLeast(1f), (radius - density).coerceAtLeast(1f), fill)
+        if (!borderlessKeys) {
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 0.75f * density
+            fill.color = scaleAlpha(0x55333333, keyBackgroundAlpha)
+            canvas.drawRoundRect(face, radius, radius, fill)
+            fill.style = Paint.Style.FILL
+        }
+    }
+
     private fun drawStyledPlate(canvas: Canvas, bounds: RectF, color: Int, seed: Int, down: Boolean, styleOneTimeSec: Float = 0f, styleOnePress: Float = if (down) 1f else 0f) {
         fill.shader = null
         fill.style = Paint.Style.FILL
@@ -1051,6 +1113,7 @@ class KeyPainter(
                 canvas.drawLine(face.left + 3f * density, face.top + density, face.right - 3f * density, face.top + density, fill)
             }
             7 -> drawStyleOnePlate(canvas, bounds, down, styleOneTimeSec, styleOnePress)
+            11 -> drawBlockThemePlate(canvas, bounds, color, down)
             8 -> {
                 val phase = (styleOneTimeSec * 0.38f) % 1f
                 fill.shader = LinearGradient(bounds.left, bounds.top + bounds.height() * phase, bounds.right, bounds.bottom - bounds.height() * phase, intArrayOf(0x5522DDF5, 0x884C7BFF.toInt(), 0x6678E8D5), null, Shader.TileMode.CLAMP)
