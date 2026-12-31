@@ -8,6 +8,9 @@ import android.net.Uri
 import android.content.ClipData
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Matrix
+import android.graphics.RadialGradient
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -388,58 +391,113 @@ class ClipboardPanel(
      * 网址标签带域名，代码标签尽量识别语言；无法细分时才回退到文本类型。
      * 分类在本机完成，不上传剪贴板原文。
      */
+    // GlassClipboardPanel 的玻璃材质资源：低分辨率背景位图 + BitmapShader，避免每帧分配位图。
+    private var glassBackdrop: Bitmap? = null
+    private var glassBackdropShader: BitmapShader? = null
+    private val glassBackdropMatrix = Matrix()
+    private val glassBackdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val glassShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glassFilmPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glassPressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glassRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = ink.dp(1.2f)
+    }
+
+    /** 与上传文件相同的三色柔光底图；缩小采样后由 BitmapShader 映射到每张卡片。 */
+    private fun createGlassBackdrop(w: Int, h: Int, soft: Boolean): Bitmap {
+        val bw = if (soft) maxOf(1, w / 24) else maxOf(1, w / 2)
+        val bh = if (soft) maxOf(1, h / 24) else maxOf(1, h / 2)
+        val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bitmap)
+        c.drawColor(0xFF161A33.toInt())
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        fun blob(x: Float, y: Float, radius: Float, color: Int) {
+            val edge = if (soft) 0.15f else 0.75f
+            p.shader = RadialGradient(x * bw, y * bh, radius * bw,
+                intArrayOf(color, color, color and 0x00FFFFFF),
+                floatArrayOf(0f, edge, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(x * bw, y * bh, radius * bw, p)
+        }
+        blob(0.12f, 0.20f, 0.38f, 0xFFFF5C8A.toInt())
+        blob(0.90f, 0.35f, 0.42f, 0xFF3FC8FF.toInt())
+        blob(0.35f, 0.95f, 0.45f, 0xFF8C5CFF.toInt())
+        p.shader = null
+        return bitmap
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0 || h <= 0) return
+        glassBackdrop?.takeUnless { it.isRecycled }?.recycle()
+        glassBackdrop = createGlassBackdrop(w, h, soft = true)
+        glassBackdropShader = glassBackdrop?.let {
+            BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        invalidate()
+    }
+
     /** 条目背景：半透明磨砂底色+柔和边缘描线，让面板背景透出。 */
     /** 剪贴板专用玻璃卡片：局部柔化色块 + 白膜 + 双层边缘高光。旧 Android 使用软件绘制，不依赖 RenderEffect。 */
-    private fun drawGlassClipboardSurface(canvas: Canvas, rect: RectF) {
+    private fun drawGlassClipboardSurface(canvas: Canvas, rect: RectF, itemIndex: Int) {
         val save = canvas.save()
-        canvas.clipRect(rect)
-        val radius = ink.dp(16f)
-        val base = palette.surface
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
-                intArrayOf(
-                    Color.argb(238, Color.red(base), Color.green(base), Color.blue(base)),
-                    0xE5DDEAF5.toInt(),
-                    0xE8E4EAF4.toInt()
-                ), null, Shader.TileMode.CLAMP)
+        val radius = ink.dp(18f)
+        val bounds = RectF(rect)
+        canvas.clipRect(bounds)
+
+        // 三层柔和投影，完整保留上传文件的悬浮厚度。
+        glassShadowPaint.shader = null
+        glassShadowPaint.color = 0x22000000
+        for (layer in 1..3) {
+            val offset = layer * ink.dp(1f)
+            canvas.drawRoundRect(bounds.left, bounds.top + offset, bounds.right,
+                bounds.bottom + offset, radius, radius, glassShadowPaint)
         }
-        canvas.drawRoundRect(rect, radius, radius, bg)
-        // 颜色块在卡片内部模拟背景透色；不会采样键盘外的应用内容，低版本也一致。
-        val bloom = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            maskFilter = BlurMaskFilter(ink.dp(22f), BlurMaskFilter.Blur.NORMAL)
-            color = 0x42FFFFFF
+
+        // 背景位图按整张面板定位，滚动时材质不跟着卡片移动，形成透过磨砂玻璃观察底图的效果。
+        val bitmap = glassBackdrop
+        val shader = glassBackdropShader
+        if (bitmap != null && shader != null && !bitmap.isRecycled && width > 0 && height > 0) {
+            glassBackdropMatrix.setScale(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
+            glassBackdropMatrix.postTranslate(0f, -listScroll.offset)
+            shader.setLocalMatrix(glassBackdropMatrix)
+            glassBackdropPaint.shader = shader
+            canvas.drawRoundRect(bounds, radius, radius, glassBackdropPaint)
+        } else {
+            glassBackdropPaint.shader = null
+            glassBackdropPaint.color = 0xFF252B45.toInt()
+            canvas.drawRoundRect(bounds, radius, radius, glassBackdropPaint)
         }
-        canvas.drawCircle(rect.left + rect.width() * .20f, rect.top + rect.height() * .18f, ink.dp(48f), bloom)
-        bloom.color = 0x363D9DCC
-        canvas.drawCircle(rect.right - rect.width() * .12f, rect.top + rect.height() * .72f, ink.dp(55f), bloom)
-        bloom.color = 0x32B18BCC
-        canvas.drawCircle(rect.centerX(), rect.bottom + ink.dp(8f), ink.dp(42f), bloom)
-        val film = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(rect.left, rect.top, rect.left, rect.bottom,
-                intArrayOf(0xAFFFFFFF.toInt(), 0x62FFFFFF, 0x34FFFFFF),
-                floatArrayOf(0f, .52f, 1f), Shader.TileMode.CLAMP)
+
+        // 玻璃白膜：顶部更亮、底部渐淡。
+        glassFilmPaint.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
+            intArrayOf(0x48FFFFFF, 0x14FFFFFF),
+            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(bounds, radius, radius, glassFilmPaint)
+
+        // 手指按压光斑。长按删除的既有手势负责命中条目，这里只叠加视觉反馈。
+        if (swipeTracking && swipeClipIndex == itemIndex) {
+            val px = (swipeDownX - bounds.left).coerceIn(0f, bounds.width())
+            val py = (swipeDownY - bounds.top + listScroll.offset).coerceIn(0f, bounds.height())
+            glassPressPaint.shader = RadialGradient(px, py, ink.dp(110f),
+                0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(bounds, radius, radius, glassPressPaint)
         }
-        canvas.drawRoundRect(rect, radius, radius, film)
-        val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x16FFFFFF
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(RectF(rect.left + ink.dp(1f), rect.top + ink.dp(1f),
-            rect.right - ink.dp(1f), rect.bottom - ink.dp(1f)), radius - ink.dp(1f), radius - ink.dp(1f), inner)
-        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = ink.dp(1f)
-            shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
-                intArrayOf(0xCFFFFFFF.toInt(), 0x44FFFFFF, 0x70FFFFFF), null, Shader.TileMode.CLAMP)
-        }
-        canvas.drawRoundRect(rect, radius, radius, edge)
-        val lowerEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = ink.dp(.65f)
-            color = 0x226B829B
-        }
-        canvas.drawRoundRect(RectF(rect.left + ink.dp(1.4f), rect.top + ink.dp(1.4f),
-            rect.right - ink.dp(1.4f), rect.bottom - ink.dp(1.4f)), radius - ink.dp(1.4f), radius - ink.dp(1.4f), lowerEdge)
+
+        // 折射边缘高光：左上亮、中间暗、右下微亮。
+        glassRimPaint.shader = LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom,
+            intArrayOf(0xCCFFFFFF.toInt(), 0x18FFFFFF, 0x66FFFFFF),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(bounds, radius, radius, glassRimPaint)
+
+        // 内侧细边保留第二层玻璃边缘。
+        glassRimPaint.shader = null
+        glassRimPaint.color = 0x226B829B
+        glassRimPaint.strokeWidth = ink.dp(0.65f)
+        val inner = RectF(bounds.left + ink.dp(1.4f), bounds.top + ink.dp(1.4f),
+            bounds.right - ink.dp(1.4f), bounds.bottom - ink.dp(1.4f))
+        canvas.drawRoundRect(inner, radius - ink.dp(1.4f), radius - ink.dp(1.4f), glassRimPaint)
+        glassRimPaint.strokeWidth = ink.dp(1.2f)
         canvas.restoreToCount(save)
     }
 
@@ -2032,7 +2090,7 @@ class ClipboardPanel(
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
         // 剪贴板条目接入独立玻璃材质；常用语保持原卡片外观，避免改动其既有视觉。
-        if (showingPhrases) drawFrostedClipCard(canvas, card) else drawGlassClipboardSurface(canvas, card)
+        if (showingPhrases) drawFrostedClipCard(canvas, card) else drawGlassClipboardSurface(canvas, card, i)
         val clip = if (showingPhrases) null else clipAt(i)
         val image = clip?.image
         val open = i == expanded
