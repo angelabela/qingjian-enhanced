@@ -2915,6 +2915,9 @@ class KeyboardView(
 
     override fun onDetachedFromWindow() {
         timer.removeCallbacks(fireflySkinTick)
+        // Detached view can no longer receive ACTION_UP; reset per-key Block spring state
+        // so a stale pressed/release timestamp cannot replay a spring on next attachment.
+        blockThemePressMotions.clear()
         // Clear virtual accessibility state while the keyboard is still attached to its parent.
         val focusedKey = accessibilityFocusedKey
         accessibilityFocusedKey = -1
