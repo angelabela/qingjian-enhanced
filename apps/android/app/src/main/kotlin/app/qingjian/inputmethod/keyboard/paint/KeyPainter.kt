@@ -14,7 +14,6 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
-import android.graphics.Typeface
 import app.qingjian.inputmethod.keyboard.ShiftState
 import app.qingjian.inputmethod.keyboard.ChristmasKeyDecorator
 import app.qingjian.inputmethod.keyboard.ChristmasPalette
@@ -301,7 +300,7 @@ class KeyPainter(
         val bounds = slot.bounds
         val brand = key is Key.Enter
         cartoonPressAmount = cartoonPress.coerceIn(0f, 1.15f)
-        val baseFill = if (keyVisualStyle == 11) blockThemeColor(key) else if (christmasEnabled) {
+        val baseFill = if (christmasEnabled) {
             when (key) {
                 Key.Shift, Key.Backspace -> ChristmasPalette.GREEN
                 is Key.Enter -> ChristmasPalette.RED
@@ -310,7 +309,14 @@ class KeyPainter(
         } else keyFillColor(key, down, brand)
         if (floatingKeysEnabled) drawFloatingKeyShadow(canvas, bounds)
         if (christmasEnabled) drawChristmasPlate(canvas, bounds, baseFill)
-        else drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill, key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f), blockThemePress.coerceIn(-0.25f, 1f))
+        else if (keyVisualStyle == 11) {
+            drawBlockThemePlate(canvas, bounds,
+                if (customBackgroundColor != 0) customBackgroundColor else baseFill,
+                blockThemePress.coerceIn(-0.25f, 1f))
+        } else {
+            drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill,
+                key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f), blockThemePress.coerceIn(-0.25f, 1f))
+        }
         if (!christmasEnabled && keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
         if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
         if (neonTextColor != 0) {
@@ -353,7 +359,7 @@ class KeyPainter(
         }
 
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
-        val baseLabelColor = if (keyVisualStyle == 11) blockThemeTextColor(key) else if (christmasEnabled) ChristmasPalette.LABEL else if (keyVisualStyle == 7) styleOnePrimaryColor() else if (keyVisualStyle == 6) {
+        val baseLabelColor = if (christmasEnabled) ChristmasPalette.LABEL else if (keyVisualStyle == 7) styleOnePrimaryColor() else if (keyVisualStyle == 6) {
             0xFF5A3420.toInt()
         } else {
             // 回车主文字与字母键统一走普通键文字色；回车键帽仍保留 brand 底色。
@@ -362,13 +368,14 @@ class KeyPainter(
         val labelColor = if (neonTextColor != 0) blendNeonText(baseLabelColor, neonTextColor, (neonTextBoost - 0.45f).coerceIn(0f, 1f)) else baseLabelColor
         val previousTypeface = ink.typeface
         if (keyVisualStyle == 7) ink.typeface = styleOneTypeface()
-        else if (keyVisualStyle == 11) ink.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
         ink.color = labelColor
         val label = label(key)
+        val blockDepth = bounds.height() * 0.17f
+        val blockDy = blockThemePress.coerceIn(-0.25f, 1f) * blockDepth * 0.75f
+        canvas.save()
+        if (keyVisualStyle == 11) canvas.translate(0f, blockDy - blockDepth / 2f)
         when {
-            key is Key.Space -> if (keyVisualStyle == 11) {
-                text(canvas, label(key), 14f, labelColor, bounds.centerX(), bounds.centerY())
-            } else Unit
+            key is Key.Space -> Unit
             label.isEmpty() ->
                 KeyIcons.draw(canvas, key, bounds.centerX(), bounds.centerY(), 24 * density, ink, shift)
             // 兼作大写的 `;`：上方小 Shift 图标（上滑出它），中间 `;`，下方韵母
@@ -410,9 +417,7 @@ class KeyPainter(
             }
 
             else -> {
-                val size = if (keyVisualStyle == 11) {
-                    (bounds.height() / density * 0.55f).coerceIn(12f, 30f)
-                } else when (key) {
+                val size = when (key) {
                     is Key.Letter -> 22f
                     is Key.Zhuyin -> 20f
                     is Key.Text -> 20f
@@ -422,6 +427,7 @@ class KeyPainter(
                 text(canvas, label, size, if (key is Key.Space) secondaryColor else labelColor, bounds.centerX(), (bounds.centerY() - if (key is Key.Space) 4f * density else 0f))
             }
         }
+        canvas.restore()
         ink.typeface = previousTypeface
     }
 
