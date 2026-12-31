@@ -1594,6 +1594,26 @@ class KeyboardView(
                 )
             }
         }
+        // BlockKeyboardView 原版是在整张键盘上统一做上窄下宽透视；托盘和键帽共享该矩阵。
+        val blockPerspectiveEnabled = keyEffectsMasterEnabled &&
+            keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11
+        val blockCanvasSave = if (blockPerspectiveEnabled) canvas.save() else -1
+        if (blockPerspectiveEnabled) {
+            val fw = width.toFloat()
+            val fh = height.toFloat()
+            val inset = fw * 0.045f
+            blockThemePerspectiveSrc[0] = 0f; blockThemePerspectiveSrc[1] = 0f
+            blockThemePerspectiveSrc[2] = fw; blockThemePerspectiveSrc[3] = 0f
+            blockThemePerspectiveSrc[4] = fw; blockThemePerspectiveSrc[5] = fh
+            blockThemePerspectiveSrc[6] = 0f; blockThemePerspectiveSrc[7] = fh
+            blockThemePerspectiveDst[0] = inset; blockThemePerspectiveDst[1] = 0f
+            blockThemePerspectiveDst[2] = fw - inset; blockThemePerspectiveDst[3] = 0f
+            blockThemePerspectiveDst[4] = fw; blockThemePerspectiveDst[5] = fh
+            blockThemePerspectiveDst[6] = 0f; blockThemePerspectiveDst[7] = fh
+            blockThemePerspective.setPolyToPoly(blockThemePerspectiveSrc, 0, blockThemePerspectiveDst, 0, 4)
+            canvas.concat(blockThemePerspective)
+            painter.drawBlockThemeTray(canvas, width, height)
+        }
         for (slot in drawSlots) {
             // 只降低光晕实际覆盖到的键帽透明度；其他键保持原有外观不变。
             val surfaceAlpha = if (backgroundHaloEnabled && haloStillVisible &&
@@ -1613,20 +1633,6 @@ class KeyboardView(
                 } ?: 0
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
-            if (keyEffectsMasterEnabled && keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11) {
-                val b = slot.bounds
-                val topInset = b.width() * 0.045f * (1f - (b.centerY() / height.toFloat()).coerceIn(0f, 1f))
-                blockThemePerspectiveSrc[0] = b.left; blockThemePerspectiveSrc[1] = b.top
-                blockThemePerspectiveSrc[2] = b.right; blockThemePerspectiveSrc[3] = b.top
-                blockThemePerspectiveSrc[4] = b.right; blockThemePerspectiveSrc[5] = b.bottom
-                blockThemePerspectiveSrc[6] = b.left; blockThemePerspectiveSrc[7] = b.bottom
-                blockThemePerspectiveDst[0] = b.left + topInset; blockThemePerspectiveDst[1] = b.top
-                blockThemePerspectiveDst[2] = b.right - topInset; blockThemePerspectiveDst[3] = b.top
-                blockThemePerspectiveDst[4] = b.right; blockThemePerspectiveDst[5] = b.bottom
-                blockThemePerspectiveDst[6] = b.left; blockThemePerspectiveDst[7] = b.bottom
-                blockThemePerspective.setPolyToPoly(blockThemePerspectiveSrc, 0, blockThemePerspectiveDst, 0, 4)
-                canvas.concat(blockThemePerspective)
-            }
             // CritterField 的顶键接口按 setKeys() 的顺序使用索引，而不是 RectF.
             // 主场景与附加蜈蚣场景都使用 slots.map(bounds)，因此共享同一个 keyIndex。
             val keyIndex = slots.indexOf(slot)
@@ -1728,6 +1734,7 @@ class KeyboardView(
             )
             canvas.restoreToCount(keySave)
         }
+        if (blockCanvasSave >= 0) canvas.restoreToCount(blockCanvasSave)
         if (renderedKeySurfaceAlpha != activeKeyBackgroundAlpha) {
             renderedKeySurfaceAlpha = activeKeyBackgroundAlpha
             painter.setKeySurface(activeKeyBackgroundAlpha, activeKeyBackgroundFrosted)
@@ -2927,6 +2934,18 @@ class KeyboardView(
      * 原始绘制 bounds 不变，不影响键帽、动画、滑行轨迹与视觉布局。
      */
     private fun slotAt(x: Float, y: Float): KeySlot? {
+        // 原版 BlockKeyboardView 在透视后的画面上触摸，先逆矩阵还原到布局坐标。
+        var hitX = x
+        var hitY = y
+        if (keyEffectsMasterEnabled && keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11) {
+            val inverse = Matrix()
+            if (blockThemePerspective.invert(inverse)) {
+                val point = floatArrayOf(x, y)
+                inverse.mapPoints(point)
+                hitX = point[0]
+                hitY = point[1]
+            }
+        }
         val offsetX = touchAccuracy.hitOffsetX()
         val offsetY = touchAccuracy.hitOffsetY()
         var best: KeySlot? = null
@@ -2942,17 +2961,17 @@ class KeyboardView(
             val (expandX, expandY) = (slot.key as? Key.Letter)?.let {
                 touchAccuracy.expansion(it.char, bounds)
             } ?: (0f to 0f)
-            val dx = maxOf(left - x, 0f, x - right)
-            val dy = maxOf(top - y, 0f, y - bottom)
-            val inBase = x >= left && x <= right && y >= top && y <= bottom
-            val inExpanded = x >= left - expandX && x <= right + expandX &&
-                y >= top - expandY && y <= bottom + expandY
+            val dx = maxOf(left - hitX, 0f, hitX - right)
+            val dy = maxOf(top - hitY, 0f, hitY - bottom)
+            val inBase = hitX >= left && hitX <= right && hitY >= top && hitY <= bottom
+            val inExpanded = hitX >= left - expandX && hitX <= right + expandX &&
+                hitY >= top - expandY && hitY <= bottom + expandY
             val score = when {
                 inBase -> 0f
                 inExpanded -> 0.0001f + dx * dx + dy * dy
                 else -> {
-                    val ex = maxOf(left - expandX - x, 0f, x - right - expandX)
-                    val ey = maxOf(top - expandY - y, 0f, y - bottom - expandY)
+                    val ex = maxOf(left - expandX - hitX, 0f, hitX - right - expandX)
+                    val ey = maxOf(top - expandY - hitY, 0f, hitY - bottom - expandY)
                     ex * ex + ey * ey
                 }
             }
