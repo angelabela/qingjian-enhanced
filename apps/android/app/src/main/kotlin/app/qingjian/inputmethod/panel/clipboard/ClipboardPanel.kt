@@ -402,6 +402,7 @@ class ClipboardPanel(
         isFilterBitmap = true
     }
     private var glassBackdropAnimator: ValueAnimator? = null
+    private var lastBackdropUpdateAtMs = 0L
     private val glassShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassFilmPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassPressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -442,6 +443,9 @@ class ClipboardPanel(
         val bmp = glassBackdrop ?: return
         val target = glassBackdropCanvas ?: return
         if (bmp.isRecycled || width <= 0 || height <= 0) return
+        // 宿主动态背景本身约 32ms 一帧；按相同节奏采样，避免 60fps 重复读取视频帧。
+        if (lastBackdropUpdateAtMs != 0L && time - lastBackdropUpdateAtMs < 28L) return
+        lastBackdropUpdateAtMs = time
         target.drawColor(palette.board, android.graphics.PorterDuff.Mode.SRC)
         if (backdropRenderer != null) {
             val sx = bmp.width / width.toFloat()
@@ -475,7 +479,7 @@ class ClipboardPanel(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (backdropRenderer != null) startGlassBackdropAnimation()
+        if (!showingPhrases && backdropRenderer != null) startGlassBackdropAnimation()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
