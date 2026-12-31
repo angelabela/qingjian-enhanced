@@ -909,6 +909,7 @@ class ClipboardPanel(
     private var pressScale = 1f
     private var pressedIndex = -1
     private var pressAnim: ValueAnimator? = null
+    private var pressAnimGeneration = 0
     private var deleteRepeatStarted = false
     private var deletingTimelineIndex = -1
     private var deleteProgress = 0f
@@ -2621,6 +2622,7 @@ class ClipboardPanel(
     }
 
     private fun animatePress(to: Float) {
+        val generation = ++pressAnimGeneration
         pressAnim?.cancel()
         pressAnim = ValueAnimator.ofFloat(pressScale, to).apply {
             duration = 220L
@@ -2631,7 +2633,8 @@ class ClipboardPanel(
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
-                    if (to >= 0.999f) {
+                    // 只允许当前这一轮回弹清理状态，避免快速二次按下被旧动画误清除。
+                    if (generation == pressAnimGeneration && to >= 0.999f) {
                         pressScale = 1f
                         pressedIndex = -1
                         pressAnim = null
