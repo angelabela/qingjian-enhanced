@@ -92,6 +92,7 @@ class ClipboardPanel(
     actions: PanelActions,
     headerHeight: Float,
     phrasesFirst: Boolean,
+    private val backdropRenderer: ((Canvas, Long, Float, Float, Float) -> Unit)? = null,
 ) : PanelView(context, palette, actions, headerHeight) {
     /** 剪贴板与常用语由输入法通用工具栏中的两个图标分别打开，不再绘制面板内切换栏。 */
     private val showingPhrases = phrasesFirst
@@ -392,7 +393,7 @@ class ClipboardPanel(
      * 网址标签带域名，代码标签尽量识别语言；无法细分时才回退到文本类型。
      * 分类在本机完成，不上传剪贴板原文。
      */
-    // 玻璃材质：1/24 分辨率动态底图；Canvas、Paint、渐变只在尺寸变化时创建。
+    // 宿主背景的 1/24 采样底片；绘制内容由 InputPanel 的真实 Stack 背景提供。
     private var glassBackdrop: Bitmap? = null
     private var glassBackdropCanvas: Canvas? = null
     private var glassBackdropShader: BitmapShader? = null
@@ -400,10 +401,6 @@ class ClipboardPanel(
     private val glassBackdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         isFilterBitmap = true
     }
-    private val glassBackdropBlobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var glassBackdropBlobs: Array<RadialGradient>? = null
-    private var glassBackdropBlobCenters = arrayOf(0f to 0f, 0f to 0f, 0f to 0f)
-    private var glassBackdropBlobRadii = FloatArray(3)
     private var glassBackdropAnimator: ValueAnimator? = null
     private val glassShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassFilmPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -432,55 +429,30 @@ class ClipboardPanel(
     private val bodyRevealBoundsRect = RectF()
     private val rowCardBounds = RectF()
 
-    /** 背景采样图与玻璃卡片使用同一组三色柔光；只分配 1/24 大小的位图。 */
     private fun createGlassBackdrop(w: Int, h: Int): Bitmap {
-        val bw = maxOf(1, w / 24)
-        val bh = maxOf(1, h / 24)
-        val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        glassBackdropCanvas = Canvas(bitmap)
-        val centers = arrayOf(
-            (w * 0.12f) to (h * 0.20f),
-            (w * 0.90f) to (h * 0.35f),
-            (w * 0.35f) to (h * 0.95f),
+        val bitmap = Bitmap.createBitmap(
+            maxOf(1, w / 24), maxOf(1, h / 24), Bitmap.Config.ARGB_8888,
         )
-        val radii = floatArrayOf(w * 0.38f, w * 0.42f, w * 0.45f)
-        val colors = intArrayOf(0xFFFF5C8A.toInt(), 0xFF3FC8FF.toInt(), 0xFF8C5CFF.toInt())
-        glassBackdropBlobCenters = centers
-        glassBackdropBlobRadii = radii
-        glassBackdropBlobs = Array(3) { index ->
-            val (x, y) = centers[index]
-            RadialGradient(
-                x, y, radii[index],
-                intArrayOf(colors[index], colors[index], colors[index] and 0x00FFFFFF),
-                floatArrayOf(0f, 0.15f, 1f), Shader.TileMode.CLAMP,
-            )
-        }
+        glassBackdropCanvas = Canvas(bitmap)
         return bitmap
     }
 
-    /** 每帧把同一组三色背景重绘到 1/24 位图，玻璃采样不会冻结在创建时的画面。 */
+    /** 用宿主本帧的真实背景绘制器更新采样位图；不再自行生成另一套三色渐变。 */
     private fun updateBackdrop(time: Long) {
         val bmp = glassBackdrop ?: return
         val target = glassBackdropCanvas ?: return
-        val blobs = glassBackdropBlobs ?: return
         if (bmp.isRecycled || width <= 0 || height <= 0) return
-        target.save()
-        target.scale(bmp.width / width.toFloat(), bmp.height / height.toFloat())
-        target.drawColor(0xFF161A33.toInt(), android.graphics.PorterDuff.Mode.SRC)
-        val phase = time * 0.00022f
-        for (index in blobs.indices) {
-            val (cx, cy) = glassBackdropBlobCenters[index]
-            val radius = glassBackdropBlobRadii[index]
-            val driftX = kotlin.math.sin(phase + index * 2.1f) * width * 0.035f
-            val driftY = kotlin.math.cos(phase * 0.83f + index * 1.7f) * height * 0.025f
+        target.drawColor(palette.board, android.graphics.PorterDuff.Mode.SRC)
+        if (backdropRenderer != null) {
+            val sx = bmp.width / width.toFloat()
+            val sy = bmp.height / height.toFloat()
             target.save()
-            target.translate(driftX, driftY)
-            glassBackdropBlobPaint.shader = blobs[index]
-            target.drawCircle(cx, cy, radius, glassBackdropBlobPaint)
+            target.scale(sx, sy)
+            val location = IntArray(2)
+            getLocationInWindow(location)
+            backdropRenderer.invoke(target, time, location[0].toFloat(), location[1].toFloat(), minOf(sx, sy))
             target.restore()
         }
-        glassBackdropBlobPaint.shader = null
-        target.restore()
         glassBackdropShader?.setLocalMatrix(null)
     }
 
@@ -503,7 +475,7 @@ class ClipboardPanel(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        startGlassBackdropAnimation()
+        if (backdropRenderer != null) startGlassBackdropAnimation()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1524,7 +1496,7 @@ class ClipboardPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
-        // 背景采样与本帧绘制共用同一时间戳，避免玻璃底图落后于动态色块。
+        // 背景采样与本帧绘制共用同一时间戳，直接重绘宿主 Stack 的真实背景。
         val backdropFrameTime = SystemClock.uptimeMillis()
         updateBackdrop(backdropFrameTime)
         // 面板顶部由宿主显示输入法通用图标栏；本页不再绘制独立标题栏。
