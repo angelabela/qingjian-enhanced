@@ -392,11 +392,19 @@ class ClipboardPanel(
      * 网址标签带域名，代码标签尽量识别语言；无法细分时才回退到文本类型。
      * 分类在本机完成，不上传剪贴板原文。
      */
-    // GlassClipboardPanel 的玻璃材质资源：低分辨率背景位图 + BitmapShader，避免每帧分配位图。
+    // 玻璃材质：1/24 分辨率动态底图；Canvas、Paint、渐变只在尺寸变化时创建。
     private var glassBackdrop: Bitmap? = null
+    private var glassBackdropCanvas: Canvas? = null
     private var glassBackdropShader: BitmapShader? = null
     private val glassBackdropMatrix = Matrix()
-    private val glassBackdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val glassBackdropPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        isFilterBitmap = true
+    }
+    private val glassBackdropBlobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var glassBackdropBlobs: Array<RadialGradient>? = null
+    private var glassBackdropBlobCenters = arrayOf(0f to 0f, 0f to 0f, 0f to 0f)
+    private var glassBackdropBlobRadii = FloatArray(3)
+    private var glassBackdropAnimator: ValueAnimator? = null
     private val glassShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassFilmPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glassPressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -404,37 +412,108 @@ class ClipboardPanel(
         style = Paint.Style.STROKE
         strokeWidth = ink.dp(1.2f)
     }
+    private val glassFilmShader = LinearGradient(
+        0f, 0f, 0f, 1f,
+        intArrayOf(0x48FFFFFF, 0x14FFFFFF),
+        floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+    )
+    private val glassRimShader = LinearGradient(
+        0f, 0f, 1f, 1f,
+        intArrayOf(0xCCFFFFFF.toInt(), 0x18FFFFFF, 0x66FFFFFF),
+        floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
+    )
+    private val glassGradientMatrix = Matrix()
+    private val glassInnerBounds = RectF()
+    private val glassBackdropBounds = RectF()
 
-    /** 与上传文件相同的三色柔光底图；缩小采样后由 BitmapShader 映射到每张卡片。 */
-    private fun createGlassBackdrop(w: Int, h: Int, soft: Boolean): Bitmap {
-        val bw = if (soft) maxOf(1, w / 24) else maxOf(1, w / 2)
-        val bh = if (soft) maxOf(1, h / 24) else maxOf(1, h / 2)
+    /** 背景采样图与玻璃卡片使用同一组三色柔光；只分配 1/24 大小的位图。 */
+    private fun createGlassBackdrop(w: Int, h: Int): Bitmap {
+        val bw = maxOf(1, w / 24)
+        val bh = maxOf(1, h / 24)
         val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bitmap)
-        c.drawColor(0xFF161A33.toInt())
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        fun blob(x: Float, y: Float, radius: Float, color: Int) {
-            val edge = if (soft) 0.15f else 0.75f
-            p.shader = RadialGradient(x * bw, y * bh, radius * bw,
-                intArrayOf(color, color, color and 0x00FFFFFF),
-                floatArrayOf(0f, edge, 1f), Shader.TileMode.CLAMP)
-            c.drawCircle(x * bw, y * bh, radius * bw, p)
+        glassBackdropCanvas = Canvas(bitmap)
+        val centers = arrayOf(
+            (w * 0.12f) to (h * 0.20f),
+            (w * 0.90f) to (h * 0.35f),
+            (w * 0.35f) to (h * 0.95f),
+        )
+        val radii = floatArrayOf(w * 0.38f, w * 0.42f, w * 0.45f)
+        val colors = intArrayOf(0xFFFF5C8A.toInt(), 0xFF3FC8FF.toInt(), 0xFF8C5CFF.toInt())
+        glassBackdropBlobCenters = centers
+        glassBackdropBlobRadii = radii
+        glassBackdropBlobs = Array(3) { index ->
+            val (x, y) = centers[index]
+            RadialGradient(
+                x, y, radii[index],
+                intArrayOf(colors[index], colors[index], colors[index] and 0x00FFFFFF),
+                floatArrayOf(0f, 0.15f, 1f), Shader.TileMode.CLAMP,
+            )
         }
-        blob(0.12f, 0.20f, 0.38f, 0xFFFF5C8A.toInt())
-        blob(0.90f, 0.35f, 0.42f, 0xFF3FC8FF.toInt())
-        blob(0.35f, 0.95f, 0.45f, 0xFF8C5CFF.toInt())
-        p.shader = null
         return bitmap
+    }
+
+    /** 每帧把同一组三色背景重绘到 1/24 位图，玻璃采样不会冻结在创建时的画面。 */
+    private fun updateBackdrop(time: Long) {
+        val bmp = glassBackdrop ?: return
+        val target = glassBackdropCanvas ?: return
+        val blobs = glassBackdropBlobs ?: return
+        if (bmp.isRecycled || width <= 0 || height <= 0) return
+        target.save()
+        target.scale(bmp.width / width.toFloat(), bmp.height / height.toFloat())
+        target.drawColor(0xFF161A33.toInt(), android.graphics.PorterDuff.Mode.SRC)
+        val phase = time * 0.00022f
+        for (index in blobs.indices) {
+            val (cx, cy) = glassBackdropBlobCenters[index]
+            val radius = glassBackdropBlobRadii[index]
+            val driftX = kotlin.math.sin(phase + index * 2.1f) * width * 0.035f
+            val driftY = kotlin.math.cos(phase * 0.83f + index * 1.7f) * height * 0.025f
+            target.save()
+            target.translate(driftX, driftY)
+            glassBackdropBlobPaint.shader = blobs[index]
+            target.drawCircle(cx, cy, radius, glassBackdropBlobPaint)
+            target.restore()
+        }
+        glassBackdropBlobPaint.shader = null
+        target.restore()
+        glassBackdropShader?.setLocalMatrix(null)
+    }
+
+    private fun startGlassBackdropAnimation() {
+        if (glassBackdropAnimator?.isRunning == true) return
+        glassBackdropAnimator?.cancel()
+        glassBackdropAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 12000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { invalidate() }
+            start()
+        }
+    }
+
+    private fun stopGlassBackdropAnimation() {
+        glassBackdropAnimator?.cancel()
+        glassBackdropAnimator = null
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startGlassBackdropAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopGlassBackdropAnimation()
+        super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
         glassBackdrop?.takeUnless { it.isRecycled }?.recycle()
-        glassBackdrop = createGlassBackdrop(w, h, soft = true)
+        glassBackdrop = createGlassBackdrop(w, h)
         glassBackdropShader = glassBackdrop?.let {
             BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         }
+        updateBackdrop(SystemClock.uptimeMillis())
         invalidate()
     }
 
@@ -445,6 +524,7 @@ class ClipboardPanel(
         rect: RectF,
         itemIndex: Int,
         enterOffset: Float,
+        dx: Float,
     ) {
         val save = canvas.save()
         val radius = ink.dp(18f)
@@ -464,8 +544,8 @@ class ClipboardPanel(
         val shader = glassBackdropShader
         if (bitmap != null && shader != null && !bitmap.isRecycled && width > 0 && height > 0) {
             glassBackdropMatrix.setScale(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
-            // 卡片处于内容坐标；补偿滚动与当前入场平移，背景固定在列表视口中。
-            glassBackdropMatrix.postTranslate(0f, listScroll.offset - enterOffset)
+            // 背景固定在面板坐标系：只抵消当前卡片的水平拖动/退出与入场平移。
+            glassBackdropMatrix.postTranslate(-dx, -enterOffset)
             shader.setLocalMatrix(glassBackdropMatrix)
             glassBackdropPaint.shader = shader
             canvas.drawRoundRect(bounds, radius, radius, glassBackdropPaint)
@@ -476,16 +556,17 @@ class ClipboardPanel(
         }
 
         // 玻璃白膜：顶部更亮、底部渐淡。
-        glassFilmPaint.shader = LinearGradient(bounds.left, bounds.top, bounds.left, bounds.bottom,
-            intArrayOf(0x48FFFFFF, 0x14FFFFFF),
-            floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+        glassGradientMatrix.setScale(1f, bounds.height().coerceAtLeast(1f))
+        glassGradientMatrix.postTranslate(bounds.left, bounds.top)
+        glassFilmShader.setLocalMatrix(glassGradientMatrix)
+        glassFilmPaint.shader = glassFilmShader
         canvas.drawRoundRect(bounds, radius, radius, glassFilmPaint)
 
         // 手指按压光斑。长按删除的既有手势负责命中条目，这里只叠加视觉反馈。
         if (swipeTracking && swipeClipIndex == itemIndex) {
-            // RadialGradient 使用当前画布坐标，不再把触点错误地转换成卡片局部坐标。
-            val px = swipeDownX
-            val py = swipeDownY + listScroll.offset - enterOffset
+            // swipeDownX/Y 是原始触摸坐标；只抵消卡片水平位移和入场平移。
+            val px = swipeDownX - dx
+            val py = swipeDownY - enterOffset
             glassPressPaint.shader = RadialGradient(px, py, ink.dp(110f),
                 0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
             canvas.drawRoundRect(bounds, radius, radius, glassPressPaint)
@@ -494,18 +575,21 @@ class ClipboardPanel(
         // 折射边缘高光：左上亮、中间暗、右下微亮。
         glassRimPaint.color = Color.WHITE
         glassRimPaint.strokeWidth = ink.dp(1.2f)
-        glassRimPaint.shader = LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom,
-            intArrayOf(0xCCFFFFFF.toInt(), 0x18FFFFFF, 0x66FFFFFF),
-            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        glassGradientMatrix.setScale(bounds.width().coerceAtLeast(1f), bounds.height().coerceAtLeast(1f))
+        glassGradientMatrix.postTranslate(bounds.left, bounds.top)
+        glassRimShader.setLocalMatrix(glassGradientMatrix)
+        glassRimPaint.shader = glassRimShader
         canvas.drawRoundRect(bounds, radius, radius, glassRimPaint)
 
         // 内侧细边保留第二层玻璃边缘。
         glassRimPaint.shader = null
         glassRimPaint.color = 0x226B829B
         glassRimPaint.strokeWidth = ink.dp(0.65f)
-        val inner = RectF(bounds.left + ink.dp(1.4f), bounds.top + ink.dp(1.4f),
-            bounds.right - ink.dp(1.4f), bounds.bottom - ink.dp(1.4f))
-        canvas.drawRoundRect(inner, radius - ink.dp(1.4f), radius - ink.dp(1.4f), glassRimPaint)
+        glassInnerBounds.set(
+            bounds.left + ink.dp(1.4f), bounds.top + ink.dp(1.4f),
+            bounds.right - ink.dp(1.4f), bounds.bottom - ink.dp(1.4f),
+        )
+        canvas.drawRoundRect(glassInnerBounds, radius - ink.dp(1.4f), radius - ink.dp(1.4f), glassRimPaint)
         glassRimPaint.strokeWidth = ink.dp(1.2f)
         canvas.restoreToCount(save)
     }
@@ -1438,6 +1522,9 @@ class ClipboardPanel(
     }
 
     override fun onDraw(canvas: Canvas) {
+        // 背景采样与本帧绘制共用同一时间戳，避免玻璃底图落后于动态色块。
+        val backdropFrameTime = SystemClock.uptimeMillis()
+        updateBackdrop(backdropFrameTime)
         // 面板顶部由宿主显示输入法通用图标栏；本页不再绘制独立标题栏。
         val searchTop = actionRowTop()
         if (!showingPhrases) {
@@ -1515,15 +1602,22 @@ class ClipboardPanel(
             val save = canvas.save()
             val isDeleting = !showingPhrases && i == deletingTimelineIndex
             if (isDeleting) {
-                canvas.saveLayerAlpha(0f, top, width.toFloat(), bottom, (255f * (1f - deleteProgress)).toInt().coerceIn(0, 255))
+                val shadowBleed = ink.dp(4f)
+                val deleteLayerBounds = RectF(
+                    -shadowBleed, top - shadowBleed,
+                    width.toFloat() + shadowBleed, bottom + shadowBleed,
+                )
+                canvas.saveLayerAlpha(deleteLayerBounds, (255f * (1f - deleteProgress)).toInt().coerceIn(0, 255))
                 val inheritedOffset = deleteStartOffsetX * (1f - deleteProgress)
                 val exitOffset = deleteDirection * width * 0.92f * deleteProgress
-                canvas.translate(inheritedOffset + exitOffset, 0f)
-                drawCard(canvas, i, top, bottom)
+                val dx = inheritedOffset + exitOffset
+                canvas.translate(dx, 0f)
+                drawCard(canvas, i, top, bottom, dx)
                 canvas.restore()
             } else {
                 val draggingThisCard = !showingPhrases && swipeLongPressed && i == swipeClipIndex && swipeOffsetX != 0f
-                if (draggingThisCard) canvas.translate(swipeOffsetX, 0f)
+                val dx = if (draggingThisCard) swipeOffsetX else 0f
+                if (draggingThisCard) canvas.translate(dx, 0f)
                 // 列表外层已有 listClipBounds；这里给卡片留出 4dp 绘制余量，避免逐项裁掉投影。
                 val shadowBleed = ink.dp(4f)
                 canvas.clipRect(
@@ -1536,11 +1630,16 @@ class ClipboardPanel(
                 val revealProgress = dateKey?.let { key -> dateItemProgress(key, i) } ?: 1f
                 val dragAlpha = if (draggingThisCard) (1f - kotlin.math.abs(swipeOffsetX) / (width * 0.92f).coerceAtLeast(1f) * 0.78f).coerceIn(0.18f, 1f) else 1f
                 val layerAlpha = (255f * dragAlpha * revealProgress).toInt().coerceIn(0, 255)
-                val revealLayer = if (layerAlpha < 255) canvas.saveLayerAlpha(cardBounds, layerAlpha) else -1
+                val shadowBleed = ink.dp(4f)
+                val revealLayerBounds = RectF(
+                    cardBounds.left - shadowBleed, cardBounds.top - shadowBleed,
+                    cardBounds.right + shadowBleed, cardBounds.bottom + shadowBleed,
+                )
+                val revealLayer = if (layerAlpha < 255) canvas.saveLayerAlpha(revealLayerBounds, layerAlpha) else -1
                 if (revealProgress > 0f) {
                     val centerY = (top + bottom) / 2f
                     canvas.scale(0.72f + 0.28f * revealProgress, 0.72f + 0.28f * revealProgress, cardBounds.centerX(), centerY)
-                    drawCard(canvas, i, top, bottom)
+                    drawCard(canvas, i, top, bottom, dx)
                 }
                 if (revealLayer >= 0) canvas.restoreToCount(revealLayer)
             }
@@ -2100,7 +2199,7 @@ class ClipboardPanel(
         return styled
     }
 
-    private fun drawCard(canvas: Canvas, i: Int, top: Float, bottom: Float) {
+    private fun drawCard(canvas: Canvas, i: Int, top: Float, bottom: Float, dx: Float) {
         val transitionSave = canvas.save()
         val transition = categoryListTransitionProgress.coerceIn(0f, 1f)
         // 按上传文件的错峰浮入节奏：每项下移 24dp，最多错开 6 × 40ms。
@@ -2110,16 +2209,18 @@ class ClipboardPanel(
         val eased = 1f - (1f - itemTransition).toDouble().pow(4.0).toFloat()
         val enterOffset = ink.dp(24f) * (1f - eased)
         canvas.translate(0f, enterOffset)
+        val shadowBleed = ink.dp(4f)
         val transitionBounds = RectF(
-            0f,
-            top,
-            width.toFloat(),
-            bottom + enterOffset + ink.dp(4f),
+            -shadowBleed,
+            top - shadowBleed,
+            width.toFloat() + shadowBleed,
+            bottom + enterOffset + shadowBleed,
         )
-        val transitionLayer = canvas.saveLayerAlpha(
-            transitionBounds,
-            (255f * eased).toInt().coerceIn(0, 255),
-        )
+        val transitionLayer = if (eased < 0.999f) {
+            canvas.saveLayerAlpha(transitionBounds, (255f * eased).toInt().coerceIn(0, 255))
+        } else {
+            canvas.save()
+        }
         val margin = ink.dp(CARD_MARGIN_DP)
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
@@ -2130,7 +2231,7 @@ class ClipboardPanel(
         }
         // 剪贴板条目接入独立玻璃材质；常用语保持原卡片外观，避免改动其既有视觉。
         if (showingPhrases) drawFrostedClipCard(canvas, card)
-        else drawGlassClipboardSurface(canvas, card, i, enterOffset)
+        else drawGlassClipboardSurface(canvas, card, i, enterOffset, dx)
         val clip = if (showingPhrases) null else clipAt(i)
         val image = clip?.image
         val open = i == expanded
