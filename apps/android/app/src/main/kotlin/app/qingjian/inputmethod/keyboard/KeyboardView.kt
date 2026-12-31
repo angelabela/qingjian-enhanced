@@ -125,6 +125,9 @@ class KeyboardView(
     private val blockThemePerspective = Matrix()
     private val blockThemePerspectiveSrc = FloatArray(8)
     private val blockThemePerspectiveDst = FloatArray(8)
+    /** Block 主题原版按下渐进与松手弹簧回弹的每键时间状态。 */
+    private class BlockThemePressMotion(var downAt: Long = 0L, var upAt: Long = -10_000L)
+    private val blockThemePressMotions = java.util.IdentityHashMap<KeySlot, BlockThemePressMotion>()
     private val backgroundHalo = BackgroundHalo(metrics.density)
     private val backgroundHaloDirty = Rect()
     @Volatile private var keyImageLoadSequence = 0
@@ -321,6 +324,10 @@ class KeyboardView(
         }
         val released = pressed.remove(pointer)
         if (released != null) {
+            if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11) {
+                blockThemePressMotions.getOrPut(released) { BlockThemePressMotion() }.upAt =
+                    android.view.animation.AnimationUtils.currentAnimationTimeMillis()
+            }
             val style = if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0) else 0
             val fxIndex = slots.indexOf(released)
             if (style in 8..10 && fxIndex >= 0) { themeShowcaseFx.onKeyUp(style, fxIndex); postInvalidateOnAnimation() }
@@ -1632,6 +1639,20 @@ class KeyboardView(
                     }
                 } ?: 0
             val down = pressed.containsValue(slot)
+            val blockPressMotion = if (blockPerspectiveEnabled) blockThemePressMotions.getOrPut(slot) { BlockThemePressMotion() } else null
+            val blockThemePress = if (blockPressMotion != null) {
+                if (down) {
+                    val press = ((now - blockPressMotion.downAt).toFloat() / 45f).coerceIn(0f, 1f)
+                    if (press < 1f) postInvalidateOnAnimation()
+                    press
+                } else {
+                    val elapsed = (now - blockPressMotion.upAt).toFloat() / 1000f
+                    if (elapsed in 0f..0.4f) {
+                        postInvalidateOnAnimation()
+                        (kotlin.math.exp(-13f * elapsed) * kotlin.math.cos(26f * elapsed)).coerceIn(-0.25f, 1f)
+                    } else 0f
+                }
+            } else if (down) 1f else 0f
             val keySave = canvas.save()
             // CritterField 的顶键接口按 setKeys() 的顺序使用索引，而不是 RectF.
             // 主场景与附加蜈蚣场景都使用 slots.map(bounds)，因此共享同一个 keyIndex。
@@ -1714,6 +1735,7 @@ class KeyboardView(
                         neonTextBoost = neonState?.glow?.v ?: 0f,
                         styleOneTimeSec = styleOneTimeSec,
                         styleOnePress = styleOnePressMotions[slot]?.value ?: if (down) 1f else 0f,
+                        blockThemePress = blockThemePress,
                     )
                 }
             } else {
@@ -1724,6 +1746,7 @@ class KeyboardView(
                     neonTextBoost = neonState?.glow?.v ?: 0f,
                     styleOneTimeSec = styleOneTimeSec,
                     styleOnePress = styleOnePressMotions[slot]?.value ?: if (down) 1f else 0f,
+                    blockThemePress = blockThemePress,
                 )
             }
             if (neonState != null) neonPainter.drawCore(canvas, slot.bounds, neonState, comboState)
@@ -2013,6 +2036,12 @@ class KeyboardView(
                     }
                 }
                 pressed[pointer] = slot
+                if (keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11) {
+                    blockThemePressMotions.getOrPut(slot) { BlockThemePressMotion() }.apply {
+                        downAt = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
+                        upAt = -10_000L
+                    }
+                }
                 val showcaseStyle = if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0) else 0
                 if (showcaseStyle in 8..10) {
                     val fxIndex = slots.indexOf(slot)
