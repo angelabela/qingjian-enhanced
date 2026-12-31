@@ -49,7 +49,9 @@ class SelectionFx(private val dp: Float) {
     val spotlight = SpotlightFx(dp)
     var underlineGapDp = 3.5f                    // 彗星的尾线离胶囊底边多远
     var colorA = 0xFF7C4DFF.toInt()
+        set(v) { field = v; rebuildShaders() }
     var colorB = 0xFF00E5FF.toInt()
+        set(v) { field = v; rebuildShaders() }
     var colorC = 0xFFFF4081.toInt()
         set(v) { field = v; rebuildShaders() }
 
@@ -108,7 +110,11 @@ class SelectionFx(private val dp: Float) {
     fun lightAt(x: Float): Float = if (style == SelStyle.SPOTLIGHT) spotlight.lightAt(x) else 1f
 
     /** 是否需要持续刷新（流光、扫描线、残影这些在静止时也在动） */
-    val needsFrames: Boolean get() = (style == SelStyle.SPOTLIGHT && spotlight.needsFrames) || (has && (moving || pulse > 0.01f || style != SelStyle.LIQUID || particlesAlive()))
+    val needsFrames: Boolean get() =
+        particlesAlive() ||
+            style == SelStyle.LIQUID ||
+            (style == SelStyle.SPOTLIGHT && spotlight.needsFrames) ||
+            (has && (moving || pulse > 0.01f || style != SelStyle.LIQUID))
 
     // ───────── 粒子池（星屑） ─────────
     private val N = 40
@@ -139,6 +145,7 @@ class SelectionFx(private val dp: Float) {
     private val clip = Path()
     private val pt = FloatArray(2)
     private lateinit var rainbowH: LinearGradient     // 0..1 横向三色渐变
+    private lateinit var flowH: LinearGradient        // MIRROR 横向渐变：液态持续往复流动
     private lateinit var glassTopV: LinearGradient    // 0..1 纵向：顶部白色 → 透明
     private lateinit var rimV: LinearGradient         // 0..1 纵向：边沿描边，上亮下暗
     private lateinit var tailH: LinearGradient        // 0..1 横向：透明 → 不透明（彗星的尾巴到头）
@@ -153,6 +160,7 @@ class SelectionFx(private val dp: Float) {
 
     private fun rebuildShaders() {
         rainbowH = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(colorA, colorB, colorC), null, Shader.TileMode.CLAMP)
+        flowH = LinearGradient(0f, 0f, 1f, 0f, intArrayOf(colorA, colorB, colorC), null, Shader.TileMode.MIRROR)
         glassTopV = LinearGradient(0f, 0f, 0f, 1f, Color.argb(120, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
         rimV = LinearGradient(0f, 0f, 0f, 1f, Color.argb(230, 255, 255, 255), Color.argb(50, 255, 255, 255), Shader.TileMode.CLAMP)
         tailH = LinearGradient(0f, 0f, 1f, 0f, Color.argb(0, 255, 255, 255), Color.WHITE, Shader.TileMode.CLAMP)
@@ -183,6 +191,17 @@ class SelectionFx(private val dp: Float) {
         }
     }
 
+    private fun drawParticles(c: Canvas) {
+        for (i in 0 until N) if (plife[i] > 0f) {
+            val a = plife[i].coerceIn(0f, 1f)
+            fill.shader = null
+            fill.color = withA(pcol[i], (a * 255f).toInt())
+            c.drawCircle(ppx[i], ppy[i], psz[i] * (0.5f + 0.5f * a), fill)
+            fill.color = withA(pcol[i], (a * 70f).toInt())
+            c.drawCircle(ppx[i], ppy[i], psz[i] * 2.4f * a, fill)
+        }
+    }
+
     private fun capsule(c: Canvas, l: Float, t: Float, r: Float, b: Float, p: Paint) {
         rf.set(l, t, r, b); val rad = (b - t) / 2f; c.drawRoundRect(rf, rad, rad, p)
     }
@@ -194,7 +213,10 @@ class SelectionFx(private val dp: Float) {
     /** 画选中框。画在候选文字下面；颜色渐变都是半透明的，文字仍然清楚 */
     fun draw(c: Canvas) {
         if (style == SelStyle.SPOTLIGHT) { spotlight.draw(c); return }
-        if (!has) return
+        if (!has) {
+            drawParticles(c)
+            return
+        }
         val l = sl.v; val r = sr.v; val t = st.v; val b = sb.v
         val w = r - l; val h = b - t
         val speed = (sl.vel + sr.vel) / 2f / dp                                  // dp/秒，带方向
@@ -203,8 +225,8 @@ class SelectionFx(private val dp: Float) {
         val hh = h / 2f * squash + pulse * 1.5f * dp
         when (style) {
             SelStyle.LIQUID -> {
-                shade(rainbowH, w, 1f, l, 0f)
-                fill.shader = rainbowH; fill.alpha = fillAlpha
+                shade(flowH, w, 1f, l + (time * 0.4f % 2f) * w, 0f)
+                fill.shader = flowH; fill.alpha = fillAlpha
                 capsule(c, l - pulse * 2f * dp, cy - hh, r + pulse * 2f * dp, cy + hh, fill)
                 fill.shader = null
                 // 高光：胶囊上半部一块淡白的椭圆，随着拉伸变长
@@ -289,12 +311,8 @@ class SelectionFx(private val dp: Float) {
                 fill.color = Color.argb(60, 255, 255, 255); capsule(c, l + 2f * dp, cy - hh + 2f * dp, r - 2f * dp, cy - 1f * dp, fill)
             }
         }
-        // 粒子：星屑效果，其他效果点选时也可以调用 burst
-        for (i in 0 until N) if (plife[i] > 0f) {
-            val a = plife[i].coerceIn(0f, 1f)
-            fill.shader = null; fill.color = withA(pcol[i], (a * 255f).toInt()); c.drawCircle(ppx[i], ppy[i], psz[i] * (0.5f + 0.5f * a), fill)
-            fill.color = withA(pcol[i], (a * 70f).toInt()); c.drawCircle(ppx[i], ppy[i], psz[i] * 2.4f * a, fill)
-        }
+        // 粒子与选中框解耦：即使目标暂时清空，已触发的星屑仍绘制到生命周期结束。
+        drawParticles(c)
     }
 
     /** 沿胶囊边沿一圈走到 p（0..1，顺时针，从顶边左端开始）的位置，结果放在 pt */
