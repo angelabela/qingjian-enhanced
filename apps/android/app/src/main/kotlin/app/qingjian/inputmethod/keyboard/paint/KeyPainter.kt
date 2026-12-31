@@ -28,6 +28,7 @@ import app.qingjian.inputmethod.settings.Settings
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.sin
 
 /** 画键与按键气泡。 */
