@@ -79,42 +79,66 @@ internal class CandidateGlyphMotion(private val density: Float) {
         val old = words
         val oldGlyphs = old.flatMap { it.glyphs }
         val used = BooleanArray(oldGlyphs.size)
-        val oldChars = oldGlyphs.map { it.ch }
-        // 跨候选词池做一次全局 LCS：同一字形即使从旧词移动到新词，也能沿用原 glyph 的位置与动画状态。
-        val newChars = list.flatMap { split(it) }
-        val globalKeep = common(oldChars, newChars)
-        var newOffset = 0
+        val oldOffsets = IntArray(old.size)
+        var oldFlatOffset = 0
+        old.forEachIndexed { i, w -> oldOffsets[i] = oldFlatOffset; oldFlatOffset += w.glyphs.size }
+
+        // 与原版 CandidateBarView 一致：先按整词匹配，再按相似字形匹配，最后同槽位接续。
+        // 不跨候选词做全局 LCS，避免一个候选里的字被错误“搬”到另一个不相关的候选。
+        val claimedOldWords = BooleanArray(old.size)
+        val matchedOldWord = IntArray(list.size) { -1 }
+        list.forEachIndexed { i, text ->
+            val j = old.indices.firstOrNull { !claimedOldWords[it] && old[it].text == text }
+            if (j != null) { matchedOldWord[i] = j; claimedOldWords[j] = true }
+        }
+        list.forEachIndexed { i, text ->
+            if (matchedOldWord[i] >= 0) return@forEachIndexed
+            val chars = split(text)
+            val j = old.indices.filter { !claimedOldWords[it] && common(split(old[it].text), chars).isNotEmpty() }
+                .maxByOrNull { common(split(old[it].text), chars).size * 100 - abs(it - i) }
+            if (j != null) { matchedOldWord[i] = j; claimedOldWords[j] = true }
+        }
+        list.indices.forEach { i ->
+            if (matchedOldWord[i] < 0 && i < old.size && !claimedOldWords[i]) {
+                matchedOldWord[i] = i
+                claimedOldWords[i] = true
+            }
+        }
+
         var autoX = gap / 2
         val result = list.mapIndexed { i, s ->
             val candIndex = candidateIndices?.getOrNull(i) ?: i
             val chars = split(s)
+            val oldWordIndex = matchedOldWord[i]
+            val before = old.getOrNull(oldWordIndex)?.glyphs.orEmpty()
+            val kept = common(before.map { it.ch }, chars) // 新字形下标 -> 匹配词中的旧字形下标
             var inN = 0
             var x = origins?.getOrNull(i) ?: autoX
-            val glyphs = chars.map { ch ->
-                val globalIndex = newOffset++
+            val glyphs = chars.mapIndexed { k, ch ->
                 val targetX = x
-                val oldIndex = globalKeep[globalIndex]
-                val g = oldIndex?.takeIf { it in oldGlyphs.indices && !used[it] }?.let { oi ->
-                    used[oi] = true
-                    oldGlyphs[oi].also { existing ->
+                val oldGlyphIndex = kept[k]
+                val flatOldIndex = if (oldGlyphIndex != null && oldWordIndex >= 0) oldOffsets[oldWordIndex] + oldGlyphIndex else -1
+                val g = if (flatOldIndex >= 0 && flatOldIndex < oldGlyphs.size && !used[flatOldIndex]) {
+                    used[flatOldIndex] = true
+                    oldGlyphs[flatOldIndex].also { existing ->
                         if (existing.ch != ch) {
-                            // LCS 理应只匹配相同字符；防御性校验避免错误复用。
-                            used[oi] = false
+                            used[flatOldIndex] = false
                             null
                         } else if (abs(existing.toX - targetX) > 0.5f) {
                             existing.fromX = existing.x
                             existing.moveAt = now
                         }
                     }
-                } ?: Glyph(ch).also {
+                } else null
+                val resolved = g ?: Glyph(ch).also {
                     it.fromX = targetX
                     it.x = targetX
                     it.enterAt = now + inN++ * stagger
                 }
-                g.toX = targetX
-                g.wordIndex = candIndex
+                resolved.toX = targetX
+                resolved.wordIndex = candIndex
                 x += measurePaint.measureText(ch)
-                g
+                resolved
             }
             if (origins == null) autoX = x + gap
             Word(s, glyphs, candIndex).also {
@@ -122,8 +146,6 @@ internal class CandidateGlyphMotion(private val density: Float) {
                 clipRects?.getOrNull(i)?.let { r -> it.clipRect = RectF(r) }
             }
         }
-        // 原版离场字形也按词内字符错峰（50ms）退场；不能让所有被替换字同帧一起消失。
-        // 旧候选词的字符顺序按旧 words 保留，防止候选重排时错用新词的索引。
         old.forEach { oldWord ->
             oldWord.glyphs.forEachIndexed { glyphIndex, glyph ->
                 val flatIndex = oldGlyphs.indexOf(glyph)
