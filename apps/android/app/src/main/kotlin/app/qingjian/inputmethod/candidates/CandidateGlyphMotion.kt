@@ -53,12 +53,11 @@ internal class CandidateGlyphMotion(private val density: Float) {
     }
     private var words = listOf<Word>()
     private val leaving = mutableListOf<Glyph>()
-    private var barHeight = 48f * density
+    private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var barWidth = 0f
+    private var barHeight = 0f
     private var lastBaseline = 0f
-    private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 20f * density; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    }
+
     fun setTextSize(px: Float) { measurePaint.textSize = px }
     fun setTypeface(typeface: Typeface?) { measurePaint.typeface = typeface }
     fun setBarSize(width: Float, height: Float) { barWidth = width; barHeight = height }
@@ -124,31 +123,30 @@ internal class CandidateGlyphMotion(private val density: Float) {
     private fun leave(g: Glyph, at: Long) { g.leaveAt = at; leaving += g }
     fun isRunning(now: Long = clock()): Boolean =
         leaving.any { now - it.leaveAt < leaveTime } ||
-            words.any { w -> w.glyphs.any { g -> now - g.moveAt < moveTime || (g.introAt > 0 && now < g.introAt + introTime) || (g.enterAt > 0 && now - g.enterAt < enterTime) } }
+        words.any { w -> w.glyphs.any { g ->
+            (g.introAt > 0 && now < g.introAt + introTime) ||
+            (g.enterAt > 0 && now - g.enterAt < enterTime) ||
+            (now - g.moveAt < moveTime)
+        } }
     fun restWordRect(wordIndex: Int, baseline: Float = lastBaseline): RectF? {
-        val w = words.firstOrNull { it.index == wordIndex } ?: words.getOrNull(wordIndex) ?: return null
+        val w = words.firstOrNull { it.index == wordIndex } ?: return null
         if (w.glyphs.isEmpty()) return null
+        val left = w.glyphs.first().toX
+        val right = w.glyphs.last().let { it.toX + measurePaint.measureText(it.ch) }
         val b = if (w.baseline != 0f) w.baseline else baseline
-        val left = w.glyphs.minOf { it.toX }
-        val right = w.glyphs.maxOf { it.toX + measurePaint.measureText(it.ch) }
-        val size = measurePaint.textSize
-        return RectF(left, b - size * 0.85f, right, b + size * 0.25f)
+        val top = b + measurePaint.ascent()
+        val bottom = b + measurePaint.descent()
+        return RectF(left, top, right, bottom)
     }
     fun visualWordRect(wordIndex: Int, baseline: Float = lastBaseline): RectF? {
-        val w = words.firstOrNull { it.index == wordIndex } ?: words.getOrNull(wordIndex) ?: return null
+        val w = words.firstOrNull { it.index == wordIndex } ?: return null
         if (w.glyphs.isEmpty()) return null
-        val baseline = if (w.baseline != 0f) w.baseline else baseline
         val left = w.glyphs.minOf { it.x }
         val right = w.glyphs.maxOf { it.x + measurePaint.measureText(it.ch) }
-        val size = measurePaint.textSize
-        var offsetY = 0f
-        val now = clock()
-        val sample = w.glyphs.first()
-        if (sample.introAt > 0 && now < sample.introAt + introTime && intro == Intro.CASCADE) {
-            val sec = progress(now, sample.introAt, introTime) * introTime / 1000f
-            offsetY = (1f - spring(sec)) * size * 0.6f
-        }
-        return RectF(left, baseline - size * 0.85f + offsetY, right, baseline + size * 0.25f + offsetY)
+        val b = if (w.baseline != 0f) w.baseline else baseline
+        val top = b + measurePaint.ascent()
+        val bottom = b + measurePaint.descent()
+        return RectF(left, top, right, bottom)
     }
     fun draw(canvas: Canvas, baseline: Float, paintProvider: (Int) -> Paint, now: Long = clock()): Boolean {
         lastBaseline = baseline
@@ -214,7 +212,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
             Effect.LIQUID -> { val v = smooth(sec / 0.45f); g.lastAlpha = v; drawGlyph(c, g.ch, g.x, b, p, v, 0.7f + 0.3f * v, 1f, blur = (1 - v) * size * 0.10f) }
             Effect.JELLY -> {
                 val v = smooth(sec / 0.18f); g.lastAlpha = v
-                val wob = if (t >= 1) 0f else 0.22f * exp(-7.0 * sec).toFloat() * sin(22.0 * sec).toFloat()
+                val wob = if (t >= 1) 0f else 0.38f * exp(-7.0 * sec).toFloat() * sin(22.0 * sec).toFloat()
                 drawGlyph(c, g.ch, g.x, b, p, v, v * (1 + wob), v * (1 - wob), pivotBottom = true)
             }
         }
@@ -224,7 +222,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
         when (effect) {
             Effect.FLIP -> drawGlyph(c, g.ch, g.x, b, p, 1 - e, 1f, 1f, rotateX = 90f * e)
             Effect.LIQUID -> drawGlyph(c, g.ch, g.x, b, p, 1 - e, 1f - 0.3f * e, 1f, blur = e * p.textSize * 0.10f)
-            Effect.JELLY -> drawGlyph(c, g.ch, g.x, b, p, 1 - e, 1f + 0.2f * e, 1f - e, pivotBottom = true)
+            Effect.JELLY -> drawGlyph(c, g.ch, g.x, b, p, 1 - e, 1f + 0.3f * e, 1f - e, pivotBottom = true)
         }
     }
     private fun drawGlyph(c: Canvas, ch: String, x: Float, b: Float, p: Paint, a: Float = 1f, sx: Float = 1f, sy: Float = sx, blur: Float = 0f, rotateX: Float = 0f, pivotBottom: Boolean = false) {
