@@ -12,6 +12,7 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import app.qingjian.inputmethod.keyboard.ShiftState
