@@ -422,9 +422,15 @@ class ClipboardPanel(
         intArrayOf(0xCCFFFFFF.toInt(), 0x18FFFFFF, 0x66FFFFFF),
         floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
     )
-    private val glassGradientMatrix = Matrix()
+    private val glassFilmMatrix = Matrix()
+    private val glassRimMatrix = Matrix()
     private val glassInnerBounds = RectF()
     private val glassBackdropBounds = RectF()
+    private val transitionLayerBounds = RectF()
+    private val deleteLayerBounds = RectF()
+    private val revealLayerBounds = RectF()
+    private val bodyRevealBoundsRect = RectF()
+    private val rowCardBounds = RectF()
 
     /** 背景采样图与玻璃卡片使用同一组三色柔光；只分配 1/24 大小的位图。 */
     private fun createGlassBackdrop(w: Int, h: Int): Bitmap {
@@ -523,7 +529,7 @@ class ClipboardPanel(
     ) {
         val save = canvas.save()
         val radius = ink.dp(18f)
-        val bounds = RectF(rect)
+        val bounds = glassBackdropBounds.apply { set(rect) }
 
         // 三层柔和投影，完整保留上传文件的悬浮厚度。
         glassShadowPaint.shader = null
@@ -551,9 +557,9 @@ class ClipboardPanel(
         }
 
         // 玻璃白膜：顶部更亮、底部渐淡。
-        glassGradientMatrix.setScale(1f, bounds.height().coerceAtLeast(1f))
-        glassGradientMatrix.postTranslate(bounds.left, bounds.top)
-        glassFilmShader.setLocalMatrix(glassGradientMatrix)
+        glassFilmMatrix.setScale(1f, bounds.height().coerceAtLeast(1f))
+        glassFilmMatrix.postTranslate(bounds.left, bounds.top)
+        glassFilmShader.setLocalMatrix(glassFilmMatrix)
         glassFilmPaint.shader = glassFilmShader
         canvas.drawRoundRect(bounds, radius, radius, glassFilmPaint)
 
@@ -570,9 +576,9 @@ class ClipboardPanel(
         // 折射边缘高光：左上亮、中间暗、右下微亮。
         glassRimPaint.color = Color.WHITE
         glassRimPaint.strokeWidth = ink.dp(1.2f)
-        glassGradientMatrix.setScale(bounds.width().coerceAtLeast(1f), bounds.height().coerceAtLeast(1f))
-        glassGradientMatrix.postTranslate(bounds.left, bounds.top)
-        glassRimShader.setLocalMatrix(glassGradientMatrix)
+        glassRimMatrix.setScale(bounds.width().coerceAtLeast(1f), bounds.height().coerceAtLeast(1f))
+        glassRimMatrix.postTranslate(bounds.left, bounds.top)
+        glassRimShader.setLocalMatrix(glassRimMatrix)
         glassRimPaint.shader = glassRimShader
         canvas.drawRoundRect(bounds, radius, radius, glassRimPaint)
 
@@ -1590,16 +1596,18 @@ class ClipboardPanel(
             val top = list.top + contentTop - listScroll.offset + springOffset + deleteOffset
             val bottom = list.top + bottoms[i] - listScroll.offset + springOffset + deleteOffset
             if (bottom < list.top || top > list.bottom) continue
-            val cardBounds = RectF(
-                list.left + ink.dp(CARD_MARGIN_DP), top,
-                list.right - ink.dp(CARD_MARGIN_DP), bottom,
-            )
+            val cardBounds = rowCardBounds.apply {
+                set(
+                    list.left + ink.dp(CARD_MARGIN_DP), top,
+                    list.right - ink.dp(CARD_MARGIN_DP), bottom,
+                )
+            }
             if (bottom <= top) continue
             val save = canvas.save()
             val isDeleting = !showingPhrases && i == deletingTimelineIndex
             if (isDeleting) {
                 val shadowBleed = ink.dp(4f)
-                val deleteLayerBounds = RectF(
+                deleteLayerBounds.set(
                     -shadowBleed, top - shadowBleed,
                     width.toFloat() + shadowBleed, bottom + shadowBleed,
                 )
@@ -1627,7 +1635,7 @@ class ClipboardPanel(
                 val dragAlpha = if (draggingThisCard) (1f - kotlin.math.abs(swipeOffsetX) / (width * 0.92f).coerceAtLeast(1f) * 0.78f).coerceIn(0.18f, 1f) else 1f
                 val layerAlpha = (255f * dragAlpha * revealProgress).toInt().coerceIn(0, 255)
                 val shadowBleed = ink.dp(4f)
-                val revealLayerBounds = RectF(
+                revealLayerBounds.set(
                     cardBounds.left - shadowBleed, cardBounds.top - shadowBleed,
                     cardBounds.right + shadowBleed, cardBounds.bottom + shadowBleed,
                 )
@@ -2206,14 +2214,14 @@ class ClipboardPanel(
         val enterOffset = ink.dp(24f) * (1f - eased)
         canvas.translate(0f, enterOffset)
         val shadowBleed = ink.dp(4f)
-        val transitionBounds = RectF(
+        transitionLayerBounds.set(
             -shadowBleed,
             top - shadowBleed,
             width.toFloat() + shadowBleed,
             bottom + enterOffset + shadowBleed,
         )
         val transitionLayer = if (eased < 0.999f) {
-            canvas.saveLayerAlpha(transitionBounds, (255f * eased).toInt().coerceIn(0, 255))
+            canvas.saveLayerAlpha(transitionLayerBounds, (255f * eased).toInt().coerceIn(0, 255))
         } else {
             canvas.save()
         }
@@ -2239,9 +2247,11 @@ class ClipboardPanel(
             layout(i, false).height.toFloat() + (if (codeOf(i) != null) ink.dp(CODE_LINE_DP) else 0f)
         }
         val metadataHeight = if (clip != null && (clip.copiedAtSeconds > 0L || clip.text.isNotEmpty())) ink.dp(TIME_LINE_DP) else 0f
-        val bodyRevealBounds = RectF(margin + padding, top + padding, width - margin - padding,
-            top + padding + bodyHeight + metadataHeight)
-        val bodyRevealSave = if (open && image == null && expansionProgress < 0.999f) canvas.saveLayer(bodyRevealBounds, null) else canvas.save()
+        bodyRevealBoundsRect.set(
+            margin + padding, top + padding, width - margin - padding,
+            top + padding + bodyHeight + metadataHeight,
+        )
+        val bodyRevealSave = if (open && image == null && expansionProgress < 0.999f) canvas.saveLayer(bodyRevealBoundsRect, null) else canvas.save()
         if (image != null) {
             thumbnail(image)?.let { bitmap ->
                 val h = ink.dp(IMAGE_DP)
@@ -2340,7 +2350,7 @@ class ClipboardPanel(
             timestampPaint.textAlign = Paint.Align.LEFT
             timestampPaint.textSize = ink.sp(11f)
         }
-        if (open && image == null && expansionProgress < 0.999f) drawDiagonalFadeMask(canvas, bodyRevealBounds, expansionProgress)
+        if (open && image == null && expansionProgress < 0.999f) drawDiagonalFadeMask(canvas, bodyRevealBoundsRect, expansionProgress)
         canvas.restoreToCount(bodyRevealSave)
         ink.icon(canvas, if (open) Icon.COLLAPSE else Icon.EXPAND, width - margin - ink.dp(CHEVRON_DP) / 2, top + padding + ink.dp(11f), 20f, palette.gloss)
         if (open && actionLabels().isNotEmpty() && expansionProgress > 0f) {
