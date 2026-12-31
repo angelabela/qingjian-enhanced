@@ -1599,7 +1599,6 @@ class ClipboardPanel(
                 val dx = if (draggingThisCard) swipeOffsetX else 0f
                 if (draggingThisCard) canvas.translate(dx, 0f)
                 // 列表外层已有 listClipBounds；这里给卡片留出 4dp 绘制余量，避免逐项裁掉投影。
-                val shadowBleed = ink.dp(4f)
                 canvas.clipRect(
                     cardBounds.left - shadowBleed,
                     cardBounds.top - shadowBleed,
