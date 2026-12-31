@@ -990,12 +990,14 @@ class KeyPainter(
 
     /** BlockKeyboardView 原主题的立体键帽：投影、厚侧壁、凸边与顶面纵向渐变。 */
     private fun drawBlockThemePlate(canvas: Canvas, bounds: RectF, color: Int, press: Float) {
-        val radius = metrics.radius
+        val radius = 6f * density
         val amount = press.coerceIn(-0.25f, 1f)
-        val depth = 5f * density * (1f - 0.65f * amount)
-        val dy = 1.8f * density * amount
-        val shadow = RectF(bounds.left + 2f * density, bounds.top + depth + 2f * density,
-            bounds.right + 2f * density, bounds.bottom + depth + 4f * density)
+        // 原版 depth = rowH * 0.2；native slot bounds 已扣掉深度与底边间隙，
+        // 反推同一比例，避免固定 5dp 在不同键盘高度/缩放下失真。
+        val depth = (bounds.height() + 3f * density) * 0.25f
+        val dy = amount * depth * 0.75f
+        val shadow = RectF(bounds.left + 2f * density, bounds.top + depth,
+            bounds.right + 2f * density, bounds.bottom + depth + 3f * density)
         fill.shader = null
         fill.style = Paint.Style.FILL
         fill.color = scaleAlpha(0x66000000, keyBackgroundAlpha)
@@ -1005,8 +1007,9 @@ class KeyPainter(
             bounds.right, bounds.bottom + depth)
         canvas.drawRoundRect(side, radius, radius, fill)
         fill.color = scaleSurfaceAlpha(color, keyBackgroundAlpha)
-        val seam = RectF(bounds.left, bounds.bottom + dy - radius * 0.35f,
-            bounds.right, bounds.bottom + dy + depth * 0.3f)
+        val seamTop = max(bounds.bottom + dy, bounds.bottom + depth * 0.35f)
+        val seam = RectF(bounds.left, seamTop - radius,
+            bounds.right, seamTop + depth * 0.3f)
         canvas.drawRoundRect(seam, radius, radius, fill)
         val face = RectF(bounds.left, bounds.top + dy, bounds.right, bounds.bottom + dy)
         val top = when (color) {
