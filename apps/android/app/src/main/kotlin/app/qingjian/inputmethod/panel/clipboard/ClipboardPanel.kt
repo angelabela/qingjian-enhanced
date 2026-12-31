@@ -2082,13 +2082,22 @@ class ClipboardPanel(
     private fun drawCard(canvas: Canvas, i: Int, top: Float, bottom: Float) {
         val transitionSave = canvas.save()
         val transition = categoryListTransitionProgress.coerceIn(0f, 1f)
-        val enterOffset = ink.dp(9f) * (1f - transition)
+        // 按上传文件的错峰浮入节奏：每项下移 24dp，最多错开 6 × 40ms。
+        val entryDelay = if (showingPhrases) 0f else minOf(i, 6) * 0.055f
+        val itemTransition = ((transition - entryDelay) / (1f - entryDelay))
+            .coerceIn(0f, 1f)
+        val enterOffset = ink.dp(24f) * (1f - itemTransition)
         canvas.translate(0f, enterOffset)
         val transitionBounds = RectF(0f, top, width.toFloat(), bottom + enterOffset)
-        val transitionLayer = canvas.saveLayerAlpha(transitionBounds, (255f * transition).toInt().coerceIn(0, 255))
+        val transitionLayer = canvas.saveLayerAlpha(transitionBounds, (255f * itemTransition).toInt().coerceIn(0, 255))
         val margin = ink.dp(CARD_MARGIN_DP)
         val padding = ink.dp(CARD_PADDING_DP)
         card.set(margin, top, width - margin, bottom)
+        // 按压缩放沿用 GlassItem 的 0.96f 回弹反馈，不改变原有长按/滑动删除命中逻辑。
+        val pressScaleSave = canvas.save()
+        if (!showingPhrases && swipeTracking && swipeClipIndex == i) {
+            canvas.scale(0.96f, 0.96f, card.centerX(), card.centerY())
+        }
         // 剪贴板条目接入独立玻璃材质；常用语保持原卡片外观，避免改动其既有视觉。
         if (showingPhrases) drawFrostedClipCard(canvas, card) else drawGlassClipboardSurface(canvas, card, i)
         val clip = if (showingPhrases) null else clipAt(i)
@@ -2214,6 +2223,7 @@ class ClipboardPanel(
             if (expansionProgress < 0.999f) drawDiagonalFadeMask(canvas, actionBounds, expansionProgress)
             canvas.restoreToCount(save)
         }
+        canvas.restoreToCount(pressScaleSave)
         canvas.restoreToCount(transitionLayer)
         canvas.restoreToCount(transitionSave)
     }
