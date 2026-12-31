@@ -188,7 +188,7 @@ class KeyPainter(
 
     fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = false }
 
-    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 10) }
+    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 11) }
     fun setStyleOnePreset(preset: Int) { styleOnePreset = preset.coerceIn(0, 4) }
     fun setJellyPoints(points: FloatArray?) { jellyPoints = points }
     fun setBorderlessKeys(enabled: Boolean) { borderlessKeys = enabled }
