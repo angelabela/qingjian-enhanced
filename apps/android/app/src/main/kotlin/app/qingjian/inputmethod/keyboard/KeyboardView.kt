@@ -1598,9 +1598,7 @@ class KeyboardView(
                 )
             }
         }
-        // Block 仅对每个键帽绘制立体厚度与按压回弹；整张键盘保持原生矩形布局。
-        val blockPerspectiveEnabled = keyEffectsMasterEnabled &&
-            keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11
+        // Block 只在单键帽上绘制厚度与按压回弹；键盘背景保持透明。
         for (slot in drawSlots) {
             // 只降低光晕实际覆盖到的键帽透明度；其他键保持原有外观不变。
             val surfaceAlpha = if (backgroundHaloEnabled && haloStillVisible &&
@@ -1619,7 +1617,7 @@ class KeyboardView(
                     }
                 } ?: 0
             val down = pressed.containsValue(slot)
-            val blockPressMotion = if (blockPerspectiveEnabled) blockThemePressMotions.getOrPut(slot) { BlockThemePressMotion() } else null
+            val blockPressMotion = if (keyEffectsMasterEnabled && keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11) blockThemePressMotions.getOrPut(slot) { BlockThemePressMotion() } else null
             val blockThemePress = if (blockPressMotion != null) {
                 if (down) {
                     val press = ((now - blockPressMotion.downAt).toFloat() / 45f).coerceIn(0f, 1f)
