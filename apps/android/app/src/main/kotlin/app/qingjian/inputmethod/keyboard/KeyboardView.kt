@@ -121,10 +121,7 @@ class KeyboardView(
     private fun dispatchKey(key: Key) { snowfallGust?.invoke(); listener.onKey(key) }
     private val keyEffectsMasterEnabled get() = keyEffectPrefs.getBoolean("keyboard_key_effects_master", true)
     private val themeShowcaseFx = ThemeShowcaseFx(metrics.density)
-    // BlockKeyboardView 原版上窄下宽的键帽透视；每个键按其实际 bounds 做四点映射，保留原生触摸布局。
-    private val blockThemePerspective = Matrix()
-    private val blockThemePerspectiveSrc = FloatArray(8)
-    private val blockThemePerspectiveDst = FloatArray(8)
+    // Block 主题保留独立键帽厚度与按压回弹，不再对整张键盘做透视变形。
     /** Block 主题原版按下渐进与松手弹簧回弹的每键时间状态。 */
     private class BlockThemePressMotion(var downAt: Long = 0L, var upAt: Long = -10_000L)
     private val blockThemePressMotions = java.util.IdentityHashMap<KeySlot, BlockThemePressMotion>()
@@ -1601,26 +1598,9 @@ class KeyboardView(
                 )
             }
         }
-        // BlockKeyboardView 原版是在整张键盘上统一做上窄下宽透视；托盘和键帽共享该矩阵。
+        // Block 仅对每个键帽绘制立体厚度与按压回弹；整张键盘保持原生矩形布局。
         val blockPerspectiveEnabled = keyEffectsMasterEnabled &&
             keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11
-        val blockCanvasSave = if (blockPerspectiveEnabled) canvas.save() else -1
-        if (blockPerspectiveEnabled) {
-            val fw = width.toFloat()
-            val fh = height.toFloat()
-            val inset = fw * 0.045f
-            blockThemePerspectiveSrc[0] = 0f; blockThemePerspectiveSrc[1] = 0f
-            blockThemePerspectiveSrc[2] = fw; blockThemePerspectiveSrc[3] = 0f
-            blockThemePerspectiveSrc[4] = fw; blockThemePerspectiveSrc[5] = fh
-            blockThemePerspectiveSrc[6] = 0f; blockThemePerspectiveSrc[7] = fh
-            blockThemePerspectiveDst[0] = inset; blockThemePerspectiveDst[1] = 0f
-            blockThemePerspectiveDst[2] = fw - inset; blockThemePerspectiveDst[3] = 0f
-            blockThemePerspectiveDst[4] = fw; blockThemePerspectiveDst[5] = fh
-            blockThemePerspectiveDst[6] = 0f; blockThemePerspectiveDst[7] = fh
-            blockThemePerspective.setPolyToPoly(blockThemePerspectiveSrc, 0, blockThemePerspectiveDst, 0, 4)
-            canvas.concat(blockThemePerspective)
-            painter.drawBlockThemeTray(canvas, width, height)
-        }
         for (slot in drawSlots) {
             // 只降低光晕实际覆盖到的键帽透明度；其他键保持原有外观不变。
             val surfaceAlpha = if (backgroundHaloEnabled && haloStillVisible &&
@@ -1757,7 +1737,7 @@ class KeyboardView(
             )
             canvas.restoreToCount(keySave)
         }
-        if (blockCanvasSave >= 0) canvas.restoreToCount(blockCanvasSave)
+        // Block 不再应用整键盘 Canvas 变换，无需透视矩阵恢复。
         if (renderedKeySurfaceAlpha != activeKeyBackgroundAlpha) {
             renderedKeySurfaceAlpha = activeKeyBackgroundAlpha
             painter.setKeySurface(activeKeyBackgroundAlpha, activeKeyBackgroundFrosted)
@@ -2966,18 +2946,9 @@ class KeyboardView(
      * 原始绘制 bounds 不变，不影响键帽、动画、滑行轨迹与视觉布局。
      */
     private fun slotAt(x: Float, y: Float): KeySlot? {
-        // 原版 BlockKeyboardView 在透视后的画面上触摸，先逆矩阵还原到布局坐标。
-        var hitX = x
-        var hitY = y
-        if (keyEffectsMasterEnabled && keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11) {
-            val inverse = Matrix()
-            if (blockThemePerspective.invert(inverse)) {
-                val point = floatArrayOf(x, y)
-                inverse.mapPoints(point)
-                hitX = point[0]
-                hitY = point[1]
-            }
-        }
+        // 已取消 Block 整键透视，触摸坐标直接使用原生键位布局坐标。
+        val hitX = x
+        val hitY = y
         val offsetX = touchAccuracy.hitOffsetX()
         val offsetY = touchAccuracy.hitOffsetY()
         var best: KeySlot? = null
