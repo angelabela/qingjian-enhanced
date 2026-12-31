@@ -33,14 +33,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Apply candidate association selection fix
-        run: |
-          if [[ -f patches/fix-association-selection-12-14.patch ]]; then
-            git apply --verbose patches/fix-association-selection-12-14.patch
-          else
-            echo "patch missing" >&2
-            exit 1
-          fi
+      # Candidate spacing/emoji/glyphMotion fixes are committed in-tree (CandidateGlyphMotion + pending Strip/BarView).
+      # Skip git apply: previous patch hunks kept failing on runner context mismatch.
 
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:

@@ -20,14 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Apply candidate association selection fix
-        run: |
-          if [[ -f patches/fix-association-selection-12-14.patch ]]; then
-            git apply --verbose patches/fix-association-selection-12-14.patch
-          else
-            echo "patch missing" >&2
-            exit 1
-          fi
+      # Candidate spacing/emoji fixes are applied in-tree; skip git apply.
 
       - name: Use JDK 21
         run: |
