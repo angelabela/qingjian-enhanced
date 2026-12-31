@@ -120,6 +120,10 @@ class KeyboardView(
     private fun dispatchKey(key: Key) { snowfallGust?.invoke(); listener.onKey(key) }
     private val keyEffectsMasterEnabled get() = keyEffectPrefs.getBoolean("keyboard_key_effects_master", true)
     private val themeShowcaseFx = ThemeShowcaseFx(metrics.density)
+    // BlockKeyboardView 原版上窄下宽的键帽透视；每个键按其实际 bounds 做四点映射，保留原生触摸布局。
+    private val blockThemePerspective = Matrix()
+    private val blockThemePerspectiveSrc = FloatArray(8)
+    private val blockThemePerspectiveDst = FloatArray(8)
     private val backgroundHalo = BackgroundHalo(metrics.density)
     private val backgroundHaloDirty = Rect()
     @Volatile private var keyImageLoadSequence = 0
@@ -1608,7 +1612,21 @@ class KeyboardView(
                 } ?: 0
             val down = pressed.containsValue(slot)
             val keySave = canvas.save()
-            // CritterField 的顶键接口按 setKeys() 的顺序使用索引，而不是 RectF。
+            if (keyEffectsMasterEnabled && keyEffectPrefs.getInt("keyboard_key_visual_style", 0) == 11) {
+                val b = slot.bounds
+                val topInset = width * 0.045f * (1f - (b.centerY() / height.toFloat()).coerceIn(0f, 1f))
+                blockThemePerspectiveSrc[0] = b.left; blockThemePerspectiveSrc[1] = b.top
+                blockThemePerspectiveSrc[2] = b.right; blockThemePerspectiveSrc[3] = b.top
+                blockThemePerspectiveSrc[4] = b.right; blockThemePerspectiveSrc[5] = b.bottom
+                blockThemePerspectiveSrc[6] = b.left; blockThemePerspectiveSrc[7] = b.bottom
+                blockThemePerspectiveDst[0] = b.left + topInset; blockThemePerspectiveDst[1] = b.top
+                blockThemePerspectiveDst[2] = b.right - topInset; blockThemePerspectiveDst[3] = b.top
+                blockThemePerspectiveDst[4] = b.right; blockThemePerspectiveDst[5] = b.bottom
+                blockThemePerspectiveDst[6] = b.left; blockThemePerspectiveDst[7] = b.bottom
+                blockThemePerspective.setPolyToPoly(blockThemePerspectiveSrc, 0, blockThemePerspectiveDst, 0, 4)
+                canvas.concat(blockThemePerspective)
+            }
+            // CritterField 的顶键接口按 setKeys() 的顺序使用索引，而不是 RectF.
             // 主场景与附加蜈蚣场景都使用 slots.map(bounds)，因此共享同一个 keyIndex。
             val keyIndex = slots.indexOf(slot)
             if (waterRippleEnabled) waterSurface.applyKeyTransform(canvas, keyIndex)
