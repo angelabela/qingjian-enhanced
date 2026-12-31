@@ -122,8 +122,17 @@ internal class CandidateGlyphMotion(private val density: Float) {
                 clipRects?.getOrNull(i)?.let { r -> it.clipRect = RectF(r) }
             }
         }
-        oldGlyphs.forEachIndexed { index, glyph ->
-            if (!used[index]) leave(glyph, now)
+        // 原版离场字形也按词内字符错峰（50ms）退场；不能让所有被替换字同帧一起消失。
+        // 旧候选词的字符顺序按旧 words 保留，防止候选重排时错用新词的索引。
+        var leaveOrdinal = 0
+        old.forEach { oldWord ->
+            oldWord.glyphs.forEachIndexed { glyphIndex, glyph ->
+                val flatIndex = oldGlyphs.indexOf(glyph)
+                if (flatIndex >= 0 && !used[flatIndex]) {
+                    leave(glyph, now + scaled(glyphIndex * staggerBase))
+                    leaveOrdinal++
+                }
+            }
         }
         words = result
         if (old.isEmpty() && list.isNotEmpty()) startIntro(now, gap)
