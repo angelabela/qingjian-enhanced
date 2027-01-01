@@ -1,6 +1,7 @@
 package app.qingjian.inputmethod.candidates
 
 import android.graphics.Canvas
+import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import android.graphics.RectF
 import android.text.TextUtils
@@ -165,7 +166,7 @@ class CandidateTextStyleEngine(
         right: Float,
     ) {
         val metrics = source.fontMetrics
-        val axis = baseline + metrics.descent + density
+        val axis = baseline + metrics.descent + 0.35f * density
         val available = (clipBottom - axis).coerceAtLeast(0f)
         if (available <= 1f) return
         val reflectionExtent = (metrics.descent - metrics.ascent + density).coerceAtLeast(1f)
@@ -182,10 +183,24 @@ class CandidateTextStyleEngine(
             maskFilter = null
             style = Paint.Style.FILL
         }
-        val transform = canvas.save()
-        canvas.scale(1f, -scaleY, x, axis)
-        canvas.drawText(text, x, baseline, reflected)
-        canvas.restoreToCount(transform)
+        // Reflection is split into three horizontal bands: the farther band is
+        // progressively softer, while the existing DST_IN mask fades it to zero.
+        val band1 = axis + (reflectionBottom - axis) * 0.34f
+        val band2 = axis + (reflectionBottom - axis) * 0.68f
+        val bands = arrayOf(
+            Triple(axis, band1, 0.35f * density),
+            Triple(band1, band2, 1.0f * density),
+            Triple(band2, reflectionBottom, 2.0f * density),
+        )
+        bands.forEach { (top, bottom, blur) ->
+            val pass = canvas.save()
+            canvas.clipRect(left, top, right, bottom)
+            reflected.maskFilter = BlurMaskFilter(blur.coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
+            canvas.scale(1f, -scaleY, x, axis)
+            canvas.drawText(text, x, baseline, reflected)
+            canvas.restoreToCount(pass)
+        }
+        reflected.maskFilter = null
 
         reflectionMaskPaint.shader = android.graphics.LinearGradient(
             0f, axis, 0f, reflectionBottom,
