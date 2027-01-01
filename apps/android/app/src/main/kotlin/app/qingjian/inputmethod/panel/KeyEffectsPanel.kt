@@ -377,9 +377,9 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         drawColorChoice(canvas, pressGlowColorTop(), "按下发光颜色", pressGlowColor, isBackground = false)
         drawDefaultColorBox(canvas, pressGlowColorTop(), palette.brand)
         drawColorChoice(canvas, borderTop(), "按键边框效果 RGB", borderColor, isBackground = false)
-        drawDefaultColorBox(canvas, borderTop(), palette.surface)
+        drawDefaultColorBox(canvas, borderTop(), 0xFF5B8CFF.toInt())
         drawColorChoice(canvas, backgroundTop(), "按键背景效果 RGB", backgroundColor, isBackground = true)
-        drawDefaultColorBox(canvas, backgroundTop(), palette.surface)
+        drawDefaultColorBox(canvas, backgroundTop(), 0xFF3B82F6.toInt())
         val restoreBounds = RectF(card.left + ink.dp(14f), restoreTop() + ink.dp(4f), card.right - ink.dp(14f), restoreTop() + ink.dp(40f))
         ink.round(canvas, restoreBounds, 10f, palette.functionalKey)
         ink.text(canvas, "恢复默认主题色", 12f, palette.text, restoreBounds.centerX(), restoreBounds.centerY())
@@ -396,16 +396,21 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         card.right - ink.dp(14f), rowTop + ink.dp(81f),
     )
 
+    /** 面板色块/滑条预览用：去掉透明度，只看真实色相与饱和度。 */
+    private fun opaque(color: Int): Int =
+        if (color == 0) 0xFF808080.toInt() else (color and 0x00FFFFFF) or 0xFF000000.toInt()
+
     private fun drawDefaultColorBox(canvas: Canvas, rowTop: Float, color: Int) {
         val bounds = defaultColorBounds(rowTop)
-        ink.round(canvas, bounds, 5f, color)
+        val fillColor = opaque(color)
+        ink.round(canvas, bounds, 5f, fillColor)
         ink.fill.style = Paint.Style.STROKE
-        ink.fill.strokeWidth = ink.dp(0.8f)
+        ink.fill.strokeWidth = ink.dp(1.2f)
         ink.fill.color = palette.faint
         canvas.drawRoundRect(bounds, ink.dp(5f), ink.dp(5f), ink.fill)
         ink.fill.style = Paint.Style.FILL
         ink.text(canvas, "默认", 8.5f,
-            if (android.graphics.Color.luminance(color) > 0.55f) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
+            if (android.graphics.Color.luminance(fillColor) > 0.55f) android.graphics.Color.BLACK else android.graphics.Color.WHITE,
             bounds.centerX(), bounds.centerY())
     }
 
@@ -422,10 +427,12 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         ink.fill.shader = android.graphics.LinearGradient(track.left, 0f, track.right, 0f, rainbow, null, android.graphics.Shader.TileMode.CLAMP)
         canvas.drawRoundRect(track, ink.dp(4f), ink.dp(4f), ink.fill)
         ink.fill.shader = null
+        // 拇指预览强制不透明，显示实际 RGB 色相，不被卡片底色混合。
+        val preview = opaque(selectedColor)
         val markerX = left + (right - left) * (hueOf(selectedColor) / 360f)
         ink.fill.color = palette.surface
         canvas.drawCircle(markerX, trackY, ink.dp(6f), ink.fill)
-        ink.fill.color = selectedColor
+        ink.fill.color = preview
         canvas.drawCircle(markerX, trackY, ink.dp(4f), ink.fill)
 
         val swatchStep = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / PRESET_COLORS.size)
@@ -435,7 +442,7 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
         val y = rowTop + ink.dp(52f)
         PRESET_COLORS.forEach { color ->
             val bounds = RectF(x, y, x + swatchWidth, y + swatchHeight)
-            ink.fill.color = if (isBackground) (color and 0x00FFFFFF) or 0x55000000 else color
+            ink.fill.color = opaque(color)
             canvas.drawRoundRect(bounds, ink.dp(3f), ink.dp(3f), ink.fill)
             val selected = (selectedColor and 0x00FFFFFF) == (color and 0x00FFFFFF)
             if (selected) {
