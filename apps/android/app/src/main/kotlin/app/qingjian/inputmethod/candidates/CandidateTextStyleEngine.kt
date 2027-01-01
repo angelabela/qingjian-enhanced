@@ -168,9 +168,9 @@ class CandidateTextStyleEngine(
         val axis = baseline + metrics.descent + density
         val available = (clipBottom - axis).coerceAtLeast(0f)
         if (available <= 1f) return
-        val glyphHeight = (metrics.descent - metrics.ascent).coerceAtLeast(1f)
-        val scaleY = minOf(0.8f, available / glyphHeight)
-        val reflectionBottom = minOf(clipBottom, axis + glyphHeight * scaleY)
+        val reflectionExtent = (metrics.descent - metrics.ascent + density).coerceAtLeast(1f)
+        val scaleY = minOf(0.8f, available / reflectionExtent)
+        val reflectionBottom = minOf(clipBottom, axis + reflectionExtent * scaleY)
         if (reflectionBottom <= axis + 1f) return
 
         val layerBounds = RectF(left, axis, right, reflectionBottom)
