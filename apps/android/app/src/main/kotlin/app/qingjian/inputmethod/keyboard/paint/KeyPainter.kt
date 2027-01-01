@@ -1409,6 +1409,8 @@ class KeyPainter(
         } else cx
         when (textEffectPreset) {
             Settings.TextEffectPreset.STANDARD -> canvas.drawText(value, drawX, baseline, ink)
+            // 倒影只用于候选栏；键帽文字保持普通绘制，避免影响键盘布局。
+            Settings.TextEffectPreset.REFLECTION -> canvas.drawText(value, drawX, baseline, ink)
             Settings.TextEffectPreset.BOLD_DEPTH -> {
                 ink.isFakeBoldText = true
                 ink.setShadowLayer(1.2f * density, 0f, 1f * density, 0x66000000)
