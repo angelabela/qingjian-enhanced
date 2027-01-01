@@ -788,12 +788,16 @@ class CandidateStrip(
             // 候选文字可能已显示，但首帧回退矩形尚未完成绘制；不能让第一次点击变成空操作。
             if (fallbackRects.isNotEmpty()) return -1
             val start = (if (preedit.isNotEmpty()) 52f else 8f) * density
-            val cellWidth = fallbackCellWidth()
-            val relative = contentX - start
-            if (relative < 0f) return -1
-            val slot = (relative / cellWidth).toInt()
-            val selectable = candidates.indices.filter { isDisplayableCandidate(candidates[it]) }
-            return selectable.getOrNull(slot) ?: -1
+            if (contentX < start) return -1
+            var left = start
+            candidates.forEachIndexed { index, candidate ->
+                if (!isDisplayableCandidate(candidate)) return@forEachIndexed
+                val cellWidth = fallbackCellWidthFor(candidate.text)
+                val right = left + cellWidth
+                if (contentX >= left && contentX <= right) return index
+                left = right
+            }
+            return -1
         }
         frame.candidateAt(contentX).takeIf { it >= 0 }?.let { return it }
         val extras = extraCandidates()
@@ -1441,10 +1445,17 @@ private fun extraCandidateWidth(index: Int): Float {
                 springTransforms[index] = springTransform
                 applySpringTransform(canvas, candidateRect, springTransform)
             } else applyCandidateReveal(canvas, index, candidateRect)
-            // Emoji 动画与候选文字入场效果相互独立；弹簧波浪模式也必须播放已收录的 Noto 动画。
-            // 动画 Emoji 只占候选格中部，四周留出选中框可见空间，避免大图标盖住胶囊。
-            val emojiRect = RectF(candidateRect).apply {
-                inset(width() * 0.28f, height() * 0.28f)
+            // Emoji 动画与候选文字入场效果相互独立；图标边长跟随候选字号，
+            // 不再随候选格高度放大，避免中英文 fallback 格高差异导致图标尺寸失衡。
+            val emojiSize = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE).textSize * 1.15f
+            val emojiHalf = emojiSize / 2f
+            val emojiRect = RectF(
+                candidateRect.centerX() - emojiHalf,
+                candidateRect.centerY() - emojiHalf,
+                candidateRect.centerX() + emojiHalf,
+                candidateRect.centerY() + emojiHalf,
+            ).apply {
+                intersect(candidateRect)
             }
             val animated =
                 isEmojiCandidate(index) && animatedEmojiCount < 2 &&
@@ -1716,17 +1727,21 @@ private fun extraCandidateWidth(index: Int): Float {
         leftFadePaint.shader = null
     }
 
-    /** 回退布局统一采用当前候选集中最长文本所需的格宽，避免固定 56dp 截断英文命中区域。 */
-    private fun fallbackCellWidth(): Float {
+    /** 单个候选在 fallback 布局里的格宽；每格独立测量，短词不会被最长词撑宽。 */
+    private fun fallbackCellWidthFor(text: String): Float {
         val paint = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE)
-        val widest = candidates.asSequence().filter(::isDisplayableCandidate)
-            .maxOfOrNull { paint.measureText(it.text) + 24f * density } ?: 56f * density
-        return widest.coerceIn(56f * density, 160f * density)
+        val measured = paint.measureText(text) + 20f * density
+        return measured.coerceIn(36f * density, 160f * density)
     }
 
     /** 布局快照暂不可用时，仍按候选数据绘制可见、可点击的候选。 */
-    private fun fallbackWidth(): Float = (if (preedit.isNotEmpty()) 52f * density else 8f * density) +
-        candidates.count(::isDisplayableCandidate) * fallbackCellWidth() + 8f * density
+    private fun fallbackWidth(): Float {
+        var width = if (preedit.isNotEmpty()) 52f * density else 8f * density
+        candidates.filter(::isDisplayableCandidate).forEach { candidate ->
+            width += fallbackCellWidthFor(candidate.text)
+        }
+        return width + 8f * density
+    }
 
     /** 用与正常 Rust 布局相同的动画器，为临时回退格建立目标；后续真实布局只更新目标坐标。 */
     private fun prepareFallbackAnimations() {
@@ -1803,17 +1818,17 @@ private fun extraCandidateWidth(index: Int): Float {
                 )
             }
         }
-        val cellWidth = fallbackCellWidth()
         val candidateVerticalInset = (if (compactInsets) 2f else 4f) * density
-        var visibleSlot = 0
+        var left = start
         candidates.forEachIndexed { index, candidate ->
             if (!isDisplayableCandidate(candidate)) return@forEachIndexed
-            val left = start + visibleSlot++ * cellWidth
+            val cellWidth = fallbackCellWidthFor(candidate.text)
             fallbackRects += RectF(
                 left + density, candidateVerticalInset,
                 left + cellWidth - density, barHeight - candidateVerticalInset,
             )
             fallbackCandidateIndices += index
+            left += cellWidth
         }
         prepareFallbackAnimations()
         val frameNow = android.os.SystemClock.uptimeMillis()
