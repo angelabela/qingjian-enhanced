@@ -55,6 +55,19 @@ class SelectionFx(private val dp: Float) {
     var colorC = 0xFFFF4081.toInt()
         set(v) { field = v; rebuildShaders() }
 
+    /** 将三段渐变统一到主题强调色系，避免彩虹色与当前主题冲突。 */
+    fun useAccent(accent: Int) {
+        fun tone(target: Int, k: Float) = Color.rgb(
+            (Color.red(accent) + (Color.red(target) - Color.red(accent)) * k).toInt(),
+            (Color.green(accent) + (Color.green(target) - Color.green(accent)) * k).toInt(),
+            (Color.blue(accent) + (Color.blue(target) - Color.blue(accent)) * k).toInt(),
+        )
+
+        colorA = accent
+        colorB = tone(Color.WHITE, 0.25f)
+        colorC = accent
+    }
+
     // ───────── 弹簧 ─────────
     private class Sp {
         var v = 0f; var vel = 0f; var target = 0f; var k = 400f
