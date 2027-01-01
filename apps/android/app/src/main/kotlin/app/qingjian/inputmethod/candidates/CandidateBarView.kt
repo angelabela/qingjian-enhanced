@@ -1644,12 +1644,10 @@ class CandidateBarView(
         val elapsed = now - activePulseStartedAt
         // 与候选字实际绘制使用同一截断宽度：先按 Rust 的 wordRect 排除释义区域，
         // 再按 Android 字形测量收紧选中框；英文释义仍由独立的下方 hit 区绘制。
-        val candidateTextMaxWidth = minOf(
-            (stripWidth - strip.leftInsetPx(stripWidth)).coerceAtLeast(1f) / 3f,
-            180f * density,
-        )
+        // 选中框按候选实际字形宽度计算，不再强制限制为视口的三分之一；
+        // 英文长词/记忆词可横向滚动完整查看，选中框也必须完整包裹实际显示内容。
         val frameId = strip.layoutFrameId
-        val rect = strip.candidateEffectRect(index, candidateTextMaxWidth)
+        val rect = strip.candidateEffectRect(index)
         val geometryKey = "$frameId:$index:${strip.preeditLength}:${strip.pinyinMode}"
         // 布局几何诊断只在候选布局帧/选中项变化时记录；动画每帧仍正常绘制，
         // 避免高频输入和选中框动画把同步 Log 写入变成 UI 线程负担。
