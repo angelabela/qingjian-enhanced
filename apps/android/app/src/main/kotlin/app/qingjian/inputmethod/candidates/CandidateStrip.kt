@@ -1442,9 +1442,13 @@ private fun extraCandidateWidth(index: Int): Float {
                 applySpringTransform(canvas, candidateRect, springTransform)
             } else applyCandidateReveal(canvas, index, candidateRect)
             // Emoji 动画与候选文字入场效果相互独立；弹簧波浪模式也必须播放已收录的 Noto 动画。
+            // 动画 Emoji 只占候选格中部，四周留出选中框可见空间，避免大图标盖住胶囊。
+            val emojiRect = RectF(candidateRect).apply {
+                inset(width() * 0.16f, height() * 0.16f)
+            }
             val animated =
                 isEmojiCandidate(index) && animatedEmojiCount < 2 &&
-                emojiAnimations.draw(canvas, candidate.text, candidateRect)
+                emojiAnimations.draw(canvas, candidate.text, emojiRect)
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
             if (animated) animatedEmojiCount++
             if (!animated) {
