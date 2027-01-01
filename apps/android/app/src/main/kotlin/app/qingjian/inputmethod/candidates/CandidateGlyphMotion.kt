@@ -312,10 +312,10 @@ internal class CandidateGlyphMotion(private val density: Float) {
             val fm = p.fontMetrics
             val axis = b + fm.descent + density
             val available = (barHeight - axis).coerceAtLeast(0f)
-            val glyphHeight = (fm.descent - fm.ascent).coerceAtLeast(1f)
+            val reflectionExtent = (fm.descent - fm.ascent + density).coerceAtLeast(1f)
             if (available > 1f) {
-                val sy = min(0.8f, available / glyphHeight)
-                val bottom = min(barHeight, axis + glyphHeight * sy)
+                val sy = min(0.8f, available / reflectionExtent)
+                val bottom = min(barHeight, axis + reflectionExtent * sy)
                 if (bottom > axis + 1f) {
                     val glyphWidth = p.measureText(ch)
                     // drawText uses LEFT alignment here, so the mask must start at x.
