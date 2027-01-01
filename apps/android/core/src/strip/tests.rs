@@ -54,12 +54,12 @@ fn only_the_first_sense_goes_under_the_word() {
 }
 
 #[test]
-fn long_custom_phrases_are_limited_before_layout() {
-    let mut phrase = candidate(&"常用语".repeat(60), &[]);
+fn long_custom_phrases_are_preserved_before_layout() {
+    let original = "常用语".repeat(60);
+    let mut phrase = candidate(&original, &[]);
     phrase.custom_phrase = true;
     let rendered = rows(&[phrase], 1.0, chars);
-    assert_eq!(rendered[0].text.chars().count(), MAX_CUSTOM_PHRASE_WIDTH as usize);
-    assert!(rendered[0].text.ends_with('…'));
+    assert_eq!(rendered[0].text, original);
 }
 
 #[test]
