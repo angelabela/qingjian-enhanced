@@ -113,9 +113,12 @@ internal class CandidateGlyphMotion(private val density: Float) {
             val before = old.getOrNull(oldWordIndex)?.glyphs.orEmpty()
             val kept = common(before.map { it.ch }, chars) // 新字形下标 -> 匹配词中的旧字形下标
             var inN = 0
-            var x = origins?.getOrNull(i) ?: autoX
+            val originX = origins?.getOrNull(i) ?: autoX
+            var utf16Offset = 0
             val glyphs = chars.mapIndexed { k, ch ->
-                val targetX = x
+                // 逐字动画也必须沿用整词测量的字距/kerning；累加单字宽度会让英文词组过紧。
+                val targetX = originX + measurePaint.measureText(s, 0, utf16Offset)
+                utf16Offset += ch.length
                 val oldGlyphIndex = kept[k]
                 val flatOldIndex = if (oldGlyphIndex != null && oldWordIndex >= 0) oldOffsets[oldWordIndex] + oldGlyphIndex else -1
                 val g = if (flatOldIndex >= 0 && flatOldIndex < oldGlyphs.size && !used[flatOldIndex]) {
@@ -150,7 +153,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
                 x += measurePaint.measureText(ch)
                 resolved
             }
-            if (origins == null) autoX = x + gap
+            if (origins == null) autoX = originX + measurePaint.measureText(s) + gap
             Word(s, glyphs, candIndex).also {
                 it.baseline = baselines?.getOrNull(i) ?: 0f
                 clipRects?.getOrNull(i)?.let { r -> it.clipRect = RectF(r) }
@@ -192,7 +195,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
         val w = words.firstOrNull { it.index == wordIndex } ?: return null
         if (w.glyphs.isEmpty()) return null
         val left = w.glyphs.first().toX
-        val right = w.glyphs.last().let { it.toX + measurePaint.measureText(it.ch) }
+        val right = left + measurePaint.measureText(w.text)
         val b = if (w.baseline != 0f) w.baseline else baseline
         val top = b + measurePaint.ascent()
         val bottom = b + measurePaint.descent()
@@ -202,7 +205,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
         val w = words.firstOrNull { it.index == wordIndex } ?: return null
         if (w.glyphs.isEmpty()) return null
         val left = w.glyphs.minOf { it.x }
-        val right = w.glyphs.maxOf { it.x + measurePaint.measureText(it.ch) }
+        val right = left + measurePaint.measureText(w.text)
         val b = if (w.baseline != 0f) w.baseline else baseline
         val top = b + measurePaint.ascent()
         val bottom = b + measurePaint.descent()
