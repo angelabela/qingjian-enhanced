@@ -143,7 +143,7 @@ class CandidateTextStyleEngine(
     private var reflectionFade: android.graphics.LinearGradient? = null
     private var reflectionFadeColor = 0
     private var reflectionFadeSize = 0f
-    private var reflectionFadeAxis = Float.NaN
+    private val reflectionMatrix = android.graphics.Matrix()
     private val clearPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.TRANSPARENT
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
@@ -153,16 +153,17 @@ class CandidateTextStyleEngine(
         val axis = baseline + source.textSize * 0.16f
         val size = source.textSize
         val color = source.color and 0x00FFFFFF
-        if (reflectionFade == null || reflectionFadeAxis != axis || reflectionFadeColor != color || reflectionFadeSize != size) {
-            reflectionFadeAxis = axis
+        if (reflectionFade == null || reflectionFadeColor != color || reflectionFadeSize != size) {
             reflectionFadeColor = color
             reflectionFadeSize = size
             reflectionFade = android.graphics.LinearGradient(
-                0f, axis, 0f, axis + size * 0.8f,
+                0f, 0f, 0f, size * 0.8f,
                 intArrayOf((0x66 shl 24) or color, color),
                 floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
             )
         }
+        reflectionMatrix.setTranslate(0f, axis)
+        reflectionFade?.setLocalMatrix(reflectionMatrix)
         val reflected = TextPaint(source).apply {
             shader = reflectionFade
             alpha = source.alpha
