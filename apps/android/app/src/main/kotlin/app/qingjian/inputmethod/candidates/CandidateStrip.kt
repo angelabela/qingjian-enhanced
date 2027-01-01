@@ -1484,6 +1484,7 @@ private fun extraCandidateWidth(index: Int): Float {
                 val p = textStyles.paint(CandidateTextStyleEngine.Role.CANDIDATE)
                 val fm = p.fontMetrics
                 val baseline = firstRect.centerY() - (fm.ascent + fm.descent) / 2f
+                glyphMotion.reflectionEnabled = textStyles.config.preset == Settings.TextEffectPreset.REFLECTION
                 glyphMotion.setTextSize(p.textSize)
                 glyphMotion.setTypeface(p.typeface)
                 glyphMotion.setBarSize(contentWidth.toFloat(), barHeight.toFloat())
