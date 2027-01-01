@@ -167,7 +167,7 @@ internal class NotoEmojiAnimations(
         val right = (rect.centerX() + drawWidth / 2f).roundToInt()
         val bottom = (rect.centerY() + drawHeight / 2f).roundToInt()
         val drawBounds = Rect(left, top, right.coerceAtLeast(left + 1), bottom.coerceAtLeast(top + 1))
-        val axis = drawBounds.bottom.toFloat() + 1f
+        val axis = drawBounds.bottom.toFloat() + 0.35f
         val available = (clipBottom - axis).coerceAtLeast(0f)
         if (available <= 1f) return false
         val reflectionExtent = drawHeight + 1f
