@@ -28,10 +28,9 @@ internal class CandidateGlyphMotion(private val density: Float) {
     var style = Style.CRISP
         set(value) { if (field != value) { field = value; intro = value.intro; effect = value.effect; clear() } }
     var reflectionEnabled: Boolean = false
-    private var reflectionFade: android.graphics.LinearGradient? = null
-    private var reflectionFadeColor = 0
-    private var reflectionFadeSize = 0f
-    private val reflectionMatrix = Matrix()
+    private val reflectionMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+    }
     var timeScale: Float = 1f
         set(value) { field = value.coerceIn(0.35f, 2.5f) }
     private var intro = Intro.CASCADE
@@ -223,7 +222,9 @@ internal class CandidateGlyphMotion(private val density: Float) {
         words.forEach { w ->
             val p = paintProvider(w.index)
             val wordBaseline = if (w.baseline != 0f) w.baseline else baseline
-            val clip = w.clipRect
+            val clip = w.clipRect?.let { source ->
+                if (reflectionEnabled) RectF(source).apply { bottom = max(bottom, barHeight) } else source
+            }
             val clipSave = if (clip != null) canvas.save().also { canvas.clipRect(clip) } else -1
             w.glyphs.forEach { g ->
                 if (now - g.moveAt < moveTime) running = true
@@ -246,7 +247,9 @@ internal class CandidateGlyphMotion(private val density: Float) {
             val owner = words.firstOrNull { it.index == g.wordIndex }
             val leaveBaseline = owner?.takeIf { it.baseline != 0f }?.baseline ?: baseline
             val p = owner?.let { paintProvider(it.index) } ?: measurePaint
-            val clip = owner?.clipRect
+            val clip = owner?.clipRect?.let { source ->
+                if (reflectionEnabled) RectF(source).apply { bottom = max(bottom, barHeight) } else source
+            }
             val cs = if (clip != null) canvas.save().also { canvas.clipRect(clip) } else -1
             drawLeave(canvas, g, leaveBaseline, progress(now, g.leaveAt, leaveTime), p)
             if (cs >= 0) canvas.restoreToCount(cs)
@@ -254,7 +257,9 @@ internal class CandidateGlyphMotion(private val density: Float) {
         entering.forEach { (g, p, wordBaseline) ->
             running = true
             val owner = words.firstOrNull { it.index == g.wordIndex }
-            val clip = owner?.clipRect
+            val clip = owner?.clipRect?.let { source ->
+                if (reflectionEnabled) RectF(source).apply { bottom = max(bottom, barHeight) } else source
+            }
             val cs = if (clip != null) canvas.save().also { canvas.clipRect(clip) } else -1
             drawEnter(canvas, g, wordBaseline, progress(now, g.enterAt, enterTime), p)
             if (cs >= 0) canvas.restoreToCount(cs)
@@ -304,26 +309,38 @@ internal class CandidateGlyphMotion(private val density: Float) {
         c.scale(sx, sy, cx, cy)
         c.drawText(ch, x, b, p)
         if (reflectionEnabled) {
-            val axis = b + p.textSize * 0.16f
-            val color = p.color and 0x00FFFFFF
-            if (reflectionFade == null || reflectionFadeColor != color || reflectionFadeSize != p.textSize) {
-                reflectionFadeColor = color
-                reflectionFadeSize = p.textSize
-                reflectionFade = android.graphics.LinearGradient(
-                    0f, 0f, 0f, p.textSize * 0.8f,
-                    intArrayOf((0x66 shl 24) or color, color),
-                    floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
-                )
+            val fm = p.fontMetrics
+            val axis = b + fm.descent + density
+            val available = (barHeight - axis).coerceAtLeast(0f)
+            val glyphHeight = (fm.descent - fm.ascent).coerceAtLeast(1f)
+            if (available > 1f) {
+                val sy = min(0.8f, available / glyphHeight)
+                val bottom = min(barHeight, axis + glyphHeight * sy)
+                if (bottom > axis + 1f) {
+                    val bounds = RectF(x - p.measureText(ch) * 0.5f, axis,
+                        x + p.measureText(ch) * 0.5f, bottom)
+                    val reflected = Paint(p).apply {
+                        shader = null
+                        clearShadowLayer()
+                        maskFilter = null
+                        textAlign = Paint.Align.LEFT
+                    }
+                    val layer = c.saveLayer(bounds, null)
+                    c.clipRect(bounds)
+                    val mirror = c.save()
+                    c.scale(1f, -sy, cx, axis)
+                    c.drawText(ch, x, b, reflected)
+                    c.restoreToCount(mirror)
+                    reflectionMaskPaint.shader = android.graphics.LinearGradient(
+                        0f, axis, 0f, bottom,
+                        intArrayOf((0x72 * p.alpha / 255 shl 24) or (p.color and 0x00FFFFFF), 0x00000000),
+                        floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                    )
+                    c.drawRect(bounds, reflectionMaskPaint)
+                    reflectionMaskPaint.shader = null
+                    c.restoreToCount(layer)
+                }
             }
-            reflectionMatrix.setTranslate(0f, axis)
-            reflectionFade?.setLocalMatrix(reflectionMatrix)
-            val originalShader = p.shader
-            p.shader = reflectionFade
-            c.save()
-            c.scale(1f, -0.8f, 0f, axis)
-            c.drawText(ch, x, b, p)
-            c.restore()
-            p.shader = originalShader
         }
         c.restore()
         p.alpha = oa; p.maskFilter = om; p.textAlign = align
