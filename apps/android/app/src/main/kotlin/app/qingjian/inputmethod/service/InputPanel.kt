@@ -47,6 +47,7 @@ import app.qingjian.inputmethod.core.store.ClipboardStore
 import app.qingjian.inputmethod.keyboard.BottomActionsView
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.KeyboardView
+import app.qingjian.inputmethod.keyboard.AuroraBackgroundView
 import app.qingjian.inputmethod.keyboard.SnowfallView
 import app.qingjian.inputmethod.keyboard.ChristmasTheme
 import app.qingjian.inputmethod.panel.AiChatPanel
@@ -904,9 +905,30 @@ class InputPanel(
     private val keyboardHost = FrameLayout(context).apply {
         clipChildren = false
         clipToPadding = false
+        val aurora = AuroraBackgroundView(context).apply {
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        // 极光背景始终位于键盘下方，不参与触摸；高度跟随键盘实测高度。
+        addView(aurora, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0,
+        ))
         addView(keyboard, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
+        keyboard.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            val targetHeight = view.height
+            if (targetHeight > 0 && aurora.layoutParams.height != targetHeight) {
+                aurora.post {
+                    if (aurora.parent === this && aurora.layoutParams.height != targetHeight) {
+                        aurora.layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, targetHeight,
+                        )
+                    }
+                }
+            }
+        }
     }
     private val randomPasswordSheet = RandomPasswordSheet(context, palette).apply {
         visibility = View.GONE
