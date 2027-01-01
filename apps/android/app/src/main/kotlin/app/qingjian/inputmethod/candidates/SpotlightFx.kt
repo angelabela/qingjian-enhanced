@@ -1,6 +1,7 @@
 package app.qingjian.inputmethod.candidates
 
 import android.graphics.Canvas
+import android.graphics.BlurMaskFilter
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -220,7 +221,11 @@ class SpotlightFx(private val dp: Float) {
             path.moveTo(axisTop - half * tTop, topY); path.lineTo(axisTop + half * tTop, topY)
             path.lineTo(axisBot + half * tBot, bottomY); path.lineTo(axisBot - half * tBot, bottomY); path.close()
             shade(beamW, 1f, bottomY - topY, 0f, topY); shade(beamN, 1f, bottomY - topY, 0f, topY)
+            // Blur all four trapezoid edges (top, bottom, left and right).
+            // Wider outer layers receive a softer blur; the centre layer stays defined.
+            screen.maskFilter = BlurMaskFilter((1.6f + i * 1.7f) * dp, BlurMaskFilter.Blur.NORMAL)
             layerPaint(beamW, beamN, m, layerAlpha[i] / 255f * e * 4f) { c.drawPath(path, screen) }
+            screen.maskFilter = null
         }
     }
 
