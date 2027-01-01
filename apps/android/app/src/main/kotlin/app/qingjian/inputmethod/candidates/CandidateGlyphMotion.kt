@@ -310,12 +310,12 @@ internal class CandidateGlyphMotion(private val density: Float) {
                 reflectionFadeColor = color
                 reflectionFadeSize = p.textSize
                 reflectionFade = android.graphics.LinearGradient(
-                    0f, 0f, 0f, p.textSize * 0.8f,
-                    intArrayOf((0x66 shl 24) or color, color),
+                    0f, 0f, 0f, p.textSize * 1.25f,
+                    intArrayOf((0x70 shl 24) or color, 0x00000000),
                     floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
                 )
             }
-            reflectionMatrix.setTranslate(0f, axis)
+            reflectionMatrix.setTranslate(0f, b - p.textSize * 0.02f)
             reflectionFade?.setLocalMatrix(reflectionMatrix)
             val originalShader = p.shader
             p.shader = reflectionFade
