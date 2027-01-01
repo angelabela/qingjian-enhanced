@@ -1412,7 +1412,9 @@ private fun extraCandidateWidth(index: Int): Float {
             } else 1f
             if (candidateAlpha < 0.999f) {
                 canvas.saveLayerAlpha(
-                    candidateRect.left, candidateRect.top, candidateRect.right, candidateRect.bottom,
+                    candidateRect.left, candidateRect.top, candidateRect.right,
+                    if (textStyles.config.preset == Settings.TextEffectPreset.REFLECTION)
+                        barHeight else candidateRect.bottom,
                     (candidateAlpha.coerceIn(0f, 1f) * 255f).roundToInt(),
                 )
             }
@@ -1461,7 +1463,17 @@ private fun extraCandidateWidth(index: Int): Float {
                 isEmojiCandidate(index) && animatedEmojiCount < 2 &&
                 emojiAnimations.draw(canvas, candidate.text, emojiRect)
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
-            if (animated) animatedEmojiCount++
+            if (animated) {
+                animatedEmojiCount++
+                // 动画 Emoji 不经过 drawReplacing；单独补画同一位置的渐隐倒影。
+                if (textStyles.config.preset == Settings.TextEffectPreset.REFLECTION) {
+                    textStyles.drawReflectionOnly(
+                        canvas, candidate.text, emojiRect, CandidateTextStyleEngine.Role.EMOJI,
+                        alphaMultiplier = if (springTransform != null)
+                            (springTransform.alpha * 255f).roundToInt() else candidateRevealAlpha(index),
+                    )
+                }
+            }
             if (!animated) {
                 val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
