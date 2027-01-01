@@ -1745,10 +1745,8 @@ class CandidateBarView(
             val prefsColor = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0)
                 .takeIf { it != 0 } ?: palette.brand
             if (lastSelectionFxAccent != prefsColor) {
-                Color.colorToHSV(prefsColor, selectionAccentHsv)
-                selectionFx.colorA = prefsColor
-                selectionFx.colorB = Color.HSVToColor(floatArrayOf((selectionAccentHsv[0] + 120f) % 360f, 0.86f, 1f))
-                selectionFx.colorC = Color.HSVToColor(floatArrayOf((selectionAccentHsv[0] + 240f) % 360f, 0.86f, 1f))
+                // 自定义选中框颜色优先；未设置时直接跟随当前输入法主题强调色。
+                selectionFx.useAccent(prefsColor)
                 selectionFx.spotlight.color = prefsColor
                 lastSelectionFxAccent = prefsColor
             }
