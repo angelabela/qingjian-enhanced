@@ -310,7 +310,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
         c.drawText(ch, x, b, p)
         if (reflectionEnabled) {
             val fm = p.fontMetrics
-            val axis = b + fm.descent + density
+            val axis = b + fm.descent + 0.35f * density
             val available = (barHeight - axis).coerceAtLeast(0f)
             val reflectionExtent = (fm.descent - fm.ascent + density).coerceAtLeast(1f)
             if (available > 1f) {
@@ -328,10 +328,22 @@ internal class CandidateGlyphMotion(private val density: Float) {
                     }
                     val layer = c.saveLayer(bounds, null)
                     c.clipRect(bounds)
-                    val mirror = c.save()
-                    c.scale(1f, -sy, cx, axis)
-                    c.drawText(ch, x, b, reflected)
-                    c.restoreToCount(mirror)
+                    val band1 = axis + (bottom - axis) * 0.34f
+                    val band2 = axis + (bottom - axis) * 0.68f
+                    val bands = arrayOf(
+                        Triple(axis, band1, 0.35f * density),
+                        Triple(band1, band2, 1.0f * density),
+                        Triple(band2, bottom, 2.0f * density),
+                    )
+                    bands.forEach { (top, end, blur) ->
+                        val mirror = c.save()
+                        c.clipRect(bounds.left, top, bounds.right, end)
+                        reflected.maskFilter = BlurMaskFilter(blur.coerceAtLeast(0.1f), BlurMaskFilter.Blur.NORMAL)
+                        c.scale(1f, -sy, cx, axis)
+                        c.drawText(ch, x, b, reflected)
+                        c.restoreToCount(mirror)
+                    }
+                    reflected.maskFilter = null
                     reflectionMaskPaint.shader = android.graphics.LinearGradient(
                         0f, axis, 0f, bottom,
                         intArrayOf((0x72 * p.alpha / 255 shl 24) or (p.color and 0x00FFFFFF), 0x00000000),
