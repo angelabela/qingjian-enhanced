@@ -149,31 +149,60 @@ class CandidateTextStyleEngine(
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
     }
 
-    private fun drawReflection(canvas: Canvas, text: String, x: Float, baseline: Float, source: Paint) {
-        val axis = baseline + source.textSize * 0.16f
-        val size = source.textSize
-        val color = source.color and 0x00FFFFFF
-        if (reflectionFade == null || reflectionFadeColor != color || reflectionFadeSize != size) {
-            reflectionFadeColor = color
-            reflectionFadeSize = size
-            reflectionFade = android.graphics.LinearGradient(
-                0f, 0f, 0f, size * 0.8f,
-                intArrayOf((0x66 shl 24) or color, color),
-                floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
-            )
-        }
-        reflectionMatrix.setTranslate(0f, axis)
-        reflectionFade?.setLocalMatrix(reflectionMatrix)
+    private val reflectionMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    }
+
+    /**
+     * Draw into a bounded offscreen layer, mirror the glyph, then apply the fade in
+     * untransformed strip coordinates. This avoids shader/local-matrix inversion
+     * changing the fade direction when the canvas is flipped.
+     */
+    private fun drawReflection(
+        canvas: Canvas,
+        text: String,
+        x: Float,
+        baseline: Float,
+        source: Paint,
+        clipBottom: Float,
+        left: Float,
+        right: Float,
+    ) {
+        val metrics = source.fontMetrics
+        val axis = baseline + metrics.descent + density
+        val available = (clipBottom - axis).coerceAtLeast(0f)
+        if (available <= 1f) return
+        val glyphHeight = (metrics.descent - metrics.ascent).coerceAtLeast(1f)
+        val scaleY = minOf(0.8f, available / glyphHeight)
+        val reflectionBottom = minOf(clipBottom, axis + glyphHeight * scaleY)
+        if (reflectionBottom <= axis + 1f) return
+
+        val layerBounds = RectF(left, axis, right, reflectionBottom)
+        val layer = canvas.saveLayer(layerBounds, null)
+        canvas.clipRect(layerBounds)
         val reflected = TextPaint(source).apply {
-            shader = reflectionFade
-            alpha = source.alpha
+            shader = null
             clearShadowLayer()
             maskFilter = null
+            style = Paint.Style.FILL
         }
-        canvas.save()
-        canvas.scale(1f, -0.8f, 0f, axis)
+        val transform = canvas.save()
+        canvas.scale(1f, -scaleY, x, axis)
         canvas.drawText(text, x, baseline, reflected)
-        canvas.restore()
+        canvas.restoreToCount(transform)
+
+        reflectionMaskPaint.shader = android.graphics.LinearGradient(
+            0f, axis, 0f, reflectionBottom,
+            intArrayOf(
+                (0x72 shl 24) or (source.color and 0x00FFFFFF),
+                0x00000000,
+            ),
+            floatArrayOf(0f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(layerBounds, reflectionMaskPaint)
+        reflectionMaskPaint.shader = null
+        canvas.restoreToCount(layer)
     }
 
     private fun applyStyle(role: Role, paint: TextPaint, style: Style) {
@@ -249,6 +278,7 @@ class CandidateTextStyleEngine(
         alphaMultiplier: Int = 255,
         maxTextWidth: Float? = null,
         blurRadiusPx: Float = 0f,
+        reflectionClipBottom: Float = rect.bottom,
     ) {
         if (text.isEmpty() || rect.isEmpty) return
         val paint = paint(role)
@@ -518,7 +548,11 @@ class CandidateTextStyleEngine(
             }
             canvas.drawText(displayText, x, baseline, paint)
             if (config.preset == Settings.TextEffectPreset.REFLECTION && isCandidateRole) {
-                drawReflection(canvas, displayText, x, baseline, paint)
+                val half = displayWidth * 0.5f + 2f * density
+                drawReflection(
+                    canvas, displayText, x, baseline, paint, reflectionClipBottom,
+                    (x - half).coerceAtLeast(rect.left), (x + half).coerceAtMost(rect.right),
+                )
             }
             if (config.preset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
                 val underline = TextPaint(paint).apply {
