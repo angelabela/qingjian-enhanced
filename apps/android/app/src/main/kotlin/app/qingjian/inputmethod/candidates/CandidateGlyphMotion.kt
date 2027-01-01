@@ -31,7 +31,7 @@ internal class CandidateGlyphMotion(private val density: Float) {
     private var reflectionFade: android.graphics.LinearGradient? = null
     private var reflectionFadeColor = 0
     private var reflectionFadeSize = 0f
-    private var reflectionFadeAxis = Float.NaN
+    private val reflectionMatrix = Matrix()
     var timeScale: Float = 1f
         set(value) { field = value.coerceIn(0.35f, 2.5f) }
     private var intro = Intro.CASCADE
@@ -306,16 +306,17 @@ internal class CandidateGlyphMotion(private val density: Float) {
         if (reflectionEnabled) {
             val axis = b + p.textSize * 0.16f
             val color = p.color and 0x00FFFFFF
-            if (reflectionFade == null || reflectionFadeAxis != axis || reflectionFadeColor != color || reflectionFadeSize != p.textSize) {
-                reflectionFadeAxis = axis
+            if (reflectionFade == null || reflectionFadeColor != color || reflectionFadeSize != p.textSize) {
                 reflectionFadeColor = color
                 reflectionFadeSize = p.textSize
                 reflectionFade = android.graphics.LinearGradient(
-                    0f, axis, 0f, axis + p.textSize * 0.8f,
+                    0f, 0f, 0f, p.textSize * 0.8f,
                     intArrayOf((0x66 shl 24) or color, color),
                     floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
                 )
             }
+            reflectionMatrix.setTranslate(0f, axis)
+            reflectionFade?.setLocalMatrix(reflectionMatrix)
             val originalShader = p.shader
             p.shader = reflectionFade
             c.save()
