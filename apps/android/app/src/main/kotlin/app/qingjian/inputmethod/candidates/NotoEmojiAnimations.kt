@@ -145,6 +145,57 @@ internal class NotoEmojiAnimations(
         return true
     }
 
+    /**
+     * Mirrors the currently active Lottie frame without changing its progress.
+     * The mask is applied after restoring the mirror transform, so it always fades
+     * from the icon edge to transparent toward the fixed bottom of the candidate strip.
+     */
+    fun drawReflection(canvas: Canvas, text: String, rect: RectF, clipBottom: Float): Boolean {
+        if (paused || (typing && text != previewText) || rect.isEmpty) return false
+        val drawable = drawables.get(text) ?: return false
+        val sourceBounds = drawable.composition?.bounds ?: return false
+        val sourceWidth = sourceBounds.width().toFloat()
+        val sourceHeight = sourceBounds.height().toFloat()
+        if (sourceWidth <= 0f || sourceHeight <= 0f) return false
+
+        val scale = minOf(rect.width() / sourceWidth, rect.height() / sourceHeight)
+        val drawWidth = sourceWidth * scale
+        val drawHeight = sourceHeight * scale
+        val left = (rect.centerX() - drawWidth / 2f).roundToInt()
+        val top = (rect.centerY() - drawHeight / 2f).roundToInt()
+        val right = (rect.centerX() + drawWidth / 2f).roundToInt()
+        val bottom = (rect.centerY() + drawHeight / 2f).roundToInt()
+        val drawBounds = Rect(left, top, right.coerceAtLeast(left + 1), bottom.coerceAtLeast(top + 1))
+        val axis = drawBounds.bottom.toFloat() + 1f
+        val available = (clipBottom - axis).coerceAtLeast(0f)
+        if (available <= 1f) return false
+        val reflectionHeight = minOf(drawHeight * 0.8f, available)
+        if (reflectionHeight <= 1f) return false
+        val reflectionBottom = axis + reflectionHeight
+        val layerBounds = RectF(rect.left, axis, rect.right, reflectionBottom)
+
+        drawable.bounds = drawBounds
+        val layer = canvas.saveLayer(layerBounds, null)
+        canvas.clipRect(layerBounds)
+        val transform = canvas.save()
+        canvas.scale(1f, -reflectionHeight / drawHeight, rect.centerX(), axis)
+        drawable.draw(canvas)
+        canvas.restoreToCount(transform)
+
+        val mask = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f, axis, 0f, reflectionBottom,
+                intArrayOf(0x72000000, 0x00000000),
+                floatArrayOf(0f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            xfermode = android.graphics.PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        }
+        canvas.drawRect(layerBounds, mask)
+        canvas.restoreToCount(layer)
+        return true
+    }
+
     private fun assetKeys(text: String): List<String> {
         val codepoints = text.codePoints().toArray()
         val exact = codepoints.joinToString("_") { it.toString(16) }
