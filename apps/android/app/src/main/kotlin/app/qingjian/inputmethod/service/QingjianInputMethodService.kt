@@ -274,7 +274,8 @@ class QingjianInputMethodService :
     private val clipboardEventPoll = object : Runnable {
         override fun run() {
             if (!isInputViewShown) return
-            clipboardWatcher.capture()
+            // 延迟任务只负责更新提示，不重新读取并收录系统剪贴板。
+            // 新复制内容由 ClipboardWatcher 的系统变化监听器负责收录。
             if (shownPreedit.isEmpty()) showLatestClipboardNotice()
             else clipboardNoticePending = true
             if (clipboardEventPollIndex < clipboardEventPollDelays.size) {
@@ -318,9 +319,8 @@ class QingjianInputMethodService :
     private val clipboardPhoneListener = ClipboardManager.OnPrimaryClipChangedListener {
         // 只在系统真正发出剪贴板变化事件时放行相同文本；重新打开键盘的重复读取不会重新提示。
         clipboardNoticeEventPending = true
-        // 系统剪贴板监听与输入法面板生命周期解耦：面板关闭时也先收录最新内容。
-        // 展示提示仍要求键盘可见，避免后台弹出 UI。
-        clipboardWatcher.capture()
+        // ClipboardWatcher 已独立注册系统变化监听器并负责收录；这里仅处理提示和列表刷新。
+        // 避免同一剪贴板事件被两个监听器重复 capture。
         // Excel 等表格应用会连续替换系统剪贴板内容；保持剪贴板页打开时同步更新记录。
         panel?.refreshClipboard()
         if (isInputViewShown && shownPreedit.isEmpty()) {
@@ -1319,8 +1319,8 @@ class QingjianInputMethodService :
         cloud.sync()
         // 上次读通讯录时系统给了空结果（「仅在使用中允许」时后台读不到），键盘弹出时再读
         contacts.retryIfEmpty()
-        // 键盘弹出时补录历史，并读取系统剪贴板最新文本；无内容则不显示提示。
-        clipboardWatcher.capture()
+        // 键盘弹出只读取最新内容用于提示，不写入剪贴板历史。
+        // 历史收录仅由真实剪贴板变化监听器和输入法主动复制出口负责。
         // 键盘弹出时从独立验证码仓库取未使用、未过期的最近记录；接收不依赖键盘界面。
         val latestVerifyCode = CodeStore.latest(this)
         if (latestVerifyCode != null) showLatestClipboardNotice(preferredCode = latestVerifyCode.code, preferredVerifyCode = latestVerifyCode)
