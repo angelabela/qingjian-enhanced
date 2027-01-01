@@ -47,7 +47,6 @@ import app.qingjian.inputmethod.core.store.ClipboardStore
 import app.qingjian.inputmethod.keyboard.BottomActionsView
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.KeyboardView
-import app.qingjian.inputmethod.keyboard.AuroraBackgroundView
 import app.qingjian.inputmethod.keyboard.SnowfallView
 import app.qingjian.inputmethod.keyboard.ChristmasTheme
 import app.qingjian.inputmethod.panel.AiChatPanel
@@ -768,6 +767,21 @@ private class FlowingKeyboardBackgroundDrawable(
                 bokeh(45, intArrayOf(0xFFFFE6A0.toInt(), 0xFFFFA0BE.toInt(), 0xFFFFFFFF.toInt(), 0xFFBEAAFF.toInt()), .10f, .035f)
                 bokeh(22, intArrayOf(0xFFFFF0C8.toInt(), 0xFFFFC8DC.toInt()), .16f, .018f)
             }
+            19 -> { // 极光背景：多团柔和光斑沿不同正弦轨迹缓慢漂移
+                val phase = t * 0.42
+                drawRadialGlow(canvas, w * (0.5f + 0.42f * kotlin.math.sin(phase).toFloat()),
+                    h * (0.5f + 0.38f * kotlin.math.cos(phase * 0.73 + 0.8).toFloat()),
+                    maxOf(w, h) * 0.54f, 0xFF7C4DFF.toInt())
+                drawRadialGlow(canvas, w * (0.5f + 0.40f * kotlin.math.sin(phase * 0.86 + 2.1).toFloat()),
+                    h * (0.5f + 0.36f * kotlin.math.cos(phase * 0.67 + 2.7).toFloat()),
+                    maxOf(w, h) * 0.50f, 0xFF00C2D1.toInt())
+                drawRadialGlow(canvas, w * (0.5f + 0.38f * kotlin.math.sin(phase * 0.74 + 4.2).toFloat()),
+                    h * (0.5f + 0.34f * kotlin.math.cos(phase * 0.91 + 1.4).toFloat()),
+                    maxOf(w, h) * 0.46f, 0xFFFF4F8B.toInt())
+                drawRadialGlow(canvas, w * (0.5f + 0.35f * kotlin.math.sin(phase * 0.93 + 5.1).toFloat()),
+                    h * (0.5f + 0.32f * kotlin.math.cos(phase * 0.78 + 3.3).toFloat()),
+                    maxOf(w, h) * 0.44f, 0xFF2E6BFF.toInt())
+            }
         }
     }
 
@@ -811,6 +825,7 @@ private class FlowingKeyboardBackgroundDrawable(
                 16 -> intArrayOf(0xC803050F.toInt(),0xC81B2C58.toInt(),0xC803050F.toInt())
                 17 -> intArrayOf(0xC810062B.toInt(),0xC83B1260.toInt(),0xC810062B.toInt())
                 18 -> intArrayOf(0xC82A1A5E.toInt(),0xC8D76D77.toInt(),0xC8FFB88C.toInt(),0xC82A1A5E.toInt())
+                19 -> intArrayOf(0xC8101326.toInt(),0xC87C4DFF.toInt(),0xC800C2D1.toInt(),0xC8FF4F8B.toInt(),0xC82E6BFF.toInt(),0xC8101326.toInt())
                 else -> intArrayOf(0xC82DE2C5.toInt(),0xC83E8BFF.toInt(),0xC89B62FF.toInt(),0xC8FF62B5.toInt(),0xC8FFB347.toInt(),0xC82DE2C5.toInt())
             }
         }
@@ -901,34 +916,14 @@ class InputPanel(
         keyBackgroundAlpha = keyBackgroundAlpha, keyBackgroundFrosted = keyBackgroundFrosted,
         keyMarqueeEnabled = dynamicBackgroundPrefs.getBoolean(DynamicBackgroundActivity.KEY_KEYBOARD_MARQUEE, false))
 
-    // 参数层仅覆盖四排按键区域：不遮挡候选栏，且触摸事件由 Sheet 全面拦截。
+    // 宿主只负责容纳键盘与密码面板；背景特效由 Stack 的整块背景层绘制，
+    // 不在键盘区域额外叠加 View，避免遮挡候选栏、图标栏或改变键盘测量高度。
     private val keyboardHost = FrameLayout(context).apply {
         clipChildren = false
         clipToPadding = false
-        val aurora = AuroraBackgroundView(context).apply {
-            isClickable = false
-            isFocusable = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        // 极光背景始终位于键盘下方，不参与触摸；高度跟随键盘实测高度。
-        addView(aurora, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0,
-        ))
         addView(keyboard, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
-        keyboard.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            val targetHeight = view.height
-            if (targetHeight > 0 && aurora.layoutParams.height != targetHeight) {
-                aurora.post {
-                    if (aurora.parent === this && aurora.layoutParams.height != targetHeight) {
-                        aurora.layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, targetHeight,
-                        )
-                    }
-                }
-            }
-        }
     }
     private val randomPasswordSheet = RandomPasswordSheet(context, palette).apply {
         visibility = View.GONE
