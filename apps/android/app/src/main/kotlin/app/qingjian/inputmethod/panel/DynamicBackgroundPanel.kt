@@ -79,6 +79,7 @@ class DynamicBackgroundPanel(
         7 to "霓虹光幕", 8 to "星环脉冲",
         9 to "流体·极光", 10 to "流体·日落", 11 to "流体·糖果", 12 to "流体·深海", 13 to "流体·霓虹",
         14 to "晴空云海", 15 to "暮色云层", 16 to "月夜流云", 17 to "梦幻光斑", 18 to "光斑穿云",
+        19 to "极光背景",
     )
     private fun selectedEffectStyle(): Int = Settings.normalizeKeyboardBackgroundStyle(
         settingsPrefs.getString(Settings.KEY_BACKGROUND_STYLE, "0")?.toIntOrNull() ?: 0
