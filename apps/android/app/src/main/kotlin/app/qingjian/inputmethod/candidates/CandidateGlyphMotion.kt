@@ -317,8 +317,9 @@ internal class CandidateGlyphMotion(private val density: Float) {
                 val sy = min(0.8f, available / glyphHeight)
                 val bottom = min(barHeight, axis + glyphHeight * sy)
                 if (bottom > axis + 1f) {
-                    val bounds = RectF(x - p.measureText(ch) * 0.5f, axis,
-                        x + p.measureText(ch) * 0.5f, bottom)
+                    val glyphWidth = p.measureText(ch)
+                    // drawText uses LEFT alignment here, so the mask must start at x.
+                    val bounds = RectF(x, axis, x + glyphWidth, bottom)
                     val reflected = Paint(p).apply {
                         shader = null
                         clearShadowLayer()
