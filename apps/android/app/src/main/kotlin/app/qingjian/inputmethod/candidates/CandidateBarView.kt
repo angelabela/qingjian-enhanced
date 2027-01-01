@@ -1433,10 +1433,13 @@ class CandidateBarView(
             val pulseLayer = canvas.saveLayerAlpha(
                 scrollX.toFloat(), 0f, (scrollX + width).toFloat(), height.toFloat(), idleAlpha,
             )
-            try {
-                drawCandidatePulse(canvas, activeHighlightIndex)
-            } catch (error: Exception) {
-                logCandidateLayoutException("selection_draw", activeHighlightIndex, error)
+            val highlightIsEmoji = strip.isEmojiCandidate(activeHighlightIndex)
+            if (!highlightIsEmoji) {
+                try {
+                    drawCandidatePulse(canvas, activeHighlightIndex)
+                } catch (error: Exception) {
+                    logCandidateLayoutException("selection_draw", activeHighlightIndex, error)
+                }
             }
             canvas.restoreToCount(pulseLayer)
             val idleLayer = canvas.saveLayerAlpha(
@@ -1452,6 +1455,14 @@ class CandidateBarView(
                 )
             } catch (error: Exception) {
                 logCandidateLayoutException("candidate_draw", activeHighlightIndex, error)
+            }
+            // Emoji 动画本身会覆盖底层胶囊；仅对 Emoji 将同一选中框补画到图标上层。
+            if (highlightIsEmoji) {
+                try {
+                    drawCandidatePulse(canvas, activeHighlightIndex)
+                } catch (error: Exception) {
+                    logCandidateLayoutException("emoji_selection_overlay", activeHighlightIndex, error)
+                }
             }
             if (animationWasActive || strip.isEntryTransitionActive) postInvalidateOnAnimation()
             canvas.restoreToCount(idleLayer)
