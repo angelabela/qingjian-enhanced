@@ -380,7 +380,8 @@ class CandidateBarView(
     private var adaptiveVideoTextColor: Int? = null
     private var passwordPreviewBackgroundLuminance: Float? = null
     // 给候选字、拼音与译文留出更充足的垂直空间；大字档按比例继续增高，避免内容被候选栏裁切。
-    val barHeight = (if (compactFloating) 48f else 66f) * density * maxOf(1f, textScale * fontScale)
+    val barHeight = (if (compactFloating) 48f else 66f) * density * maxOf(1f, textScale * fontScale) +
+        if (candidateTextStyles.preset == Settings.TextEffectPreset.REFLECTION) 0.7f * 20f * resources.displayMetrics.scaledDensity else 0f
     private val strip = CandidateStrip(
         context, this,
         density, barHeight, textScale, palette.gloss, fontWeight, transparentBackground,
