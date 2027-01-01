@@ -109,6 +109,7 @@ class CandidateTextStyleEngine(
                     Settings.TextEffectPreset.CRYSTAL_EDGE -> style.copy(
                         strokeColor = android.graphics.Color.WHITE, strokeWidthDp = 2.0f,
                     )
+                    Settings.TextEffectPreset.REFLECTION -> style
                 }
                 return Config(styled(base.firstCandidate), styled(base.candidate),
                     // 拼音保持常规字重，不跟随候选字的粗体预设一起加粗。
@@ -139,9 +140,39 @@ class CandidateTextStyleEngine(
     private val paints = Role.entries.associateWith { role ->
         TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { applyStyle(role, this, config.style(role)) }
     }
+    private var reflectionFade: android.graphics.LinearGradient? = null
+    private var reflectionFadeColor = 0
+    private var reflectionFadeSize = 0f
+    private var reflectionFadeAxis = Float.NaN
     private val clearPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.TRANSPARENT
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+    }
+
+    private fun drawReflection(canvas: Canvas, text: String, x: Float, baseline: Float, source: Paint) {
+        val axis = baseline + source.textSize * 0.16f
+        val size = source.textSize
+        val color = source.color and 0x00FFFFFF
+        if (reflectionFade == null || reflectionFadeAxis != axis || reflectionFadeColor != color || reflectionFadeSize != size) {
+            reflectionFadeAxis = axis
+            reflectionFadeColor = color
+            reflectionFadeSize = size
+            reflectionFade = android.graphics.LinearGradient(
+                0f, axis, 0f, axis + size * 0.8f,
+                intArrayOf((0x66 shl 24) or color, color),
+                floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        val reflected = TextPaint(source).apply {
+            shader = reflectionFade
+            alpha = source.alpha
+            clearShadowLayer()
+            maskFilter = null
+        }
+        canvas.save()
+        canvas.scale(1f, -0.8f, 0f, axis)
+        canvas.drawText(text, x, baseline, reflected)
+        canvas.restore()
     }
 
     private fun applyStyle(role: Role, paint: TextPaint, style: Style) {
@@ -485,6 +516,9 @@ class CandidateTextStyleEngine(
                 else -> Unit
             }
             canvas.drawText(displayText, x, baseline, paint)
+            if (config.preset == Settings.TextEffectPreset.REFLECTION && isCandidateRole) {
+                drawReflection(canvas, displayText, x, baseline, paint)
+            }
             if (config.preset == Settings.TextEffectPreset.UNDERLINE_ACCENT) {
                 val underline = TextPaint(paint).apply {
                     shader = null
