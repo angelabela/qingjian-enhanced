@@ -1656,7 +1656,7 @@ class CandidateBarView(
             lastGeometryDiagnosticKey = layoutDiagnosticKey
             Log.i("QJ_CANDIDATE_GEOMETRY",
                 "stage=layout frame=$frameId selected=$index scrollX=$scrollX inset=${strip.leftInsetPx(stripWidth)} " +
-                    "view=${stripWidth}x$height ${strip.diagnosticGeometry(index, candidateTextMaxWidth)}")
+                    "view=${stripWidth}x$height ${strip.diagnosticGeometry(index, Float.MAX_VALUE)}")
         }
         if (rect == null) {
             val key = "$frameId:$index:null"
