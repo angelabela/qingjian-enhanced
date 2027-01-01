@@ -140,10 +140,6 @@ class CandidateTextStyleEngine(
     private val paints = Role.entries.associateWith { role ->
         TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { applyStyle(role, this, config.style(role)) }
     }
-    private var reflectionFade: android.graphics.LinearGradient? = null
-    private var reflectionFadeColor = 0
-    private var reflectionFadeSize = 0f
-    private val reflectionMatrix = android.graphics.Matrix()
     private val clearPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.TRANSPARENT
         xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
@@ -366,10 +362,15 @@ class CandidateTextStyleEngine(
         }
         val baseline = rect.centerY() - (paint.ascent() + paint.descent()) / 2f
         canvas.save()
-        val clipRect = if (role == Role.PREEDIT) {
-            // 保持每个字母的真实边界，不向左右扩展侵入相邻字母。
-            RectF(rect.left, rect.top - 2f * density, rect.right, rect.bottom + 2f * density)
-        } else rect
+        val clipRect = when {
+            role == Role.PREEDIT ->
+                // 保持每个字母的真实边界，不向左右扩展侵入相邻字母。
+                RectF(rect.left, rect.top - 2f * density, rect.right, rect.bottom + 2f * density)
+            config.preset == Settings.TextEffectPreset.REFLECTION && isCandidateRole ->
+                // Only the reflection may use the strip's existing lower space; the bar itself is not resized.
+                RectF(rect.left, rect.top, rect.right, maxOf(rect.bottom, reflectionClipBottom))
+            else -> rect
+        }
         canvas.clipRect(clipRect)
         // 仅拼音行仍保留 Rust 字形，需要擦除后覆盖；候选词和注释已在 Rust 主题层关闭文字绘制，
         // 不再用 CLEAR 擦背景，避免把高亮底色擦出透明洞。
