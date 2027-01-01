@@ -27,6 +27,11 @@ internal class CandidateGlyphMotion(private val density: Float) {
     }
     var style = Style.CRISP
         set(value) { if (field != value) { field = value; intro = value.intro; effect = value.effect; clear() } }
+    var reflectionEnabled: Boolean = false
+    private var reflectionFade: android.graphics.LinearGradient? = null
+    private var reflectionFadeColor = 0
+    private var reflectionFadeSize = 0f
+    private var reflectionFadeAxis = Float.NaN
     var timeScale: Float = 1f
         set(value) { field = value.coerceIn(0.35f, 2.5f) }
     private var intro = Intro.CASCADE
@@ -296,7 +301,30 @@ internal class CandidateGlyphMotion(private val density: Float) {
         val cx = x + p.measureText(ch) / 2; val cy = if (pivotBottom) b else b - p.textSize * 0.35f
         c.save()
         if (rotateX != 0f) { camera.save(); camera.rotateX(rotateX); camera.getMatrix(matrix); camera.restore(); matrix.preTranslate(-cx, -cy); matrix.postTranslate(cx, cy); c.concat(matrix) }
-        c.scale(sx, sy, cx, cy); c.drawText(ch, x, b, p); c.restore()
+        c.scale(sx, sy, cx, cy)
+        c.drawText(ch, x, b, p)
+        if (reflectionEnabled) {
+            val axis = b + p.textSize * 0.16f
+            val color = p.color and 0x00FFFFFF
+            if (reflectionFade == null || reflectionFadeAxis != axis || reflectionFadeColor != color || reflectionFadeSize != p.textSize) {
+                reflectionFadeAxis = axis
+                reflectionFadeColor = color
+                reflectionFadeSize = p.textSize
+                reflectionFade = android.graphics.LinearGradient(
+                    0f, axis, 0f, axis + p.textSize * 0.8f,
+                    intArrayOf((0x66 shl 24) or color, color),
+                    floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
+                )
+            }
+            val originalShader = p.shader
+            p.shader = reflectionFade
+            c.save()
+            c.scale(1f, -0.8f, 0f, axis)
+            c.drawText(ch, x, b, p)
+            c.restore()
+            p.shader = originalShader
+        }
+        c.restore()
         p.alpha = oa; p.maskFilter = om; p.textAlign = align
     }
     private fun smooth(v: Float): Float { val f = v.coerceIn(0f, 1f); return f * f * (3f - 2f * f) }
