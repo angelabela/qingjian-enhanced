@@ -152,7 +152,8 @@ data class Settings(
         CHROMA_SPLIT("幻彩叠影"),
         GOLD_LUXE("鎏金质感"),
         AURORA_GLOW("极光辉光"),
-        CRYSTAL_EDGE("水晶描边");
+        CRYSTAL_EDGE("水晶描边"),
+        REFLECTION("文字倒影");
 
         companion object {
             fun of(value: String?): TextEffectPreset =
