@@ -1411,8 +1411,10 @@ private fun extraCandidateWidth(index: Int): Float {
                 spotlightLightAt?.invoke(candidateRect.centerX()) ?: otherCandidatesAlpha
             } else 1f
             if (candidateAlpha < 0.999f) {
+                // Reflection shares the candidate alpha but remains inside the existing strip.
                 canvas.saveLayerAlpha(
-                    candidateRect.left, candidateRect.top, candidateRect.right, candidateRect.bottom,
+                    candidateRect.left, candidateRect.top, candidateRect.right,
+                    if (textStyles.config.preset == Settings.TextEffectPreset.REFLECTION) barHeight else candidateRect.bottom,
                     (candidateAlpha.coerceIn(0f, 1f) * 255f).roundToInt(),
                 )
             }
@@ -1461,7 +1463,14 @@ private fun extraCandidateWidth(index: Int): Float {
                 isEmojiCandidate(index) && animatedEmojiCount < 2 &&
                 emojiAnimations.draw(canvas, candidate.text, emojiRect)
             // 只统计真正成功绘制的动画；未收录的 Emoji 静态回退，不占用另外两个动画名额。
-            if (animated) animatedEmojiCount++
+            if (animated) {
+                animatedEmojiCount++
+                if (textStyles.config.preset == Settings.TextEffectPreset.REFLECTION) {
+                    // Reuse the exact live Lottie frame already drawn above; do not advance
+                    // or restart its animation to produce the mirror.
+                    emojiAnimations.drawReflection(canvas, candidate.text, emojiRect, barHeight)
+                }
+            }
             if (!animated) {
                 val transitioned = entryEffect in 8..11 && entryAnimator.drawCandidate(
                     canvas, index, candidate.text, candidateRect, role, textStyles, Float.MAX_VALUE,
@@ -1473,6 +1482,7 @@ private fun extraCandidateWidth(index: Int): Float {
                         eraseUnderlay = false,
                         alphaMultiplier = if (springTransform != null) (springTransform.alpha * 255f).roundToInt() else candidateRevealAlpha(index),
                         maxTextWidth = null,
+                        reflectionClipBottom = barHeight,
                     )
                 }
             }
