@@ -150,7 +150,6 @@ internal class CandidateGlyphMotion(private val density: Float) {
                 }
                 resolved.toX = targetX
                 resolved.wordIndex = candIndex
-                x += measurePaint.measureText(ch)
                 resolved
             }
             if (origins == null) autoX = originX + measurePaint.measureText(s) + gap
