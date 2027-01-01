@@ -424,15 +424,20 @@ class KeyEffectsPanel(context: Context, palette: app.qingjian.inputmethod.theme.
             0xFFFF3030.toInt(), 0xFFFFD430.toInt(), 0xFF55E85A.toInt(),
             0xFF25DDE8.toInt(), 0xFF397BFF.toInt(), 0xFFB34DFF.toInt(), 0xFFFF3030.toInt(),
         )
+        // 共享 Paint 可能继承其它控件留下的 alpha；滑条预览必须独立保持完全不透明。
+        ink.fill.alpha = 255
         ink.fill.shader = android.graphics.LinearGradient(track.left, 0f, track.right, 0f, rainbow, null, android.graphics.Shader.TileMode.CLAMP)
         canvas.drawRoundRect(track, ink.dp(4f), ink.dp(4f), ink.fill)
         ink.fill.shader = null
+        ink.fill.alpha = 255
         // 拇指预览强制不透明，显示实际 RGB 色相，不被卡片底色混合。
         val preview = opaque(selectedColor)
         val markerX = left + (right - left) * (hueOf(selectedColor) / 360f)
-        ink.fill.color = palette.surface
+        ink.fill.color = opaque(palette.surface)
+        ink.fill.alpha = 255
         canvas.drawCircle(markerX, trackY, ink.dp(6f), ink.fill)
         ink.fill.color = preview
+        ink.fill.alpha = 255
         canvas.drawCircle(markerX, trackY, ink.dp(4f), ink.fill)
 
         val swatchStep = minOf(ink.dp(24f), (card.width() - ink.dp(28f)) / PRESET_COLORS.size)
