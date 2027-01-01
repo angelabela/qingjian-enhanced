@@ -240,27 +240,39 @@ class CandidateTextStyleEngine(
         val displayText: String
         val fitScale: Float
         if (isCandidateRole) {
-            val ellipsis = "…"
-            if (paint.measureText(text) <= availableWidth) {
-                displayText = text
-            } else {
-                val ellipsisW = paint.measureText(ellipsis)
-                if (ellipsisW >= availableWidth) {
-                    displayText = ellipsis
-                } else {
-                    var lo = 0
-                    var hi = text.length
-                    while (lo < hi) {
-                        val mid = (lo + hi + 1) / 2
-                        if (paint.measureText(text, 0, mid) + ellipsisW <= availableWidth) lo = mid
-                        else hi = mid - 1
-                    }
-                    displayText = if (lo <= 0) ellipsis else text.substring(0, lo) + ellipsis
-                }
-            }
+            val measuredWidth = paint.measureText(text).coerceAtLeast(1f)
             val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
-            // 只允许因格高不足略缩，不允许因字多缩小
-            fitScale = minOf(1f, availableHeight / measuredHeight).coerceAtLeast(0.92f)
+            val isMostlyLatin = text.all { it.code <= 0x7F } && text.any { it.isLetter() }
+            if (isMostlyLatin) {
+                // 英文优先保留完整单词，通过轻微缩字适配候选格，避免 hel… 这类假缩写。
+                displayText = text
+                fitScale = minOf(
+                    1f,
+                    availableWidth / measuredWidth,
+                    availableHeight / measuredHeight,
+                ).coerceAtLeast(0.72f)
+            } else {
+                val ellipsis = "…"
+                if (measuredWidth <= availableWidth) {
+                    displayText = text
+                } else {
+                    val ellipsisW = paint.measureText(ellipsis)
+                    if (ellipsisW >= availableWidth) {
+                        displayText = ellipsis
+                    } else {
+                        var lo = 0
+                        var hi = text.length
+                        while (lo < hi) {
+                            val mid = (lo + hi + 1) / 2
+                            if (paint.measureText(text, 0, mid) + ellipsisW <= availableWidth) lo = mid
+                            else hi = mid - 1
+                        }
+                        displayText = if (lo <= 0) ellipsis else text.substring(0, lo) + ellipsis
+                    }
+                }
+                // 中文等仍按原有策略：只允许因格高不足略缩，不因字数整体缩小。
+                fitScale = minOf(1f, availableHeight / measuredHeight).coerceAtLeast(0.92f)
+            }
         } else {
             displayText = text
             val measuredHeight = (paint.descent() - paint.ascent()).coerceAtLeast(1f)
