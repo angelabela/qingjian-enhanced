@@ -150,23 +150,19 @@ class CandidateTextStyleEngine(
     }
 
     private fun drawReflection(canvas: Canvas, text: String, x: Float, baseline: Float, source: Paint) {
-        val size = source.textSize.coerceAtLeast(1f)
-        // 反射后的字形从基线附近延伸约 1.2 个字号；渐变覆盖整个倒影，
-        // 不再只覆盖 0.8 个字号，避免下半段突然变成实色或被截断。
-        val reflectionHeight = size * 1.25f
-        val axis = baseline + size * 0.16f
+        val axis = baseline + source.textSize * 0.16f
+        val size = source.textSize
         val color = source.color and 0x00FFFFFF
         if (reflectionFade == null || reflectionFadeColor != color || reflectionFadeSize != size) {
             reflectionFadeColor = color
             reflectionFadeSize = size
             reflectionFade = android.graphics.LinearGradient(
-                0f, 0f, 0f, reflectionHeight,
-                intArrayOf((0x70 shl 24) or color, 0x00000000),
+                0f, 0f, 0f, size * 0.8f,
+                intArrayOf((0x66 shl 24) or color, color),
                 floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP,
             )
         }
-        // Shader 的起点锚定在倒影实际上沿，而不是翻转轴；拼音有无不再影响渐变位置。
-        reflectionMatrix.setTranslate(0f, baseline - size * 0.02f)
+        reflectionMatrix.setTranslate(0f, axis)
         reflectionFade?.setLocalMatrix(reflectionMatrix)
         val reflected = TextPaint(source).apply {
             shader = reflectionFade
@@ -178,37 +174,6 @@ class CandidateTextStyleEngine(
         canvas.scale(1f, -0.8f, 0f, axis)
         canvas.drawText(text, x, baseline, reflected)
         canvas.restore()
-    }
-
-    /** 为走独立动画绘制分支的 Emoji 补画倒影，不重复绘制原图标。 */
-    fun drawReflectionOnly(
-        canvas: Canvas,
-        text: String,
-        rect: RectF,
-        role: Role,
-        alphaMultiplier: Int = 255,
-    ) {
-        if (config.preset != Settings.TextEffectPreset.REFLECTION || text.isEmpty() || rect.isEmpty) return
-        if (role != Role.FIRST_CANDIDATE && role != Role.CANDIDATE &&
-            role != Role.SELECTED && role != Role.EMOJI) return
-        val paint = paint(role)
-        val originalSize = paint.textSize
-        val originalAlpha = paint.alpha
-        val sizeScale = minOf(
-            1f,
-            (rect.width() - 2f * density).coerceAtLeast(1f) / paint.measureText(text).coerceAtLeast(1f),
-            (rect.height() - 2f * density).coerceAtLeast(1f) /
-                (paint.descent() - paint.ascent()).coerceAtLeast(1f),
-        )
-        paint.textSize = originalSize * sizeScale
-        paint.alpha = (originalAlpha * transitionAlpha * alphaMultiplier.coerceIn(0, 255) / 65_025).coerceIn(0, 255)
-        val baseline = rect.centerY() - (paint.ascent() + paint.descent()) / 2f
-        canvas.save()
-        canvas.clipRect(rect.left, rect.top, rect.right, baseline + paint.textSize * 1.25f)
-        drawReflection(canvas, text, rect.centerX(), baseline, paint)
-        canvas.restore()
-        paint.textSize = originalSize
-        paint.alpha = originalAlpha
     }
 
     private fun applyStyle(role: Role, paint: TextPaint, style: Style) {
@@ -371,16 +336,10 @@ class CandidateTextStyleEngine(
         }
         val baseline = rect.centerY() - (paint.ascent() + paint.descent()) / 2f
         canvas.save()
-        val clipRect = when {
-            role == Role.PREEDIT ->
-                // 保持每个字母的真实边界，不向左右扩展侵入相邻字母。
-                RectF(rect.left, rect.top - 2f * density, rect.right, rect.bottom + 2f * density)
-            config.preset == Settings.TextEffectPreset.REFLECTION && isCandidateRole ->
-                // 候选格本身通常只包住正文行；倒影必须在同一格的横向范围内向下延伸。
-                // 最终下沿仍由 CandidateStrip 的整栏 barHeight 裁剪，不改变任何布局高度。
-                RectF(rect.left, rect.top, rect.right, maxOf(rect.bottom, baseline + paint.textSize * 1.25f))
-            else -> rect
-        }
+        val clipRect = if (role == Role.PREEDIT) {
+            // 保持每个字母的真实边界，不向左右扩展侵入相邻字母。
+            RectF(rect.left, rect.top - 2f * density, rect.right, rect.bottom + 2f * density)
+        } else rect
         canvas.clipRect(clipRect)
         // 仅拼音行仍保留 Rust 字形，需要擦除后覆盖；候选词和注释已在 Rust 主题层关闭文字绘制，
         // 不再用 CLEAR 擦背景，避免把高亮底色擦出透明洞。
