@@ -242,7 +242,11 @@ class CandidateTextStyleEngine(
         paint.alpha = style.alpha.coerceIn(0, 255)
         val roleBaseSize = if (role == Role.PREEDIT) preeditBaseTextSize else baseTextSize
         paint.textSize = roleBaseSize * style.sizeScale.coerceIn(0.5f, 2.5f)
-        paint.typeface = if (style.typefaceFamily.startsWith("/")) {\n            runCatching { android.graphics.Typeface.createFromFile(style.typefaceFamily) }.getOrElse {\n                android.graphics.Typeface.create("sans-serif", if (style.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)\n            }\n        } else android.graphics.Typeface.create(style.typefaceFamily, if (style.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        paint.typeface = if (style.typefaceFamily.startsWith("/")) {
+            runCatching { android.graphics.Typeface.createFromFile(style.typefaceFamily) }.getOrElse {
+                android.graphics.Typeface.create("sans-serif", if (style.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
+        } else android.graphics.Typeface.create(style.typefaceFamily, if (style.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         paint.isFakeBoldText = style.weight >= 600
         paint.style = Paint.Style.FILL
         paint.clearShadowLayer()
