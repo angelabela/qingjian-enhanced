@@ -143,7 +143,13 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         val durationSeconds: Int, val info: VideoInfo, val rotation: Int,
     )
 
-    override fun onBack() = actions.openPanel(PanelKind.EMOJI)
+    override fun onBack() {
+        // TextureView 预览容器是挂在 stack 上的独立兄弟 View，层级高于普通面板。
+        // 先主动释放它，再切回表情页；不能依赖旧面板动画结束后的 detach 回调，
+        // 否则动画被打断时预览层可能残留在最上方，遮住后续面板并影响点击。
+        releasePreviewOverlay()
+        actions.openPanel(PanelKind.EMOJI)
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         viewport.set(0f, headerHeight, w.toFloat(), h.toFloat())
@@ -1245,8 +1251,8 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewInfoOverlay?.alpha = if (videoInfo != null) 1f else 0f
     }
 
-    override fun onDetachedFromWindow() {
-        removeCallbacks(resetConversionResult)
+    /** 释放挂在面板宿主上的独立 TextureView 层，避免它越过后续面板残留显示。 */
+    private fun releasePreviewOverlay() {
         stopPreviewPlayback()
         previewTextureContainer?.let { container ->
             (container.parent as? ViewGroup)?.removeView(container)
@@ -1257,6 +1263,11 @@ class CustomAnimationPanel(context: Context, palette: Palette, actions: PanelAct
         previewTextureLayoutPending = false
         previewSurface?.release()
         previewSurface = null
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(resetConversionResult)
+        releasePreviewOverlay()
         previewDecodeGeneration++
         previewRequestKey = null
         previewBitmap?.takeIf { !it.isRecycled }?.recycle()
