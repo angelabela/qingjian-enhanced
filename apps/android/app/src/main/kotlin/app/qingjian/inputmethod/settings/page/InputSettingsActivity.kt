@@ -50,7 +50,6 @@ class InputSettingsActivity : PageActivity() {
                         settings.floatingCandidateWindow,
                     ) {
                         prefs.edit().putBoolean(Settings.KEY_FLOATING_CANDIDATES, it).apply()
-                        rebuild()
                     },
                     ui.slider(
                         R.string.floating_candidate_blur_title,
@@ -148,7 +147,6 @@ class InputSettingsActivity : PageActivity() {
             listOf(
                 ui.picker(R.string.shuangpin_scheme, choices.getOrNull(selected)?.label.orEmpty(), choices.map { it.label }, selected) {
                     prefs.edit().putString(Settings.KEY_SHUANGPIN, choices[it].key).apply()
-                    rebuild()
                 },
                 ui.toggle(R.string.shuangpin_raw_title, R.string.shuangpin_raw_note, settings.shuangpinRawPreedit) {
                     prefs.edit().putBoolean(Settings.KEY_SHUANGPIN_RAW, it).apply()
@@ -208,7 +206,6 @@ class InputSettingsActivity : PageActivity() {
         val labels = counts.map { if (it == 0) getString(R.string.extras_off) else it.toString() }
         return ui.segmentedRow(title, labels, counts.indexOf(current).coerceAtLeast(0)) {
             prefs.edit().putInt(key, counts[it]).apply()
-            rebuild()
         }
     }
 
@@ -220,7 +217,6 @@ class InputSettingsActivity : PageActivity() {
             variants.map { it.label }, variants.indexOfFirst { it.key == current },
         ) {
             prefs.edit().putString(Settings.KEY_TRADITIONAL_VARIANT, variants[it].key).apply()
-            rebuild()
         }
     }
 
