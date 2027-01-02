@@ -1131,7 +1131,7 @@ class KeyboardView(
         activeKeyBackgroundColor = background
         painter.setCustomKeyColors(border, background)
         painter.setBorderlessKeys(keyEffectPrefs.getBoolean("keyboard_key_borderless", false))
-        painter.setKeyVisualStyle(if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0).let { if (it in intArrayOf(0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)) it else 0 } else 0)
+        painter.setKeyVisualStyle(if (keyEffectsMasterEnabled) keyEffectPrefs.getInt("keyboard_key_visual_style", 0).let { if (it in intArrayOf(0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)) it else 0 } else 0)
         painter.setStyleOnePreset(keyEffectPrefs.getInt("keyboard_key_style_one_preset", 0))
         painter.setKeyStyleEffects(
             edgeGlow = false,
