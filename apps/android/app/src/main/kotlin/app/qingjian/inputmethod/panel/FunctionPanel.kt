@@ -945,8 +945,6 @@ class FunctionPanel(
         Settings.KEY_KEY_FONT_SIZE -> Settings.KEY_CANDIDATE_FONT_SIZE
         Settings.KEY_CANDIDATE_FONT_WEIGHT -> Settings.KEY_KEYBOARD_FONT_WEIGHT
         Settings.KEY_KEYBOARD_FONT_WEIGHT -> Settings.KEY_CANDIDATE_FONT_WEIGHT
-        Settings.KEY_CANDIDATE_FONT_FAMILY -> Settings.KEY_KEYBOARD_FONT_FAMILY
-        Settings.KEY_KEYBOARD_FONT_FAMILY -> Settings.KEY_CANDIDATE_FONT_FAMILY
         Settings.KEY_CANDIDATE_TEXT_PRESET -> Settings.KEY_KEYBOARD_TEXT_PRESET
         Settings.KEY_KEYBOARD_TEXT_PRESET -> Settings.KEY_CANDIDATE_TEXT_PRESET
         else -> null
@@ -1972,7 +1970,8 @@ class FunctionPanel(
                     val enable = !syncTextEffectsEnabled()
                     Settings.preferences(context).edit().putBoolean("text_effect_sync_targets", enable).apply()
                     if (enable) {
-                        val sourceKeys = listOf(textColorKey(), textSizeKey(), textWeightKey(), textFontFamilyKey(),
+                        // 字体族始终独立设置；同步开关只同步颜色、字号、字重和文字预设。
+                        val sourceKeys = listOf(textColorKey(), textSizeKey(), textWeightKey(),
                             if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET)
                         sourceKeys.forEach { key ->
                             val paired = pairedTextKey(key) ?: return@forEach
