@@ -40,7 +40,6 @@ class KeyPainter(
     private var keySkin: Settings.KeySkin = Settings.KeySkin.ORIGINAL,
     private var fontWeight: Settings.FontWeight = Settings.FontWeight.NORMAL,
     private var fontFamily: Settings.FontFamily = Settings.FontFamily.DEFAULT,
-    private var fontFilePath: String? = null,
     private var keyBackgroundAlpha: Float = 1f,
     private var keyBackgroundFrosted: Boolean = false,
     private var textEffectPreset: Settings.TextEffectPreset = Settings.TextEffectPreset.STANDARD,
@@ -48,6 +47,7 @@ class KeyPainter(
     private var customBackgroundColor: Int = 0,
     private var customTextColor: Int = 0,
     private val scaledDensity: Float = metrics.density,
+    private var fontFilePath: String? = null,
 ) {
     private val density = metrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
