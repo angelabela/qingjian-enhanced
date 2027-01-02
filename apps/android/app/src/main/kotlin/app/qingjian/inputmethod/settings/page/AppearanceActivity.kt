@@ -39,6 +39,19 @@ class AppearanceActivity : PageActivity() {
             ui.sectionTitle(R.string.section_theme),
             themeGrid(settings, dark),
             ui.group(
+                "候选栏字体",
+                ui.picker(
+                    "候选栏字体",
+                    settings.candidateFontFamily.label,
+                    Settings.FontFamily.entries.map { it.label },
+                    Settings.FontFamily.entries.indexOf(settings.candidateFontFamily),
+                ) { index ->
+                    prefs.edit().putString(Settings.KEY_CANDIDATE_FONT_FAMILY, Settings.FontFamily.entries[index].name).apply()
+                    rebuild()
+                },
+                fontControls(settings),
+            ),
+            ui.group(
                 null,
                 ui.picker(
                     R.string.key_skin_title,
