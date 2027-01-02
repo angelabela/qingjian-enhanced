@@ -61,6 +61,15 @@ class KeyboardSettingsActivity : PageActivity() {
                     ) {
                         prefs.edit().putInt(Settings.KEY_KEY_FONT_SIZE, it).apply()
                     },
+                    ui.picker(
+                        "键盘字体",
+                        settings.keyboardFontFamily.label,
+                        Settings.FontFamily.entries.map { it.label },
+                        Settings.FontFamily.entries.indexOf(settings.keyboardFontFamily),
+                    ) { index ->
+                        prefs.edit().putString(Settings.KEY_KEYBOARD_FONT_FAMILY, Settings.FontFamily.entries[index].name).apply()
+                        rebuild()
+                    },
                     ui.toggle(R.string.popup_title, R.string.popup_note, settings.keyPopup) {
                         prefs.edit().putBoolean(Settings.KEY_POPUP, it).apply()
                     },
