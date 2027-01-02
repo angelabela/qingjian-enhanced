@@ -99,6 +99,8 @@ data class Settings(
     /** 候选栏与键盘分别选择字体族，不互相覆盖。 */
     val candidateFontFamily: FontFamily = FontFamily.DEFAULT,
     val keyboardFontFamily: FontFamily = FontFamily.DEFAULT,
+    val candidateFontFilePath: String? = null,
+    val keyboardFontFilePath: String? = null,
     /** 自定义文字颜色；0 表示跟随主题。 */
     val candidateTextColor: Int = 0,
     val keyboardTextColor: Int = 0,
@@ -198,7 +200,14 @@ data class Settings(
         SANS_LIGHT("纤细黑体", "sans-serif-light"),
         SERIF("衬线体", "serif"),
         MONOSPACE("等宽体", "monospace"),
-        CURSIVE("手写风格", "cursive");
+        CURSIVE("手写风格", "cursive"),
+        SANS_THIN("极细无衬线", "sans-serif-thin"),
+        SANS_EXTRA_LIGHT("特细无衬线", "sans-serif-extralight"),
+        SANS_MEDIUM("中等无衬线", "sans-serif-medium"),
+        SANS_BLACK("特粗无衬线", "sans-serif-black"),
+        SANS_SMALL_CAPS("小型大写", "sans-serif-smallcaps"),
+        SERIF_MONOSPACE("衬线等宽", "serif-monospace"),
+        SANS_CONDENSED_LIGHT("纤细窄体", "sans-serif-condensed-light");
 
         val typeface: android.graphics.Typeface
             get() = android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL)
@@ -454,6 +463,8 @@ data class Settings(
                 keyboardFontWeight = FontWeight.of(prefs.getString(KEY_KEYBOARD_FONT_WEIGHT, prefs.getString(KEY_FONT_WEIGHT, null))),
                 candidateFontFamily = FontFamily.of(prefs.getString(KEY_CANDIDATE_FONT_FAMILY, null)),
                 keyboardFontFamily = FontFamily.of(prefs.getString(KEY_KEYBOARD_FONT_FAMILY, null)),
+                candidateFontFilePath = FontRegistry.filePath(context, prefs.getString(KEY_CANDIDATE_FONT_FAMILY, null)),
+                keyboardFontFilePath = FontRegistry.filePath(context, prefs.getString(KEY_KEYBOARD_FONT_FAMILY, null)),
                 candidateTextColor = prefs.getInt(KEY_CANDIDATE_TEXT_COLOR, 0),
                 keyboardTextColor = prefs.getInt(KEY_KEYBOARD_TEXT_COLOR, 0),
                 toolbar = ToolbarTool.parse(prefs.getString(KEY_TOOLBAR, null)),
