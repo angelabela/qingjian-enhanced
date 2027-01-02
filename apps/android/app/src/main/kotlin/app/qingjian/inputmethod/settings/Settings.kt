@@ -96,6 +96,9 @@ data class Settings(
     /** 候选区文字粗细与键盘区分开设置。 */
     val candidateFontWeight: FontWeight = fontWeight,
     val keyboardFontWeight: FontWeight = fontWeight,
+    /** 候选栏与键盘分别选择字体族，不互相覆盖。 */
+    val candidateFontFamily: FontFamily = FontFamily.DEFAULT,
+    val keyboardFontFamily: FontFamily = FontFamily.DEFAULT,
     /** 自定义文字颜色；0 表示跟随主题。 */
     val candidateTextColor: Int = 0,
     val keyboardTextColor: Int = 0,
@@ -188,6 +191,23 @@ data class Settings(
     }
 
     /** 独立于整套配色的按键皮肤；颜色变化时键面文字与图标同步使用高对比色。 */
+    enum class FontFamily(val label: String, val family: String) {
+        DEFAULT("系统默认", "sans-serif"),
+        SANS_ROUNDED("圆润黑体", "sans-serif-rounded"),
+        SANS_CONDENSED("窄体黑", "sans-serif-condensed"),
+        SANS_LIGHT("纤细黑体", "sans-serif-light"),
+        SERIF("衬线体", "serif"),
+        MONOSPACE("等宽体", "monospace"),
+        CURSIVE("手写风格", "cursive");
+
+        val typeface: android.graphics.Typeface
+            get() = android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL)
+
+        companion object {
+            fun of(value: String?): FontFamily = entries.firstOrNull { it.name == value } ?: DEFAULT
+        }
+    }
+
     enum class KeySkin(val label: String, val base: Int, val functional: Int, val pressed: Int, val foreground: Int, val secondary: Int) {
         ORIGINAL("跟随主题", 0, 0, 0, 0, 0),
         EMERALD("翡翠绿", 0xFF20B653.toInt(), 0xFF159344.toInt(), 0xFF35D16B.toInt(), 0xFFFFFFFF.toInt(), 0xFFE4FFEA.toInt()),
@@ -242,6 +262,8 @@ data class Settings(
         const val KEY_CANDIDATE_FONT_SIZE = "candidate_font_size"
         const val KEY_CANDIDATE_FONT_WEIGHT = "candidate_font_weight"
         const val KEY_KEYBOARD_FONT_WEIGHT = "keyboard_font_weight"
+        const val KEY_CANDIDATE_FONT_FAMILY = "candidate_font_family"
+        const val KEY_KEYBOARD_FONT_FAMILY = "keyboard_font_family"
         const val KEY_CANDIDATE_TEXT_COLOR = "candidate_text_color"
         const val KEY_KEYBOARD_TEXT_COLOR = "keyboard_text_color"
         const val KEY_KEY_SKIN = "key_skin"
@@ -430,6 +452,8 @@ data class Settings(
                 fontWeight = FontWeight.of(prefs.getString(KEY_FONT_WEIGHT, null)),
                 candidateFontWeight = FontWeight.of(prefs.getString(KEY_CANDIDATE_FONT_WEIGHT, prefs.getString(KEY_FONT_WEIGHT, null))),
                 keyboardFontWeight = FontWeight.of(prefs.getString(KEY_KEYBOARD_FONT_WEIGHT, prefs.getString(KEY_FONT_WEIGHT, null))),
+                candidateFontFamily = FontFamily.of(prefs.getString(KEY_CANDIDATE_FONT_FAMILY, null)),
+                keyboardFontFamily = FontFamily.of(prefs.getString(KEY_KEYBOARD_FONT_FAMILY, null)),
                 candidateTextColor = prefs.getInt(KEY_CANDIDATE_TEXT_COLOR, 0),
                 keyboardTextColor = prefs.getInt(KEY_KEYBOARD_TEXT_COLOR, 0),
                 toolbar = ToolbarTool.parse(prefs.getString(KEY_TOOLBAR, null)),
