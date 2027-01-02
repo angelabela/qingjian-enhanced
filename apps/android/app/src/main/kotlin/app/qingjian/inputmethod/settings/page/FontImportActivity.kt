@@ -20,7 +20,7 @@ class FontImportActivity : Activity() {
             ?: Settings.KEY_CANDIDATE_FONT_FAMILY
         val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "font/*"
+            type = "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream"))
         }
         runCatching { startActivityForResult(picker, REQUEST_FONT) }
