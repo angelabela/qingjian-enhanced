@@ -157,6 +157,7 @@
         <activity android:name=".settings.page.LocalAiSettingsActivity" android:exported="false" />
         <activity android:name=".settings.page.ZhiyiModelActivity" android:exported="false" />
         <activity android:name=".settings.page.AppearanceActivity" android:exported="false" />
+        <activity android:name=".settings.page.FontImportActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".settings.page.AboutActivity" android:exported="false" />
         <activity android:name=".settings.page.StatsActivity" android:exported="false" />
         <activity android:name=".settings.page.DictionariesActivity" android:exported="false" />
