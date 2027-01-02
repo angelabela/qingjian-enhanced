@@ -39,6 +39,7 @@ class KeyPainter(
     private var textScale: Float,
     private var keySkin: Settings.KeySkin = Settings.KeySkin.ORIGINAL,
     private var fontWeight: Settings.FontWeight = Settings.FontWeight.NORMAL,
+    private var fontFamily: Settings.FontFamily = Settings.FontFamily.DEFAULT,
     private var keyBackgroundAlpha: Float = 1f,
     private var keyBackgroundFrosted: Boolean = false,
     private var textEffectPreset: Settings.TextEffectPreset = Settings.TextEffectPreset.STANDARD,
@@ -88,7 +89,11 @@ class KeyPainter(
     private var keyImageBitmap: Bitmap? = null
     private var keyImageFocusX = 0.5f
     private var keyImageFocusY = 0.5f
-    private var fontTypeface = fontWeight.typeface
+    private var fontTypeface = if (android.os.Build.VERSION.SDK_INT >= 28) {
+        Typeface.create(fontFamily.family, fontWeight.weight, false)
+    } else {
+        Typeface.create(fontFamily.family, if (fontWeight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+    }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = fontTypeface
@@ -171,7 +176,12 @@ class KeyPainter(
     fun updateTextStyle(settings: Settings) {
         textScale = settings.keyFontSize / 20f
         fontWeight = settings.keyboardFontWeight
-        fontTypeface = fontWeight.typeface
+        fontFamily = settings.keyboardFontFamily
+        fontTypeface = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(fontFamily.family, fontWeight.weight, false)
+        } else {
+            Typeface.create(fontFamily.family, if (fontWeight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+        }
         textEffectPreset = settings.keyboardTextPreset
         keySkin = settings.keySkin
         customTextColor = settings.keyboardTextColor
@@ -715,7 +725,76 @@ class KeyPainter(
         // Gesture labels share the upward-flick symbol's secondary/adaptive color.
         ink.color = secondaryColor
         ink.clearShadowLayer()
-        canvas.drawText(shown, drawX, baseline, ink)
+        ink.shader = null
+        ink.style = Paint.Style.FILL
+        ink.isFakeBoldText = fontWeight.weight >= 600
+        when (textEffectPreset) {
+            Settings.TextEffectPreset.STANDARD, Settings.TextEffectPreset.REFLECTION ->
+                canvas.drawText(shown, drawX, baseline, ink)
+            Settings.TextEffectPreset.BOLD_DEPTH -> {
+                ink.isFakeBoldText = true
+                ink.setShadowLayer(1.2f * density, 0f, density, 0x66000000)
+                canvas.drawText(shown, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.SOFT_GLOW, Settings.TextEffectPreset.AURORA_GLOW -> {
+                ink.setShadowLayer(2.6f * density, 0f, 0f, withAlpha(secondaryColor, 0x88))
+                canvas.drawText(shown, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.NEON_OUTLINE, Settings.TextEffectPreset.CRYSTAL_EDGE -> {
+                ink.setShadowLayer(1.6f * density, 0f, 0f, withAlpha(secondaryColor, 0x72))
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = if (textEffectPreset == Settings.TextEffectPreset.CRYSTAL_EDGE) 1.6f * density else 0.75f * density
+                canvas.drawText(shown, drawX, baseline, ink)
+                ink.style = Paint.Style.FILL
+                canvas.drawText(shown, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.CONTRAST_OUTLINE, Settings.TextEffectPreset.DOUBLE_OUTLINE -> {
+                val edge = if (android.graphics.Color.luminance(secondaryColor) > 0.5f)
+                    android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                ink.color = edge
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = if (textEffectPreset == Settings.TextEffectPreset.DOUBLE_OUTLINE) 2f * density else 1.35f * density
+                canvas.drawText(shown, drawX, baseline, ink)
+                ink.color = secondaryColor
+                ink.style = Paint.Style.FILL
+                canvas.drawText(shown, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.SOFT_SHADOW -> {
+                ink.setShadowLayer(1.6f * density, 0.3f * density, 1.1f * density, 0x55000000)
+                canvas.drawText(shown, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.UNDERLINE_ACCENT -> {
+                canvas.drawText(shown, drawX, baseline, ink)
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = 1.5f * density
+                val width = ink.measureText(shown) * 0.42f
+                canvas.drawLine(drawX - width, baseline + ink.descent() * 0.45f,
+                    drawX + width, baseline + ink.descent() * 0.45f, ink)
+            }
+            Settings.TextEffectPreset.EMBOSS -> {
+                val highlight = Paint(ink).apply { color = 0x66FFFFFF; clearShadowLayer() }
+                val shade = Paint(ink).apply { color = 0x66000000; clearShadowLayer() }
+                canvas.drawText(shown, drawX - 0.7f * density, baseline - 0.7f * density, highlight)
+                canvas.drawText(shown, drawX + 0.9f * density, baseline + 0.9f * density, shade)
+                canvas.drawText(shown, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.RAINBOW_FLOW, Settings.TextEffectPreset.GOLD_LUXE -> {
+                val w = ink.measureText(shown)
+                ink.shader = LinearGradient(drawX - w / 2f, baseline, drawX + w / 2f, baseline,
+                    textEffectRainbowStops(secondaryColor), floatArrayOf(0f, .25f, .5f, .75f, 1f), Shader.TileMode.CLAMP)
+                canvas.drawText(shown, drawX, baseline, ink)
+            }
+            Settings.TextEffectPreset.CHROMA_SPLIT -> {
+                val red = Paint(ink).apply { color = textEffectShift(secondaryColor, -25f, .95f, 1f, 0x88); clearShadowLayer() }
+                val blue = Paint(ink).apply { color = textEffectShift(secondaryColor, 40f, .90f, 1f, 0x88); clearShadowLayer() }
+                canvas.drawText(shown, drawX - 1.1f * density, baseline, red)
+                canvas.drawText(shown, drawX + 1.1f * density, baseline, blue)
+                canvas.drawText(shown, drawX, baseline, ink)
+            }
+        }
+        ink.shader = null
+        ink.style = Paint.Style.FILL
+        ink.clearShadowLayer()
         ink.textAlign = Paint.Align.CENTER
     }
 
