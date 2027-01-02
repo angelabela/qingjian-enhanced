@@ -992,6 +992,9 @@ class InputPanel(
     var openPanel: PanelKind? = null
         private set
 
+    /** 使异步回场动画失效，防止快速重新打开面板时旧动画覆盖新状态。 */
+    private var panelTransitionGeneration = 0
+
     private var panelView: View? = null
     /** NETWORK_EMOJI 入口统一路由到 Emoji 面板内部的网络分类，不再创建独立结果页。 */
     private var openingNetworkEmoji = false
@@ -1396,6 +1399,7 @@ class InputPanel(
     }
 
     fun open(kind: PanelKind, text: String = "", hasSelection: Boolean = false) {
+        panelTransitionGeneration++
         if (kind == PanelKind.NETWORK_EMOJI) {
             val query = text.trim().takeIf { it.isNotEmpty() }
             if (openPanel == PanelKind.EMOJI) {
@@ -2199,16 +2203,17 @@ class InputPanel(
 
     /** 回到键盘；页面淡出与键盘淡入同步执行，避免直接移除造成闪断。 */
     fun close() {
+        val transitionGeneration = ++panelTransitionGeneration
         val floatingEditorOpen = openPanel == PanelKind.WIFI
         val leaving = listOfNotNull(panelView, outgoingPanelView, voiceView).distinct()
         leaving.forEach { view ->
             view.animate().cancel()
             view.animate()
                 .alpha(0f)
-                .translationY(-12f * context.resources.displayMetrics.density)
-                .scaleX(0.985f)
-                .scaleY(0.985f)
-                .setDuration(260L)
+                .translationY(-34f * context.resources.displayMetrics.density)
+                .scaleX(0.955f)
+                .scaleY(0.955f)
+                .setDuration(390L)
                 .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
                 .withLayer()
                 .withEndAction {
@@ -2246,24 +2251,44 @@ class InputPanel(
             val hasPanelTransition = leaving.isNotEmpty()
             val density = context.resources.displayMetrics.density
             keyboard.alpha = if (hasPanelTransition) 0f else 1f
-            keyboard.translationY = if (hasPanelTransition) 28f * density else 0f
-            keyboard.scaleX = if (hasPanelTransition) 0.985f else 1f
-            keyboard.scaleY = if (hasPanelTransition) 0.955f else 1f
+            keyboard.translationY = if (hasPanelTransition) 48f * density else 0f
+            keyboard.scaleX = if (hasPanelTransition) 0.965f else 1f
+            keyboard.scaleY = if (hasPanelTransition) 0.925f else 1f
             keyboard.pivotY = keyboard.height.toFloat().coerceAtLeast(1f)
-            keyboard.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(if (hasPanelTransition) 330L else 0L)
-                .setInterpolator(android.view.animation.PathInterpolator(0.18f, 0.82f, 0.22f, 1f))
-                .withLayer()
-                .withEndAction {
-                    keyboard.translationY = 0f
-                    keyboard.scaleY = 1f
-                    keyboard.suspendEffectsForTransition(false)
+            if (hasPanelTransition) {
+                // 等 Service 的 showKeyboard() 完成按键页同步后再启动回场动画；
+                // 否则同一帧的键盘布局更新会吞掉初始位移，用户只看到面板瞬间消失。
+                keyboard.postOnAnimation {
+                    if (transitionGeneration != panelTransitionGeneration || openPanel != null) return@postOnAnimation
+                    keyboard.animate().cancel()
+                    keyboard.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(430L)
+                        .setInterpolator(android.view.animation.PathInterpolator(0.18f, 0.82f, 0.22f, 1f))
+                        .withLayer()
+                        .withEndAction {
+                            if (transitionGeneration == panelTransitionGeneration) {
+                                keyboard.translationY = 0f
+                                keyboard.scaleX = 1f
+                                keyboard.scaleY = 1f
+                                keyboard.suspendEffectsForTransition(false)
+                            }
+                        }
+                        .start()
                 }
-                .start()
+            } else {
+                keyboard.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(0L)
+                    .withEndAction { keyboard.suspendEffectsForTransition(false) }
+                    .start()
+            }
         }
 
         bottomActions?.animate()?.cancel()
