@@ -867,6 +867,7 @@ class InputPanel(
 
     val candidateTextStyleConfig = app.qingjian.inputmethod.candidates.CandidateTextStyleEngine.Config.forPreset(
         settings.candidateTextColor.takeIf { it != 0 } ?: palette.text, settings.candidateFontWeight, settings.candidateTextPreset,
+        settings.candidateFontFamily,
     )
     // 候选栏与拼音位图始终透出统一面板背景，避免单独绘制第二层底色。
     val candidateEntryEffect = Settings.preferences(context)
@@ -2204,9 +2205,10 @@ class InputPanel(
             view.animate().cancel()
             view.animate()
                 .alpha(0f)
-                .scaleX(1.008f)
-                .scaleY(1.008f)
-                .setDuration(190L)
+                .translationY(-12f * context.resources.displayMetrics.density)
+                .scaleX(0.985f)
+                .scaleY(0.985f)
+                .setDuration(260L)
                 .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
                 .withLayer()
                 .withEndAction {
@@ -2242,16 +2244,18 @@ class InputPanel(
             // 键盘从功能页下方自然回场：轻微上浮并淡入，不重建 KeyboardView，
             // 动态背景与按键状态保持原样；没有离场页面时直接就位，避免无意义动画。
             val hasPanelTransition = leaving.isNotEmpty()
-            val enterOffset = 10f * context.resources.displayMetrics.density
+            val density = context.resources.displayMetrics.density
             keyboard.alpha = if (hasPanelTransition) 0f else 1f
-            keyboard.translationY = if (hasPanelTransition) enterOffset else 0f
-            keyboard.scaleY = if (hasPanelTransition) 0.992f else 1f
+            keyboard.translationY = if (hasPanelTransition) 28f * density else 0f
+            keyboard.scaleX = if (hasPanelTransition) 0.985f else 1f
+            keyboard.scaleY = if (hasPanelTransition) 0.955f else 1f
             keyboard.pivotY = keyboard.height.toFloat().coerceAtLeast(1f)
             keyboard.animate()
                 .alpha(1f)
                 .translationY(0f)
+                .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(if (hasPanelTransition) 245L else 0L)
+                .setDuration(if (hasPanelTransition) 330L else 0L)
                 .setInterpolator(android.view.animation.PathInterpolator(0.18f, 0.82f, 0.22f, 1f))
                 .withLayer()
                 .withEndAction {
