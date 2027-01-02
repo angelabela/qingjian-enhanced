@@ -1094,7 +1094,7 @@ class CandidateBarView(
             lastNetworkEmojiHit = hit
             networkEmojiAppearProgress = 0f
             ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 120L
+                duration = 180L
                 addUpdateListener {
                     networkEmojiAppearProgress = it.animatedValue as Float
                     invalidate()
@@ -1106,64 +1106,83 @@ class CandidateBarView(
             networkEmojiBounds.setEmpty()
             return
         }
-        // 紧凑的表情入口贴着候选文字显示，避免旧版双层脉冲圆环和小字挤在一起。
-        val size = 18f * density
-        val gap = 4f * density
+
+        // 入口始终贴在候选文字左右：优先使用空间较宽的一侧，不再移到文字上方。
+        val preferredSize = 17f * density
+        val gap = 3f * density
+        val previousRect = candidateDrawRect(hit.index - 1)
         val nextRect = candidateDrawRect(hit.index + 1)
-        val stripRight = stripWidth - 4f * density
-        // 首选画在文字盒右侧外面；相邻候选空间不足时移到候选上方，绝不盖字或压住下一项。
-        val rightSpace = (nextRect?.left ?: stripRight) - rect.right
-        if (rightSpace >= size + gap && rect.right + gap + size <= stripRight) {
-            networkEmojiBounds.set(rect.right + gap, rect.centerY() - size / 2f,
-                rect.right + gap + size, rect.centerY() + size / 2f)
+        val leftEdge = 3f * density
+        val rightEdge = stripWidth - 3f * density
+        val leftSpace = (rect.left - (previousRect?.right ?: leftEdge)).coerceAtLeast(0f)
+        val rightSpace = ((nextRect?.left ?: rightEdge) - rect.right).coerceAtLeast(0f)
+        val useRight = rightSpace >= leftSpace
+        val available = (if (useRight) rightSpace else leftSpace) - gap
+        val size = minOf(preferredSize, available).coerceAtLeast(10f * density)
+        if (useRight) {
+            val left = (rect.right + gap).coerceAtMost(rightEdge - size)
+            networkEmojiBounds.set(left, rect.centerY() - size / 2f,
+                left + size, rect.centerY() + size / 2f)
         } else {
-            networkEmojiBounds.set(rect.centerX() - size / 2f, rect.top - size - 2f * density,
-                rect.centerX() + size / 2f, rect.top - 2f * density)
+            val right = (rect.left - gap).coerceAtLeast(leftEdge + size)
+            networkEmojiBounds.set(right - size, rect.centerY() - size / 2f,
+                right, rect.centerY() + size / 2f)
         }
+
         val progress = networkEmojiAppearProgress.coerceIn(0f, 1f)
+        val elapsed = android.os.SystemClock.uptimeMillis()
+        val phase = elapsed / 520.0
+        val pulse = 0.88f + 0.12f * ((kotlin.math.sin(phase) + 1.0) * 0.5).toFloat()
+        val appearScale = 0.72f + 0.28f * progress
+        val scale = pulse * appearScale
         val cx = networkEmojiBounds.centerX()
         val cy = networkEmojiBounds.centerY()
+        val color = palette.text
+        val drawAlpha = (alpha * progress).toInt().coerceIn(0, 255)
         val save = canvas.save()
-        val scale = 0.82f + 0.18f * progress
         canvas.scale(scale, scale, cx, cy)
 
+        // 线稿、底色和动态提示点全部跟随候选文字颜色，适配浅色/深色主题。
         val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = palette.brand
-            this.alpha = (alpha * 0.16f * progress).toInt().coerceIn(0, 255)
+            this.color = color
+            this.alpha = (drawAlpha * 0.10f).toInt()
         }
         val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 1.25f * density
-            color = palette.brand
-            this.alpha = (alpha * 0.82f * progress).toInt().coerceIn(0, 255)
+            strokeWidth = 1.15f * density
+            this.color = color
+            this.alpha = (drawAlpha * 0.72f).toInt()
         }
         val iconRect = RectF(
-            cx - size * 0.43f, cy - size * 0.43f,
-            cx + size * 0.43f, cy + size * 0.43f,
+            cx - size * 0.44f, cy - size * 0.44f,
+            cx + size * 0.44f, cy + size * 0.44f,
         )
-        val radius = size * 0.34f
-        canvas.drawRoundRect(iconRect, radius, radius, background)
-        canvas.drawRoundRect(iconRect, radius, radius, outline)
+        canvas.drawRoundRect(iconRect, size * 0.30f, size * 0.30f, background)
+        canvas.drawRoundRect(iconRect, size * 0.30f, size * 0.30f, outline)
 
-        // 使用统一的线稿表情图标；右上角的小圆点表示这是联网搜索入口。
         networkEmojiPaint.style = Paint.Style.STROKE
-        networkEmojiPaint.strokeWidth = 1.55f * density
+        networkEmojiPaint.strokeWidth = 1.45f * density
         networkEmojiPaint.strokeCap = Paint.Cap.ROUND
         networkEmojiPaint.strokeJoin = Paint.Join.ROUND
-        networkEmojiPaint.color = palette.brand
-        networkEmojiPaint.alpha = (alpha * progress).toInt().coerceIn(0, 255)
-        PanelIcons.draw(canvas, PanelIcons.Icon.EMOJI, cx, cy, size * 0.72f, networkEmojiPaint)
-        networkEmojiPaint.style = Paint.Style.FILL
-        canvas.drawCircle(
-            cx + size * 0.34f, cy - size * 0.34f, 2.1f * density,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = palette.brand
-                this.alpha = (alpha * progress).toInt().coerceIn(0, 255)
-            },
-        )
+        networkEmojiPaint.color = color
+        networkEmojiPaint.alpha = drawAlpha
+        PanelIcons.draw(canvas, PanelIcons.Icon.EMOJI, cx, cy, size * 0.70f, networkEmojiPaint)
+
+        // 小圆点沿右上方轻微绕行，形成持续但克制的联网搜索动效。
+        val orbitAngle = phase * 1.7
+        val dotX = cx + (size * 0.37f * kotlin.math.cos(orbitAngle)).toFloat()
+        val dotY = cy + (size * 0.37f * kotlin.math.sin(orbitAngle)).toFloat()
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            this.alpha = drawAlpha
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(dotX, dotY, max(1.35f * density, size * 0.095f), dotPaint)
         canvas.restoreToCount(save)
-        if (progress >= 1f) postInvalidateOnAnimation()
+
+        // 动画只在入口可见时刷新，不改变候选栏测量高度或布局。
+        if (progress >= 1f && isShown && visibility == View.VISIBLE) postInvalidateOnAnimation()
     }
 
     /** 记录被点选词条；若随下一组联想结果移除，弹簧动画会让它放大上浮淡出。 */
