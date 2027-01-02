@@ -18,6 +18,8 @@ object FontRegistry {
 
     data class FontOption(val id: String, val label: String, val family: String, val filePath: String? = null)
 
+    private val typefaceCache = mutableMapOf<String, Typeface>()
+
     fun options(context: Context): List<FontOption> {
         val builtIns = Settings.FontFamily.entries.map { FontOption(it.name, it.label, it.family) }
         val raw = Settings.preferences(context).getString(PREF_CUSTOM_FONTS, null) ?: return builtIns
@@ -45,14 +47,21 @@ object FontRegistry {
     fun filePath(context: Context, id: String?): String? =
         options(context).firstOrNull { it.id == id }?.filePath
 
+    @Synchronized
     fun typeface(context: Context, id: String?, weight: Int = 400): Typeface {
         val option = options(context).firstOrNull { it.id == id }
-        val base = option?.filePath?.let { path -> runCatching { Typeface.createFromFile(path) }.getOrNull() }
-            ?: Typeface.create(option?.family?.takeIf { it.isNotBlank() } ?: Settings.FontFamily.of(id).family, Typeface.NORMAL)
-        return if (android.os.Build.VERSION.SDK_INT >= 28) {
-            Typeface.create(base, weight.coerceIn(100, 900), false)
-        } else {
-            Typeface.create(base, if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+        val path = option?.filePath
+        val family = option?.family?.takeIf { it.isNotBlank() } ?: Settings.FontFamily.of(id).family
+        val normalizedWeight = weight.coerceIn(100, 900)
+        val cacheKey = "${id ?: Settings.FontFamily.DEFAULT.name}|${path.orEmpty()}|$normalizedWeight"
+        return typefaceCache.getOrPut(cacheKey) {
+            val base = path?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
+                ?: Typeface.create(family, Typeface.NORMAL)
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                Typeface.create(base, normalizedWeight, false)
+            } else {
+                Typeface.create(base, if (normalizedWeight >= 600) Typeface.BOLD else Typeface.NORMAL)
+            }
         }
     }
 
