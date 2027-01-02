@@ -40,6 +40,7 @@ class KeyPainter(
     private var keySkin: Settings.KeySkin = Settings.KeySkin.ORIGINAL,
     private var fontWeight: Settings.FontWeight = Settings.FontWeight.NORMAL,
     private var fontFamily: Settings.FontFamily = Settings.FontFamily.DEFAULT,
+    private var fontFilePath: String? = null,
     private var keyBackgroundAlpha: Float = 1f,
     private var keyBackgroundFrosted: Boolean = false,
     private var textEffectPreset: Settings.TextEffectPreset = Settings.TextEffectPreset.STANDARD,
