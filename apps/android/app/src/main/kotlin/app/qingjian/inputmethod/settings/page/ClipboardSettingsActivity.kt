@@ -71,7 +71,6 @@ class ClipboardSettingsActivity : PageActivity() {
             limits.map { getString(R.string.clipboard_limit_value, it) }, selected,
         ) {
             prefs.edit().putInt(Settings.KEY_CLIPBOARD_LIMIT, limits[it]).apply()
-            rebuild()
         }
     }
 }
