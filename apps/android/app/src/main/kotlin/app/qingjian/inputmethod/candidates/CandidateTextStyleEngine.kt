@@ -60,16 +60,25 @@ class CandidateTextStyleEngine(
         }
 
         companion object {
-            fun defaults(color: Int, weight: Settings.FontWeight) = Config(
-                firstCandidate = Style(color, 1f, weight.weight),
-                candidate = Style(color, 1f, weight.weight),
-                preedit = Style(color, 0.92f, 400, typefaceFamily = "sans-serif"),
-                gloss = Style(color, 0.62f, 400),
-                selected = Style(color, 1.08f, maxOf(600, weight.weight)),
+            fun defaults(
+                color: Int,
+                weight: Settings.FontWeight,
+                family: Settings.FontFamily = Settings.FontFamily.DEFAULT,
+            ) = Config(
+                firstCandidate = Style(color, 1f, weight.weight, family.family),
+                candidate = Style(color, 1f, weight.weight, family.family),
+                preedit = Style(color, 0.92f, 400, typefaceFamily = family.family),
+                gloss = Style(color, 0.62f, 400, typefaceFamily = family.family),
+                selected = Style(color, 1.08f, maxOf(600, weight.weight), family.family),
             )
 
-            fun forPreset(color: Int, weight: Settings.FontWeight, preset: Settings.TextEffectPreset): Config {
-                val base = defaults(color, weight)
+            fun forPreset(
+                color: Int,
+                weight: Settings.FontWeight,
+                preset: Settings.TextEffectPreset,
+                family: Settings.FontFamily = Settings.FontFamily.DEFAULT,
+            ): Config {
+                val base = defaults(color, weight, family)
                 fun styled(style: Style): Style = when (preset) {
                     Settings.TextEffectPreset.STANDARD -> style
                     Settings.TextEffectPreset.BOLD_DEPTH -> style.copy(
@@ -114,7 +123,7 @@ class CandidateTextStyleEngine(
                 }
                 return Config(styled(base.firstCandidate), styled(base.candidate),
                     // 拼音保持常规字重，不跟随候选字的粗体预设一起加粗。
-                    styled(base.preedit).copy(weight = 400, typefaceFamily = "sans-serif"),
+                    styled(base.preedit).copy(weight = 400, typefaceFamily = family.family),
                     styled(base.gloss), styled(base.selected), preset)
             }
         }
