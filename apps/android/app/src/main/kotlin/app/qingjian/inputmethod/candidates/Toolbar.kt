@@ -1127,7 +1127,7 @@ class Toolbar(
         canvas.restoreToCount(contentLayer)
         canvas.restore()
         val hideColor = iconColors.getOrElse(tools.size) { fixedIconColor(null) }
-        drawStyledIcon(canvas, Icon.CHEVRON, null, viewWidth - hideSlot / 2, cy, 24 * density,
+        drawStyledIcon(canvas, Icon.EXPAND, null, viewWidth - hideSlot / 2, cy, 24 * density,
             hideColor, backdrop, viewWidth, liquidGlassEnabled)
     }
 
