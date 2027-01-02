@@ -129,6 +129,7 @@ class KeyPainter(
     }
     private var christmasEnabled = false
     private val christmasDecorator = ChristmasKeyDecorator(density)
+    private val glassKeyPainter = GlassKeyPainter(density)
 
     fun setChristmasEnabled(enabled: Boolean) {
         if (christmasEnabled == enabled) return
@@ -189,7 +190,7 @@ class KeyPainter(
 
     fun setMarqueeEnabled(enabled: Boolean) { marqueeEnabled = false }
 
-    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 11) }
+    fun setKeyVisualStyle(style: Int) { keyVisualStyle = style.coerceIn(0, 12) }
     fun setStyleOnePreset(preset: Int) { styleOnePreset = preset.coerceIn(0, 4) }
     fun setJellyPoints(points: FloatArray?) { jellyPoints = points }
     fun setBorderlessKeys(enabled: Boolean) { borderlessKeys = enabled }
@@ -314,12 +315,19 @@ class KeyPainter(
             drawBlockThemePlate(canvas, bounds,
                 if (customBackgroundColor != 0) customBackgroundColor else baseFill,
                 blockThemePress.coerceIn(-0.25f, 1f))
+        } else if (keyVisualStyle == 12) {
+            glassKeyPainter.draw(
+                canvas, bounds,
+                if (customBackgroundColor != 0) customBackgroundColor else baseFill,
+                if (down) 1f else 0f,
+                keyBackgroundAlpha,
+            )
         } else {
             drawPlate(canvas, bounds, if (customBackgroundColor != 0) customBackgroundColor else baseFill,
                 key.hashCode(), down, styleOneTimeSec, styleOnePress.coerceIn(0f, 1f), blockThemePress.coerceIn(-0.25f, 1f))
         }
-        if (!christmasEnabled && keyVisualStyle != 6) drawKeyBackgroundImage(canvas, bounds)
-        if (keyHighlightEnabled) drawKeyHighlight(canvas, bounds)
+        if (!christmasEnabled && keyVisualStyle != 6 && keyVisualStyle != 12) drawKeyBackgroundImage(canvas, bounds)
+        if (keyHighlightEnabled && keyVisualStyle != 12) drawKeyHighlight(canvas, bounds)
         if (neonTextColor != 0) {
             fill.shader = null
             fill.style = Paint.Style.FILL
@@ -328,11 +336,11 @@ class KeyPainter(
         }
         // 五彩键帽的渐变本身就是完整底色；回车键再叠加品牌色径向按压光会把渐变压暗，
         // 造成只有回车键在按下时突然变深。五彩回车保留波浪轮廓反馈，但不叠加这层染色。
-        if (pressGlowAlpha > 0 && !(brand && keyVisualStyle == 2)) {
+        if (pressGlowAlpha > 0 && keyVisualStyle != 12 && !(brand && keyVisualStyle == 2)) {
             drawInternalPressGlow(canvas, bounds, pressGlowAlpha, pressGlowColor)
         }
         if (christmasEnabled) christmasDecorator.decorate(canvas, bounds, metrics.radius, christmasKind(key))
-        if (!christmasEnabled && customBorderColor != 0 && !borderlessKeys) {
+        if (!christmasEnabled && keyVisualStyle != 12 && customBorderColor != 0 && !borderlessKeys) {
             fill.shader = null
             fill.style = Paint.Style.STROKE
             fill.strokeWidth = 1.25f * density
@@ -346,7 +354,7 @@ class KeyPainter(
         }
         // 五彩键帽已经通过 HSV 渐变表达按压状态；再叠加黑色品牌按压遮罩会让回车键
         // 单独变成深色。其他皮肤仍保留原有品牌键按压反馈。
-        if (!christmasEnabled && brand && down && keyVisualStyle != 2 && keyVisualStyle != 7) {
+        if (!christmasEnabled && brand && down && keyVisualStyle != 2 && keyVisualStyle != 7 && keyVisualStyle != 12) {
             fill.shader = null
             fill.style = Paint.Style.FILL
             fill.color = PRESSED_BRAND_SHADE
