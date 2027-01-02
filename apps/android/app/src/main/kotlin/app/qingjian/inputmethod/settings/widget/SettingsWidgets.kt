@@ -324,6 +324,7 @@ class SettingsWidgets(private val context: Context, val colors: AppColors) {
             isClickable = true
             isFocusable = true
             val valueView = valueText(value)
+            var selectedIndex = selected
             fun updateValue(next: String) {
                 valueView.text = next
                 contentDescription = "$title，$next"
@@ -335,9 +336,10 @@ class SettingsWidgets(private val context: Context, val colors: AppColors) {
             setOnClickListener {
                 AlertDialog.Builder(context)
                     .setTitle(title)
-                    .setSingleChoiceItems(options.toTypedArray(), selected.coerceIn(0, options.lastIndex)) { dialog, which ->
+                    .setSingleChoiceItems(options.toTypedArray(), selectedIndex.coerceIn(0, options.lastIndex)) { dialog, which ->
                         dialog.dismiss()
                         if (which in options.indices) {
+                            selectedIndex = which
                             updateValue(options[which])
                             onPick(which)
                         }
