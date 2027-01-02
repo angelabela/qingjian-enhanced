@@ -2212,12 +2212,26 @@ class InputPanel(
                 keyboard.suspendEffectsForTransition(false)
             }
         } else {
-            keyboard.alpha = 0f
+            // 键盘从功能页下方自然回场：轻微上浮并淡入，不重建 KeyboardView，
+            // 动态背景与按键状态保持原样；没有离场页面时直接就位，避免无意义动画。
+            val hasPanelTransition = leaving.isNotEmpty()
+            val enterOffset = 10f * context.resources.displayMetrics.density
+            keyboard.alpha = if (hasPanelTransition) 0f else 1f
+            keyboard.translationY = if (hasPanelTransition) enterOffset else 0f
+            keyboard.scaleY = if (hasPanelTransition) 0.992f else 1f
+            keyboard.pivotY = keyboard.height.toFloat().coerceAtLeast(1f)
             keyboard.animate()
                 .alpha(1f)
-                .setDuration(if (leaving.isEmpty()) 0L else 220L)
-                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f))
-                .withEndAction { keyboard.suspendEffectsForTransition(false) }
+                .translationY(0f)
+                .scaleY(1f)
+                .setDuration(if (hasPanelTransition) 245L else 0L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.18f, 0.82f, 0.22f, 1f))
+                .withLayer()
+                .withEndAction {
+                    keyboard.translationY = 0f
+                    keyboard.scaleY = 1f
+                    keyboard.suspendEffectsForTransition(false)
+                }
                 .start()
         }
 
@@ -2227,7 +2241,12 @@ class InputPanel(
         bottomActions?.translationX = 0f
         bottomActions?.translationY = 0f
         if (!floatingEditorOpen) {
-            bottomActions?.animate()?.alpha(1f)?.setDuration(190L)?.start()
+            bottomActions?.animate()
+                ?.alpha(1f)
+                ?.translationY(0f)
+                ?.setDuration(if (leaving.isNotEmpty()) 190L else 0L)
+                ?.setInterpolator(android.view.animation.DecelerateInterpolator(1.4f))
+                ?.start()
         }
 
         // 关闭动作会立即释放页面所有权；动画结束回调只负责移除已失去所有权的旧页。
