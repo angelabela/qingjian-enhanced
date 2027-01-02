@@ -402,7 +402,7 @@ class CandidateBarView(
         strip.updateTextStyle(
             next.candidateFontSize / 20f,
             next.candidateFontWeight,
-            CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset),
+            CandidateTextStyleEngine.Config.forPreset(color, next.candidateFontWeight, next.candidateTextPreset, next.candidateFontFamily),
             Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12).let { if (it == 7) 5 else it.coerceIn(0, 14) },
         )
         val entryEffect = Settings.preferences(context).getInt(Settings.KEY_CANDIDATE_ENTRY_EFFECT, 12)
