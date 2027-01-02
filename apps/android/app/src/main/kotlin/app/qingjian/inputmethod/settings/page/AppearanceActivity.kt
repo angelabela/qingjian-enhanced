@@ -47,7 +47,6 @@ class AppearanceActivity : PageActivity() {
                     Settings.KeySkin.entries.indexOf(settings.keySkin),
                 ) { index ->
                     prefs.edit().putString(Settings.KEY_KEY_SKIN, Settings.KeySkin.entries[index].name).apply()
-                    rebuild()
                 },
                 footer = R.string.arrangement_note,
             ),
