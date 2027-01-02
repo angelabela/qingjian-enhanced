@@ -128,7 +128,9 @@ class FunctionPanel(
             prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0) != 0 ||
             prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0) != 0 ||
             Settings.FontWeight.of(prefs.getString(Settings.KEY_CANDIDATE_FONT_WEIGHT, prefs.getString(Settings.KEY_FONT_WEIGHT, null))) != Settings.FontWeight.NORMAL ||
-            Settings.FontWeight.of(prefs.getString(Settings.KEY_KEYBOARD_FONT_WEIGHT, prefs.getString(Settings.KEY_FONT_WEIGHT, null))) != Settings.FontWeight.NORMAL
+            Settings.FontWeight.of(prefs.getString(Settings.KEY_KEYBOARD_FONT_WEIGHT, prefs.getString(Settings.KEY_FONT_WEIGHT, null))) != Settings.FontWeight.NORMAL ||
+            Settings.FontFamily.of(prefs.getString(Settings.KEY_CANDIDATE_FONT_FAMILY, null)) != Settings.FontFamily.DEFAULT ||
+            Settings.FontFamily.of(prefs.getString(Settings.KEY_KEYBOARD_FONT_FAMILY, null)) != Settings.FontFamily.DEFAULT
     }
 
     private fun keyEffectsActive(): Boolean {
@@ -507,6 +509,12 @@ class FunctionPanel(
                 selected = syncTextEffectsEnabled(), checked = syncTextEffectsEnabled(), virtualId = 50016)
 
             val effectTop = card.top + ink.dp(8f + 48f + 260f) - effectScroll.offset
+            val fontTop = if (selectedTextTarget == 0) effectTop + ink.dp(46f + 148f) else effectTop + ink.dp(46f)
+            val fontBounds = optionHeaderBounds("字体", currentTextFontFamily().label, fontTop)
+            result += AccessibilityElement(
+                (if (selectedTextTarget == 0) "候选栏" else "按键") + "字体，当前 ${currentTextFontFamily().label}，点击选择",
+                fontBounds, selected = true, virtualId = 54000,
+            )
             val effectBounds = optionHeaderBounds("文字特效", selectedTextPreset.label, effectTop)
             result += AccessibilityElement("文字特效，当前 ${selectedTextPreset.label}，点击选择",
                 effectBounds, selected = true, virtualId = 51000)
@@ -896,6 +904,9 @@ class FunctionPanel(
     private fun textSizeKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_FONT_SIZE else Settings.KEY_KEY_FONT_SIZE
     private fun textPresetKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET
     private fun textWeightKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_FONT_WEIGHT else Settings.KEY_KEYBOARD_FONT_WEIGHT
+    private fun textFontFamilyKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_FONT_FAMILY else Settings.KEY_KEYBOARD_FONT_FAMILY
+    private fun currentTextFontFamily(): Settings.FontFamily = Settings.FontFamily.of(
+        Settings.preferences(context).getString(textFontFamilyKey(), null))
     private fun currentTextColor(): Int = Settings.preferences(context).getInt(textColorKey(), 0).takeIf { it != 0 } ?: palette.text
     private fun currentCandidateSelectionColor(): Int = Settings.preferences(context)
         .getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).takeIf { it != 0 } ?: palette.brand
@@ -934,6 +945,8 @@ class FunctionPanel(
         Settings.KEY_KEY_FONT_SIZE -> Settings.KEY_CANDIDATE_FONT_SIZE
         Settings.KEY_CANDIDATE_FONT_WEIGHT -> Settings.KEY_KEYBOARD_FONT_WEIGHT
         Settings.KEY_KEYBOARD_FONT_WEIGHT -> Settings.KEY_CANDIDATE_FONT_WEIGHT
+        Settings.KEY_CANDIDATE_FONT_FAMILY -> Settings.KEY_KEYBOARD_FONT_FAMILY
+        Settings.KEY_KEYBOARD_FONT_FAMILY -> Settings.KEY_CANDIDATE_FONT_FAMILY
         Settings.KEY_CANDIDATE_TEXT_PRESET -> Settings.KEY_KEYBOARD_TEXT_PRESET
         Settings.KEY_KEYBOARD_TEXT_PRESET -> Settings.KEY_CANDIDATE_TEXT_PRESET
         else -> null
@@ -1184,7 +1197,8 @@ class FunctionPanel(
         val selectionColorY = selectionTop + ink.dp(92f)
         val swatchY = selectionTop + ink.dp(120f)
         val entryTop = selectionTop
-        val contentBottom = if (selectedTextTarget == 0) selectionTop + ink.dp(142f) else effectTop + ink.dp(46f)
+        val fontTop = if (selectedTextTarget == 0) selectionTop + ink.dp(148f) else effectTop + ink.dp(46f)
+        val contentBottom = fontTop + ink.dp(42f)
         effectScroll.max = (contentBottom - viewportBottom).coerceAtLeast(0f)
 
         canvas.save()
@@ -1264,7 +1278,11 @@ class FunctionPanel(
             color = textColor
             this.textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 27f))
             textAlign = Paint.Align.CENTER
-            typeface = weight.typeface
+            typeface = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                Typeface.create(Typeface.create(currentTextFontFamily().family, Typeface.NORMAL), weight.weight, false)
+            } else {
+                Typeface.create(currentTextFontFamily().family, if (weight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+            }
             isFakeBoldText = weight.weight >= 600
         }
         val previewText = "青简 Aa"
@@ -1419,6 +1437,8 @@ class FunctionPanel(
             val entryBounds = optionHeaderColumnBounds(1, entryTop)
             drawOptionHeaderColumn(canvas, "候选栏文字入场效果", entryLabel, entryBounds)
         }
+        val fontBounds = optionHeaderBounds("字体", currentTextFontFamily().label, fontTop)
+        drawOptionHeader(canvas, "字体", currentTextFontFamily().label, fontBounds)
         canvas.restore()
     }
 
@@ -1952,7 +1972,7 @@ class FunctionPanel(
                     val enable = !syncTextEffectsEnabled()
                     Settings.preferences(context).edit().putBoolean("text_effect_sync_targets", enable).apply()
                     if (enable) {
-                        val sourceKeys = listOf(textColorKey(), textSizeKey(), textWeightKey(),
+                        val sourceKeys = listOf(textColorKey(), textSizeKey(), textWeightKey(), textFontFamilyKey(),
                             if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET)
                         sourceKeys.forEach { key ->
                             val paired = pairedTextKey(key) ?: return@forEach
@@ -2041,6 +2061,22 @@ class FunctionPanel(
                         }
                         return
                     }
+                }
+                val fontTop = if (selectedTextTarget == 0) effectTop + ink.dp(46f + 148f) else effectTop + ink.dp(46f)
+                val fontBounds = optionHeaderBounds("字体", currentTextFontFamily().label, fontTop)
+                if (fontBounds.contains(x, contentY)) {
+                    val options = Settings.FontFamily.entries
+                    showTextOptionPopup(
+                        if (selectedTextTarget == 0) "选择候选栏字体" else "选择按键字体",
+                        options.map { it.label },
+                        options.indexOf(currentTextFontFamily()).coerceAtLeast(0),
+                        fontBounds,
+                    ) { index ->
+                        setTextChoice(textFontFamilyKey(), options[index].name)
+                        actions.refreshTextEffects()
+                        invalidate()
+                    }
+                    return
                 }
             }
             tabs.selected == 0 && voiceEffectPage -> {
