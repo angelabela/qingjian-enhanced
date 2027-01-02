@@ -90,7 +90,7 @@ class KeyPainter(
     private var keyImageFocusX = 0.5f
     private var keyImageFocusY = 0.5f
     private var fontTypeface = if (android.os.Build.VERSION.SDK_INT >= 28) {
-        Typeface.create(fontFamily.family, fontWeight.weight, false)
+        Typeface.create(Typeface.create(fontFamily.family, Typeface.NORMAL), fontWeight.weight, false)
     } else {
         Typeface.create(fontFamily.family, if (fontWeight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
     }
@@ -178,7 +178,7 @@ class KeyPainter(
         fontWeight = settings.keyboardFontWeight
         fontFamily = settings.keyboardFontFamily
         fontTypeface = if (android.os.Build.VERSION.SDK_INT >= 28) {
-            Typeface.create(fontFamily.family, fontWeight.weight, false)
+            Typeface.create(Typeface.create(fontFamily.family, Typeface.NORMAL), fontWeight.weight, false)
         } else {
             Typeface.create(fontFamily.family, if (fontWeight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
         }
