@@ -167,15 +167,7 @@ class SettingsWidgets(private val context: Context, val colors: AppColors) {
 
     /** 字符串标题版单选设置项。 */
     fun picker(title: String, value: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) =
-        link(title, value) {
-            AlertDialog.Builder(context)
-                .setTitle(title)
-                .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, which ->
-                    dialog.dismiss()
-                    onPick(which)
-                }
-                .show()
-        }
+        pickerRow(title, value, options, selected, onPick)
 
     /** tab 页顶栏的标题：居中，与二级页同一个字号。 */
     fun pageTitle(title: Int) = FrameLayout(context).apply {
@@ -300,14 +292,39 @@ class SettingsWidgets(private val context: Context, val colors: AppColors) {
 
     /** 点开弹单选框的一行：左边标题，右边当前选的与一个 ›。 */
     fun picker(title: Int, value: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) =
-        link(title, value) {
-            AlertDialog.Builder(context)
-                .setTitle(title)
-                .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, which ->
-                    dialog.dismiss()
-                    onPick(which)
-                }
-                .show()
+        pickerRow(context.getString(title), value, options, selected, onPick)
+
+    /** A picker row updates its own value text after selection; it never needs a page rebuild. */
+    private fun pickerRow(title: String, value: String, options: List<String>, selected: Int, onPick: (Int) -> Unit) =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(ROW_HEIGHT_DP)
+            setPadding(dp(16), dp(8), dp(12), dp(8))
+            background = pressable()
+            isClickable = true
+            isFocusable = true
+            val valueView = valueText(value)
+            fun updateValue(next: String) {
+                valueView.text = next
+                contentDescription = "$title，$next"
+            }
+            contentDescription = "$title，$value"
+            addView(text(title, 16f, colors.text), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(valueView)
+            addView(chevron())
+            setOnClickListener {
+                AlertDialog.Builder(context)
+                    .setTitle(title)
+                    .setSingleChoiceItems(options.toTypedArray(), selected.coerceIn(0, options.lastIndex)) { dialog, which ->
+                        dialog.dismiss()
+                        if (which in options.indices) {
+                            updateValue(options[which])
+                            onPick(which)
+                        }
+                    }
+                    .show()
+            }
         }
 
     /** 点开弹多选框的一行：右边是 [value]（选了几项这类概括），点「确定」交出勾选结果。 */
