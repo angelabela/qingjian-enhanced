@@ -94,7 +94,6 @@ class KeyboardSettingsActivity : PageActivity() {
                         .putBoolean(Settings.KEY_KEYBOARD_HANDWRITING, false)
                         .putBoolean(Settings.KEY_KEYBOARD_HANDWRITING_WORDS, false)
                         .apply()
-                    rebuild()
                 },
                 ui.toggle(R.string.keyboard_handwriting_title, R.string.keyboard_handwriting_note, settings.keyboardHandwriting) { enabled ->
                     prefs.edit()
@@ -102,7 +101,6 @@ class KeyboardSettingsActivity : PageActivity() {
                         .putBoolean(Settings.KEY_KEYBOARD_CANDIDATE_SWIPE, false)
                         .putBoolean(Settings.KEY_KEYBOARD_HANDWRITING_WORDS, false)
                         .apply()
-                    rebuild()
                 },
                 ui.toggle(R.string.voice_hold_space_title, R.string.voice_hold_space_note, settings.voiceHoldSpace) {
                     prefs.edit().putBoolean(Settings.KEY_VOICE_HOLD_SPACE, it).apply()
@@ -299,7 +297,6 @@ class KeyboardSettingsActivity : PageActivity() {
         val selected = settings.arrangement.ordinal
         return ui.picker(R.string.arrangement_title, names[selected], names, selected) {
             prefs.edit().putString(Settings.KEY_ARRANGEMENT, Settings.Arrangement.entries[it].name).apply()
-            rebuild()
         }
     }
 }
