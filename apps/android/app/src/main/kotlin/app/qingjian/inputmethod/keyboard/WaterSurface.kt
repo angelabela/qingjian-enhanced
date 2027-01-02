@@ -240,9 +240,10 @@ class WaterSurface(private val dp: Float) {
             val sy = ((hD - hU) / (2f * oy)).coerceIn(-0.08f, 0.08f)
             kSx[i] += (sx - kSx[i]) * min(1f, 10f * dt)
             kSy[i] += (sy - kSy[i]) * min(1f, 10f * dt)
-            val swell = 0.18f * sin(clock * 1.1f + cx * 0.008f + cy * 0.012f)     // 水面缓慢的起伏，按键轻轻晃
+            // 不再叠加与触摸无关的周期性起伏；按键只响应真实水波与按压扰动，
+            // 避免背景/键帽在无人操作时持续循环变动。
             // 目标位移与最终位移双重限幅，确保按键始终留在键盘面板范围内。
-            val target = (-(hLoc * bobDp + swell * bobDp) * dp +
+            val target = (-(hLoc * bobDp) * dp +
                 (if (pressed[i]) 1.2f * dp else 0f)).coerceIn(-2.2f * dp, 2.2f * dp)
             val acc2 = -190f * (ky[i] - target) - 20f * kv[i]
             kv[i] = (kv[i] + acc2 * dt).coerceIn(-28f * dp, 28f * dp)
