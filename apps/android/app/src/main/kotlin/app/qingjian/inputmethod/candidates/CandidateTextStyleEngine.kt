@@ -77,8 +77,18 @@ class CandidateTextStyleEngine(
                 weight: Settings.FontWeight,
                 preset: Settings.TextEffectPreset,
                 family: Settings.FontFamily = Settings.FontFamily.DEFAULT,
+                familyOverride: String? = null,
             ): Config {
-                val base = defaults(color, weight, family)
+                val resolvedFamily = familyOverride?.takeIf { it.isNotBlank() } ?: family.family
+                val base = defaults(color, weight, family).let { config ->
+                    config.copy(
+                        firstCandidate = config.firstCandidate.copy(typefaceFamily = resolvedFamily),
+                        candidate = config.candidate.copy(typefaceFamily = resolvedFamily),
+                        preedit = config.preedit.copy(typefaceFamily = resolvedFamily),
+                        gloss = config.gloss.copy(typefaceFamily = resolvedFamily),
+                        selected = config.selected.copy(typefaceFamily = resolvedFamily),
+                    )
+                }
                 fun styled(style: Style): Style = when (preset) {
                     Settings.TextEffectPreset.STANDARD -> style
                     Settings.TextEffectPreset.BOLD_DEPTH -> style.copy(
@@ -123,7 +133,7 @@ class CandidateTextStyleEngine(
                 }
                 return Config(styled(base.firstCandidate), styled(base.candidate),
                     // 拼音保持常规字重，不跟随候选字的粗体预设一起加粗。
-                    styled(base.preedit).copy(weight = 400, typefaceFamily = family.family),
+                    styled(base.preedit).copy(weight = 400, typefaceFamily = resolvedFamily),
                     styled(base.gloss), styled(base.selected), preset)
             }
         }
@@ -232,7 +242,7 @@ class CandidateTextStyleEngine(
         paint.alpha = style.alpha.coerceIn(0, 255)
         val roleBaseSize = if (role == Role.PREEDIT) preeditBaseTextSize else baseTextSize
         paint.textSize = roleBaseSize * style.sizeScale.coerceIn(0.5f, 2.5f)
-        paint.typeface = android.graphics.Typeface.create(style.typefaceFamily, if (style.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        paint.typeface = if (style.typefaceFamily.startsWith("/")) {\n            runCatching { android.graphics.Typeface.createFromFile(style.typefaceFamily) }.getOrElse {\n                android.graphics.Typeface.create("sans-serif", if (style.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)\n            }\n        } else android.graphics.Typeface.create(style.typefaceFamily, if (style.weight >= 600) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         paint.isFakeBoldText = style.weight >= 600
         paint.style = Paint.Style.FILL
         paint.clearShadowLayer()
