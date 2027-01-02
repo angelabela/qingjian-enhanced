@@ -3091,13 +3091,36 @@ class ClipboardPanel(
         clearArmed = false
     }
 
-    /** 搜索框、计数与操作按钮共用的悬浮玻璃胶囊底板。 */
+    /** 搜索框、计数与底部操作图标共用玻璃底板：染色、顶光、折射边缘与柔和投影。 */
     private fun drawFloatingControl(canvas: Canvas, rect: RectF, active: Boolean = false) {
+        if (rect.isEmpty) return
+        val radius = rect.height() / 2f
         floatingControlPaint.style = Paint.Style.FILL
         floatingControlPaint.color = if (active) palette.brand else palette.surface
-        floatingControlPaint.setShadowLayer(ink.dp(6f), 0f, ink.dp(2f), 0x44000000)
-        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, floatingControlPaint)
+        floatingControlPaint.shader = LinearGradient(
+            rect.left, rect.top, rect.right, rect.bottom,
+            if (active) intArrayOf(0xBFFFFFFF.toInt(), 0x48FFFFFF, palette.brand)
+            else intArrayOf(0xA8FFFFFF.toInt(), 0x38FFFFFF, 0x20FFFFFF),
+            floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP,
+        )
+        floatingControlPaint.setShadowLayer(ink.dp(7f), 0f, ink.dp(2f), 0x55000000)
+        canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
         floatingControlPaint.clearShadowLayer()
+        floatingControlPaint.shader = null
+        floatingControlPaint.style = Paint.Style.STROKE
+        floatingControlPaint.strokeWidth = ink.dp(1f)
+        floatingControlPaint.color = 0xA6FFFFFF.toInt()
+        val rim = RectF(rect).apply { inset(ink.dp(0.6f), ink.dp(0.6f)) }
+        canvas.drawRoundRect(rim, (radius - ink.dp(0.6f)).coerceAtLeast(0f),
+            (radius - ink.dp(0.6f)).coerceAtLeast(0f), floatingControlPaint)
+        floatingControlPaint.style = Paint.Style.FILL
+        floatingControlPaint.shader = LinearGradient(rect.left, rect.top, rect.left, rect.centerY(),
+            0x48FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(RectF(rect).apply {
+            inset(ink.dp(2f), ink.dp(2f))
+            bottom = rect.centerY()
+        }, radius * 0.8f, radius * 0.8f, floatingControlPaint)
+        floatingControlPaint.shader = null
     }
 
     /** 常用语新增入口悬浮在底部分组胶囊旁，样式与 Emoji 的浮动分类栏一致。 */
