@@ -143,7 +143,7 @@ class KeyboardView(
     private var renderedKeySurfaceAlpha = Float.NaN
     private val painter = KeyPainter(
         palette, metrics, settings.keyFontSize / 20f, settings.keySkin, settings.keyboardFontWeight,
-        keyBackgroundAlpha, keyBackgroundFrosted, settings.keyboardTextPreset,
+        settings.keyboardFontFamily, keyBackgroundAlpha, keyBackgroundFrosted, settings.keyboardTextPreset,
         borderColor,
         backgroundColor,
         settings.keyboardTextColor,
