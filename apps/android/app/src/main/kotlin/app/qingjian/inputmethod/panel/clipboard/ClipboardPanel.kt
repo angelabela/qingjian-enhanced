@@ -2362,10 +2362,18 @@ class ClipboardPanel(
 
     private fun drawActions(canvas: Canvas, top: Float, bottom: Float) {
         val cy = (top + bottom) / 2 - ink.dp(4f)
+        val buttonSize = ink.dp(22f)
         var x = ink.dp(CARD_MARGIN_DP + CARD_PADDING_DP)
         for ((icon, label) in actionLabels()) {
-            ink.icon(canvas, icon, x + ink.dp(8f), cy, 15f, palette.gloss)
-            ink.textStart(canvas, label, 12.5f, palette.text, x + ink.dp(18f), cy, x + actionWidth())
+            // 每个操作图标独立放进半透明磨砂胶囊，避免只有整条操作区有底色。
+            val iconBounds = RectF(
+                x, cy - buttonSize / 2f,
+                x + buttonSize, cy + buttonSize / 2f,
+            )
+            drawFloatingControl(canvas, iconBounds)
+            ink.icon(canvas, icon, iconBounds.centerX(), iconBounds.centerY(), 14f, palette.gloss)
+            ink.textStart(canvas, label, 11.5f, palette.text,
+                x + buttonSize + ink.dp(4f), cy, x + actionWidth())
             x += actionWidth()
         }
     }
@@ -3096,7 +3104,12 @@ class ClipboardPanel(
         if (rect.isEmpty) return
         val radius = rect.height() / 2f
         floatingControlPaint.style = Paint.Style.FILL
-        floatingControlPaint.color = if (active) palette.brand else palette.surface
+        // 先铺一层带主题色的半透明雾膜，再叠柔白折射高光，形成磨砂玻璃的厚度。
+        floatingControlPaint.shader = null
+        floatingControlPaint.color = (if (active) palette.brand else palette.surface) and 0x00FFFFFF or
+            ((if (active) 0xA0 else 0x78) shl 24)
+        canvas.drawRoundRect(rect, radius, radius, floatingControlPaint)
+        floatingControlPaint.color = Color.WHITE
         floatingControlPaint.shader = LinearGradient(
             rect.left, rect.top, rect.right, rect.bottom,
             if (active) intArrayOf(0xBFFFFFFF.toInt(), 0x48FFFFFF, palette.brand)
