@@ -1106,8 +1106,9 @@ class CandidateBarView(
             networkEmojiBounds.setEmpty()
             return
         }
-        val size = 20f * density
-        val gap = 6f * density
+        // 紧凑的表情入口贴着候选文字显示，避免旧版双层脉冲圆环和小字挤在一起。
+        val size = 18f * density
+        val gap = 4f * density
         val nextRect = candidateDrawRect(hit.index + 1)
         val stripRight = stripWidth - 4f * density
         // 首选画在文字盒右侧外面；相邻候选空间不足时移到候选上方，绝不盖字或压住下一项。
@@ -1122,31 +1123,45 @@ class CandidateBarView(
         val progress = networkEmojiAppearProgress.coerceIn(0f, 1f)
         val cx = networkEmojiBounds.centerX()
         val cy = networkEmojiBounds.centerY()
-        val t = SystemClock.uptimeMillis() / 1000f
         val save = canvas.save()
-        val scale = 0.75f + 0.25f * progress
+        val scale = 0.82f + 0.18f * progress
         canvas.scale(scale, scale, cx, cy)
-        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 1.4f * density
-            color = palette.brand
-            this.alpha = ((0.45f + 0.35f * sin(t * 3.2f)) * alpha).toInt().coerceIn(0, 255)
-        }
-        val pulse = 1f + 0.08f * sin(t * 4f)
-        canvas.drawCircle(cx, cy, size * 0.42f * pulse, ring)
-        ring.alpha = ((0.25f + 0.25f * sin(t * 3.2f + 1.2f)) * alpha).toInt().coerceIn(0, 255)
-        canvas.drawCircle(cx, cy, size * 0.28f, ring)
-        val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+        val background = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = palette.brand
-            this.alpha = (alpha * progress).toInt().coerceIn(0, 255)
+            this.alpha = (alpha * 0.16f * progress).toInt().coerceIn(0, 255)
         }
-        canvas.drawCircle(cx, cy, size * 0.12f, core)
-        networkEmojiPaint.alpha = (alpha * 0.9f * progress).toInt().coerceIn(0, 255)
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.25f * density
+            color = palette.brand
+            this.alpha = (alpha * 0.82f * progress).toInt().coerceIn(0, 255)
+        }
+        val iconRect = RectF(
+            cx - size * 0.43f, cy - size * 0.43f,
+            cx + size * 0.43f, cy + size * 0.43f,
+        )
+        val radius = size * 0.34f
+        canvas.drawRoundRect(iconRect, radius, radius, background)
+        canvas.drawRoundRect(iconRect, radius, radius, outline)
+
+        // 使用统一的线稿表情图标；右上角的小圆点表示这是联网搜索入口。
+        networkEmojiPaint.style = Paint.Style.STROKE
+        networkEmojiPaint.strokeWidth = 1.55f * density
+        networkEmojiPaint.strokeCap = Paint.Cap.ROUND
+        networkEmojiPaint.strokeJoin = Paint.Join.ROUND
         networkEmojiPaint.color = palette.brand
-        networkEmojiPaint.textSize = 9f * density
-        networkEmojiPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("表情", cx, cy + size * 0.55f, networkEmojiPaint)
+        networkEmojiPaint.alpha = (alpha * progress).toInt().coerceIn(0, 255)
+        PanelIcons.draw(canvas, PanelIcons.Icon.EMOJI, cx, cy, size * 0.72f, networkEmojiPaint)
+        networkEmojiPaint.style = Paint.Style.FILL
+        canvas.drawCircle(
+            cx + size * 0.34f, cy - size * 0.34f, 2.1f * density,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = palette.brand
+                this.alpha = (alpha * progress).toInt().coerceIn(0, 255)
+            },
+        )
         canvas.restoreToCount(save)
         if (progress >= 1f) postInvalidateOnAnimation()
     }
