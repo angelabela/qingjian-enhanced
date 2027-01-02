@@ -1431,6 +1431,10 @@ class InputPanel(
             else if (outgoing.parent === main) main.removeView(outgoing)
         }
         outgoingPanelView = null
+        // 清理此前被中断的切换遗留的面板 View。正常路径由动画结束回调移除旧页，
+        // 但连续打开/返回或系统文件选择器切回输入法时，旧回调可能已被 cancel；
+        // 只保留当前活动页，避免两个 PanelView 长期叠在一起导致内容互相穿透。
+        removeOrphanedPanelViews()
         // 语音页也属于当前可见面板；切出语音页时必须把它作为真实动画源，
         // 不能先 close() 把键盘带回前景，否则会在两页之间闪一下键盘。
         val previousPanel = panelView ?: voiceView
@@ -1630,6 +1634,29 @@ class InputPanel(
             overlay?.bringToFront()
             voice.bringToFront()
         }
+    }
+
+    /**
+     * Remove stale panel siblings left behind when a previous transition was cancelled.
+     * Keep only the currently owned panel/voice page; non-panel children such as the
+     * shared background, edge overlay, keyboard host and floating editor are untouched.
+     */
+    private fun removeOrphanedPanelViews() {
+        val keepPanel = panelView
+        val keepVoice = voiceView
+        fun clean(parent: ViewGroup) {
+            for (index in parent.childCount - 1 downTo 0) {
+                val child = parent.getChildAt(index)
+                if (child is app.qingjian.inputmethod.panel.base.PanelView &&
+                    child !== keepPanel && child !== keepVoice
+                ) {
+                    child.animate().cancel()
+                    parent.removeView(child)
+                }
+            }
+        }
+        clean(stack)
+        clean(main)
     }
 
     private fun cover(kind: PanelKind, panel: View, previousPanel: View? = null) {
