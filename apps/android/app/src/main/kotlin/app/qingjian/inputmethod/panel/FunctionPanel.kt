@@ -114,6 +114,41 @@ class FunctionPanel(
         .getInt(VoicePanel.PREF_SPECTRUM_GRADIENT, 0).coerceIn(0, 11)
     private var adjustingVoiceGlass = false
 
+    private val fontCatalogReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != FontRegistry.ACTION_FONTS_CHANGED) return
+            actions.refreshTextEffects()
+            invalidate()
+        }
+    }
+    private var fontCatalogReceiverRegistered = false
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!fontCatalogReceiverRegistered) {
+            val filter = IntentFilter(FontRegistry.ACTION_FONTS_CHANGED)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(fontCatalogReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(fontCatalogReceiver, filter)
+            }
+            fontCatalogReceiverRegistered = true
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        if (fontCatalogReceiverRegistered) {
+            runCatching { context.unregisterReceiver(fontCatalogReceiver) }
+            fontCatalogReceiverRegistered = false
+        }
+        textOptionPopup?.dismiss()
+        textOptionPopup = null
+        textOptionPopupAnimator?.cancel()
+        textOptionPopupAnimator = null
+        super.onDetachedFromWindow()
+    }
+
     private fun readCandidateSelectionStyle(): Int {
         val prefs = Settings.preferences(context)
         val stored = prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_STYLE, 0)
