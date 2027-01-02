@@ -3,6 +3,9 @@ package app.qingjian.inputmethod.panel
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.content.Intent
 import app.qingjian.inputmethod.mascot.FloatingMascotService
 import app.qingjian.inputmethod.mascot.MascotPermissionActivity
 import app.qingjian.inputmethod.candidates.CloudSuggestionsView
@@ -36,6 +39,8 @@ import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.PanelMetrics
 import app.qingjian.inputmethod.panel.base.Tabs
 import app.qingjian.inputmethod.settings.Settings
+import app.qingjian.inputmethod.settings.FontRegistry
+import app.qingjian.inputmethod.settings.page.FontImportActivity
 import app.qingjian.inputmethod.settings.page.AppearanceActivity
 import app.qingjian.inputmethod.theme.Palette
 
@@ -129,8 +134,8 @@ class FunctionPanel(
             prefs.getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0) != 0 ||
             Settings.FontWeight.of(prefs.getString(Settings.KEY_CANDIDATE_FONT_WEIGHT, prefs.getString(Settings.KEY_FONT_WEIGHT, null))) != Settings.FontWeight.NORMAL ||
             Settings.FontWeight.of(prefs.getString(Settings.KEY_KEYBOARD_FONT_WEIGHT, prefs.getString(Settings.KEY_FONT_WEIGHT, null))) != Settings.FontWeight.NORMAL ||
-            Settings.FontFamily.of(prefs.getString(Settings.KEY_CANDIDATE_FONT_FAMILY, null)) != Settings.FontFamily.DEFAULT ||
-            Settings.FontFamily.of(prefs.getString(Settings.KEY_KEYBOARD_FONT_FAMILY, null)) != Settings.FontFamily.DEFAULT
+            prefs.getString(Settings.KEY_CANDIDATE_FONT_FAMILY, Settings.FontFamily.DEFAULT.name) != Settings.FontFamily.DEFAULT.name ||
+            prefs.getString(Settings.KEY_KEYBOARD_FONT_FAMILY, Settings.FontFamily.DEFAULT.name) != Settings.FontFamily.DEFAULT.name
     }
 
     private fun keyEffectsActive(): Boolean {
@@ -905,8 +910,11 @@ class FunctionPanel(
     private fun textPresetKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_TEXT_PRESET else Settings.KEY_KEYBOARD_TEXT_PRESET
     private fun textWeightKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_FONT_WEIGHT else Settings.KEY_KEYBOARD_FONT_WEIGHT
     private fun textFontFamilyKey() = if (selectedTextTarget == 0) Settings.KEY_CANDIDATE_FONT_FAMILY else Settings.KEY_KEYBOARD_FONT_FAMILY
-    private fun currentTextFontFamily(): Settings.FontFamily = Settings.FontFamily.of(
-        Settings.preferences(context).getString(textFontFamilyKey(), null))
+    private fun currentTextFontFamily(): FontRegistry.FontOption {
+        val id = Settings.preferences(context).getString(textFontFamilyKey(), Settings.FontFamily.DEFAULT.name)
+        return FontRegistry.options(context).firstOrNull { it.id == id }
+            ?: FontRegistry.options(context).first { it.id == Settings.FontFamily.DEFAULT.name }
+    }
     private fun currentTextColor(): Int = Settings.preferences(context).getInt(textColorKey(), 0).takeIf { it != 0 } ?: palette.text
     private fun currentCandidateSelectionColor(): Int = Settings.preferences(context)
         .getInt(Settings.KEY_CANDIDATE_SELECTION_COLOR, 0).takeIf { it != 0 } ?: palette.brand
@@ -1276,11 +1284,7 @@ class FunctionPanel(
             color = textColor
             this.textSize = ink.dp((17f * textSize / 20f).coerceIn(10f, 27f))
             textAlign = Paint.Align.CENTER
-            typeface = if (android.os.Build.VERSION.SDK_INT >= 28) {
-                Typeface.create(Typeface.create(currentTextFontFamily().family, Typeface.NORMAL), weight.weight, false)
-            } else {
-                Typeface.create(currentTextFontFamily().family, if (weight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
-            }
+            typeface = FontRegistry.typeface(context, currentTextFontFamily().id, weight.weight)
             isFakeBoldText = weight.weight >= 600
         }
         val previewText = "青简 Aa"
@@ -2064,16 +2068,24 @@ class FunctionPanel(
                 val fontTop = if (selectedTextTarget == 0) effectTop + ink.dp(46f + 148f) else effectTop + ink.dp(46f)
                 val fontBounds = optionHeaderBounds("字体", currentTextFontFamily().label, fontTop)
                 if (fontBounds.contains(x, contentY)) {
-                    val options = Settings.FontFamily.entries
+                    val options = FontRegistry.options(context)
+                    val labels = options.map { it.label } + "＋ 导入字体…"
+                    val selected = options.indexOfFirst { it.id == currentTextFontFamily().id }.coerceAtLeast(0)
                     showTextOptionPopup(
                         if (selectedTextTarget == 0) "选择候选栏字体" else "选择按键字体",
-                        options.map { it.label },
-                        options.indexOf(currentTextFontFamily()).coerceAtLeast(0),
+                        labels,
+                        selected,
                         fontBounds,
                     ) { index ->
-                        setTextChoice(textFontFamilyKey(), options[index].name)
-                        actions.refreshTextEffects()
-                        invalidate()
+                        if (index == options.size) {
+                            context.startActivity(Intent(context, FontImportActivity::class.java)
+                                .putExtra(FontRegistry.EXTRA_TARGET_KEY, textFontFamilyKey())
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } else {
+                            setTextChoice(textFontFamilyKey(), options[index].id)
+                            actions.refreshTextEffects()
+                            invalidate()
+                        }
                     }
                     return
                 }
