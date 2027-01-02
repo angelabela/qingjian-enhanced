@@ -62,10 +62,27 @@ object FontRegistry {
         val extension = if (displayName.substringAfterLast('.', "").lowercase() == "otf") ".otf" else ".ttf"
         val fileName = id.removePrefix("custom:") + extension
         val target = File(directory, fileName)
-        source.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
-        require(target.length() in 1..(32L * 1024L * 1024L)) { "字体文件为空或超过 32 MB" }
-        // Validate before persisting it in the catalog.
-        Typeface.createFromFile(target)
+        try {
+            source.use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 32L * 1024L * 1024L) { "字体文件超过 32 MB" }
+                        output.write(buffer, 0, count)
+                    }
+                    require(total > 0L) { "字体文件为空" }
+                }
+            }
+            // Validate before persisting it in the catalog.
+            Typeface.createFromFile(target.absolutePath)
+        } catch (error: Throwable) {
+            target.delete()
+            throw error
+        }
         val prefs = Settings.preferences(context)
         val catalog = runCatching { JSONArray(prefs.getString(PREF_CUSTOM_FONTS, "[]")) }.getOrDefault(JSONArray())
         catalog.put(JSONObject().put("id", id).put("name", displayName.substringBeforeLast('.').take(48).ifBlank { "自定义字体" }).put("file", fileName))
