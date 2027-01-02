@@ -90,11 +90,7 @@ class KeyPainter(
     private var keyImageBitmap: Bitmap? = null
     private var keyImageFocusX = 0.5f
     private var keyImageFocusY = 0.5f
-    private var fontTypeface = if (android.os.Build.VERSION.SDK_INT >= 28) {
-        Typeface.create(Typeface.create(fontFamily.family, Typeface.NORMAL), fontWeight.weight, false)
-    } else {
-        Typeface.create(fontFamily.family, if (fontWeight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
-    }
+    private var fontTypeface = resolveFontTypeface()
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = fontTypeface
@@ -173,16 +169,21 @@ class KeyPainter(
         else -> KeyKind.OTHER
     }
 
+    private fun resolveFontTypeface(): Typeface {
+        val base = fontFilePath?.takeIf { it.isNotBlank() }?.let { path ->
+            runCatching { Typeface.createFromFile(path) }.getOrNull()
+        } ?: Typeface.create(fontFamily.family, Typeface.NORMAL)
+        return if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(base, fontWeight.weight, false)
+        else Typeface.create(base, if (fontWeight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+    }
+
     /** 更新键盘文字样式；只重配当前 Painter，不重建 KeyboardView。 */
     fun updateTextStyle(settings: Settings) {
         textScale = settings.keyFontSize / 20f
         fontWeight = settings.keyboardFontWeight
         fontFamily = settings.keyboardFontFamily
-        fontTypeface = if (android.os.Build.VERSION.SDK_INT >= 28) {
-            Typeface.create(Typeface.create(fontFamily.family, Typeface.NORMAL), fontWeight.weight, false)
-        } else {
-            Typeface.create(fontFamily.family, if (fontWeight.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
-        }
+        fontFilePath = settings.keyboardFontFilePath
+        fontTypeface = resolveFontTypeface()
         textEffectPreset = settings.keyboardTextPreset
         keySkin = settings.keySkin
         customTextColor = settings.keyboardTextColor
