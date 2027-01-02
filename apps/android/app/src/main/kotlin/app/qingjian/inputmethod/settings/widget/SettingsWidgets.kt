@@ -243,26 +243,45 @@ class SettingsWidgets(private val context: Context, val colors: AppColors) {
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val pillHeight = maxOf(dp(28), (13f * scaledDensity + dp(8)).toInt())
         val targetHeight = maxOf(dp(48), pillHeight + dp(16))
+        var selectedIndex = selected.coerceIn(0, (options.size - 1).coerceAtLeast(0))
+        val targets = mutableListOf<FrameLayout>()
+        val labels = mutableListOf<TextView>()
+        fun renderSelection() {
+            targets.forEachIndexed { index, target ->
+                val active = index == selectedIndex
+                target.isSelected = active
+                target.contentDescription = if (active) "${options[index]}，已选中" else options[index]
+                val label = labels[index]
+                label.setTypeface(label.typeface, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                label.background = if (active) rounded(if (colors.dark) 0xFF636366.toInt() else colors.surface, 7f) else null
+                label.elevation = if (active) dp(1).toFloat() else 0f
+            }
+        }
         options.forEachIndexed { index, option ->
-            val on = index == selected
-            // Keep the visual pill compact while expanding its touch target to Android's 48dp baseline.
             val target = FrameLayout(context).apply {
                 minimumHeight = targetHeight
                 isClickable = true
                 isFocusable = true
-                isSelected = on
-                contentDescription = if (on) "$option，已选中" else option
-                setOnClickListener { if (!on) onPick(index) }
-                addView(text(option, 13f, colors.text, bold = on).apply {
-                    gravity = Gravity.CENTER
-                    maxLines = 2
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    if (on) {
-                        background = rounded(if (colors.dark) 0xFF636366.toInt() else colors.surface, 7f)
-                        elevation = dp(1).toFloat()
+                setOnClickListener {
+                    if (selectedIndex != index) {
+                        selectedIndex = index
+                        renderSelection()
+                        onPick(index)
                     }
-                }, FrameLayout.LayoutParams(MATCH_PARENT, pillHeight, Gravity.CENTER))
+                }
             }
+            val label = text(option, 13f, colors.text, bold = index == selectedIndex).apply {
+                gravity = Gravity.CENTER
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                if (index == selectedIndex) {
+                    background = rounded(if (colors.dark) 0xFF636366.toInt() else colors.surface, 7f)
+                    elevation = dp(1).toFloat()
+                }
+            }
+            targets += target
+            labels += label
+            target.addView(label, FrameLayout.LayoutParams(MATCH_PARENT, pillHeight, Gravity.CENTER))
             addView(target, LinearLayout.LayoutParams(0, targetHeight, 1f))
         }
     }
