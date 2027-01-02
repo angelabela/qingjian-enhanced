@@ -106,7 +106,7 @@ class ToolbarIconEffectsPanel(
             switchRect.centerY(), ink.dp(7f), ink.fill)
 
         val rowTop = card.top + ink.dp(76f)
-        val rowStep = ink.dp(43f)
+        val rowStep = ink.dp(46f)
         val viewportBottom = card.bottom - ink.dp(7f)
         scroll.max = (labels.size * rowStep - (viewportBottom - rowTop)).coerceAtLeast(0f)
         canvas.save()
@@ -124,7 +124,7 @@ class ToolbarIconEffectsPanel(
             val fraction = (current - range.first).toFloat() / (range.last - range.first).coerceAtLeast(1)
             ink.fill.style = Paint.Style.STROKE
             ink.fill.strokeCap = Paint.Cap.ROUND
-            ink.fill.strokeWidth = ink.dp(3f)
+            ink.fill.strokeWidth = ink.dp(6f)
             ink.fill.color = palette.faint
             canvas.drawLine(left, trackY, right, trackY, ink.fill)
             // HSV 三要素色带：色相为完整彩虹；饱和度从纯色渐变到白色；
@@ -157,7 +157,7 @@ class ToolbarIconEffectsPanel(
             }
             if (index == 0) {
                 // 与文字颜色 RGB 色相条使用相同色阶和独立不透明 Paint，避免复用画笔使彩虹发暗。
-                val hueTrack = RectF(left, trackY - ink.dp(6f), right, trackY + ink.dp(6f))
+                val hueTrack = RectF(left, trackY - ink.dp(8f), right, trackY + ink.dp(8f))
                 val huePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
                     alpha = 255
@@ -184,11 +184,11 @@ class ToolbarIconEffectsPanel(
             // 明确的白色圆形滑块加深色描边，避免在高饱和色带上看不清位置。
             val thumbX = left + (right - left) * fraction
             ink.fill.color = android.graphics.Color.WHITE
-            canvas.drawCircle(thumbX, trackY, ink.dp(6f), ink.fill)
+            canvas.drawCircle(thumbX, trackY, ink.dp(7.5f), ink.fill)
             ink.fill.color = android.graphics.Color.BLACK
             ink.fill.style = Paint.Style.STROKE
-            ink.fill.strokeWidth = ink.dp(1.2f)
-            canvas.drawCircle(thumbX, trackY, ink.dp(6f), ink.fill)
+            ink.fill.strokeWidth = ink.dp(1.5f)
+            canvas.drawCircle(thumbX, trackY, ink.dp(7.5f), ink.fill)
             ink.fill.style = Paint.Style.FILL
         }
         canvas.restore()
