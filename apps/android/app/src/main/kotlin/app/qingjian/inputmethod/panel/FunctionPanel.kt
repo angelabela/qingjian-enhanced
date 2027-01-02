@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
-import android.content.Intent
 import app.qingjian.inputmethod.mascot.FloatingMascotService
 import app.qingjian.inputmethod.mascot.MascotPermissionActivity
 import app.qingjian.inputmethod.candidates.CloudSuggestionsView
