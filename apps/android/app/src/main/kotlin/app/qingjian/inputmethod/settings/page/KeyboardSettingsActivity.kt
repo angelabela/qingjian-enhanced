@@ -94,6 +94,7 @@ class KeyboardSettingsActivity : PageActivity() {
                         .putBoolean(Settings.KEY_KEYBOARD_HANDWRITING, false)
                         .putBoolean(Settings.KEY_KEYBOARD_HANDWRITING_WORDS, false)
                         .apply()
+                    rebuild() // 两个互斥开关需要同步更新另一行状态。
                 },
                 ui.toggle(R.string.keyboard_handwriting_title, R.string.keyboard_handwriting_note, settings.keyboardHandwriting) { enabled ->
                     prefs.edit()
@@ -101,6 +102,7 @@ class KeyboardSettingsActivity : PageActivity() {
                         .putBoolean(Settings.KEY_KEYBOARD_CANDIDATE_SWIPE, false)
                         .putBoolean(Settings.KEY_KEYBOARD_HANDWRITING_WORDS, false)
                         .apply()
+                    rebuild() // 两个互斥开关需要同步更新另一行状态。
                 },
                 ui.toggle(R.string.voice_hold_space_title, R.string.voice_hold_space_note, settings.voiceHoldSpace) {
                     prefs.edit().putBoolean(Settings.KEY_VOICE_HOLD_SPACE, it).apply()
