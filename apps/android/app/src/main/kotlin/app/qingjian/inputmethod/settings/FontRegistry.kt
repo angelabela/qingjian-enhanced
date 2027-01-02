@@ -1,0 +1,77 @@
+package app.qingjian.inputmethod.settings
+
+import android.content.Context
+import android.graphics.Typeface
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Font catalog shared by the settings preview, candidate strip and keyboard painter.
+ * Custom font files are copied into app-private storage; no external URI permission is
+ * needed after import and the font never leaves the device.
+ */
+object FontRegistry {
+    const val PREF_CUSTOM_FONTS = "custom_font_catalog"
+    const val ACTION_FONTS_CHANGED = "app.qingjian.inputmethod.FONTS_CHANGED"
+    const val EXTRA_TARGET_KEY = "font_target_key"
+
+    data class FontOption(val id: String, val label: String, val family: String, val filePath: String? = null)
+
+    fun options(context: Context): List<FontOption> {
+        val builtIns = Settings.FontFamily.entries.map { FontOption(it.name, it.label, it.family) }
+        val raw = Settings.preferences(context).getString(PREF_CUSTOM_FONTS, null) ?: return builtIns
+        val custom = runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id").takeIf { it.startsWith("custom:") } ?: return@mapNotNull null
+                val file = File(fontDirectory(context), item.optString("file"))
+                if (!file.isFile || file.length() <= 0L) return@mapNotNull null
+                FontOption(id, item.optString("name", "自定义字体"), "", file.absolutePath)
+            }
+        }.getOrDefault(emptyList())
+        return builtIns + custom
+    }
+
+    fun label(context: Context, id: String?): String =
+        options(context).firstOrNull { it.id == id }?.label
+            ?: Settings.FontFamily.of(id).label
+
+    fun family(context: Context, id: String?): String =
+        options(context).firstOrNull { it.id == id }?.family
+            ?: Settings.FontFamily.of(id).family
+
+    fun filePath(context: Context, id: String?): String? =
+        options(context).firstOrNull { it.id == id }?.filePath
+
+    fun typeface(context: Context, id: String?, weight: Int = 400): Typeface {
+        val option = options(context).firstOrNull { it.id == id }
+        val base = option?.filePath?.let { path -> runCatching { Typeface.createFromFile(path) }.getOrNull() }
+            ?: Typeface.create(option?.family?.takeIf { it.isNotBlank() } ?: Settings.FontFamily.of(id).family, Typeface.NORMAL)
+        return if (android.os.Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(base, weight.coerceIn(100, 900), false)
+        } else {
+            Typeface.create(base, if (weight >= 600) Typeface.BOLD else Typeface.NORMAL)
+        }
+    }
+
+    fun addImported(context: Context, displayName: String, source: java.io.InputStream): FontOption {
+        val directory = fontDirectory(context).apply { mkdirs() }
+        val id = "custom:" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val extension = if (displayName.substringAfterLast('.', "").lowercase() == "otf") ".otf" else ".ttf"
+        val fileName = id.removePrefix("custom:") + extension
+        val target = File(directory, fileName)
+        source.use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+        require(target.length() in 1..(32L * 1024L * 1024L)) { "字体文件为空或超过 32 MB" }
+        // Validate before persisting it in the catalog.
+        Typeface.createFromFile(target)
+        val prefs = Settings.preferences(context)
+        val catalog = runCatching { JSONArray(prefs.getString(PREF_CUSTOM_FONTS, "[]")) }.getOrDefault(JSONArray())
+        catalog.put(JSONObject().put("id", id).put("name", displayName.substringBeforeLast('.').take(48).ifBlank { "自定义字体" }).put("file", fileName))
+        prefs.edit().putString(PREF_CUSTOM_FONTS, catalog.toString()).apply()
+        return FontOption(id, displayName.substringBeforeLast('.').ifBlank { "自定义字体" }, "", target.absolutePath)
+    }
+
+    private fun fontDirectory(context: Context) = File(context.filesDir, "fonts")
+}
