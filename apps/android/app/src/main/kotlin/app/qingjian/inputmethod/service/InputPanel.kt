@@ -867,7 +867,7 @@ class InputPanel(
 
     val candidateTextStyleConfig = app.qingjian.inputmethod.candidates.CandidateTextStyleEngine.Config.forPreset(
         settings.candidateTextColor.takeIf { it != 0 } ?: palette.text, settings.candidateFontWeight, settings.candidateTextPreset,
-        settings.candidateFontFamily,
+        settings.candidateFontFamily, settings.candidateFontFilePath,
     )
     // 候选栏与拼音位图始终透出统一面板背景，避免单独绘制第二层底色。
     val candidateEntryEffect = Settings.preferences(context)
